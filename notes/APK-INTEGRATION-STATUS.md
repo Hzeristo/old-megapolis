@@ -7,6 +7,7 @@
 - Android Studio：`D:\Android\Android Studio`
 - SDK、emulator、ADB、build-tools：`D:\Android\Sdk`
 - AVD：`D:\Android\Avd`
+- native toolchain：CMake `3.22.1`、Ninja（随 CMake）、NDK `21.4.7075529`，均安装在 `D:\Android\Sdk`
 - 可运行 4.07 的验证环境：API 28 Google APIs x86，依靠 ARM Native Bridge 加载 `armeabi-v7a` 原生库。
 - API 37 x86_64 无法安装 4.07，原因是 ABI 不匹配；API 28 ARM64 镜像无法在本机启动。
 
@@ -43,6 +44,13 @@ cannot load storage with requested version 2
 ## Native C++ 工作区
 
 `rebuild/native_layer/` 已建立为正式 native 重建入口。它保留原始 `libaCity.so` 的 imported anchor、ABI 契约、证据索引和 patch ledger；不把 stripped binary 或反编译伪源码当作可编译 C++。后续 `read_binary_information`、named-storage 和静态加载状态机的重建代码只进入 `src/recovered/`，并以 API 28 模拟器实测日志验收。
+
+当前已编译通过：
+
+- `megapolis_native_reconstruction`：revision XML 最小解析、静态对象存在/大小检查；
+- `megapolis_native_smoke`：Android `armeabi-v7a` / API 28 smoke executable。
+
+这两个目标证明 native 工程链可用，但尚未替代原始 `libaCity.so` 的完整 JNI/渲染/游戏逻辑。
 
 ## 二次开发决策
 

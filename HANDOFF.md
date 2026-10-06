@@ -21,6 +21,7 @@
 - 当前原始客户端的阻塞已确认在 `libaCity.so` 的 version-2 named storage 解析；Java 只负责 Activity、生命周期和 HTTP 传输桥。
 - 已决定进入 Android Studio/Gradle 级别的本地二次开发准备阶段，先建立可重复构建、native 替换和实机日志验证链。
 - `rebuild/native_layer/` 已建立为 native/CMake 重建工作区；它是 binary evidence、ABI contract 和 patch ledger 的工程入口，不是声称恢复了原始 C++ 源码。
+- CMake 3.22.1、Ninja 和 NDK 21.4.7075529 已自动安装到 `D:\Android\Sdk`；native reconstruction 静态库和 API 28 `armeabi-v7a` smoke executable 已成功编译。
 
 ## 下一步
 

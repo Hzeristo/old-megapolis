@@ -9,6 +9,7 @@
 - `evidence/`：指向 binary dump、xref、运行日志和 hash 证据；
 - `patches/`：记录任何 ELF/机器码修改的偏移、原始字节、新字节、原因和实机证据；
 - `src/recovered/`：只放经过证据支持的重建 C++，目前保持空白，不复制反编译伪源码。
+- `tests/static_loader_smoke.cpp`：验证当前重建组件的最小行为。
 
 当前输入库：
 
@@ -24,5 +25,9 @@ cmake -S rebuild/native_layer -B rebuild/native_layer/build `
   -DMEGAPOLIS_NATIVE_SO="D:/path/to/libaCity.so"
 ```
 
-本机当前没有配置 CMake/NDK 构建链；这个目录先固定工程边界和证据规则，后续接入 Android Studio 的 NDK toolchain。
+本机工具链固定在 `D:\Android\Sdk\cmake\3.22.1` 和 `D:\Android\Sdk\ndk\21.4.7075529`；仓库不把机器绝对路径写死进源码，配置时通过 CMake 参数传入。
+
+当前已经具备一块可编译的重建代码：`megapolis_native_reconstruction` 静态库提供 revision XML 的最小解析和静态对象存在/大小检查。它是本地替代层的真实 C++ 基础，不宣称兼容原始 named-storage；原始 version-2 格式仍需 binary 证据支持后再实现。
+
+配置和编译入口是 `tools/configure_native.ps1`。默认目标使用 API 28 / `armeabi-v7a`；加 `-BuildSmokeTest` 会额外编译 `megapolis_native_smoke`。Android smoke executable 只能部署到对应模拟器运行，不能直接在 Windows 主机执行。
 
