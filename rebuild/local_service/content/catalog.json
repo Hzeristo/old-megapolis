@@ -1,0 +1,21 @@
+{
+  "version": "provisional-0.1",
+  "objects": {
+    "log_hut": {
+      "cost": {"coins": 0, "gold": 0}
+    },
+    "bungalow_new": {
+      "cost": {"coins": 250, "gold": 0},
+      "upgrade_cost": {"coins": 100}
+    },
+    "vegetable_farm": {
+      "cost": {"coins": 500, "gold": 0},
+      "upgrade_cost": {"coins": 250},
+      "production": {
+        "item": "vegetable",
+        "amount": 10,
+        "duration_seconds": 60
+      }
+    }
+  }
+}

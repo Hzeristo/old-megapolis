@@ -1,0 +1,43 @@
+# Archived binary inputs and generated APKs
+/apks/
+*.apk
+*.idsig
+*.aab
+*.apks
+
+# Decompiled/vendor tool payloads
+/tools/jadx-1.5.6.zip
+/tools/jadx-1.5.6/
+/analysis/2.80_11172/
+/analysis/2.85_12149/
+/analysis/3.40_16974/
+/analysis/4.07_22480/
+/analysis/decompiled/
+/analysis/jadx/
+/analysis/runtime/
+/analysis/apk-dump/*/apk-contents/
+/analysis/apk-dump/*/jadx-cli/
+/analysis/apk-dump/*/*.log
+/analysis/apk-dump/*/thread.txt
+/analysis/apk-dump/*/*.tsv
+/analysis/apk-dump/*/manifest.decoded.xml
+/analysis/apk-dump/*/aapt2-badging.txt
+/analysis/apk-dump/*/sha256.txt
+
+# Local service state and runtime evidence
+/rebuild/local_service/data/
+*.db
+*.db-shm
+*.db-wal
+*.jsonl
+*.log
+
+# Python and local IDE state
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.idea/
+.gradle/
+local.properties

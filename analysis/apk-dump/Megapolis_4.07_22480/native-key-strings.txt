@@ -1,0 +1,419 @@
+Java_com_socialquantum_acountry_Logger_nativeLogError
+Java_com_socialquantum_acountry_Logger_nativeLogDebug
+Java_com_socialquantum_acountry_Logger_nativeLogVerbose
+Java_com_socialquantum_acountry_Logger_nativeLogWarn
+Java_com_socialquantum_acountry_Logger_nativeLogInfo
+Java_com_socialquantum_acountry_Logger_nativeLogFatal
+Java_com_socialquantum_acountry_NetDownloader_onHttpRequestExecute
+JNI_OnLoad
+Java_com_socialquantum_acountry_GameMain_nativeCreate
+Java_com_socialquantum_acountry_GameMain_nativeInit
+Java_com_socialquantum_acountry_GameMain_nativeIsProduction
+Java_com_socialquantum_acountry_GameMain_nativeDestroy
+Java_com_socialquantum_acountry_GameMain_nativeGLRender
+Java_com_socialquantum_acountry_GameMain_nativeSetPaths
+Java_com_socialquantum_acountry_GameMain_nativeOnGLInit
+Java_com_socialquantum_acountry_GameMain_nativeOnGLDeinit
+Java_com_socialquantum_acountry_GameMain_nativeOnGLResize
+Java_com_socialquantum_acountry_GameMain_nativeOnStart
+Java_com_socialquantum_acountry_GameMain_nativeOnPause
+Java_com_socialquantum_acountry_GameMain_nativeIsDisableSleep
+Java_com_socialquantum_acountry_GameMain_nativeOnResume
+Java_com_socialquantum_acountry_GameMain_nativeOnStop
+Java_com_socialquantum_acountry_GameMain_nativeOnTerminate
+Java_com_socialquantum_acountry_GameMain_nativeGetPrimaryPaymentSystem
+Java_com_socialquantum_acountry_GameMain_nativeSetMemoryInfo
+Java_com_socialquantum_acountry_GameMain_nativeSetPlatformInfo
+Java_com_socialquantum_acountry_GameMain_nativeOnLowMemory
+Java_com_socialquantum_acountry_GameMain_nativeUpdateMemoryInfo
+Java_com_socialquantum_acountry_GameMain_nativeLowMemoryStorage
+Java_com_socialquantum_acountry_GameMain_nativeSetNotificationCustomData
+Java_com_socialquantum_acountry_GameMain_nativeSetLanguageCode
+Java_com_socialquantum_acountry_GameMain_nativeDeviceInfo
+Java_com_socialquantum_acountry_GameMain_nativeMotionDown
+Java_com_socialquantum_acountry_GameMain_nativeMotionAppendPoint
+Java_com_socialquantum_acountry_GameMain_nativeMotionUp
+Java_com_socialquantum_acountry_GameMain_nativeMotionMove
+Java_com_socialquantum_acountry_GameMain_nativeMotionSend
+Java_com_socialquantum_acountry_GameMain_nativeSetTouchSlop
+Java_com_socialquantum_acountry_GameMain_nativeNeedOpenGLES2
+Java_com_socialquantum_acountry_GameMain_nativeNeed3dRendering
+Java_com_socialquantum_acountry_GameMain_nativeIsAdvertisingServiceAvailable
+Java_com_socialquantum_acountry_GameMain_nativeGetAdvestingKeys
+Java_com_socialquantum_acountry_GameMain_nativeOnBackPressed
+Java_com_socialquantum_acountry_GameMain_nativeGCMSetRegistrationId
+Java_com_socialquantum_acountry_GameMain_nativeSetSkipTerminate
+Java_com_socialquantum_acountry_GameMain_nativeHandleUrl
+Java_com_socialquantum_acountry_GameMain_setDeviceProxy
+Java_com_socialquantum_acountry_PlatformUI_nativeVisualLength
+Java_com_socialquantum_acountry_PlatformUI_nativeVisualTruncation
+Java_com_socialquantum_acountry_PlatformUI_nativeOnEditorTextChange
+Java_com_socialquantum_acountry_PlatformUI_nativeOnSoftKeyboardHide
+Java_com_socialquantum_acountry_PlatformUI_nativeOnSoftKeyboardShown
+Java_com_socialquantum_acountry_PlatformUI_nativeOnEditorEnterPressed
+Java_com_socialquantum_acountry_PlatformUI_nativeOnHeadTrackingData
+Java_com_socialquantum_acountry_PlatformUI_nativeOnVideoEnded
+Java_com_socialquantum_acountry_iap_InAppPurchase_nativePurchaseComplete
+Java_com_socialquantum_acountry_iap_InAppPurchase_nativePurchaseError
+Java_com_socialquantum_acountry_iap_InAppPurchase_nativeOnLoadPrices
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnLogoutComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnLogoutError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnUnregisterComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnUnregisterError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnLoginRequestComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnLoginRequestError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeRefreshFriends
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnFriendsRequestComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnFriendsRequestError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnCheckUserFriendsPermissionComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnCheckUserFriendsPermissionError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQueryUserFriendsPermissionComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQueryUserFriendsPermissionError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendToWallComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendToWallError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnRequestCreated
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQueryRequestsComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQueryRequestsError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendAchievementComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendAchievementError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendScoreComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendScoreError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnInviteFriendComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnShowInviteFriendComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnShowInviteFriendError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnInviteFriendError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnUsersProfilesRequestComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnUsersProfilesRequestError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQuerySocialLeaderboardComplete
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQuerySocialLeaderboardError
+Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeNotifyLogout
+Java_com_socialquantum_acountry_socnetapi_FacebookDelegate_nativeFBinPrefs
+Java_com_socialquantum_acountry_socnetapi_FacebookDelegate_nativeRegisterExternLaunchNetworkFb
+Java_com_socialquantum_acountry_socnetapi_FacebookDelegate_nativeResetLastNetwork
+Java_com_socialquantum_acountry_socnetapi_NativeAuthDialog_nativeShowAuthDialog
+Java_com_socialquantum_acountry_HelpActivity_nativeSendSupportEmail
+Java_com_socialquantum_acountry_support_HelpshiftSupportDelegateImpl_nativeAddMetadata
+Java_com_socialquantum_acountry_ChatClientAdapter_handleConnectionCompleted
+Java_com_socialquantum_acountry_ChatClientAdapter_handleConnectionFailed
+Java_com_socialquantum_acountry_ChatClientAdapter_handleConnectionLost
+Java_com_socialquantum_acountry_ChatClientAdapter_handleLoginCompleted
+Java_com_socialquantum_acountry_ChatClientAdapter_handleLoginFailed
+Java_com_socialquantum_acountry_ChatClientAdapter_handleChatJoinCompleted
+Java_com_socialquantum_acountry_ChatClientAdapter_handleChatJoinFailed
+Java_com_socialquantum_acountry_ChatClientAdapter_handleMessageReceived
+Java_com_socialquantum_acountry_ChatClientAdapter_handleCommandMessageReceived
+Java_com_socialquantum_acountry_ChatClientAdapter_handleExtensionResponse
+Java_com_socialquantum_acountry_ChatClientAdapter_isLoginCompleted
+not found object: env: 0x
+sqc_city_framework
+sqc_city_framework::reload_quests
+[city_framework] error loading tutorial
+sqc_city_framework::on_terminate
+[city_framework] failed load objects bundle
+[city_framework] unable to load main.lua
+[city_framework] not found main.lua
+[city_framework] load_statics: start
+city_framework::load_statics ->(enter)
+city_framework::load_statics(all)
+sqc_city_framework::load_request_map()
+[sqc_city_framework] on_init() start
+[sqc_city_framework::on_init] Cannot open 'city_background'
+bs-city-mobile-ru.socialquantum.com/mobile_assets
+bs-city-mobile-int.socialquantum.com/mobile_assets_city_int
+city_items.bin
+sqc_city_object_command_handler: not found object
+process_put_bus_object_command': not found object
+'process_route_bus_command': not found object
+[sqc_city_framework::load_anonses_info] failed to parse
+sqc_city_object_info_provider::load_statics load_hierarchy
+[city_tutorial_gui] not found object needed for tutorial :
+sqc_object_info_provider::load_statics load_hierarchy
+[server_config] set http user agent
+localhost/mobile_assets
+[server_config] reset ping static servers
+[server_config] reset ping game servers
+[server_config] select static server url=
+[server_config] no static server, use first static server :
+sqc_static_objects_downloader::check_revision
+[objects_downloader] file is not exist for
+[objects_downloader] check_revision: file:
+[server_config] choosing game servers for network:
+revision_info
+[server_config] parse config for server:
+[server_config] failed to parse yml
+[objects_downloader] reset
+[objects_downloader] reset on non finished tasks
+[objects_downloader] download without retries
+[objects_downloader] start download with current revision=
+[objects_downloader] static objects dowloading time:
+[objects_downloader] static objects dowloaded size:
+[objects_downloader] remove :
+sqc_static_objects_downloader::on_progress: got full size
+[objects_downloader] received "
+[objects_downloader] unable to download
+[objects_downloader] write error
+[objects_downloader] all objects received. finish.
+[objects_downloader] entry:
+load_static_object_error
+sqc_backend_connection::load_server_config_from_file() size:
+[back-end] error: unable to download static objects
+[back-end] complete download of additional static objects
+[back-end] error: unable to download additional static objects
+[back-end] static objects download speed:
+server_config_name
+server_config_name_safe
+[sqc_framework_base] platform was changed, prev:
+[framework_base] skip timer, need restart
+[sqc_framework_base::on_terminate] background thread was stoped
+[framework_base] initialize framework_base:
+[framework_base] load http config from prefs:
+[framework_base] load static_object from:
+[framework_base] not found static object:
+[framework_base] load objects
+[framework_base] error loading read_binary_information
+[framework_base] load_statics: start
+framework_base::load_statics ->(enter)
+framework_base::load_statics(all)
+[framework_base] failed load requests
+[framework_base] error loadin quests
+[framework_base] restart for preventing errors
+[framework_base] init_iap
+framework_base::init_iap application not have money_barter
+sqc_framework_base::sync_achievements
+framework_base::parse_xml -> requests_manager
+[framework_base] opening external bundle
+[framework_base] load revisions from bundle:
+[framework_base] reload_quests
+framework_base::postprocess_statics reload_quests
+[framework_base] get social requests:
+[framework_base] added external bundle
+[framework_base] email support from default server cfg:
+[read_binary_information] load_statics: start
+read_binary_information::load_statics (all)
+[framework_base] schedule_local_notifications field got
+[framework_base] notify '
+sqc_requests_info::load_statics load
+sqc_requests_info::load_statics parse yaml
+sqc_quests_manager::load_statics load_data
+sqc_quests_manager::load_statics parse yaml
+sqc_quests_manager::load_statics load_data_postprocessing
+sqc_quests_manager::load_statics load
+process_object_command_tick: not found object with id:
+process_object_command_mass_tick: not found object with id:
+[script] not found object
+[android_ui] Java_com_socialquantum_acountry_PlatformUI_nativeOnEditorEnterPressed fault: no instance
+[city_framework] failed loading client_images_update
+[city_framework] loading class hierarchy FAILED
+[city_framework] load_statics: load earth
+city_framework::load_statics load_earth(1)
+[city_framework] load_statics: failed load earth with
+[city_framework] load_statics: load options
+city_framework::load_statics load_options(2)
+[city_framework] load_statics: request_buff_railroad
+city_framework::load_statics request_buff_railroad(3)
+[city_framework] load_statics: load vertica
+city_framework::load_statics load_vertica(4)
+[city_framework] load_statics: load social_share
+city_framework::load_statics social_share(5)
+[city_framework] load_statics: can't load open graph actions
+[city_framework] load_statics: release hierarhy_document
+city_framework::load_statics release_hierarhy_document(6)
+[city_framework] load_statics: loading class hierarchy FAILED
+city_framework::load_statics ->(leave)
+[city_framework] load_statics: done
+sqc_city_framework::load_max_count_sales: failed to parse - no data
+[sqc_city_framework::load_request_map] Error load maps: file is empty
+[sqc_city_framework::load_request_map] Error load maps missing contract_request_map node
+[sqc_city_framework::load_request_map] Error load maps missing request_factory_map node
+[sqc_city_framework::load_request_map] Can't read energy_providing_map, node not exsist
+[sqc_city_framework::load_request_map] Can't read missing water_providing_map, node not exsist
+[city_framework] failed to related names - no data
+/Volumes/ExtSSD/Projects/city_ru/src/test_distr/games/city/src/city/city_framework.cpp
+[sqc_city_framework::on_init] Trying to play background music: music/music_room_0
+[sqc_city_framework::on_init] Cannot open 'music/music_room_0', playing 'city_background' instead
+[sqc_city_framework] on_init() end
+[sqc_city_framework::process_local_notifications] custom data empty.
+[ sqc_city_framework::add_downloaded_splash_bundle ] using customized splash screen is disabled
+sqc_city_framework::load_quests_goals_update: failed to parse - no data
+sqc_city_framework::load_quests_goals_update: cannot load goals_updates for
+[sqc_city_framework::bind_script_objects] not found city_scriptable_buildingsite.lua
+[city_framework::bind_script_objects] unable to load city_scriptable_buildingsite.lua
+[sqc_city_framework::bind_script_objects] not found scriptable_game_objects_factory.lua
+[city_framework::bind_script_objects] unable to load scriptable_game_objects_factory.lua
+[sqc_framework_base]
+city_items.yml
+city_process_command_put: not found object
+city_process_command_put_contract: not found object
+process_create_bus_command': not found object
+process_sell_bus_command': not found object
+process_send_bus_command': not found object
+process_pick_bus_command': not found object
+process_repair_bus_command': not found object
+process_route_bus_command': not found object
+'sqc_force_bus_command_handler::process_impl': not found object on field
+[sqc_city_quest_goals_controller::process_picked_passangers] not found object for quest_tag:
+[sqc_city_framework::load_anonses_info] can't find 'anonses' attribute
+sqc_factory_local_proc_mixin::local_proc_tick not found object info
+sqc_city_transport_factory_base::local_proc_tick not found object info
+sqc_city_framework::railroad_events_info::load: cannot get root node
+sqc_city_framework::railroad_events_info::load: cannot get node
+[city_mining_objects_manager::add_parent_by_excavator] not found object ==
+sqc_object_info_provider::load_statics load_hierarchy parse yaml(1)
+sqc_object_info_provider::load_statics load_hierarchy class_factory(2)
+sqc_object_info_provider::load_statics load_hierarchy drawing_provider(3)
+sqc_object_info_provider::load_statics load_hierarchy version_provider(4)
+[server_config] no static server, use default static server :
+[server_config] select game server url=
+[server_config] first game server url=
+[server_config] yml is empty
+[server_config] found server features for
+[server_config] using static server from settings:
+[server_config] no server entry is found for:
+[server_config] no static_server entry is found for:
+[server_config] no revision node
+[server_config] error parsing yaml!
+[objects_downloader] use random in files url
+[objects_downloader] have no size info for:
+[objects_downloader] start task
+[objects_downloader]
+[objects_downloader] new files' download queuing has been finished
+[objects_downloader] check_revision empty for path
+[objects_downloader] check_revision: empty path for:
+[objects_downloader] check_revision: file is not exist:
+[objects_downloader] crc error for
+[objects_downloader] file size error for
+[objects_downloader] check_revision: wrong file size:
+[objects_downloader] skip check_revision for file (no checksum entry found):
+[objects_downloader] check_static_objects_exist_in_bundle not found
+[objects_downloader] check_static_objects_exist_in_bundle: all files exists
+[objects_downloader] error: unable to receive all objects.
+[objects_downloader] error without retries
+[objects_downloader] cancel
+[objects_downloader] retry
+server_config_error
+download_static_object_error
+[back-end] download static objects write error
+[back-end] download static objects error:
+[back-end] complete download revision for additional static objects
+[back-end] unable to download revision for additional static objects
+server_config_provider_id
+server_config_game_server_ready_event
+server_config_no_game_servers_event
+sqc_framework_base
+[sqc_framework_base] TA start server port:
+[sqc_framework_base] TA server is disabled
+[sqc_framework_base] TA create widget inspector
+[sqc_framework_base] TA widget inspector is disabled
+[sqc_framework_base] set errors_level to
+[sqc_framework_base::on_terminate] wait for background thread...
+[framework_base] load static_object from bundle :
+[framework_base] error load static_object from bundle. File name:
+[framework_base] load_statics: load client strings
+framework_base::load_statics load_client_string(1)
+[framework_base] load_statics: error loading client strings
+[framework_base] load_statics: load hierarchy
+framework_base::load_statics hierarchy(2)
+framework_base::load_statics hierarchy_load(2:1)
+[framework_base] load_statics: error loading hierarchy
+framework_base::load_statics hierarchy_apply(2:2)
+[framework_base] load_statics: error on_hierarchy_loaded
+[framework_base] load_statics: load objects_infos
+framework_base::load_statics load_objects_infos(3)
+[framework_base] load_statics: error load_objects_infos
+[framework_base] load_statics: update from hierarchy
+framework_base::load_statics update_from_hierarchy(4)
+[framework_base] load_statics: load restriction
+framework_base::load_statics load_restriction(5)
+[framework_base] load_statics: load requests_manager
+framework_base::load_statics load_requests(6)
+[framework_base] load_statics: failed load requests_manager
+[framework_base] load_statics: configure downloader set url: "
+[framework_base] load_statics: load texture descriptions
+framework_base::load_statics load_textures(7)
+[framework_base] load_statics: load revisions from bundle:
+[framework_base] load_statics: error load revisions from bundle:
+[framework_base] load_statics: error load resources_description
+[framework_base] load_statics: load allow building map
+framework_base::load_statics allow_building_map(8)
+[framework_base] load_statics: failed load
+framework_base::load_statics <-(leave)
+[framework_base] load_statics: done
+framework_base::parse_server_response -> game_parse_server_response
+[ sqc_framework_base ] method set_silent_push_mode was completed unsuccessful
+[framework_base] fire configuration ready event
+[framework_base] loggin_complete, reset is_first xml
+[framework_base] load http config from server config:
+[framework_base] init statistics:
+[framework_base] static download size=
+[framework_base] platform store available:
+[framework_base] purchase transaction version:
+[framework_base] email support:
+[framework_base] change_network_begin, reset is_first xml
+[framework_base] found in already_committed_requests: req_key=
+/Volumes/ExtSSD/Projects/city_ru/src/test_distr/shared/sqc_country/src/country_base/sqc_framework_base.cpp
+read_binary_information::load_statics ->(enter)
+[read_binary_information] load_statics: invalid input stream
+[read_binary_information] load_statics: read named_storage
+read_binary_information::load_statics named_storage_read(1)
+[read_binary_information] load_statics: cannot load storage with requested version
+[read_binary_information] load_statics: named_storage dump:
+[read_binary_information] load_statics: cannot init repacker
+read_binary_information::load_statics named_storage_clear
+[read_binary_information] load_statics: read script_binary_data
+read_binary_information::load_statics script_binary_data(2)
+[read_binary_information] load_statics: loading script data failed
+[read_binary_information] load_statics: read common_for_socnets
+read_binary_information::load_statics common_for_socnets(3)
+[read_binary_information] load_statics: read_extra_information_common_for_socnets error
+[read_binary_information] load_statics: read for_socnet
+read_binary_information::load_statics for_socnet(4)
+[read_binary_information] load_statics: read_extra_information_for_socnet
+[read_binary_information] load_statics: error read_extra_information_for_socnet
+[read_binary_information] load_statics: skip read_extra_information_for_socnet
+[read_binary_information] load_statics: not found store_id_extra_data_section section
+[read_binary_information] load_statics: apply locale_parser
+read_binary_information::load_statics locale_parser(5)
+[read_binary_information] load_statics: read object_information_provider
+read_binary_information::load_statics provider_read_from(6)
+[read_binary_information] load_statics: object_information_provider read error
+[read_binary_information] load_statics: read excursion_black_list
+read_binary_information::load_statics excursion_black_list(7)
+[read_binary_information] load_statics: not found store_id_extra_data_excursion_black_list section
+[read_binary_information] load_statics: read game_defs
+read_binary_information::load_statics game_defs(8)
+[read_binary_information] load_statics: game defs:
+[read_binary_information] load_statics: error parsing defs:
+[read_binary_information] load_statics: not found store_id_game_defs_entry section
+read_binary_information::load_statics ->(leave)
+[read_binary_information] load_statics: done
+[framework_base] schedule_local_notifications schedule single notification
+[framework_base] schedule_local_notifications is empty
+sqc_local_processor_object_command_handler: not found object_id with item_id
+sqc_local_processor_object_command_handler: not found object with id.
+N5boost6detail17sp_counted_impl_pIN3sqc4city18sqc_city_frameworkEEE
+N5boost3_bi6bind_tINS_10shared_ptrIN3sqc15sqc_data_streamEEENS_4_mfi3mf1IS5_NS3_9framework13sqc_frameworkERKSsEENS0_5list2INS0_5valueIPNS3_4city18sqc_city_frameworkEEENS_3argILi1EEEEEEE
+N3sqc4city18sqc_city_frameworkE
+N4sstl21sstl_type_info_helperIN3sqc4city18sqc_city_frameworkENS1_9framework18sqc_framework_baseEEE
+N4sstl26sstl_type_info_helper_baseIN3sqc4city18sqc_city_frameworkELb0EEE
+N4sstl33sstl_type_info_helper_common_baseIN3sqc4city18sqc_city_frameworkEEE
+N4sstl26sstl_type_info_helper_baseIN3sqc4city18sqc_city_frameworkELb0EE20shared_object_helperE
+N3sqc4city22sqc_city_server_configE
+N3sqc4info26city_items_activity_configE
+N5boost6detail17sp_counted_impl_pIN3sqc4info26city_items_activity_configEEE
+N5boost3_bi6bind_tIxNS_4_mfi4cmf1IxN3sqc4info26city_items_activity_configESsEENS0_5list2INS0_5valueIPKS6_EENS9_ISsEEEEEE
+N3sqc9framework22sqc_server_config_baseE
+N3sqc9framework29sqc_static_objects_downloaderE
+N3sqc9framework17sqc_server_configE
+N5boost23enable_shared_from_thisIN3sqc9framework29sqc_static_objects_downloaderEEE
+N5boost3_bi6bind_tIvPFvNS_8weak_ptrIN3sqc9framework29sqc_static_objects_downloaderEEENS4_16sqc_request_typeERKSsS9_iENS0_5list5INS0_5valueIS6_EENSD_IS7_EENS_3argILi1EEENSG_ILi2EEENSD_IiEEEEEE
+N5boost3_bi6bind_tIvPFvNS_8weak_ptrIN3sqc9framework29sqc_static_objects_downloaderEEENS4_16sqc_request_typeERKSsjiENS0_5list5INS0_5valueIS6_EENSD_IS7_EENS_3argILi1EEENSG_ILi2EEENSD_IiEEEEEE
+N5boost3_bi6bind_tIvPFvNS_8weak_ptrIN3sqc9framework29sqc_static_objects_downloaderEEERKSsRKSt4pairIjjEENS0_5list3INS0_5valueIS6_EENS_3argILi1EEENSI_ILi2EEEEEEE
+N5boost6detail17sp_counted_impl_pIN3sqc9framework29sqc_static_objects_downloaderEEE
+N3sqc9framework18sqc_framework_baseE
+N4sstl21sstl_type_info_helperIN3sqc9framework18sqc_framework_baseENS2_13sqc_frameworkEEE
+N4sstl26sstl_type_info_helper_baseIN3sqc9framework18sqc_framework_baseELb0EEE
+N4sstl33sstl_type_info_helper_common_baseIN3sqc9framework18sqc_framework_baseEEE
+N4sstl26sstl_type_info_helper_baseIN3sqc9framework18sqc_framework_baseELb0EE20shared_object_helperE
+N5boost3_bi6bind_tIvNS_4_mfi3mf3IvN3sqc9framework18sqc_framework_baseERKSsS8_iEENS0_5list4INS0_5valueIPS6_EENS_3argILi1EEENSE_ILi2EEENSE_ILi3EEEEEEE
+7sqc_logILN4sstl14sstl_log_levelE5EN3sqc9framework18sqc_framework_baseELb1EE
+N5boost3_bi6bind_tIvNS_4_mfi3mf0IvN3sqc9framework18sqc_framework_baseEEENS0_5list1INS0_5valueIPS6_EEEEEE

@@ -1,0 +1,211 @@
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import re
+import zipfile
+from pathlib import Path
+
+
+SERVER_LIST_ITEM = re.compile(r'^(?P<indent>\s*)-\s*"(?P<value>[^"]+)"\s*$')
+NATIVE_STATIC_HOSTS = (
+    b"bs-city-mobile-ru.socialquantum.com/mobile_assets",
+    b"bs-city-mobile-int.socialquantum.com/mobile_assets_city_int",
+)
+
+STATIC_OBJECT_PATHS = (
+    "city_hierarchy.yml",
+    "city_quests.yml",
+    "city_requests.yml",
+    "city_earth.dat",
+    "iCity/textures_2.plist",
+    "iCity/localization/items.city.ru.strings",
+    "iCity/localization/quests.city.ru.strings",
+    "iCity/localization/client_text.city.ru.strings",
+    "iCity/localization/client_text.common.ru.strings",
+    "city_items_2.bin",
+    "city_tutorial.yml",
+    "iCity/localization/tutorial.city.ru.strings",
+    "city_options.yml",
+    "iCity/ui/object_images.city@2x.zip",
+    "city_stat.yml",
+    "city_allow_building_map.yml",
+    "iCity/ui/update_city/client_images_update/client_images_update.city32@2x.zip",
+)
+
+
+def rewrite_server_config(data: bytes, endpoint: str) -> tuple[bytes, list[str]]:
+    text = data.decode("utf-8")
+    changed: list[str] = []
+    lines = []
+    common_prod_seen = False
+    common_prod_servers_added = False
+    for line in text.splitlines(keepends=True):
+        if line.startswith("city.common.prod:"):
+            common_prod_seen = True
+        match = SERVER_LIST_ITEM.match(line.rstrip("\r\n"))
+        value = match.group("value") if match else ""
+        is_server = "socialquantum.com/city_server_" in value
+        is_static = "static.socialquantum.ru/mobile_assets" in value
+        if match and (is_server or is_static):
+            ending = line[len(line.rstrip("\r\n")) :]
+            line = f'{match.group("indent")}- "{endpoint}"{ending}'
+            changed.append(value)
+        if common_prod_seen and not common_prod_servers_added and line.startswith("  kontagen_app_id:"):
+            lines.append(f'  social: "SQS.Prod"\n')
+            lines.append(f'  servers:\n   - "{endpoint}"\n')
+            changed.append("<injected city.common.prod social=SQS.Prod>")
+            changed.append("<injected city.common.prod servers>")
+            common_prod_servers_added = True
+        lines.append(line)
+    return "".join(lines).encode("utf-8"), changed
+
+
+def disable_external_bundle(data: bytes) -> tuple[bytes, bool]:
+    text = data.decode("utf-8")
+    pattern = re.compile(
+        r"function client_images_bundle_task\.available\(\).*?\nend",
+        flags=re.DOTALL,
+    )
+    replacement = "function client_images_bundle_task.available()\n    return false\nend"
+    patched, count = pattern.subn(replacement, text, count=1)
+    return patched.encode("utf-8"), count == 1
+
+
+def rewrite_native_static_hosts(data: bytes, endpoint: str) -> tuple[bytes, list[str]]:
+    """Redirect the native fallback static host used before YAML is downloaded.
+
+    4.07 contains a production static URL in libaCity.so.  It is only a
+    fallback, but it is reached when the initial server config cannot be
+    fetched.  Replace it in-place and preserve the original string slot size
+    so ELF offsets and the native library layout remain unchanged.
+    """
+    host = endpoint.split("/", 1)[0]
+    replacement = f"{host}/mobile_assets".encode("ascii")
+    changed: list[str] = []
+    for old in NATIVE_STATIC_HOSTS:
+        if old not in data:
+            continue
+        if len(replacement) > len(old):
+            raise ValueError(f"local static endpoint is longer than native slot: {replacement!r}")
+        padded = replacement + b"\0" * (len(old) - len(replacement))
+        data = data.replace(old, padded)
+        changed.append(old.decode("ascii"))
+    return data, changed
+
+
+def _offline_static_payload(path: str, source_assets: dict[str, bytes]) -> bytes:
+    """Build a local static object placeholder with the APK's path layout."""
+    source_name = f"assets/{Path(path).name}"
+    if source_name in source_assets:
+        return source_assets[source_name]
+    if path.endswith(".zip"):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("main.lua", "-- local offline static bundle\n")
+        return stream.getvalue()
+    if path.endswith(".bin") or path.endswith(".dat"):
+        # The binary object format is still a separate recovery target.  A
+        # one-byte file makes bundle presence observable without pretending it
+        # is a valid named-storage document.
+        return b"\0"
+    if path.endswith(".plist"):
+        return b'<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>'
+    if path.endswith(".strings"):
+        return b"/* local offline static bundle */\n"
+    return b"{}\n"
+
+
+def copy_zip_info(source: zipfile.ZipInfo) -> zipfile.ZipInfo:
+    info = zipfile.ZipInfo(source.filename, source.date_time)
+    info.compress_type = source.compress_type
+    info.comment = source.comment
+    info.extra = source.extra
+    info.internal_attr = source.internal_attr
+    info.external_attr = source.external_attr
+    info.create_system = source.create_system
+    info.create_version = source.create_version
+    info.extract_version = source.extract_version
+    info.flag_bits = source.flag_bits & ~0x08
+    return info
+
+
+def repack(
+    input_apk: Path,
+    output_apk: Path,
+    endpoint: str,
+    report_path: Path,
+    offline_static: bool = False,
+) -> None:
+    changed: list[str] = []
+    output_apk.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(input_apk, "r") as source, zipfile.ZipFile(output_apk, "w") as target:
+        source_assets = {entry.filename: source.read(entry) for entry in source.infolist() if entry.filename.startswith("assets/")}
+        for entry in source.infolist():
+            name = entry.filename
+            if name.startswith("META-INF/") and name.upper().endswith((".RSA", ".SF", ".MF")):
+                continue
+            data = source.read(entry)
+            if name == "assets/def_apps_ios.yml":
+                data, replaced = rewrite_server_config(data, endpoint)
+                changed.extend(replaced)
+            if name == "assets/city_external_bundle_downloader.lua":
+                data, did_patch = disable_external_bundle(data)
+                if did_patch:
+                    changed.append("<disabled client_images external bundle>")
+            if name.endswith("/libaCity.so"):
+                data, replaced_native = rewrite_native_static_hosts(data, endpoint)
+                changed.extend(f"<native static host: {value}>" for value in replaced_native)
+            target.writestr(copy_zip_info(entry), data)
+        if offline_static:
+            for path in STATIC_OBJECT_PATHS:
+                name = f"assets/{path}"
+                if name in source_assets:
+                    # Already bundled by the original APK (for example
+                    # city_earth.dat); do not create duplicate ZIP entries.
+                    continue
+                payload = _offline_static_payload(path, source_assets)
+                info = zipfile.ZipInfo(name)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                target.writestr(info, payload)
+                changed.append(f"<bundled offline static: {path}>")
+    report_path.write_text(
+        json.dumps(
+            {
+                "input": str(input_apk),
+                "output": str(output_apk),
+                "endpoint": endpoint,
+                "offline_static": offline_static,
+                "replaced_server_values": changed,
+                "signature_entries_removed": True,
+                "next_step": "sign with Android SDK apksigner before installation",
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Patch Megapolis server config for a local APK gateway")
+    parser.add_argument("input_apk", type=Path)
+    parser.add_argument("output_apk", type=Path)
+    parser.add_argument("--endpoint", default="10.0.2.2:8765")
+    parser.add_argument("--report", type=Path)
+    parser.add_argument(
+        "--offline-static",
+        action="store_true",
+        help="embed the first static-object batch under assets/ so the APK can use bundle presence checks",
+    )
+    args = parser.parse_args()
+    report = args.report or args.output_apk.with_suffix(".repack.json")
+    repack(args.input_apk, args.output_apk, args.endpoint, report, offline_static=args.offline_static)
+    print(f"repacked: {args.output_apk}")
+    print(f"report: {report}")
+
+
+if __name__ == "__main__":
+    main()
