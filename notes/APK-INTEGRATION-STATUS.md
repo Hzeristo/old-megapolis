@@ -35,8 +35,10 @@ cannot load storage with requested version 2
 - SHA-256：`30771660B24EED8A23E1832916B5D8712297E4028D92C6E7D3EA6C1C17493AAE`
 - dump 摘要和 Java/native 边界报告：`analysis/apk-dump/Megapolis_4.07_22480/JAVA-COUPLING-AUDIT.md`
 - native binary dump（ELF sections、JNI exports、相关字符串偏移和 JNI Thumb 边界反汇编）：`analysis/apk-dump/Megapolis_4.07_22480/native-binary-dump/NATIVE-BINARY-DUMP.md`
+- native xref/call-path 分析：`analysis/apk-dump/Megapolis_4.07_22480/native-binary-dump/NATIVE-XREF-CALLGRAPH.md`
 - Java 入口 `ACity` 只加载 `aCity`；`GameMain` 把生命周期、路径和初始化交给 native；`NetDownloader` 只是 HTTP 传输桥。
 - revision、静态对象下载、`read_binary_information` 和 version-2 named storage 均位于 `libaCity.so`，不能通过 Java 小补丁独立解决。
+- 初始 xref 已将 `revision.xml`、`check_revision`、`check_static_objects_exist_in_bundle`、`download_revision_error` 和 `download_static_object_error` 定位到 `0x0199xxxx–0x019bxxxx` 的 native 函数簇；`nativeInit` / `nativeSetPaths` 与该函数簇之间存在 framework 对象/回调边界。
 
 ## 二次开发决策
 

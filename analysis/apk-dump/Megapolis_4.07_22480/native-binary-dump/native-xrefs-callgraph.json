@@ -1,0 +1,1325 @@
+{
+  "input": "analysis\\apk-dump\\Megapolis_4.07_22480\\apk-contents\\lib\\armeabi-v7a\\libaCity.so",
+  "sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "text": {
+    "address": 2680568,
+    "size": 33086460
+  },
+  "rodata": {
+    "address": 44316400,
+    "size": 1957172
+  },
+  "unwind_function_ranges": 91676,
+  "relevant_strings": 247,
+  "string_xrefs": 68,
+  "named_storage_xrefs": [],
+  "jni_roots": [
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeInit",
+      "address": 12338548,
+      "edges": [
+        {
+          "call_site": 12338576,
+          "target": 12337800,
+          "callee": 12337800
+        },
+        {
+          "call_site": 12338592,
+          "target": 12362188,
+          "callee": 12362188
+        },
+        {
+          "call_site": 12338618,
+          "target": 15096224,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338646,
+          "target": 12339136,
+          "callee": 12339136
+        },
+        {
+          "call_site": 12338658,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338670,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338676,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12338686,
+          "target": 12402376,
+          "callee": 12402348
+        },
+        {
+          "call_site": 12338722,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12338762,
+          "target": 15096224,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338790,
+          "target": 12339200,
+          "callee": 12339200
+        },
+        {
+          "call_site": 12338802,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338814,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338842,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338866,
+          "target": 15096224,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338894,
+          "target": 12339200,
+          "callee": 12339200
+        },
+        {
+          "call_site": 12338906,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338918,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338924,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12338948,
+          "target": 15096484,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12338954,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12338980,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12338994,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12339006,
+          "target": 12402376,
+          "callee": 12402348
+        },
+        {
+          "call_site": 12339012,
+          "target": 15096256,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12339016,
+          "target": 12311048,
+          "callee": 12311048
+        }
+      ]
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeSetPaths",
+      "address": 12340852,
+      "edges": [
+        {
+          "call_site": 12340886,
+          "target": 12337800,
+          "callee": 12337800
+        },
+        {
+          "call_site": 12340904,
+          "target": 12310456,
+          "callee": 12310456
+        },
+        {
+          "call_site": 12340914,
+          "target": 12310456,
+          "callee": 12310456
+        },
+        {
+          "call_site": 12340924,
+          "target": 12310456,
+          "callee": 12310456
+        },
+        {
+          "call_site": 12340936,
+          "target": 12371504,
+          "callee": 12371504
+        },
+        {
+          "call_site": 12340942,
+          "target": 15096240,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12340948,
+          "target": 15096240,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12340954,
+          "target": 15096240,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12340978,
+          "target": 15096224,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341006,
+          "target": 12339136,
+          "callee": 12339136
+        },
+        {
+          "call_site": 12341018,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341030,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341036,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12341044,
+          "target": 12402376,
+          "callee": 12402348
+        },
+        {
+          "call_site": 12341082,
+          "target": 15096240,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341096,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12341120,
+          "target": 15096240,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341126,
+          "target": 15096240,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341160,
+          "target": 15096224,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341188,
+          "target": 12339200,
+          "callee": 12339200
+        },
+        {
+          "call_site": 12341200,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341212,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341240,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341264,
+          "target": 15096224,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341292,
+          "target": 12339200,
+          "callee": 12339200
+        },
+        {
+          "call_site": 12341304,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341316,
+          "target": 15096288,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341322,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12341346,
+          "target": 15096484,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341352,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12341378,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12341392,
+          "target": 12311852,
+          "callee": 12311852
+        },
+        {
+          "call_site": 12341404,
+          "target": 12402376,
+          "callee": 12402348
+        },
+        {
+          "call_site": 12341410,
+          "target": 15096256,
+          "callee": 15096152
+        },
+        {
+          "call_site": 12341414,
+          "target": 12311048,
+          "callee": 12311048
+        }
+      ]
+    }
+  ],
+  "xref_functions": [
+    {
+      "address": 12401800,
+      "name": null,
+      "size": 100,
+      "hits": [
+        {
+          "instruction": 12401842,
+          "add_instruction": 12401846,
+          "target": 44948864,
+          "value": "N5boost3_bi6bind_tINS_10shared_ptrIN3sqc15sqc_data_streamEEENS_4_mfi3mf1IS5_NS3_9framework13sqc_frameworkERKSsEENS0_5list2INS0_5valueIPNS3_4city18sqc_city_frameworkEEENS_3argILi1EEEEEEE",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 12401800
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 12681312,
+      "name": null,
+      "size": 1372,
+      "hits": [
+        {
+          "instruction": 12681896,
+          "add_instruction": 12681902,
+          "target": 44353447,
+          "value": "[city_framework] failed loading client_images_update",
+          "form": "thumb16_ldr_add_pc",
+          "function": 12681312
+        },
+        {
+          "instruction": 12682312,
+          "add_instruction": 12682318,
+          "target": 44353500,
+          "value": "[city_framework] loading class hierarchy FAILED ",
+          "form": "thumb16_ldr_add_pc",
+          "function": 12681312
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 12682720,
+      "name": null,
+      "size": 8812,
+      "hits": [
+        {
+          "instruction": 12683372,
+          "add_instruction": 12683376,
+          "target": 44365261,
+          "value": "[sqc_framework_base] ",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 12682720
+        },
+        {
+          "instruction": 12683766,
+          "add_instruction": 12683768,
+          "target": 44353733,
+          "value": "city_framework::load_statics load_options(2)",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 12682720
+        },
+        {
+          "instruction": 12683782,
+          "add_instruction": 12683784,
+          "target": 44353733,
+          "value": "city_framework::load_statics load_options(2)",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 12682720
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 12691532,
+      "name": null,
+      "size": 1252,
+      "hits": [
+        {
+          "instruction": 12692082,
+          "add_instruction": 12692088,
+          "target": 44354662,
+          "value": "[sqc_city_framework::load_request_map] Error load maps missing request_factory_map node",
+          "form": "thumb16_ldr_add_pc",
+          "function": 12691532
+        },
+        {
+          "instruction": 12692204,
+          "add_instruction": 12692210,
+          "target": 44354750,
+          "value": "[sqc_city_framework::load_request_map] Can't read energy_providing_map, node not exsist",
+          "form": "thumb16_ldr_add_pc",
+          "function": 12691532
+        },
+        {
+          "instruction": 12692370,
+          "add_instruction": 12692376,
+          "target": 44354838,
+          "value": "[sqc_city_framework::load_request_map] Can't read missing water_providing_map, node not exsist",
+          "form": "thumb16_ldr_add_pc",
+          "function": 12691532
+        }
+      ],
+      "direct_callers": [
+        12682720
+      ]
+    },
+    {
+      "address": 12693048,
+      "name": null,
+      "size": 508,
+      "hits": [
+        {
+          "instruction": 12693244,
+          "add_instruction": 12693250,
+          "target": 44354435,
+          "value": "sqc_city_framework::load_max_count_sales: failed to parse - no data",
+          "form": "thumb16_ldr_add_pc",
+          "function": 12693048
+        }
+      ],
+      "direct_callers": [
+        12693556
+      ]
+    },
+    {
+      "address": 12693716,
+      "name": null,
+      "size": 724,
+      "hits": [
+        {
+          "instruction": 12694140,
+          "add_instruction": 12694146,
+          "target": 44355569,
+          "value": "sqc_city_framework::load_quests_goals_update: failed to parse - no data",
+          "form": "thumb16_ldr_add_pc",
+          "function": 12693716
+        }
+      ],
+      "direct_callers": [
+        12693556
+      ]
+    },
+    {
+      "address": 12694440,
+      "name": null,
+      "size": 904,
+      "hits": [
+        {
+          "instruction": 12694992,
+          "add_instruction": 12694998,
+          "target": 44354933,
+          "value": "[city_framework] failed to related names - no data",
+          "form": "thumb16_ldr_add_pc",
+          "function": 12694440
+        }
+      ],
+      "direct_callers": [
+        12693556
+      ]
+    },
+    {
+      "address": 12715376,
+      "name": null,
+      "size": 228,
+      "hits": [
+        {
+          "instruction": 12715482,
+          "add_instruction": 12715488,
+          "target": 44355473,
+          "value": "[ sqc_city_framework::add_downloaded_splash_bundle ] using customized splash screen is disabled",
+          "form": "thumb16_ldr_add_pc",
+          "function": 12715376
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 12717980,
+      "name": null,
+      "size": 848,
+      "hits": [
+        {
+          "instruction": 12718226,
+          "add_instruction": 12718230,
+          "target": 44355641,
+          "value": "sqc_city_framework::load_quests_goals_update: cannot load goals_updates for ",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 12717980
+        },
+        {
+          "instruction": 12718482,
+          "add_instruction": 12718488,
+          "target": 44355569,
+          "value": "sqc_city_framework::load_quests_goals_update: failed to parse - no data",
+          "form": "thumb16_ldr_add_pc",
+          "function": 12717980
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 13159136,
+      "name": null,
+      "size": 976,
+      "hits": [
+        {
+          "instruction": 13159258,
+          "add_instruction": 13159260,
+          "target": 44369480,
+          "value": "city_items.yml",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 13159136
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 14638056,
+      "name": null,
+      "size": 100,
+      "hits": [
+        {
+          "instruction": 14638098,
+          "add_instruction": 14638102,
+          "target": 45055216,
+          "value": "N5boost3_bi6bind_tIvNS_4_mfi3mf0IvN3sqc9framework23city_revision_error_msgEEENS0_5list1INS0_5valueIPS6_EEEEEE",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 14638056
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 20659876,
+      "name": null,
+      "size": 632,
+      "hits": [
+        {
+          "instruction": 20660292,
+          "add_instruction": 20660298,
+          "target": 44551800,
+          "value": "[sqc_city_framework::load_anonses_info] can't find 'anonses' attribute",
+          "form": "thumb16_ldr_add_pc",
+          "function": 20659876
+        }
+      ],
+      "direct_callers": [
+        22370140
+      ]
+    },
+    {
+      "address": 21440012,
+      "name": null,
+      "size": 172,
+      "hits": [
+        {
+          "instruction": 21440120,
+          "add_instruction": 21440124,
+          "target": 45343088,
+          "value": "N5boost3_bi6bind_tIxNS_4_mfi4cmf1IxN3sqc4info26city_items_activity_configESsEENS0_5list2INS0_5valueIPKS6_EENS9_ISsEEEEEE",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 21440012
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 22440244,
+      "name": null,
+      "size": 496,
+      "hits": [
+        {
+          "instruction": 22440416,
+          "add_instruction": 22440422,
+          "target": 44597407,
+          "value": "sqc_city_framework::railroad_events_info::load: cannot get root node",
+          "form": "thumb16_ldr_add_pc",
+          "function": 22440244
+        },
+        {
+          "instruction": 22440472,
+          "add_instruction": 22440478,
+          "target": 44597476,
+          "value": "sqc_city_framework::railroad_events_info::load: cannot get node ",
+          "form": "thumb16_ldr_add_pc",
+          "function": 22440244
+        },
+        {
+          "instruction": 22440536,
+          "add_instruction": 22440542,
+          "target": 44597476,
+          "value": "sqc_city_framework::railroad_events_info::load: cannot get node ",
+          "form": "thumb16_ldr_add_pc",
+          "function": 22440244
+        }
+      ],
+      "direct_callers": [
+        12682720
+      ]
+    },
+    {
+      "address": 26698540,
+      "name": null,
+      "size": 1156,
+      "hits": [
+        {
+          "instruction": 26698724,
+          "add_instruction": 26698726,
+          "target": 44654352,
+          "value": "sqc_object_info_provider::load_statics load_hierarchy parse yaml(1)",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26698540
+        },
+        {
+          "instruction": 26698902,
+          "add_instruction": 26698904,
+          "target": 44654529,
+          "value": "sqc_object_info_provider::load_statics load_hierarchy class_factory(2)",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26698540
+        },
+        {
+          "instruction": 26698918,
+          "add_instruction": 26698920,
+          "target": 44654529,
+          "value": "sqc_object_info_provider::load_statics load_hierarchy class_factory(2)",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26698540
+        },
+        {
+          "instruction": 26698962,
+          "add_instruction": 26698964,
+          "target": 44654600,
+          "value": "sqc_object_info_provider::load_statics load_hierarchy drawing_provider(3)",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26698540
+        },
+        {
+          "instruction": 26698978,
+          "add_instruction": 26698980,
+          "target": 44654600,
+          "value": "sqc_object_info_provider::load_statics load_hierarchy drawing_provider(3)",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26698540
+        },
+        {
+          "instruction": 26699012,
+          "add_instruction": 26699014,
+          "target": 44654674,
+          "value": "sqc_object_info_provider::load_statics load_hierarchy version_provider(4)",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26698540
+        },
+        {
+          "instruction": 26699028,
+          "add_instruction": 26699030,
+          "target": 44654674,
+          "value": "sqc_object_info_provider::load_statics load_hierarchy version_provider(4)",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26698540
+        }
+      ],
+      "direct_callers": [
+        20886788
+      ]
+    },
+    {
+      "address": 26819584,
+      "name": null,
+      "size": 64,
+      "hits": [
+        {
+          "instruction": 26819598,
+          "add_instruction": 26819602,
+          "target": 44657656,
+          "value": "revision.xml",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26819584
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 26829368,
+      "name": null,
+      "size": 1600,
+      "hits": [
+        {
+          "instruction": 26830374,
+          "add_instruction": 26830380,
+          "target": 44657677,
+          "value": "[server_config] no static server, use default static server : ",
+          "form": "thumb16_ldr_add_pc",
+          "function": 26829368
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 26831412,
+      "name": null,
+      "size": 1816,
+      "hits": [
+        {
+          "instruction": 26832382,
+          "add_instruction": 26832388,
+          "target": 44659230,
+          "value": "[objects_downloader] crc error for ",
+          "form": "thumb16_ldr_add_pc",
+          "function": 26831412
+        },
+        {
+          "instruction": 26832612,
+          "add_instruction": 26832616,
+          "target": 44659375,
+          "value": "[objects_downloader] skip check_revision for file (no checksum entry found): ",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26831412
+        }
+      ],
+      "direct_callers": [
+        26831264,
+        26853696,
+        26882224,
+        26893484,
+        26897316,
+        26902380
+      ]
+    },
+    {
+      "address": 26856388,
+      "name": null,
+      "size": 432,
+      "hits": [
+        {
+          "instruction": 26856600,
+          "add_instruction": 26856606,
+          "target": 44659522,
+          "value": "[objects_downloader] check_static_objects_exist_in_bundle: all files exists",
+          "form": "thumb16_ldr_add_pc",
+          "function": 26856388
+        },
+        {
+          "instruction": 26856684,
+          "add_instruction": 26856690,
+          "target": 44659453,
+          "value": "[objects_downloader] check_static_objects_exist_in_bundle not found ",
+          "form": "thumb16_ldr_add_pc",
+          "function": 26856388
+        }
+      ],
+      "direct_callers": [
+        26882224
+      ]
+    },
+    {
+      "address": 26860064,
+      "name": null,
+      "size": 496,
+      "hits": [
+        {
+          "instruction": 26860104,
+          "add_instruction": 26860106,
+          "target": 44659756,
+          "value": "server_config_error",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26860064
+        },
+        {
+          "instruction": 26860168,
+          "add_instruction": 26860170,
+          "target": 44659796,
+          "value": "download_static_object_error",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26860064
+        },
+        {
+          "instruction": 26860194,
+          "add_instruction": 26860196,
+          "target": 44659886,
+          "value": "game_revision_error",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26860064
+        },
+        {
+          "instruction": 26860248,
+          "add_instruction": 26860250,
+          "target": 44659862,
+          "value": "download_revision_error",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26860064
+        }
+      ],
+      "direct_callers": [
+        26906460,
+        26916948
+      ]
+    },
+    {
+      "address": 26868980,
+      "name": null,
+      "size": 512,
+      "hits": [
+        {
+          "instruction": 26869016,
+          "add_instruction": 26869018,
+          "target": 44660298,
+          "value": "*ProgressStatusCheckRevision",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26868980
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 26873352,
+      "name": null,
+      "size": 1144,
+      "hits": [
+        {
+          "instruction": 26873566,
+          "add_instruction": 26873568,
+          "target": 44660691,
+          "value": "revision",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26873352
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 26885752,
+      "name": null,
+      "size": 656,
+      "hits": [
+        {
+          "instruction": 26885800,
+          "add_instruction": 26885802,
+          "target": 44660298,
+          "value": "*ProgressStatusCheckRevision",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26885752
+        }
+      ],
+      "direct_callers": [
+        26880548,
+        26898712,
+        26899700,
+        26916948
+      ]
+    },
+    {
+      "address": 26893484,
+      "name": null,
+      "size": 420,
+      "hits": [
+        {
+          "instruction": 26893586,
+          "add_instruction": 26893588,
+          "target": 44660735,
+          "value": " but after download all objects, we recieve other revision, use old objects: ",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26893484
+        }
+      ],
+      "direct_callers": [
+        26894680
+      ]
+    },
+    {
+      "address": 26901384,
+      "name": null,
+      "size": 680,
+      "hits": [
+        {
+          "instruction": 26901726,
+          "add_instruction": 26901732,
+          "target": 44661301,
+          "value": "[sqc_backend_connection::login_to_social_network] will not login, because m_static_objects_loaded: ",
+          "form": "thumb16_ldr_add_pc",
+          "function": 26901384
+        }
+      ],
+      "direct_callers": [
+        26900960
+      ]
+    },
+    {
+      "address": 26902992,
+      "name": null,
+      "size": 148,
+      "hits": [
+        {
+          "instruction": 26903040,
+          "add_instruction": 26903046,
+          "target": 44661156,
+          "value": "[back-end] unable to download revision for additional static objects",
+          "form": "thumb16_ldr_add_pc",
+          "function": 26902992
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 26926296,
+      "name": null,
+      "size": 364,
+      "hits": [
+        {
+          "instruction": 26926428,
+          "add_instruction": 26926434,
+          "target": 44662779,
+          "value": "[client_images_revision_checking] client_images revision is wrong:",
+          "form": "thumb16_ldr_add_pc",
+          "function": 26926296
+        }
+      ],
+      "direct_callers": [
+        26920574
+      ]
+    },
+    {
+      "address": 26926660,
+      "name": null,
+      "size": 64,
+      "hits": [
+        {
+          "instruction": 26926674,
+          "add_instruction": 26926678,
+          "target": 44657656,
+          "value": "revision.xml",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26926660
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 26939192,
+      "name": null,
+      "size": 220,
+      "hits": [
+        {
+          "instruction": 26939350,
+          "add_instruction": 26939354,
+          "target": 45600944,
+          "value": "N5boost3_bi6bind_tIvPFvNS_8weak_ptrIN3sqc9framework29sqc_static_objects_downloaderEEENS4_16sqc_request_typeERKSsS9_iENS0_5list5INS0_5valueIS6_EENSD_IS7_EENS_3argILi1EEENSG_ILi2EEENSD_IiEEEEEE",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26939192
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 26940752,
+      "name": null,
+      "size": 220,
+      "hits": [
+        {
+          "instruction": 26940910,
+          "add_instruction": 26940914,
+          "target": 45601136,
+          "value": "N5boost3_bi6bind_tIvPFvNS_8weak_ptrIN3sqc9framework29sqc_static_objects_downloaderEEENS4_16sqc_request_typeERKSsjiENS0_5list5INS0_5valueIS6_EENSD_IS7_EENS_3argILi1EEENSG_ILi2EEENSD_IiEEEEEE",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26940752
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 26942408,
+      "name": null,
+      "size": 208,
+      "hits": [
+        {
+          "instruction": 26942564,
+          "add_instruction": 26942568,
+          "target": 45601328,
+          "value": "N5boost3_bi6bind_tIvPFvNS_8weak_ptrIN3sqc9framework29sqc_static_objects_downloaderEEERKSsRKSt4pairIjjEENS0_5list3INS0_5valueIS6_EENS_3argILi1EEENSI_ILi2EEEEEEE",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 26942408
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 27157872,
+      "name": null,
+      "size": 848,
+      "hits": [
+        {
+          "instruction": 27158348,
+          "add_instruction": 27158352,
+          "target": 44669259,
+          "value": "sqc_framework_base",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 27157872
+        }
+      ],
+      "direct_callers": [
+        12650872,
+        12651056,
+        12833468,
+        27157688,
+        27257984,
+        27263292,
+        27304708
+      ]
+    },
+    {
+      "address": 27186992,
+      "name": null,
+      "size": 140,
+      "hits": [
+        {
+          "instruction": 27187026,
+          "add_instruction": 27187032,
+          "target": 44669259,
+          "value": "sqc_framework_base",
+          "form": "thumb16_ldr_add_pc",
+          "function": 27186992
+        }
+      ],
+      "direct_callers": [
+        27183804
+      ]
+    },
+    {
+      "address": 27204012,
+      "name": null,
+      "size": 156,
+      "hits": [
+        {
+          "instruction": 27204070,
+          "add_instruction": 27204076,
+          "target": 44671972,
+          "value": "[ sqc_framework_base ] method set_silent_push_mode was completed unsuccessful",
+          "form": "thumb16_ldr_add_pc",
+          "function": 27204012
+        }
+      ],
+      "direct_callers": [
+        15423764
+      ]
+    },
+    {
+      "address": 27204492,
+      "name": null,
+      "size": 836,
+      "hits": [
+        {
+          "instruction": 27204676,
+          "add_instruction": 27204682,
+          "target": 44671274,
+          "value": "bundle_texture_revisions.xml",
+          "form": "thumb16_ldr_add_pc",
+          "function": 27204492
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 27210280,
+      "name": null,
+      "size": 9524,
+      "hits": [
+        {
+          "instruction": 27214066,
+          "add_instruction": 27214070,
+          "target": 44672727,
+          "value": "load_static_objects_time",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 27210280
+        },
+        {
+          "instruction": 27214076,
+          "add_instruction": 27214078,
+          "target": 44672752,
+          "value": "load_static_objects",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 27210280
+        }
+      ],
+      "direct_callers": [
+        12673700
+      ]
+    },
+    {
+      "address": 27227508,
+      "name": null,
+      "size": 280,
+      "hits": [
+        {
+          "instruction": 27227626,
+          "add_instruction": 27227628,
+          "target": 44660691,
+          "value": "revision",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 27227508
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 27266476,
+      "name": null,
+      "size": 100,
+      "hits": [
+        {
+          "instruction": 27266518,
+          "add_instruction": 27266522,
+          "target": 45612144,
+          "value": "N5boost3_bi6bind_tIvNS_4_mfi3mf3IvN3sqc9framework18sqc_framework_baseERKSsS8_iEENS0_5list4INS0_5valueIPS6_EENS_3argILi1EEENSE_ILi2EEENSE_ILi3EEEEEEE",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 27266476
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 27276036,
+      "name": null,
+      "size": 100,
+      "hits": [
+        {
+          "instruction": 27276078,
+          "add_instruction": 27276082,
+          "target": 45613856,
+          "value": "N5boost3_bi6bind_tIvNS_4_mfi3mf0IvN3sqc9framework18sqc_framework_baseEEENS0_5list1INS0_5valueIPS6_EEEEEE",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 27276036
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 27597540,
+      "name": null,
+      "size": 264,
+      "hits": [
+        {
+          "instruction": 27597604,
+          "add_instruction": 27597610,
+          "target": 44684484,
+          "value": "[framework_base] schedule_local_notifications schedule single notification",
+          "form": "thumb16_ldr_add_pc",
+          "function": 27597540
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 27597828,
+      "name": null,
+      "size": 1260,
+      "hits": [
+        {
+          "instruction": 27598192,
+          "add_instruction": 27598198,
+          "target": 44684559,
+          "value": "[framework_base] schedule_local_notifications is empty",
+          "form": "thumb16_ldr_add_pc",
+          "function": 27597828
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 27715552,
+      "name": null,
+      "size": 148,
+      "hits": [
+        {
+          "instruction": 27715600,
+          "add_instruction": 27715606,
+          "target": 44688380,
+          "value": "[sqc_backend_connection] on_revision_received_error with status: ",
+          "form": "thumb16_ldr_add_pc",
+          "function": 27715552
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 31436392,
+      "name": null,
+      "size": 1084,
+      "hits": [
+        {
+          "instruction": 31436906,
+          "add_instruction": 31436908,
+          "target": 44660691,
+          "value": "revision",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 31436392
+        }
+      ],
+      "direct_callers": [
+        31436040
+      ]
+    },
+    {
+      "address": 31543828,
+      "name": null,
+      "size": 980,
+      "hits": [
+        {
+          "instruction": 31543960,
+          "add_instruction": 31543966,
+          "target": 44766464,
+          "value": "[texture] register_texture resource already registered with different revision, may be local ?",
+          "form": "thumb16_ldr_add_pc",
+          "function": 31543828
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 31743124,
+      "name": null,
+      "size": 1176,
+      "hits": [
+        {
+          "instruction": 31743608,
+          "add_instruction": 31743610,
+          "target": 44768197,
+          "value": "[resources_manager] bad revision (0) for texture ",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 31743124
+        }
+      ],
+      "direct_callers": [
+        31742924,
+        31744300
+      ]
+    },
+    {
+      "address": 31756692,
+      "name": null,
+      "size": 140,
+      "hits": [
+        {
+          "instruction": 31756768,
+          "add_instruction": 31756772,
+          "target": 45861856,
+          "value": "N5boost3_bi6bind_tIvNS_4_mfi3mf2IvN3sqc9framework21sqc_resources_managerEPNS4_13named_storing14storage_accessEPNS5_22sqc_resource_revisionsEEENS0_5list3INS0_5valueIPS6_EENS_3argILi1EEENSE_ISB_EEEEEE",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 31756692
+        }
+      ],
+      "direct_callers": []
+    },
+    {
+      "address": 35319996,
+      "name": null,
+      "size": 464,
+      "hits": [
+        {
+          "instruction": 35320088,
+          "add_instruction": 35320092,
+          "target": 44660691,
+          "value": "revision",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 35319996
+        }
+      ],
+      "direct_callers": [
+        35320736
+      ]
+    },
+    {
+      "address": 35330552,
+      "name": null,
+      "size": 544,
+      "hits": [
+        {
+          "instruction": 35330634,
+          "add_instruction": 35330636,
+          "target": 44660691,
+          "value": "revision",
+          "form": "thumb_pic_ldr_add_pc",
+          "function": 35330552
+        }
+      ],
+      "direct_callers": [
+        35322156
+      ]
+    }
+  ]
+}

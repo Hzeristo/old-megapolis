@@ -15,6 +15,7 @@
   - 4.07（2018-11-06）
 - 2.80 / 2.85 用于对照军事基地更新前后差异。
 - JADX 1.5.6 已通过 CLI 执行。4.07 正式 dump 位于 `analysis\apk-dump\Megapolis_4.07_22480\`，包括完整解包、6241 个 Java 文件、解码清单、APK 清单、native 关键字符串和只读 ELF/JNI binary dump。
+- 初始 native xref/call-path 分析已定位 revision/static-object 状态机的函数簇；结果见 `analysis\apk-dump\Megapolis_4.07_22480\native-binary-dump\NATIVE-XREF-CALLGRAPH.md`。named-storage 诊断字符串的直接 PIC 引用尚未恢复，暂列为分析限制。
 - SHA-256：见 [`notes/SHA256.json`](notes/SHA256.json)。原始 APK 仅在隔离 Android 环境中使用，4.07 的正式 dump 和运行证据另见接入状态文档。
 - 当前没有可恢复的旧账号或城市存档。
 - 当前原始客户端的阻塞已确认在 `libaCity.so` 的 version-2 named storage 解析；Java 只负责 Activity、生命周期和 HTTP 传输桥。
