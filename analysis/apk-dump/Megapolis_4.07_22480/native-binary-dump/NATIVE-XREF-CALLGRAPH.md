@@ -5,14 +5,14 @@ This report uses the extracted, stripped `libaCity.so`. Function ranges come fro
 - Input: `analysis\apk-dump\Megapolis_4.07_22480\apk-contents\lib\armeabi-v7a\libaCity.so`
 - SHA-256: `6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310`
 - `.text`: `0x28e6f8` .. `0x221c2f4`
-- unwind-derived function ranges: `91676`
-- relevant strings: `247`; direct string xrefs found: `68`
+- unwind-derived function ranges: `90196`
+- relevant strings: `247`; direct string xrefs found: `147`
 
 ## Result relevant to the current blocker
 
 The Java-facing `nativeInit` and `nativeSetPaths` wrappers do not directly reference the static downloader or named-storage diagnostic strings. The direct string references cluster in native framework functions around `0x0199xxxx`–`0x01a0xxxx` (revision/static-object state) and `0x0197xxxx` (object hierarchy loading). This supports the earlier boundary finding: removing Java HTTP behavior cannot remove the native validation state machine.
 
-No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic string was recovered by the recognized forms. That is an analysis limitation, not evidence that the parser is absent; those strings may be referenced through wider literal/address construction or indirect dispatch.
+The wider Thumb literal-load scan recovers the `read_binary_information::load_statics` function at `0x1a3374c`; its `named_storage_read(1)` diagnostic is referenced at `0x1a3385c`, with the surrounding stages continuing through `0x1a3494e`. This is the first concrete parser function boundary for the version-2 blocker. The underlying named-storage reader call remains indirect and still needs instruction-level reconstruction.
 
 ## JNI root call edges
 
@@ -85,6 +85,21 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 
 ## String xrefs grouped by native function
 
+### `0xa1d8d0..0xa20b5c`
+
+- `0xa20362` → `0x2a9805d`: `backend_download_static_objects_complete_event` [thumb_pic_ldr_add_pc]
+- `0xa2045e` → `0x2a9814b`: `server_config_provider_id` [thumb_pic_ldr_add_pc]
+- `0xa20488` → `0x2a98165`: `server_config_game_server_ready_event` [thumb_pic_ldr_add_pc]
+- `0xa204b2` → `0x2a9818b`: `server_config_no_game_servers_event` [thumb_pic_ldr_add_pc]
+- `0xa204dc` → `0x2a981af`: `remote_static_objects_id` [thumb_pic_ldr_add_pc]
+- `0xa20506` → `0x2a981c8`: `remote_static_objects_news_downloaded_event` [thumb_pic_ldr_add_pc]
+- `0xa20530` → `0x2a981f4`: `remote_static_objects_client_ui_downloaded_event` [thumb_pic_ldr_add_pc]
+- `0xa2055a` → `0x2a98225`: `remote_static_objects_external_bundles_downloaded_event` [thumb_pic_ldr_add_pc]
+
+### `0xb9af88..0xb9ea08`
+
+- `0xb9daae` → `0x2a977d3`: `revision` [thumb_pic_ldr_add_pc]
+
 ### `0xbd3c88..0xbd3cec`
 
 - `0xbd3cb2` → `0x2addd80`: `N5boost3_bi6bind_tINS_10shared_ptrIN3sqc15sqc_data_streamEEENS_4_mfi3mf1IS5_NS3_9framework13sqc_frameworkERKSsEENS0_5list2INS0_5valueIPNS3_4city18sqc_city_frameworkEEENS_3argILi1EEEEEEE` [thumb_pic_ldr_add_pc]
@@ -96,9 +111,13 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 
 ### `0xc185e0..0xc1a84c`
 
+- `0xc186ce` → `0x2a4c837`: `city_framework::load_statics load_earth(1)` [thumb_pic_ldr_add_pc]
+- `0xc186e0` → `0x2a4c837`: `city_framework::load_statics load_earth(1)` [thumb_pic_ldr_add_pc]
 - `0xc1886c` → `0x2a4f5cd`: `[sqc_framework_base] ` [thumb_pic_ldr_add_pc]
 - `0xc189f6` → `0x2a4c8c5`: `city_framework::load_statics load_options(2)` [thumb_pic_ldr_add_pc]
 - `0xc18a06` → `0x2a4c8c5`: `city_framework::load_statics load_options(2)` [thumb_pic_ldr_add_pc]
+- `0xc199c8` → `0x2a4cabf`: `city_framework::load_statics release_hierarhy_document(6)` [thumb_pic_ldr_add_pc]
+- `0xc199e8` → `0x2a4cb38`: `city_framework::load_statics ->(leave)` [thumb_pic_ldr_add_pc]
 
 ### `0xc1a84c..0xc1ad30`
 
@@ -139,6 +158,11 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 
 - `0xdf5c12` → `0x2af7cf0`: `N5boost3_bi6bind_tIvNS_4_mfi3mf0IvN3sqc9framework23city_revision_error_msgEEENS0_5list1INS0_5valueIPS6_EEEEEE` [thumb_pic_ldr_add_pc]
 
+### `0xe02618..0xe031a8`
+
+- `0xe02a7c` → `0x2a5a0c8`: `city_revision_error_msg.yaml` [thumb_pic_ldr_add_pc]
+- direct callers recovered by the full Thumb scan: `0x322cd0`
+
 ### `0x13b3ea4..0x13b411c`
 
 - `0x13b4044` → `0x2a7ce78`: `[sqc_city_framework::load_anonses_info] can't find 'anonses' attribute` [thumb16_ldr_add_pc]
@@ -157,6 +181,7 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 
 ### `0x197632c..0x19767b0`
 
+- `0x19763d2` → `0x2a95f10`: `sqc_object_info_provider::load_statics load_hierarchy parse yaml(1)` [thumb_pic_ldr_add_pc]
 - `0x19763e4` → `0x2a95f10`: `sqc_object_info_provider::load_statics load_hierarchy parse yaml(1)` [thumb_pic_ldr_add_pc]
 - `0x1976496` → `0x2a95fc1`: `sqc_object_info_provider::load_statics load_hierarchy class_factory(2)` [thumb_pic_ldr_add_pc]
 - `0x19764a6` → `0x2a95fc1`: `sqc_object_info_provider::load_statics load_hierarchy class_factory(2)` [thumb_pic_ldr_add_pc]
@@ -176,9 +201,29 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 
 ### `0x1996a34..0x199714c`
 
+- `0x1996c2a` → `0x2a9719c`: `[objects_downloader] check_revision: empty path for: ` [thumb_pic_ldr_add_pc]
+- `0x1996c8c` → `0x2a971d2`: `[objects_downloader] check_revision: file is not exist: ` [thumb_pic_ldr_add_pc]
+- `0x1996d02` → `0x2a9726c`: `[objects_downloader] check_revision: wrong file size: ` [thumb_pic_ldr_add_pc]
 - `0x1996dfe` → `0x2a9721e`: `[objects_downloader] crc error for ` [thumb16_ldr_add_pc]
 - `0x1996ee4` → `0x2a972af`: `[objects_downloader] skip check_revision for file (no checksum entry found): ` [thumb_pic_ldr_add_pc]
 - direct callers recovered by the full Thumb scan: `0x19969a0`, `0x199c140`, `0x19a30b0`, `0x19a5cac`, `0x19a6ba4`, `0x19a7f6c`
+
+### `0x1998420..0x1999d20`
+
+- `0x1998be6` → `0x2a96d8b`: `[server_config] found server features for ` [thumb_pic_ldr_add_pc]
+- `0x1998de0` → `0x2a96e5d`: `[server_config] using static server from settings: ` [thumb_pic_ldr_add_pc]
+- `0x1998fde` → `0x2a96f02`: `[server_config] no server entry is found for: ` [thumb_pic_ldr_add_pc]
+- `0x1999030` → `0x2a96f31`: `[server_config] no static_server entry is found for: ` [thumb_pic_ldr_add_pc]
+- `0x19992e2` → `0x2a96fab`: `revisions` [thumb_pic_ldr_add_pc]
+
+### `0x199a934..0x199b728`
+
+- `0x199ae56` → `0x2a970d9`: `[objects_downloader] ` [thumb_pic_ldr_add_pc]
+- `0x199b09e` → `0x2a9707b`: `[objects_downloader] have no size info for: ` [thumb_pic_ldr_add_pc]
+- `0x199b0e6` → `0x2a970a8`: `[objects_downloader] start task ` [thumb_pic_ldr_add_pc]
+- `0x199b170` → `0x2a970d9`: `[objects_downloader] ` [thumb_pic_ldr_add_pc]
+- `0x199b1ce` → `0x2a970d9`: `[objects_downloader] ` [thumb_pic_ldr_add_pc]
+- direct callers recovered by the full Thumb scan: `0x199c140`, `0x19a5e90`, `0x19a6ba4`
 
 ### `0x199cbc4..0x199cd74`
 
@@ -206,6 +251,11 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 
 - `0x19a3ea8` → `0x2a9764a`: `*ProgressStatusCheckRevision` [thumb_pic_ldr_add_pc]
 - direct callers recovered by the full Thumb scan: `0x19a2a24`, `0x19a7118`, `0x19a74f4`, `0x19ab854`
+
+### `0x19a4b80..0x19a59f0`
+
+- `0x19a4bc8` → `0x2a977d3`: `revision` [thumb_pic_ldr_add_pc]
+- direct callers recovered by the full Thumb scan: `0x19a6158`, `0x19a7f6c`
 
 ### `0x19a5cac..0x19a5e50`
 
@@ -247,10 +297,43 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 - `0x19e674c` → `0x2a9994b`: `sqc_framework_base` [thumb_pic_ldr_add_pc]
 - direct callers recovered by the full Thumb scan: `0xc10978`, `0xc10a30`, `0xc3d2bc`, `0x19e64b8`, `0x19fec80`, `0x1a0013c`, `0x1a0a304`
 
+### `0x19e9228..0x19e9f44`
+
+- `0x19e9288` → `0x2a977d3`: `revision` [thumb_pic_ldr_add_pc]
+- `0x19e92fc` → `0x2a977d3`: `revision` [thumb_pic_ldr_add_pc]
+- direct callers recovered by the full Thumb scan: `0xc20258`
+
 ### `0x19ed730..0x19ed7bc`
 
 - `0x19ed752` → `0x2a9994b`: `sqc_framework_base` [thumb16_ldr_add_pc]
 - direct callers recovered by the full Thumb scan: `0x19ecabc`
+
+### `0x19ee570..0x19efcf8`
+
+- `0x19ee674` → `0x2a99c7f`: `framework_base::load_statics load_client_string(1)` [thumb_pic_ldr_add_pc]
+- `0x19ee686` → `0x2a99c7f`: `framework_base::load_statics load_client_string(1)` [thumb_pic_ldr_add_pc]
+- `0x19ee75e` → `0x2a99d1c`: `framework_base::load_statics hierarchy(2)` [thumb_pic_ldr_add_pc]
+- `0x19ee770` → `0x2a99d1c`: `framework_base::load_statics hierarchy(2)` [thumb_pic_ldr_add_pc]
+- `0x19ee796` → `0x2a99d69`: `framework_base::load_statics hierarchy_load(2:1)` [thumb_pic_ldr_add_pc]
+- `0x19ee7a8` → `0x2a99d69`: `framework_base::load_statics hierarchy_load(2:1)` [thumb_pic_ldr_add_pc]
+- `0x19ee9de` → `0x2a99dd1`: `framework_base::load_statics hierarchy_apply(2:2)` [thumb_pic_ldr_add_pc]
+- `0x19ee9f0` → `0x2a99dd1`: `framework_base::load_statics hierarchy_apply(2:2)` [thumb_pic_ldr_add_pc]
+- `0x19eeb58` → `0x2a99e6e`: `framework_base::load_statics load_objects_infos(3)` [thumb_pic_ldr_add_pc]
+- `0x19eeb6a` → `0x2a99e6e`: `framework_base::load_statics load_objects_infos(3)` [thumb_pic_ldr_add_pc]
+- `0x19eec54` → `0x2a99f2d`: `framework_base::load_statics update_from_hierarchy(4)` [thumb_pic_ldr_add_pc]
+- `0x19eec66` → `0x2a99f2d`: `framework_base::load_statics update_from_hierarchy(4)` [thumb_pic_ldr_add_pc]
+- `0x19eecd2` → `0x2a99f93`: `framework_base::load_statics load_restriction(5)` [thumb_pic_ldr_add_pc]
+- `0x19eece4` → `0x2a99f93`: `framework_base::load_statics load_restriction(5)` [thumb_pic_ldr_add_pc]
+- `0x19eed52` → `0x2a99ff9`: `framework_base::load_statics load_requests(6)` [thumb_pic_ldr_add_pc]
+- `0x19eed64` → `0x2a99ff9`: `framework_base::load_statics load_requests(6)` [thumb_pic_ldr_add_pc]
+- `0x19eeeea` → `0x2a9a0db`: `framework_base::load_statics load_textures(7)` [thumb_pic_ldr_add_pc]
+- `0x19eeefc` → `0x2a9a0db`: `framework_base::load_statics load_textures(7)` [thumb_pic_ldr_add_pc]
+- `0x19eefd4` → `0x2a9a147`: `[framework_base] load_statics: load revisions from bundle: ` [thumb_pic_ldr_add_pc]
+- `0x19ef036` → `0x2a9a183`: `[framework_base] load_statics: error load revisions from bundle: ` [thumb_pic_ldr_add_pc]
+- `0x19ef20e` → `0x2a9a23c`: `framework_base::load_statics allow_building_map(8)` [thumb_pic_ldr_add_pc]
+- `0x19ef220` → `0x2a9a23c`: `framework_base::load_statics allow_building_map(8)` [thumb_pic_ldr_add_pc]
+- `0x19ef5d4` → `0x2a9a2d1`: `framework_base::load_statics <-(leave)` [thumb_pic_ldr_add_pc]
+- direct callers recovered by the full Thumb scan: `0xc185e0`, `0x1af2944`
 
 ### `0x19f19ac..0x19f1a48`
 
@@ -265,6 +348,7 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 
 - `0x19f40f2` → `0x2a9a6d7`: `load_static_objects_time` [thumb_pic_ldr_add_pc]
 - `0x19f40fc` → `0x2a9a6f0`: `load_static_objects` [thumb_pic_ldr_add_pc]
+- `0x19f4c0c` → `0x2a9a8fa`: `[framework_base] found in already_committed_requests: req_key= ` [thumb_pic_ldr_add_pc]
 - direct callers recovered by the full Thumb scan: `0xc162a4`
 
 ### `0x19f7574..0x19f768c`
@@ -279,6 +363,30 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 
 - `0x1a0332e` → `0x2b80320`: `N5boost3_bi6bind_tIvNS_4_mfi3mf0IvN3sqc9framework18sqc_framework_baseEEENS0_5list1INS0_5valueIPS6_EEEEEE` [thumb_pic_ldr_add_pc]
 
+### `0x1a3374c..0x1a3514c`
+
+- `0x1a337bc` → `0x2a9c58c`: `read_binary_information::load_statics ->(enter)` [thumb_pic_ldr_add_pc]
+- `0x1a3385c` → `0x2a9c634`: `read_binary_information::load_statics named_storage_read(1)` [thumb_pic_ldr_add_pc]
+- `0x1a33b22` → `0x2a9c73f`: `read_binary_information::load_statics named_storage_clear` [thumb_pic_ldr_add_pc]
+- `0x1a33b88` → `0x2a9c7b9`: `read_binary_information::load_statics script_binary_data(2)` [thumb_pic_ldr_add_pc]
+- `0x1a33b9a` → `0x2a9c7b9`: `read_binary_information::load_statics script_binary_data(2)` [thumb_pic_ldr_add_pc]
+- `0x1a33d02` → `0x2a9c878`: `read_binary_information::load_statics common_for_socnets(3)` [thumb_pic_ldr_add_pc]
+- `0x1a33d14` → `0x2a9c878`: `read_binary_information::load_statics common_for_socnets(3)` [thumb_pic_ldr_add_pc]
+- `0x1a33dd8` → `0x2a9c944`: `read_binary_information::load_statics for_socnet(4)` [thumb_pic_ldr_add_pc]
+- `0x1a33dea` → `0x2a9c944`: `read_binary_information::load_statics for_socnet(4)` [thumb_pic_ldr_add_pc]
+- `0x1a33f0e` → `0x2a9ca14`: `[read_binary_information] load_statics: skip read_extra_information_for_socnet ` [thumb_pic_ldr_add_pc]
+- `0x1a33f70` → `0x2a9c978`: `[read_binary_information] load_statics: read_extra_information_for_socnet ` [thumb_pic_ldr_add_pc]
+- `0x1a3406c` → `0x2a9c9c3`: `[read_binary_information] load_statics: error read_extra_information_for_socnet ` [thumb_pic_ldr_add_pc]
+- `0x1a341ce` → `0x2a9caf6`: `read_binary_information::load_statics locale_parser(5)` [thumb_pic_ldr_add_pc]
+- `0x1a342ea` → `0x2a9cb76`: `read_binary_information::load_statics provider_read_from(6)` [thumb_pic_ldr_add_pc]
+- `0x1a342fc` → `0x2a9cb76`: `read_binary_information::load_statics provider_read_from(6)` [thumb_pic_ldr_add_pc]
+- `0x1a3452c` → `0x2a9cc43`: `read_binary_information::load_statics excursion_black_list(7)` [thumb_pic_ldr_add_pc]
+- `0x1a3453e` → `0x2a9cc43`: `read_binary_information::load_statics excursion_black_list(7)` [thumb_pic_ldr_add_pc]
+- `0x1a34796` → `0x2a9cd1b`: `read_binary_information::load_statics game_defs(8)` [thumb_pic_ldr_add_pc]
+- `0x1a347a8` → `0x2a9cd1b`: `read_binary_information::load_statics game_defs(8)` [thumb_pic_ldr_add_pc]
+- `0x1a3494e` → `0x2a9ce11`: `read_binary_information::load_statics ->(leave)` [thumb_pic_ldr_add_pc]
+- direct callers recovered by the full Thumb scan: `0x19ee098`
+
 ### `0x1a51ae4..0x1a51bec`
 
 - `0x1a51b24` → `0x2a9d4c4`: `[framework_base] schedule_local_notifications schedule single notification` [thumb16_ldr_add_pc]
@@ -287,9 +395,18 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 
 - `0x1a51d70` → `0x2a9d50f`: `[framework_base] schedule_local_notifications is empty` [thumb16_ldr_add_pc]
 
+### `0x1a6dda0..0x1a6e664`
+
+- `0x1a6e006` → `0x2a9e36d`: `*NewRevisionAvailableText` [thumb_pic_ldr_add_pc]
+
 ### `0x1a6e7e0..0x1a6e874`
 
 - `0x1a6e810` → `0x2a9e3fc`: `[sqc_backend_connection] on_revision_received_error with status: ` [thumb16_ldr_add_pc]
+
+### `0x1cf87ec..0x1cf98c4`
+
+- `0x1cf8be8` → `0x2aacadd`: `app_revision` [thumb_pic_ldr_add_pc]
+- direct callers recovered by the full Thumb scan: `0x19fa3ec`
 
 ### `0x1dfae68..0x1dfb2a4`
 
@@ -305,9 +422,19 @@ No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic 
 - `0x1e45e78` → `0x2ab1bc5`: `[resources_manager] bad revision (0) for texture ` [thumb_pic_ldr_add_pc]
 - direct callers recovered by the full Thumb scan: `0x1e45bcc`, `0x1e4612c`
 
+### `0x1e4612c..0x1e469cc`
+
+- `0x1e46486` → `0x2ab1b6c`: `register local resource from local revisions: ` [thumb_pic_ldr_add_pc]
+- direct callers recovered by the full Thumb scan: `0x19ee570`, `0x1e47640`
+
 ### `0x1e49194..0x1e49220`
 
 - `0x1e491e0` → `0x2bbcbe0`: `N5boost3_bi6bind_tIvNS_4_mfi3mf2IvN3sqc9framework21sqc_resources_managerEPNS4_13named_storing14storage_accessEPNS5_22sqc_resource_revisionsEEENS0_5list3INS0_5valueIPS6_EENS_3argILi1EEENSE_ISB_EEEEEE` [thumb_pic_ldr_add_pc]
+
+### `0x21ae2b0..0x21ae750`
+
+- `0x21ae34a` → `0x2a977d3`: `revision` [thumb_pic_ldr_add_pc]
+- direct callers recovered by the full Thumb scan: `0x21afca8`
 
 ### `0x21af0bc..0x21af28c`
 

@@ -40,6 +40,7 @@ cannot load storage with requested version 2
 - Java 入口 `ACity` 只加载 `aCity`；`GameMain` 把生命周期、路径和初始化交给 native；`NetDownloader` 只是 HTTP 传输桥。
 - revision、静态对象下载、`read_binary_information` 和 version-2 named storage 均位于 `libaCity.so`，不能通过 Java 小补丁独立解决。
 - 初始 xref 已将 `revision.xml`、`check_revision`、`check_static_objects_exist_in_bundle`、`download_revision_error` 和 `download_static_object_error` 定位到 `0x0199xxxx–0x019bxxxx` 的 native 函数簇；`nativeInit` / `nativeSetPaths` 与该函数簇之间存在 framework 对象/回调边界。
+- wider Thumb xref 已恢复 `read_binary_information::load_statics` 函数范围 `0x1a3374c..0x1a3514c`；`named_storage_read(1)` 日志引用位于 `0x1a3385c`，直接 caller 为 `0x19ee098`。version-2 分支在 `0x1a33878` 附近，随后进入间接的 named-storage/repacker 路径。
 
 ## Native C++ 工作区
 

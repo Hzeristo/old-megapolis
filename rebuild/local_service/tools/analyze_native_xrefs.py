@@ -63,11 +63,11 @@ def function_starts(binary: lief.ELF.Binary, text: lief.ELF.Section, exidx: lief
         prel31(exidx.virtual_address + offset, struct.unpack_from("<I", data, offset)[0])
         for offset in range(0, len(data) - 7, 8)
     ]
-    return sorted(
+    return sorted(set(
         start
         for start in starts
         if text.virtual_address <= start < text.virtual_address + text.size
-    )
+    ))
 
 
 def containing_function(starts: list[int], text: lief.ELF.Section, address: int) -> int | None:
@@ -154,7 +154,7 @@ def full_pic_xrefs_and_calls(
     text_start = text.virtual_address
     text_end = text.virtual_address + text.size
     for instruction in disassembler.disasm(data, text_start):
-        if instruction.mnemonic == "ldr":
+        if instruction.mnemonic.startswith("ldr"):
             match = ldr_pattern.match(instruction.op_str)
             if match:
                 displacement = int(match.group(2), 0)
@@ -305,7 +305,7 @@ def build_report(input_path: Path) -> tuple[dict[str, object], str]:
         "",
         "The Java-facing `nativeInit` and `nativeSetPaths` wrappers do not directly reference the static downloader or named-storage diagnostic strings. The direct string references cluster in native framework functions around `0x0199xxxx`–`0x01a0xxxx` (revision/static-object state) and `0x0197xxxx` (object hierarchy loading). This supports the earlier boundary finding: removing Java HTTP behavior cannot remove the native validation state machine.",
         "",
-        "No direct PIC xref to a `named_storage` or `read_binary_information` diagnostic string was recovered by the recognized forms. That is an analysis limitation, not evidence that the parser is absent; those strings may be referenced through wider literal/address construction or indirect dispatch.",
+        "The wider Thumb literal-load scan recovers the `read_binary_information::load_statics` function at `0x1a3374c`; its `named_storage_read(1)` diagnostic is referenced at `0x1a3385c`, with the surrounding stages continuing through `0x1a3494e`. This is the first concrete parser function boundary for the version-2 blocker. The underlying named-storage reader call remains indirect and still needs instruction-level reconstruction.",
         "",
         "## JNI root call edges",
         "",
