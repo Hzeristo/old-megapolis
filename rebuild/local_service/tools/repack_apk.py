@@ -137,6 +137,7 @@ def repack(
     endpoint: str,
     report_path: Path,
     offline_static: bool = False,
+    native_library: Path | None = None,
 ) -> None:
     changed: list[str] = []
     output_apk.parent.mkdir(parents=True, exist_ok=True)
@@ -155,8 +156,12 @@ def repack(
                 if did_patch:
                     changed.append("<disabled client_images external bundle>")
             if name.endswith("/libaCity.so"):
+                if native_library is not None:
+                    data = native_library.read_bytes()
                 data, replaced_native = rewrite_native_static_hosts(data, endpoint)
                 changed.extend(f"<native static host: {value}>" for value in replaced_native)
+                if native_library is not None:
+                    changed.append(f"<replaced native library: {native_library}>")
             target.writestr(copy_zip_info(entry), data)
         if offline_static:
             for path in STATIC_OBJECT_PATHS:
@@ -177,6 +182,7 @@ def repack(
                 "output": str(output_apk),
                 "endpoint": endpoint,
                 "offline_static": offline_static,
+                "native_library": str(native_library) if native_library is not None else None,
                 "replaced_server_values": changed,
                 "signature_entries_removed": True,
                 "next_step": "sign with Android SDK apksigner before installation",
@@ -200,9 +206,23 @@ def main() -> None:
         action="store_true",
         help="embed the first static-object batch under assets/ so the APK can use bundle presence checks",
     )
+    parser.add_argument(
+        "--native-library",
+        type=Path,
+        help="replace the APK's libaCity.so with a guarded patched candidate",
+    )
     args = parser.parse_args()
     report = args.report or args.output_apk.with_suffix(".repack.json")
-    repack(args.input_apk, args.output_apk, args.endpoint, report, offline_static=args.offline_static)
+    if args.native_library is not None and not args.native_library.is_file():
+        parser.error(f"native library does not exist: {args.native_library}")
+    repack(
+        args.input_apk,
+        args.output_apk,
+        args.endpoint,
+        report,
+        offline_static=args.offline_static,
+        native_library=args.native_library,
+    )
     print(f"repacked: {args.output_apk}")
     print(f"report: {report}")
 
