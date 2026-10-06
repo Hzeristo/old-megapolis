@@ -34,6 +34,7 @@ cannot load storage with requested version 2
 - 原始输入：`apks/Megapolis_4.07_22480.apk`
 - SHA-256：`30771660B24EED8A23E1832916B5D8712297E4028D92C6E7D3EA6C1C17493AAE`
 - dump 摘要和 Java/native 边界报告：`analysis/apk-dump/Megapolis_4.07_22480/JAVA-COUPLING-AUDIT.md`
+- native binary dump（ELF sections、JNI exports、相关字符串偏移和 JNI Thumb 边界反汇编）：`analysis/apk-dump/Megapolis_4.07_22480/native-binary-dump/NATIVE-BINARY-DUMP.md`
 - Java 入口 `ACity` 只加载 `aCity`；`GameMain` 把生命周期、路径和初始化交给 native；`NetDownloader` 只是 HTTP 传输桥。
 - revision、静态对象下载、`read_binary_information` 和 version-2 named storage 均位于 `libaCity.so`，不能通过 Java 小补丁独立解决。
 

@@ -1,0 +1,2928 @@
+{
+  "input": "analysis\\apk-dump\\Megapolis_4.07_22480\\apk-contents\\lib\\armeabi-v7a\\libaCity.so",
+  "sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "size": 47563388,
+  "elf": {
+    "class": "CLASS.ELF32",
+    "data": "ELF_DATA.LSB",
+    "file_type": "FILE_TYPE.DYN",
+    "machine": "ARCH.ARM",
+    "entrypoint": 0
+  },
+  "sections": [
+    {
+      "name": ".dynsym",
+      "offset": 312,
+      "virtual_address": 312,
+      "size": 118480,
+      "type": "TYPE.DYNSYM"
+    },
+    {
+      "name": ".dynstr",
+      "offset": 118792,
+      "virtual_address": 118792,
+      "size": 199912,
+      "type": "TYPE.STRTAB"
+    },
+    {
+      "name": ".text",
+      "offset": 2680568,
+      "virtual_address": 2680568,
+      "size": 33086460,
+      "type": "TYPE.PROGBITS"
+    },
+    {
+      "name": ".rodata",
+      "offset": 44316400,
+      "virtual_address": 44316400,
+      "size": 1957172,
+      "type": "TYPE.PROGBITS"
+    },
+    {
+      "name": ".data",
+      "offset": 46273872,
+      "virtual_address": 46277968,
+      "size": 81380,
+      "type": "TYPE.PROGBITS"
+    },
+    {
+      "name": ".bss",
+      "offset": 47561836,
+      "virtual_address": 47565936,
+      "size": 1977488,
+      "type": "TYPE.NOBITS"
+    }
+  ],
+  "jni_exports": [
+    {
+      "name": "JNI_OnLoad",
+      "value": 12336445,
+      "size": 520,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_handleChatJoinCompleted",
+      "value": 12643337,
+      "size": 436,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_handleChatJoinFailed",
+      "value": 12643773,
+      "size": 460,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_handleCommandMessageReceived",
+      "value": 12644669,
+      "size": 404,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_handleConnectionCompleted",
+      "value": 12641189,
+      "size": 356,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_handleConnectionFailed",
+      "value": 12641837,
+      "size": 356,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_handleConnectionLost",
+      "value": 12642193,
+      "size": 356,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_handleExtensionResponse",
+      "value": 12645073,
+      "size": 784,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_handleLoginCompleted",
+      "value": 12642549,
+      "size": 372,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_handleLoginFailed",
+      "value": 12642921,
+      "size": 416,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_handleMessageReceived",
+      "value": 12644233,
+      "size": 436,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_ChatClientAdapter_isLoginCompleted",
+      "value": 12645857,
+      "size": 420,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeCreate",
+      "value": 12337437,
+      "size": 364,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeDestroy",
+      "value": 12339417,
+      "size": 692,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeDeviceInfo",
+      "value": 12350445,
+      "size": 1176,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeGCMSetRegistrationId",
+      "value": 12358485,
+      "size": 592,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeGLRender",
+      "value": 12340269,
+      "size": 584,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeGetAdvestingKeys",
+      "value": 12357053,
+      "size": 840,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeGetPrimaryPaymentSystem",
+      "value": 12346509,
+      "size": 100,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeHandleUrl",
+      "value": 12359673,
+      "size": 632,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeInit",
+      "value": 12338549,
+      "size": 588,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeIsAdvertisingServiceAvailable",
+      "value": 12356453,
+      "size": 600,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeIsDisableSleep",
+      "value": 12344457,
+      "size": 144,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeIsProduction",
+      "value": 12339265,
+      "size": 152,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeLowMemoryStorage",
+      "value": 12349169,
+      "size": 588,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeMotionAppendPoint",
+      "value": 12352365,
+      "size": 724,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeMotionDown",
+      "value": 12351749,
+      "size": 616,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeMotionMove",
+      "value": 12353757,
+      "size": 596,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeMotionSend",
+      "value": 12354353,
+      "size": 816,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeMotionUp",
+      "value": 12353153,
+      "size": 604,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeNeed3dRendering",
+      "value": 12356129,
+      "size": 260,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeNeedOpenGLES2",
+      "value": 12355869,
+      "size": 260,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeOnBackPressed",
+      "value": 12357893,
+      "size": 592,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeOnGLDeinit",
+      "value": 12342121,
+      "size": 584,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeOnGLInit",
+      "value": 12341541,
+      "size": 580,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeOnGLResize",
+      "value": 12342705,
+      "size": 592,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeOnLowMemory",
+      "value": 12347997,
+      "size": 584,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeOnPause",
+      "value": 12343877,
+      "size": 580,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeOnResume",
+      "value": 12344601,
+      "size": 580,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeOnStart",
+      "value": 12343297,
+      "size": 580,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeOnStop",
+      "value": 12345181,
+      "size": 580,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeOnTerminate",
+      "value": 12345761,
+      "size": 684,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeSetLanguageCode",
+      "value": 12350129,
+      "size": 316,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeSetMemoryInfo",
+      "value": 12346609,
+      "size": 596,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeSetNotificationCustomData",
+      "value": 12349757,
+      "size": 308,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeSetPaths",
+      "value": 12340853,
+      "size": 688,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeSetPlatformInfo",
+      "value": 12347205,
+      "size": 792,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeSetSkipTerminate",
+      "value": 12359077,
+      "size": 596,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeSetTouchSlop",
+      "value": 12355169,
+      "size": 700,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_nativeUpdateMemoryInfo",
+      "value": 12348581,
+      "size": 588,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_GameMain_setDeviceProxy",
+      "value": 12360305,
+      "size": 624,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_HelpActivity_nativeSendSupportEmail",
+      "value": 12613533,
+      "size": 496,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_Logger_nativeLogDebug",
+      "value": 12311061,
+      "size": 156,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_Logger_nativeLogError",
+      "value": 12310301,
+      "size": 156,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_Logger_nativeLogFatal",
+      "value": 12312053,
+      "size": 212,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_Logger_nativeLogInfo",
+      "value": 12311641,
+      "size": 156,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_Logger_nativeLogVerbose",
+      "value": 12311273,
+      "size": 156,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_Logger_nativeLogWarn",
+      "value": 12311429,
+      "size": 156,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_NetDownloader_onHttpRequestExecute",
+      "value": 12312849,
+      "size": 2,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_PlatformUI_nativeOnEditorEnterPressed",
+      "value": 12456137,
+      "size": 408,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_PlatformUI_nativeOnEditorTextChange",
+      "value": 12454613,
+      "size": 504,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_PlatformUI_nativeOnHeadTrackingData",
+      "value": 12456609,
+      "size": 500,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_PlatformUI_nativeOnSoftKeyboardHide",
+      "value": 12455117,
+      "size": 476,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_PlatformUI_nativeOnSoftKeyboardShown",
+      "value": 12455593,
+      "size": 480,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_PlatformUI_nativeOnVideoEnded",
+      "value": 12457109,
+      "size": 480,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_PlatformUI_nativeVisualLength",
+      "value": 12452753,
+      "size": 512,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_PlatformUI_nativeVisualTruncation",
+      "value": 12453557,
+      "size": 540,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_iap_InAppPurchase_nativeOnLoadPrices",
+      "value": 12494145,
+      "size": 1336,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_iap_InAppPurchase_nativePurchaseComplete",
+      "value": 12492245,
+      "size": 1088,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_iap_InAppPurchase_nativePurchaseError",
+      "value": 12493689,
+      "size": 456,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_FacebookDelegate_nativeFBinPrefs",
+      "value": 12579365,
+      "size": 96,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_FacebookDelegate_nativeRegisterExternLaunchNetworkFb",
+      "value": 12579461,
+      "size": 236,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_FacebookDelegate_nativeResetLastNetwork",
+      "value": 12579697,
+      "size": 96,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NativeAuthDialog_nativeShowAuthDialog",
+      "value": 12595029,
+      "size": 948,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeNotifyLogout",
+      "value": 12579137,
+      "size": 228,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnCheckUserFriendsPermissionComplete",
+      "value": 12574461,
+      "size": 232,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnCheckUserFriendsPermissionError",
+      "value": 12574693,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnFriendsRequestComplete",
+      "value": 12573989,
+      "size": 228,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnFriendsRequestError",
+      "value": 12574217,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnInviteFriendComplete",
+      "value": 12577117,
+      "size": 232,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnInviteFriendError",
+      "value": 12577905,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnLoginRequestComplete",
+      "value": 12573153,
+      "size": 364,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnLoginRequestError",
+      "value": 12573517,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnLogoutComplete",
+      "value": 12571849,
+      "size": 228,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnLogoutError",
+      "value": 12572441,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQueryRequestsComplete",
+      "value": 12576161,
+      "size": 232,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQueryRequestsError",
+      "value": 12576393,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQuerySocialLeaderboardComplete",
+      "value": 12578669,
+      "size": 228,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQuerySocialLeaderboardError",
+      "value": 12578897,
+      "size": 240,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQueryUserFriendsPermissionComplete",
+      "value": 12574937,
+      "size": 232,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnQueryUserFriendsPermissionError",
+      "value": 12575169,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnRequestCreated",
+      "value": 12575889,
+      "size": 272,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendAchievementComplete",
+      "value": 12576637,
+      "size": 232,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendAchievementError",
+      "value": 12576869,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendScoreComplete",
+      "value": 12577113,
+      "size": 2,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendScoreError",
+      "value": 12577115,
+      "size": 2,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendToWallComplete",
+      "value": 12575413,
+      "size": 232,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnSendToWallError",
+      "value": 12575645,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnShowInviteFriendComplete",
+      "value": 12577349,
+      "size": 312,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnShowInviteFriendError",
+      "value": 12577661,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnUnregisterComplete",
+      "value": 12572685,
+      "size": 228,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnUnregisterError",
+      "value": 12572913,
+      "size": 240,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnUsersProfilesRequestComplete",
+      "value": 12578149,
+      "size": 276,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeOnUsersProfilesRequestError",
+      "value": 12578425,
+      "size": 244,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_socnetapi_NetworkAdapter_nativeRefreshFriends",
+      "value": 12573761,
+      "size": 228,
+      "type": "TYPE.FUNC"
+    },
+    {
+      "name": "Java_com_socialquantum_acountry_support_HelpshiftSupportDelegateImpl_nativeAddMetadata",
+      "value": 12614029,
+      "size": 780,
+      "type": "TYPE.FUNC"
+    }
+  ],
+  "relevant_strings": [
+    {
+      "file_offset": 12218236,
+      "value": "revisions2.xml",
+      "section": ".text",
+      "virtual_address": 12218236
+    },
+    {
+      "file_offset": 12651296,
+      "value": "sqc_city_framework",
+      "section": ".text",
+      "virtual_address": 12651296
+    },
+    {
+      "file_offset": 12679292,
+      "value": "sqc_city_framework::reload_quests",
+      "section": ".text",
+      "virtual_address": 12679292
+    },
+    {
+      "file_offset": 12679340,
+      "value": "[city_framework] error loading tutorial",
+      "section": ".text",
+      "virtual_address": 12679340
+    },
+    {
+      "file_offset": 12680020,
+      "value": "sqc_city_framework::on_terminate",
+      "section": ".text",
+      "virtual_address": 12680020
+    },
+    {
+      "file_offset": 12682500,
+      "value": "[city_framework] failed load objects bundle",
+      "section": ".text",
+      "virtual_address": 12682500
+    },
+    {
+      "file_offset": 12682564,
+      "value": "[city_framework] unable to load main.lua",
+      "section": ".text",
+      "virtual_address": 12682564
+    },
+    {
+      "file_offset": 12682616,
+      "value": "[city_framework] not found main.lua",
+      "section": ".text",
+      "virtual_address": 12682616
+    },
+    {
+      "file_offset": 12683892,
+      "value": "[city_framework] load_statics: start",
+      "section": ".text",
+      "virtual_address": 12683892
+    },
+    {
+      "file_offset": 12683932,
+      "value": "city_framework::load_statics ->(enter)",
+      "section": ".text",
+      "virtual_address": 12683932
+    },
+    {
+      "file_offset": 12683972,
+      "value": "city_framework::load_statics(all)",
+      "section": ".text",
+      "virtual_address": 12683972
+    },
+    {
+      "file_offset": 12692580,
+      "value": "sqc_city_framework::load_request_map()",
+      "section": ".text",
+      "virtual_address": 12692580
+    },
+    {
+      "file_offset": 12708652,
+      "value": "[sqc_city_framework] on_init() start",
+      "section": ".text",
+      "virtual_address": 12708652
+    },
+    {
+      "file_offset": 12708760,
+      "value": "[sqc_city_framework::on_init] Cannot open 'city_background'",
+      "section": ".text",
+      "virtual_address": 12708760
+    },
+    {
+      "file_offset": 13160044,
+      "value": "city_items.bin",
+      "section": ".text",
+      "virtual_address": 13160044
+    },
+    {
+      "file_offset": 14635276,
+      "value": "city_revision_error_msg",
+      "section": ".text",
+      "virtual_address": 14635276
+    },
+    {
+      "file_offset": 20660448,
+      "value": "[sqc_city_framework::load_anonses_info] failed to parse",
+      "section": ".text",
+      "virtual_address": 20660448
+    },
+    {
+      "file_offset": 20890544,
+      "value": "sqc_city_object_info_provider::load_statics load_hierarchy",
+      "section": ".text",
+      "virtual_address": 20890544
+    },
+    {
+      "file_offset": 26699484,
+      "value": "sqc_object_info_provider::load_statics load_hierarchy",
+      "section": ".text",
+      "virtual_address": 26699484
+    },
+    {
+      "file_offset": 26819292,
+      "value": "[server_config] set http user agent ",
+      "section": ".text",
+      "virtual_address": 26819292
+    },
+    {
+      "file_offset": 26828344,
+      "value": "[server_config] reset ping static servers",
+      "section": ".text",
+      "virtual_address": 26828344
+    },
+    {
+      "file_offset": 26828396,
+      "value": "[server_config] reset ping game servers",
+      "section": ".text",
+      "virtual_address": 26828396
+    },
+    {
+      "file_offset": 26830776,
+      "value": "[server_config] select static server url=",
+      "section": ".text",
+      "virtual_address": 26830776
+    },
+    {
+      "file_offset": 26830836,
+      "value": "[server_config] no static server, use first static server : ",
+      "section": ".text",
+      "virtual_address": 26830836
+    },
+    {
+      "file_offset": 26832956,
+      "value": "sqc_static_objects_downloader::check_revision",
+      "section": ".text",
+      "virtual_address": 26832956
+    },
+    {
+      "file_offset": 26833004,
+      "value": "[objects_downloader] file is not exist for ",
+      "section": ".text",
+      "virtual_address": 26833004
+    },
+    {
+      "file_offset": 26833068,
+      "value": "[objects_downloader] check_revision: file: ",
+      "section": ".text",
+      "virtual_address": 26833068
+    },
+    {
+      "file_offset": 26835328,
+      "value": "[server_config] choosing game servers for network: ",
+      "section": ".text",
+      "virtual_address": 26835328
+    },
+    {
+      "file_offset": 26835384,
+      "value": "REVISION.txt",
+      "section": ".text",
+      "virtual_address": 26835384
+    },
+    {
+      "file_offset": 26836008,
+      "value": "[back-end] revision error: xml invalid",
+      "section": ".text",
+      "virtual_address": 26836008
+    },
+    {
+      "file_offset": 26836048,
+      "value": "revision_info",
+      "section": ".text",
+      "virtual_address": 26836048
+    },
+    {
+      "file_offset": 26836072,
+      "value": "[back-end] revision error: root node invalid",
+      "section": ".text",
+      "virtual_address": 26836072
+    },
+    {
+      "file_offset": 26842020,
+      "value": "[server_config] parse config for server: ",
+      "section": ".text",
+      "virtual_address": 26842020
+    },
+    {
+      "file_offset": 26844260,
+      "value": "[server_config] failed to parse yml",
+      "section": ".text",
+      "virtual_address": 26844260
+    },
+    {
+      "file_offset": 26846852,
+      "value": "[objects_downloader] reset",
+      "section": ".text",
+      "virtual_address": 26846852
+    },
+    {
+      "file_offset": 26846888,
+      "value": "[objects_downloader] reset on non finished tasks",
+      "section": ".text",
+      "virtual_address": 26846888
+    },
+    {
+      "file_offset": 26850800,
+      "value": "[objects_downloader] download without retries",
+      "section": ".text",
+      "virtual_address": 26850800
+    },
+    {
+      "file_offset": 26850860,
+      "value": "[objects_downloader] start download with current revision=",
+      "section": ".text",
+      "virtual_address": 26850860
+    },
+    {
+      "file_offset": 26850920,
+      "value": " and needed revision=",
+      "section": ".text",
+      "virtual_address": 26850920
+    },
+    {
+      "file_offset": 26855316,
+      "value": "[objects_downloader] static objects dowloading time: ",
+      "section": ".text",
+      "virtual_address": 26855316
+    },
+    {
+      "file_offset": 26855392,
+      "value": "[objects_downloader] static objects dowloaded size: ",
+      "section": ".text",
+      "virtual_address": 26855392
+    },
+    {
+      "file_offset": 26856172,
+      "value": "[objects_downloader] remove : ",
+      "section": ".text",
+      "virtual_address": 26856172
+    },
+    {
+      "file_offset": 26857040,
+      "value": "sqc_static_objects_downloader::on_progress: got full size  ",
+      "section": ".text",
+      "virtual_address": 26857040
+    },
+    {
+      "file_offset": 26857536,
+      "value": "[objects_downloader] received \"",
+      "section": ".text",
+      "virtual_address": 26857536
+    },
+    {
+      "file_offset": 26858216,
+      "value": "[objects_downloader] unable to download ",
+      "section": ".text",
+      "virtual_address": 26858216
+    },
+    {
+      "file_offset": 26858260,
+      "value": "[objects_downloader] write error ",
+      "section": ".text",
+      "virtual_address": 26858260
+    },
+    {
+      "file_offset": 26859016,
+      "value": "[objects_downloader] all objects received. finish.",
+      "section": ".text",
+      "virtual_address": 26859016
+    },
+    {
+      "file_offset": 26859076,
+      "value": "[objects_downloader] entry: ",
+      "section": ".text",
+      "virtual_address": 26859076
+    },
+    {
+      "file_offset": 26860448,
+      "value": "load_static_object_error",
+      "section": ".text",
+      "virtual_address": 26860448
+    },
+    {
+      "file_offset": 26875480,
+      "value": "sqc_backend_connection::load_server_config_from_file() size: ",
+      "section": ".text",
+      "virtual_address": 26875480
+    },
+    {
+      "file_offset": 26882856,
+      "value": "[back-end] invalid local revision objects: ",
+      "section": ".text",
+      "virtual_address": 26882856
+    },
+    {
+      "file_offset": 26883284,
+      "value": "[back-end] cannot start without revision, dont use timeout",
+      "section": ".text",
+      "virtual_address": 26883284
+    },
+    {
+      "file_offset": 26886304,
+      "value": "[back-end] download_revision ... ",
+      "section": ".text",
+      "virtual_address": 26886304
+    },
+    {
+      "file_offset": 26886348,
+      "value": "[back-end] download_revision for checking objects ... ",
+      "section": ".text",
+      "virtual_address": 26886348
+    },
+    {
+      "file_offset": 26892408,
+      "value": "min_revision",
+      "section": ".text",
+      "virtual_address": 26892408
+    },
+    {
+      "file_offset": 26893384,
+      "value": "[back-end] revision_ready error: wrong version ",
+      "section": ".text",
+      "virtual_address": 26893384
+    },
+    {
+      "file_offset": 26893436,
+      "value": "[back-end] check_bundle - revision error",
+      "section": ".text",
+      "virtual_address": 26893436
+    },
+    {
+      "file_offset": 26893800,
+      "value": "[back-end] requested revision : ",
+      "section": ".text",
+      "virtual_address": 26893800
+    },
+    {
+      "file_offset": 26893848,
+      "value": "[back-end] revision_ready error: revision invalid",
+      "section": ".text",
+      "virtual_address": 26893848
+    },
+    {
+      "file_offset": 26895484,
+      "value": "[back-end] revision_ready error: recieved document invalid",
+      "section": ".text",
+      "virtual_address": 26895484
+    },
+    {
+      "file_offset": 26895552,
+      "value": "[back-end] revision processing error, use old",
+      "section": ".text",
+      "virtual_address": 26895552
+    },
+    {
+      "file_offset": 26896132,
+      "value": "[back-end] download revision error:",
+      "section": ".text",
+      "virtual_address": 26896132
+    },
+    {
+      "file_offset": 26896172,
+      "value": "[back-end] download revision error for online net: ",
+      "section": ".text",
+      "virtual_address": 26896172
+    },
+    {
+      "file_offset": 26897064,
+      "value": ", use it, min_revision: ",
+      "section": ".text",
+      "virtual_address": 26897064
+    },
+    {
+      "file_offset": 26897104,
+      "value": " but min_revision: ",
+      "section": ".text",
+      "virtual_address": 26897104
+    },
+    {
+      "file_offset": 26902032,
+      "value": " and m_static_objects_done:",
+      "section": ".text",
+      "virtual_address": 26902032
+    },
+    {
+      "file_offset": 26902876,
+      "value": "[back-end] cannot parse additional revision",
+      "section": ".text",
+      "virtual_address": 26902876
+    },
+    {
+      "file_offset": 26902928,
+      "value": "[back-end] revision is not correct for additional static",
+      "section": ".text",
+      "virtual_address": 26902928
+    },
+    {
+      "file_offset": 27158600,
+      "value": "server_config_name",
+      "section": ".text",
+      "virtual_address": 27158600
+    },
+    {
+      "file_offset": 27158636,
+      "value": "server_config_name_safe",
+      "section": ".text",
+      "virtual_address": 27158636
+    },
+    {
+      "file_offset": 27172444,
+      "value": "[sqc_framework_base] platform was changed, prev: ",
+      "section": ".text",
+      "virtual_address": 27172444
+    },
+    {
+      "file_offset": 27176736,
+      "value": "[framework_base] skip timer, need restart",
+      "section": ".text",
+      "virtual_address": 27176736
+    },
+    {
+      "file_offset": 27181932,
+      "value": "[sqc_framework_base::on_terminate] background thread was stoped",
+      "section": ".text",
+      "virtual_address": 27181932
+    },
+    {
+      "file_offset": 27186712,
+      "value": "[framework_base] initialize framework_base: ",
+      "section": ".text",
+      "virtual_address": 27186712
+    },
+    {
+      "file_offset": 27186808,
+      "value": "[framework_base] load http config from prefs:",
+      "section": ".text",
+      "virtual_address": 27186808
+    },
+    {
+      "file_offset": 27189276,
+      "value": "[framework_base] load static_object from: ",
+      "section": ".text",
+      "virtual_address": 27189276
+    },
+    {
+      "file_offset": 27189328,
+      "value": "[framework_base] not found static object: ",
+      "section": ".text",
+      "virtual_address": 27189328
+    },
+    {
+      "file_offset": 27190128,
+      "value": "[framework_base] load objects",
+      "section": ".text",
+      "virtual_address": 27190128
+    },
+    {
+      "file_offset": 27190172,
+      "value": "[framework_base] error loading read_binary_information",
+      "section": ".text",
+      "virtual_address": 27190172
+    },
+    {
+      "file_offset": 27194488,
+      "value": "[framework_base] load_statics: start",
+      "section": ".text",
+      "virtual_address": 27194488
+    },
+    {
+      "file_offset": 27194528,
+      "value": "framework_base::load_statics ->(enter)",
+      "section": ".text",
+      "virtual_address": 27194528
+    },
+    {
+      "file_offset": 27194568,
+      "value": "framework_base::load_statics(all)",
+      "section": ".text",
+      "virtual_address": 27194568
+    },
+    {
+      "file_offset": 27198064,
+      "value": "[framework_base] failed load requests",
+      "section": ".text",
+      "virtual_address": 27198064
+    },
+    {
+      "file_offset": 27199252,
+      "value": "[framework_base] error loadin quests",
+      "section": ".text",
+      "virtual_address": 27199252
+    },
+    {
+      "file_offset": 27199300,
+      "value": "[framework_base] restart for preventing errors",
+      "section": ".text",
+      "virtual_address": 27199300
+    },
+    {
+      "file_offset": 27200228,
+      "value": "[framework_base] init_iap",
+      "section": ".text",
+      "virtual_address": 27200228
+    },
+    {
+      "file_offset": 27200264,
+      "value": "framework_base::init_iap application not have money_barter",
+      "section": ".text",
+      "virtual_address": 27200264
+    },
+    {
+      "file_offset": 27202052,
+      "value": "sqc_framework_base::sync_achievements",
+      "section": ".text",
+      "virtual_address": 27202052
+    },
+    {
+      "file_offset": 27202348,
+      "value": "framework_base::parse_xml -> requests_manager",
+      "section": ".text",
+      "virtual_address": 27202348
+    },
+    {
+      "file_offset": 27203456,
+      "value": "[framework_base] opening external bundle ",
+      "section": ".text",
+      "virtual_address": 27203456
+    },
+    {
+      "file_offset": 27205272,
+      "value": "[framework_base] load revisions from bundle: ",
+      "section": ".text",
+      "virtual_address": 27205272
+    },
+    {
+      "file_offset": 27208992,
+      "value": "[framework_base] reload_quests",
+      "section": ".text",
+      "virtual_address": 27208992
+    },
+    {
+      "file_offset": 27209024,
+      "value": "framework_base::postprocess_statics reload_quests",
+      "section": ".text",
+      "virtual_address": 27209024
+    },
+    {
+      "file_offset": 27214372,
+      "value": "[framework_base] get social requests: ",
+      "section": ".text",
+      "virtual_address": 27214372
+    },
+    {
+      "file_offset": 27231992,
+      "value": "[framework_base] added external bundle ",
+      "section": ".text",
+      "virtual_address": 27231992
+    },
+    {
+      "file_offset": 27263184,
+      "value": "[framework_base] email support from default server cfg: ",
+      "section": ".text",
+      "virtual_address": 27263184
+    },
+    {
+      "file_offset": 27477388,
+      "value": "[read_binary_information] load_statics: start",
+      "section": ".text",
+      "virtual_address": 27477388
+    },
+    {
+      "file_offset": 27477440,
+      "value": "read_binary_information::load_statics (all)",
+      "section": ".text",
+      "virtual_address": 27477440
+    },
+    {
+      "file_offset": 27598912,
+      "value": "[framework_base] schedule_local_notifications field got ",
+      "section": ".text",
+      "virtual_address": 27598912
+    },
+    {
+      "file_offset": 27598996,
+      "value": "[framework_base] notify '",
+      "section": ".text",
+      "virtual_address": 27598996
+    },
+    {
+      "file_offset": 27711392,
+      "value": "server_revision_test",
+      "section": ".text",
+      "virtual_address": 27711392
+    },
+    {
+      "file_offset": 27712356,
+      "value": "[sqc_app_resume_mgr] begin download_revision_only",
+      "section": ".text",
+      "virtual_address": 27712356
+    },
+    {
+      "file_offset": 27714912,
+      "value": "[sqc_app_resume_mgr] on_revision_received_success",
+      "section": ".text",
+      "virtual_address": 27714912
+    },
+    {
+      "file_offset": 27714964,
+      "value": "revision_info",
+      "section": ".text",
+      "virtual_address": 27714964
+    },
+    {
+      "file_offset": 27714980,
+      "value": "revision",
+      "section": ".text",
+      "virtual_address": 27714980
+    },
+    {
+      "file_offset": 27715028,
+      "value": ", server revision: ",
+      "section": ".text",
+      "virtual_address": 27715028
+    },
+    {
+      "file_offset": 27715060,
+      "value": "*NewRevisionAvailableTitle",
+      "section": ".text",
+      "virtual_address": 27715060
+    },
+    {
+      "file_offset": 27800200,
+      "value": "sqc_requests_info::load_statics load",
+      "section": ".text",
+      "virtual_address": 27800200
+    },
+    {
+      "file_offset": 27800300,
+      "value": "sqc_requests_info::load_statics parse yaml",
+      "section": ".text",
+      "virtual_address": 27800300
+    },
+    {
+      "file_offset": 28632456,
+      "value": "sqc_quests_manager::load_statics load_data",
+      "section": ".text",
+      "virtual_address": 28632456
+    },
+    {
+      "file_offset": 28632504,
+      "value": "sqc_quests_manager::load_statics parse yaml",
+      "section": ".text",
+      "virtual_address": 28632504
+    },
+    {
+      "file_offset": 28632960,
+      "value": "sqc_quests_manager::load_statics load_data_postprocessing",
+      "section": ".text",
+      "virtual_address": 28632960
+    },
+    {
+      "file_offset": 28633412,
+      "value": "sqc_quests_manager::load_statics load",
+      "section": ".text",
+      "virtual_address": 28633412
+    },
+    {
+      "file_offset": 31427280,
+      "value": "[vertica] invalid revision in stored requests",
+      "section": ".text",
+      "virtual_address": 31427280
+    },
+    {
+      "file_offset": 31711456,
+      "value": "revision",
+      "section": ".text",
+      "virtual_address": 31711456
+    },
+    {
+      "file_offset": 31713332,
+      "value": " revision=",
+      "section": ".text",
+      "virtual_address": 31713332
+    },
+    {
+      "file_offset": 31713344,
+      "value": " local_revision=",
+      "section": ".text",
+      "virtual_address": 31713344
+    },
+    {
+      "file_offset": 31713364,
+      "value": " revision_low=",
+      "section": ".text",
+      "virtual_address": 31713364
+    },
+    {
+      "file_offset": 31713380,
+      "value": " cached_revision=",
+      "section": ".text",
+      "virtual_address": 31713380
+    },
+    {
+      "file_offset": 31722192,
+      "value": "revision_hi",
+      "section": ".text",
+      "virtual_address": 31722192
+    },
+    {
+      "file_offset": 31722204,
+      "value": "revision_low",
+      "section": ".text",
+      "virtual_address": 31722204
+    },
+    {
+      "file_offset": 31723920,
+      "value": "revisions.xml",
+      "section": ".text",
+      "virtual_address": 31723920
+    },
+    {
+      "file_offset": 31726596,
+      "value": "<entry revision_hi='",
+      "section": ".text",
+      "virtual_address": 31726596
+    },
+    {
+      "file_offset": 31726620,
+      "value": "' revision_low='",
+      "section": ".text",
+      "virtual_address": 31726620
+    },
+    {
+      "file_offset": 31749052,
+      "value": "reset_revision",
+      "section": ".text",
+      "virtual_address": 31749052
+    },
+    {
+      "file_offset": 44348910,
+      "value": "CPU revision",
+      "section": ".rodata",
+      "virtual_address": 44348910
+    },
+    {
+      "file_offset": 44353447,
+      "value": "[city_framework] failed loading client_images_update",
+      "section": ".rodata",
+      "virtual_address": 44353447
+    },
+    {
+      "file_offset": 44353500,
+      "value": "[city_framework] loading class hierarchy FAILED ",
+      "section": ".rodata",
+      "virtual_address": 44353500
+    },
+    {
+      "file_offset": 44353549,
+      "value": "[city_framework] load_statics: load earth",
+      "section": ".rodata",
+      "virtual_address": 44353549
+    },
+    {
+      "file_offset": 44353591,
+      "value": "city_framework::load_statics load_earth(1)",
+      "section": ".rodata",
+      "virtual_address": 44353591
+    },
+    {
+      "file_offset": 44353634,
+      "value": "[city_framework] load_statics: failed load earth with ",
+      "section": ".rodata",
+      "virtual_address": 44353634
+    },
+    {
+      "file_offset": 44353689,
+      "value": "[city_framework] load_statics: load options",
+      "section": ".rodata",
+      "virtual_address": 44353689
+    },
+    {
+      "file_offset": 44353733,
+      "value": "city_framework::load_statics load_options(2)",
+      "section": ".rodata",
+      "virtual_address": 44353733
+    },
+    {
+      "file_offset": 44353778,
+      "value": "[city_framework] load_statics: request_buff_railroad",
+      "section": ".rodata",
+      "virtual_address": 44353778
+    },
+    {
+      "file_offset": 44353831,
+      "value": "city_framework::load_statics request_buff_railroad(3)",
+      "section": ".rodata",
+      "virtual_address": 44353831
+    },
+    {
+      "file_offset": 44353885,
+      "value": "[city_framework] load_statics: load vertica",
+      "section": ".rodata",
+      "virtual_address": 44353885
+    },
+    {
+      "file_offset": 44353929,
+      "value": "city_framework::load_statics load_vertica(4)",
+      "section": ".rodata",
+      "virtual_address": 44353929
+    },
+    {
+      "file_offset": 44353974,
+      "value": "[city_framework] load_statics: load social_share",
+      "section": ".rodata",
+      "virtual_address": 44353974
+    },
+    {
+      "file_offset": 44354023,
+      "value": "city_framework::load_statics social_share(5)",
+      "section": ".rodata",
+      "virtual_address": 44354023
+    },
+    {
+      "file_offset": 44354121,
+      "value": "[city_framework] load_statics: can't load open graph actions",
+      "section": ".rodata",
+      "virtual_address": 44354121
+    },
+    {
+      "file_offset": 44354182,
+      "value": "[city_framework] load_statics: release hierarhy_document",
+      "section": ".rodata",
+      "virtual_address": 44354182
+    },
+    {
+      "file_offset": 44354239,
+      "value": "city_framework::load_statics release_hierarhy_document(6)",
+      "section": ".rodata",
+      "virtual_address": 44354239
+    },
+    {
+      "file_offset": 44354297,
+      "value": "[city_framework] load_statics: loading class hierarchy FAILED ",
+      "section": ".rodata",
+      "virtual_address": 44354297
+    },
+    {
+      "file_offset": 44354360,
+      "value": "city_framework::load_statics ->(leave)",
+      "section": ".rodata",
+      "virtual_address": 44354360
+    },
+    {
+      "file_offset": 44354399,
+      "value": "[city_framework] load_statics: done",
+      "section": ".rodata",
+      "virtual_address": 44354399
+    },
+    {
+      "file_offset": 44354435,
+      "value": "sqc_city_framework::load_max_count_sales: failed to parse - no data",
+      "section": ".rodata",
+      "virtual_address": 44354435
+    },
+    {
+      "file_offset": 44354503,
+      "value": "[sqc_city_framework::load_request_map] Error load maps: file is empty",
+      "section": ".rodata",
+      "virtual_address": 44354503
+    },
+    {
+      "file_offset": 44354573,
+      "value": "[sqc_city_framework::load_request_map] Error load maps missing contract_request_map node",
+      "section": ".rodata",
+      "virtual_address": 44354573
+    },
+    {
+      "file_offset": 44354662,
+      "value": "[sqc_city_framework::load_request_map] Error load maps missing request_factory_map node",
+      "section": ".rodata",
+      "virtual_address": 44354662
+    },
+    {
+      "file_offset": 44354750,
+      "value": "[sqc_city_framework::load_request_map] Can't read energy_providing_map, node not exsist",
+      "section": ".rodata",
+      "virtual_address": 44354750
+    },
+    {
+      "file_offset": 44354838,
+      "value": "[sqc_city_framework::load_request_map] Can't read missing water_providing_map, node not exsist",
+      "section": ".rodata",
+      "virtual_address": 44354838
+    },
+    {
+      "file_offset": 44354933,
+      "value": "[city_framework] failed to related names - no data",
+      "section": ".rodata",
+      "virtual_address": 44354933
+    },
+    {
+      "file_offset": 44354984,
+      "value": "/Volumes/ExtSSD/Projects/city_ru/src/test_distr/games/city/src/city/city_framework.cpp",
+      "section": ".rodata",
+      "virtual_address": 44354984
+    },
+    {
+      "file_offset": 44355134,
+      "value": "[sqc_city_framework::on_init] Trying to play background music: music/music_room_0",
+      "section": ".rodata",
+      "virtual_address": 44355134
+    },
+    {
+      "file_offset": 44355216,
+      "value": "[sqc_city_framework::on_init] Cannot open 'music/music_room_0', playing 'city_background' instead",
+      "section": ".rodata",
+      "virtual_address": 44355216
+    },
+    {
+      "file_offset": 44355314,
+      "value": "[sqc_city_framework] on_init() end",
+      "section": ".rodata",
+      "virtual_address": 44355314
+    },
+    {
+      "file_offset": 44355369,
+      "value": "[sqc_city_framework::process_local_notifications] custom data empty.",
+      "section": ".rodata",
+      "virtual_address": 44355369
+    },
+    {
+      "file_offset": 44355473,
+      "value": "[ sqc_city_framework::add_downloaded_splash_bundle ] using customized splash screen is disabled",
+      "section": ".rodata",
+      "virtual_address": 44355473
+    },
+    {
+      "file_offset": 44355569,
+      "value": "sqc_city_framework::load_quests_goals_update: failed to parse - no data",
+      "section": ".rodata",
+      "virtual_address": 44355569
+    },
+    {
+      "file_offset": 44355641,
+      "value": "sqc_city_framework::load_quests_goals_update: cannot load goals_updates for ",
+      "section": ".rodata",
+      "virtual_address": 44355641
+    },
+    {
+      "file_offset": 44364714,
+      "value": "[sqc_city_framework::bind_script_objects] not found city_scriptable_buildingsite.lua",
+      "section": ".rodata",
+      "virtual_address": 44364714
+    },
+    {
+      "file_offset": 44364799,
+      "value": "[city_framework::bind_script_objects] unable to load city_scriptable_buildingsite.lua",
+      "section": ".rodata",
+      "virtual_address": 44364799
+    },
+    {
+      "file_offset": 44365084,
+      "value": "[sqc_city_framework::bind_script_objects] not found scriptable_game_objects_factory.lua",
+      "section": ".rodata",
+      "virtual_address": 44365084
+    },
+    {
+      "file_offset": 44365172,
+      "value": "[city_framework::bind_script_objects] unable to load scriptable_game_objects_factory.lua",
+      "section": ".rodata",
+      "virtual_address": 44365172
+    },
+    {
+      "file_offset": 44365261,
+      "value": "[sqc_framework_base] ",
+      "section": ".rodata",
+      "virtual_address": 44365261
+    },
+    {
+      "file_offset": 44369480,
+      "value": "city_items.yml",
+      "section": ".rodata",
+      "virtual_address": 44369480
+    },
+    {
+      "file_offset": 44409032,
+      "value": "city_revision_error_msg.yaml",
+      "section": ".rodata",
+      "virtual_address": 44409032
+    },
+    {
+      "file_offset": 44409061,
+      "value": "city_revision_error_msg",
+      "section": ".rodata",
+      "virtual_address": 44409061
+    },
+    {
+      "file_offset": 44551800,
+      "value": "[sqc_city_framework::load_anonses_info] can't find 'anonses' attribute",
+      "section": ".rodata",
+      "virtual_address": 44551800
+    },
+    {
+      "file_offset": 44597407,
+      "value": "sqc_city_framework::railroad_events_info::load: cannot get root node",
+      "section": ".rodata",
+      "virtual_address": 44597407
+    },
+    {
+      "file_offset": 44597476,
+      "value": "sqc_city_framework::railroad_events_info::load: cannot get node ",
+      "section": ".rodata",
+      "virtual_address": 44597476
+    },
+    {
+      "file_offset": 44654352,
+      "value": "sqc_object_info_provider::load_statics load_hierarchy parse yaml(1)",
+      "section": ".rodata",
+      "virtual_address": 44654352
+    },
+    {
+      "file_offset": 44654529,
+      "value": "sqc_object_info_provider::load_statics load_hierarchy class_factory(2)",
+      "section": ".rodata",
+      "virtual_address": 44654529
+    },
+    {
+      "file_offset": 44654600,
+      "value": "sqc_object_info_provider::load_statics load_hierarchy drawing_provider(3)",
+      "section": ".rodata",
+      "virtual_address": 44654600
+    },
+    {
+      "file_offset": 44654674,
+      "value": "sqc_object_info_provider::load_statics load_hierarchy version_provider(4)",
+      "section": ".rodata",
+      "virtual_address": 44654674
+    },
+    {
+      "file_offset": 44657656,
+      "value": "revision.xml",
+      "section": ".rodata",
+      "virtual_address": 44657656
+    },
+    {
+      "file_offset": 44657677,
+      "value": "[server_config] no static server, use default static server : ",
+      "section": ".rodata",
+      "virtual_address": 44657677
+    },
+    {
+      "file_offset": 44657740,
+      "value": "[server_config] select game server url=",
+      "section": ".rodata",
+      "virtual_address": 44657740
+    },
+    {
+      "file_offset": 44657780,
+      "value": "[server_config] first game server url=",
+      "section": ".rodata",
+      "virtual_address": 44657780
+    },
+    {
+      "file_offset": 44657819,
+      "value": "[server_config] yml is empty",
+      "section": ".rodata",
+      "virtual_address": 44657819
+    },
+    {
+      "file_offset": 44658059,
+      "value": "[server_config] found server features for ",
+      "section": ".rodata",
+      "virtual_address": 44658059
+    },
+    {
+      "file_offset": 44658269,
+      "value": "[server_config] using static server from settings: ",
+      "section": ".rodata",
+      "virtual_address": 44658269
+    },
+    {
+      "file_offset": 44658434,
+      "value": "[server_config] no server entry is found for: ",
+      "section": ".rodata",
+      "virtual_address": 44658434
+    },
+    {
+      "file_offset": 44658481,
+      "value": "[server_config] no static_server entry is found for: ",
+      "section": ".rodata",
+      "virtual_address": 44658481
+    },
+    {
+      "file_offset": 44658603,
+      "value": "revisions",
+      "section": ".rodata",
+      "virtual_address": 44658603
+    },
+    {
+      "file_offset": 44658659,
+      "value": "[server_config] no revision node",
+      "section": ".rodata",
+      "virtual_address": 44658659
+    },
+    {
+      "file_offset": 44658717,
+      "value": "[server_config] error parsing yaml!",
+      "section": ".rodata",
+      "virtual_address": 44658717
+    },
+    {
+      "file_offset": 44658759,
+      "value": "[objects_downloader] use random in files url",
+      "section": ".rodata",
+      "virtual_address": 44658759
+    },
+    {
+      "file_offset": 44658811,
+      "value": "[objects_downloader] have no size info for: ",
+      "section": ".rodata",
+      "virtual_address": 44658811
+    },
+    {
+      "file_offset": 44658856,
+      "value": "[objects_downloader] start task ",
+      "section": ".rodata",
+      "virtual_address": 44658856
+    },
+    {
+      "file_offset": 44658905,
+      "value": "[objects_downloader] ",
+      "section": ".rodata",
+      "virtual_address": 44658905
+    },
+    {
+      "file_offset": 44658981,
+      "value": "[objects_downloader] new files' download queuing has been finished",
+      "section": ".rodata",
+      "virtual_address": 44658981
+    },
+    {
+      "file_offset": 44659048,
+      "value": "[objects_downloader] check_revision empty for path ",
+      "section": ".rodata",
+      "virtual_address": 44659048
+    },
+    {
+      "file_offset": 44659100,
+      "value": "[objects_downloader] check_revision: empty path for: ",
+      "section": ".rodata",
+      "virtual_address": 44659100
+    },
+    {
+      "file_offset": 44659154,
+      "value": "[objects_downloader] check_revision: file is not exist: ",
+      "section": ".rodata",
+      "virtual_address": 44659154
+    },
+    {
+      "file_offset": 44659230,
+      "value": "[objects_downloader] crc error for ",
+      "section": ".rodata",
+      "virtual_address": 44659230
+    },
+    {
+      "file_offset": 44659266,
+      "value": "[objects_downloader] file size error for ",
+      "section": ".rodata",
+      "virtual_address": 44659266
+    },
+    {
+      "file_offset": 44659308,
+      "value": "[objects_downloader] check_revision: wrong file size: ",
+      "section": ".rodata",
+      "virtual_address": 44659308
+    },
+    {
+      "file_offset": 44659375,
+      "value": "[objects_downloader] skip check_revision for file (no checksum entry found): ",
+      "section": ".rodata",
+      "virtual_address": 44659375
+    },
+    {
+      "file_offset": 44659453,
+      "value": "[objects_downloader] check_static_objects_exist_in_bundle not found ",
+      "section": ".rodata",
+      "virtual_address": 44659453
+    },
+    {
+      "file_offset": 44659522,
+      "value": "[objects_downloader] check_static_objects_exist_in_bundle: all files exists",
+      "section": ".rodata",
+      "virtual_address": 44659522
+    },
+    {
+      "file_offset": 44659598,
+      "value": "[objects_downloader] error: unable to receive all objects.",
+      "section": ".rodata",
+      "virtual_address": 44659598
+    },
+    {
+      "file_offset": 44659657,
+      "value": "[objects_downloader] error without retries",
+      "section": ".rodata",
+      "virtual_address": 44659657
+    },
+    {
+      "file_offset": 44659700,
+      "value": "[objects_downloader] cancel",
+      "section": ".rodata",
+      "virtual_address": 44659700
+    },
+    {
+      "file_offset": 44659728,
+      "value": "[objects_downloader] retry ",
+      "section": ".rodata",
+      "virtual_address": 44659728
+    },
+    {
+      "file_offset": 44659756,
+      "value": "server_config_error",
+      "section": ".rodata",
+      "virtual_address": 44659756
+    },
+    {
+      "file_offset": 44659796,
+      "value": "download_static_object_error",
+      "section": ".rodata",
+      "virtual_address": 44659796
+    },
+    {
+      "file_offset": 44659862,
+      "value": "download_revision_error",
+      "section": ".rodata",
+      "virtual_address": 44659862
+    },
+    {
+      "file_offset": 44659886,
+      "value": "game_revision_error",
+      "section": ".rodata",
+      "virtual_address": 44659886
+    },
+    {
+      "file_offset": 44660298,
+      "value": "*ProgressStatusCheckRevision",
+      "section": ".rodata",
+      "virtual_address": 44660298
+    },
+    {
+      "file_offset": 44660691,
+      "value": "revision",
+      "section": ".rodata",
+      "virtual_address": 44660691
+    },
+    {
+      "file_offset": 44660700,
+      "value": "[back-end] printing revision file:",
+      "section": ".rodata",
+      "virtual_address": 44660700
+    },
+    {
+      "file_offset": 44660735,
+      "value": " but after download all objects, we recieve other revision, use old objects: ",
+      "section": ".rodata",
+      "virtual_address": 44660735
+    },
+    {
+      "file_offset": 44660865,
+      "value": "[back-end] on_download_static_objects_error found prev_revision : ",
+      "section": ".rodata",
+      "virtual_address": 44660865
+    },
+    {
+      "file_offset": 44660932,
+      "value": "[back-end] on_download_static_objects_error found prev revision: ",
+      "section": ".rodata",
+      "virtual_address": 44660932
+    },
+    {
+      "file_offset": 44661088,
+      "value": "[back-end] complete download revision for additional static objects",
+      "section": ".rodata",
+      "virtual_address": 44661088
+    },
+    {
+      "file_offset": 44661156,
+      "value": "[back-end] unable to download revision for additional static objects",
+      "section": ".rodata",
+      "virtual_address": 44661156
+    },
+    {
+      "file_offset": 44661301,
+      "value": "[sqc_backend_connection::login_to_social_network] will not login, because m_static_objects_loaded: ",
+      "section": ".rodata",
+      "virtual_address": 44661301
+    },
+    {
+      "file_offset": 44662779,
+      "value": "[client_images_revision_checking] client_images revision is wrong:",
+      "section": ".rodata",
+      "virtual_address": 44662779
+    },
+    {
+      "file_offset": 44662877,
+      "value": "backend_download_static_objects_complete_event",
+      "section": ".rodata",
+      "virtual_address": 44662877
+    },
+    {
+      "file_offset": 44663115,
+      "value": "server_config_provider_id",
+      "section": ".rodata",
+      "virtual_address": 44663115
+    },
+    {
+      "file_offset": 44663141,
+      "value": "server_config_game_server_ready_event",
+      "section": ".rodata",
+      "virtual_address": 44663141
+    },
+    {
+      "file_offset": 44663179,
+      "value": "server_config_no_game_servers_event",
+      "section": ".rodata",
+      "virtual_address": 44663179
+    },
+    {
+      "file_offset": 44663215,
+      "value": "remote_static_objects_id",
+      "section": ".rodata",
+      "virtual_address": 44663215
+    },
+    {
+      "file_offset": 44663240,
+      "value": "remote_static_objects_news_downloaded_event",
+      "section": ".rodata",
+      "virtual_address": 44663240
+    },
+    {
+      "file_offset": 44663284,
+      "value": "remote_static_objects_client_ui_downloaded_event",
+      "section": ".rodata",
+      "virtual_address": 44663284
+    },
+    {
+      "file_offset": 44663333,
+      "value": "remote_static_objects_external_bundles_downloaded_event",
+      "section": ".rodata",
+      "virtual_address": 44663333
+    },
+    {
+      "file_offset": 44663447,
+      "value": "[back-end] parse_revision min_build: applying '",
+      "section": ".rodata",
+      "virtual_address": 44663447
+    },
+    {
+      "file_offset": 44663516,
+      "value": "[back-end] parse_revision min_build set to: ",
+      "section": ".rodata",
+      "virtual_address": 44663516
+    },
+    {
+      "file_offset": 44663561,
+      "value": "[back-end] parse_revision min_build: could not find '",
+      "section": ".rodata",
+      "virtual_address": 44663561
+    },
+    {
+      "file_offset": 44669259,
+      "value": "sqc_framework_base",
+      "section": ".rodata",
+      "virtual_address": 44669259
+    },
+    {
+      "file_offset": 44669329,
+      "value": "[sqc_framework_base] TA start server port: ",
+      "section": ".rodata",
+      "virtual_address": 44669329
+    },
+    {
+      "file_offset": 44669373,
+      "value": "[sqc_framework_base] TA server is disabled",
+      "section": ".rodata",
+      "virtual_address": 44669373
+    },
+    {
+      "file_offset": 44669440,
+      "value": "[sqc_framework_base] TA create widget inspector",
+      "section": ".rodata",
+      "virtual_address": 44669440
+    },
+    {
+      "file_offset": 44669488,
+      "value": "[sqc_framework_base] TA widget inspector is disabled",
+      "section": ".rodata",
+      "virtual_address": 44669488
+    },
+    {
+      "file_offset": 44669547,
+      "value": "[sqc_framework_base] set errors_level to ",
+      "section": ".rodata",
+      "virtual_address": 44669547
+    },
+    {
+      "file_offset": 44669670,
+      "value": "[sqc_framework_base::on_terminate] wait for background thread...",
+      "section": ".rodata",
+      "virtual_address": 44669670
+    },
+    {
+      "file_offset": 44669910,
+      "value": "[framework_base] load static_object from bundle : ",
+      "section": ".rodata",
+      "virtual_address": 44669910
+    },
+    {
+      "file_offset": 44669961,
+      "value": "[framework_base] error load static_object from bundle. File name: ",
+      "section": ".rodata",
+      "virtual_address": 44669961
+    },
+    {
+      "file_offset": 44670028,
+      "value": "[framework_base] load_statics: load client strings",
+      "section": ".rodata",
+      "virtual_address": 44670028
+    },
+    {
+      "file_offset": 44670079,
+      "value": "framework_base::load_statics load_client_string(1)",
+      "section": ".rodata",
+      "virtual_address": 44670079
+    },
+    {
+      "file_offset": 44670130,
+      "value": "[framework_base] load_statics: error loading client strings",
+      "section": ".rodata",
+      "virtual_address": 44670130
+    },
+    {
+      "file_offset": 44670190,
+      "value": "[framework_base] load_statics: load hierarchy",
+      "section": ".rodata",
+      "virtual_address": 44670190
+    },
+    {
+      "file_offset": 44670236,
+      "value": "framework_base::load_statics hierarchy(2)",
+      "section": ".rodata",
+      "virtual_address": 44670236
+    },
+    {
+      "file_offset": 44670313,
+      "value": "framework_base::load_statics hierarchy_load(2:1)",
+      "section": ".rodata",
+      "virtual_address": 44670313
+    },
+    {
+      "file_offset": 44670362,
+      "value": "[framework_base] load_statics: error loading hierarchy",
+      "section": ".rodata",
+      "virtual_address": 44670362
+    },
+    {
+      "file_offset": 44670417,
+      "value": "framework_base::load_statics hierarchy_apply(2:2)",
+      "section": ".rodata",
+      "virtual_address": 44670417
+    },
+    {
+      "file_offset": 44670467,
+      "value": "[framework_base] load_statics: error on_hierarchy_loaded",
+      "section": ".rodata",
+      "virtual_address": 44670467
+    },
+    {
+      "file_offset": 44670524,
+      "value": "[framework_base] load_statics: load objects_infos",
+      "section": ".rodata",
+      "virtual_address": 44670524
+    },
+    {
+      "file_offset": 44670574,
+      "value": "framework_base::load_statics load_objects_infos(3)",
+      "section": ".rodata",
+      "virtual_address": 44670574
+    },
+    {
+      "file_offset": 44670656,
+      "value": "[framework_base] load_statics: error load_objects_infos",
+      "section": ".rodata",
+      "virtual_address": 44670656
+    },
+    {
+      "file_offset": 44670712,
+      "value": "[framework_base] load_statics: update from hierarchy",
+      "section": ".rodata",
+      "virtual_address": 44670712
+    },
+    {
+      "file_offset": 44670765,
+      "value": "framework_base::load_statics update_from_hierarchy(4)",
+      "section": ".rodata",
+      "virtual_address": 44670765
+    },
+    {
+      "file_offset": 44670819,
+      "value": "[framework_base] load_statics: load restriction",
+      "section": ".rodata",
+      "virtual_address": 44670819
+    },
+    {
+      "file_offset": 44670867,
+      "value": "framework_base::load_statics load_restriction(5)",
+      "section": ".rodata",
+      "virtual_address": 44670867
+    },
+    {
+      "file_offset": 44670916,
+      "value": "[framework_base] load_statics: load requests_manager",
+      "section": ".rodata",
+      "virtual_address": 44670916
+    },
+    {
+      "file_offset": 44670969,
+      "value": "framework_base::load_statics load_requests(6)",
+      "section": ".rodata",
+      "virtual_address": 44670969
+    },
+    {
+      "file_offset": 44671015,
+      "value": "[framework_base] load_statics: failed load requests_manager",
+      "section": ".rodata",
+      "virtual_address": 44671015
+    },
+    {
+      "file_offset": 44671075,
+      "value": "[framework_base] load_statics: configure downloader set url: \"",
+      "section": ".rodata",
+      "virtual_address": 44671075
+    },
+    {
+      "file_offset": 44671138,
+      "value": "[framework_base] load_statics: load texture descriptions",
+      "section": ".rodata",
+      "virtual_address": 44671138
+    },
+    {
+      "file_offset": 44671195,
+      "value": "framework_base::load_statics load_textures(7)",
+      "section": ".rodata",
+      "virtual_address": 44671195
+    },
+    {
+      "file_offset": 44671274,
+      "value": "bundle_texture_revisions.xml",
+      "section": ".rodata",
+      "virtual_address": 44671274
+    },
+    {
+      "file_offset": 44671303,
+      "value": "[framework_base] load_statics: load revisions from bundle: ",
+      "section": ".rodata",
+      "virtual_address": 44671303
+    },
+    {
+      "file_offset": 44671363,
+      "value": "[framework_base] load_statics: error load revisions from bundle: ",
+      "section": ".rodata",
+      "virtual_address": 44671363
+    },
+    {
+      "file_offset": 44671429,
+      "value": "[framework_base] load_statics: error load resources_description",
+      "section": ".rodata",
+      "virtual_address": 44671429
+    },
+    {
+      "file_offset": 44671493,
+      "value": "[framework_base] load_statics: load allow building map",
+      "section": ".rodata",
+      "virtual_address": 44671493
+    },
+    {
+      "file_offset": 44671548,
+      "value": "framework_base::load_statics allow_building_map(8)",
+      "section": ".rodata",
+      "virtual_address": 44671548
+    },
+    {
+      "file_offset": 44671652,
+      "value": "[framework_base] load_statics: failed load  ",
+      "section": ".rodata",
+      "virtual_address": 44671652
+    },
+    {
+      "file_offset": 44671697,
+      "value": "framework_base::load_statics <-(leave)",
+      "section": ".rodata",
+      "virtual_address": 44671697
+    },
+    {
+      "file_offset": 44671736,
+      "value": "[framework_base] load_statics: done",
+      "section": ".rodata",
+      "virtual_address": 44671736
+    },
+    {
+      "file_offset": 44671859,
+      "value": "framework_base::parse_server_response -> game_parse_server_response",
+      "section": ".rodata",
+      "virtual_address": 44671859
+    },
+    {
+      "file_offset": 44671972,
+      "value": "[ sqc_framework_base ] method set_silent_push_mode was completed unsuccessful",
+      "section": ".rodata",
+      "virtual_address": 44671972
+    },
+    {
+      "file_offset": 44672727,
+      "value": "load_static_objects_time",
+      "section": ".rodata",
+      "virtual_address": 44672727
+    },
+    {
+      "file_offset": 44672752,
+      "value": "load_static_objects",
+      "section": ".rodata",
+      "virtual_address": 44672752
+    },
+    {
+      "file_offset": 44672772,
+      "value": "[framework_base] fire configuration ready event",
+      "section": ".rodata",
+      "virtual_address": 44672772
+    },
+    {
+      "file_offset": 44672820,
+      "value": "[framework_base] loggin_complete, reset is_first xml",
+      "section": ".rodata",
+      "virtual_address": 44672820
+    },
+    {
+      "file_offset": 44672885,
+      "value": "[framework_base] load http config from server config:",
+      "section": ".rodata",
+      "virtual_address": 44672885
+    },
+    {
+      "file_offset": 44672939,
+      "value": "[framework_base] init statistics: ",
+      "section": ".rodata",
+      "virtual_address": 44672939
+    },
+    {
+      "file_offset": 44672995,
+      "value": "[framework_base] static download size=",
+      "section": ".rodata",
+      "virtual_address": 44672995
+    },
+    {
+      "file_offset": 44673044,
+      "value": "[framework_base] platform store available: ",
+      "section": ".rodata",
+      "virtual_address": 44673044
+    },
+    {
+      "file_offset": 44673109,
+      "value": "[framework_base] purchase transaction version: ",
+      "section": ".rodata",
+      "virtual_address": 44673109
+    },
+    {
+      "file_offset": 44673157,
+      "value": "[framework_base] email support: ",
+      "section": ".rodata",
+      "virtual_address": 44673157
+    },
+    {
+      "file_offset": 44673216,
+      "value": "[framework_base] change_network_begin, reset is_first xml",
+      "section": ".rodata",
+      "virtual_address": 44673216
+    },
+    {
+      "file_offset": 44673274,
+      "value": "[framework_base] found in already_committed_requests: req_key= ",
+      "section": ".rodata",
+      "virtual_address": 44673274
+    },
+    {
+      "file_offset": 44673638,
+      "value": "/Volumes/ExtSSD/Projects/city_ru/src/test_distr/shared/sqc_country/src/country_base/sqc_framework_base.cpp",
+      "section": ".rodata",
+      "virtual_address": 44673638
+    },
+    {
+      "file_offset": 44675256,
+      "value": "unpack_loaded_bundles_with_revisions",
+      "section": ".rodata",
+      "virtual_address": 44675256
+    },
+    {
+      "file_offset": 44680588,
+      "value": "read_binary_information::load_statics ->(enter)",
+      "section": ".rodata",
+      "virtual_address": 44680588
+    },
+    {
+      "file_offset": 44680636,
+      "value": "[read_binary_information] load_statics: invalid input stream",
+      "section": ".rodata",
+      "virtual_address": 44680636
+    },
+    {
+      "file_offset": 44680697,
+      "value": "[read_binary_information] load_statics: read named_storage",
+      "section": ".rodata",
+      "virtual_address": 44680697
+    },
+    {
+      "file_offset": 44680756,
+      "value": "read_binary_information::load_statics named_storage_read(1)",
+      "section": ".rodata",
+      "virtual_address": 44680756
+    },
+    {
+      "file_offset": 44680816,
+      "value": "[read_binary_information] load_statics: cannot load storage with requested version ",
+      "section": ".rodata",
+      "virtual_address": 44680816
+    },
+    {
+      "file_offset": 44680900,
+      "value": "[read_binary_information] load_statics: named_storage dump: ",
+      "section": ".rodata",
+      "virtual_address": 44680900
+    },
+    {
+      "file_offset": 44680961,
+      "value": "[read_binary_information] load_statics: cannot init repacker ",
+      "section": ".rodata",
+      "virtual_address": 44680961
+    },
+    {
+      "file_offset": 44681023,
+      "value": "read_binary_information::load_statics named_storage_clear",
+      "section": ".rodata",
+      "virtual_address": 44681023
+    },
+    {
+      "file_offset": 44681081,
+      "value": "[read_binary_information] load_statics: read script_binary_data",
+      "section": ".rodata",
+      "virtual_address": 44681081
+    },
+    {
+      "file_offset": 44681145,
+      "value": "read_binary_information::load_statics script_binary_data(2)",
+      "section": ".rodata",
+      "virtual_address": 44681145
+    },
+    {
+      "file_offset": 44681205,
+      "value": "[read_binary_information] load_statics: loading script data failed",
+      "section": ".rodata",
+      "virtual_address": 44681205
+    },
+    {
+      "file_offset": 44681272,
+      "value": "[read_binary_information] load_statics: read common_for_socnets",
+      "section": ".rodata",
+      "virtual_address": 44681272
+    },
+    {
+      "file_offset": 44681336,
+      "value": "read_binary_information::load_statics common_for_socnets(3)",
+      "section": ".rodata",
+      "virtual_address": 44681336
+    },
+    {
+      "file_offset": 44681396,
+      "value": "[read_binary_information] load_statics: read_extra_information_common_for_socnets error",
+      "section": ".rodata",
+      "virtual_address": 44681396
+    },
+    {
+      "file_offset": 44681484,
+      "value": "[read_binary_information] load_statics: read for_socnet",
+      "section": ".rodata",
+      "virtual_address": 44681484
+    },
+    {
+      "file_offset": 44681540,
+      "value": "read_binary_information::load_statics for_socnet(4)",
+      "section": ".rodata",
+      "virtual_address": 44681540
+    },
+    {
+      "file_offset": 44681592,
+      "value": "[read_binary_information] load_statics: read_extra_information_for_socnet ",
+      "section": ".rodata",
+      "virtual_address": 44681592
+    },
+    {
+      "file_offset": 44681667,
+      "value": "[read_binary_information] load_statics: error read_extra_information_for_socnet ",
+      "section": ".rodata",
+      "virtual_address": 44681667
+    },
+    {
+      "file_offset": 44681748,
+      "value": "[read_binary_information] load_statics: skip read_extra_information_for_socnet ",
+      "section": ".rodata",
+      "virtual_address": 44681748
+    },
+    {
+      "file_offset": 44681828,
+      "value": "[read_binary_information] load_statics: not found store_id_extra_data_section section",
+      "section": ".rodata",
+      "virtual_address": 44681828
+    },
+    {
+      "file_offset": 44681914,
+      "value": "[read_binary_information] load_statics: apply locale_parser",
+      "section": ".rodata",
+      "virtual_address": 44681914
+    },
+    {
+      "file_offset": 44681974,
+      "value": "read_binary_information::load_statics locale_parser(5)",
+      "section": ".rodata",
+      "virtual_address": 44681974
+    },
+    {
+      "file_offset": 44682029,
+      "value": "[read_binary_information] load_statics: read object_information_provider",
+      "section": ".rodata",
+      "virtual_address": 44682029
+    },
+    {
+      "file_offset": 44682102,
+      "value": "read_binary_information::load_statics provider_read_from(6)",
+      "section": ".rodata",
+      "virtual_address": 44682102
+    },
+    {
+      "file_offset": 44682162,
+      "value": "[read_binary_information] load_statics: object_information_provider read error",
+      "section": ".rodata",
+      "virtual_address": 44682162
+    },
+    {
+      "file_offset": 44682241,
+      "value": "[read_binary_information] load_statics: read excursion_black_list",
+      "section": ".rodata",
+      "virtual_address": 44682241
+    },
+    {
+      "file_offset": 44682307,
+      "value": "read_binary_information::load_statics excursion_black_list(7)",
+      "section": ".rodata",
+      "virtual_address": 44682307
+    },
+    {
+      "file_offset": 44682369,
+      "value": "[read_binary_information] load_statics: not found store_id_extra_data_excursion_black_list section",
+      "section": ".rodata",
+      "virtual_address": 44682369
+    },
+    {
+      "file_offset": 44682468,
+      "value": "[read_binary_information] load_statics: read game_defs",
+      "section": ".rodata",
+      "virtual_address": 44682468
+    },
+    {
+      "file_offset": 44682523,
+      "value": "read_binary_information::load_statics game_defs(8)",
+      "section": ".rodata",
+      "virtual_address": 44682523
+    },
+    {
+      "file_offset": 44682574,
+      "value": "[read_binary_information] load_statics: game defs: ",
+      "section": ".rodata",
+      "virtual_address": 44682574
+    },
+    {
+      "file_offset": 44682626,
+      "value": "[read_binary_information] load_statics: error parsing defs:",
+      "section": ".rodata",
+      "virtual_address": 44682626
+    },
+    {
+      "file_offset": 44682686,
+      "value": "[read_binary_information] load_statics: not found store_id_game_defs_entry section",
+      "section": ".rodata",
+      "virtual_address": 44682686
+    },
+    {
+      "file_offset": 44682769,
+      "value": "read_binary_information::load_statics ->(leave)",
+      "section": ".rodata",
+      "virtual_address": 44682769
+    },
+    {
+      "file_offset": 44682817,
+      "value": "[read_binary_information] load_statics: done",
+      "section": ".rodata",
+      "virtual_address": 44682817
+    },
+    {
+      "file_offset": 44684484,
+      "value": "[framework_base] schedule_local_notifications schedule single notification",
+      "section": ".rodata",
+      "virtual_address": 44684484
+    },
+    {
+      "file_offset": 44684559,
+      "value": "[framework_base] schedule_local_notifications is empty",
+      "section": ".rodata",
+      "virtual_address": 44684559
+    },
+    {
+      "file_offset": 44687926,
+      "value": "[sqc_app_resume_mgr] on_revision_received_success, received revision: ",
+      "section": ".rodata",
+      "virtual_address": 44687926
+    },
+    {
+      "file_offset": 44687997,
+      "value": "[sqc_app_resume_mgr] on_revision_received_success, get_revision_xml_doc failed",
+      "section": ".rodata",
+      "virtual_address": 44687997
+    },
+    {
+      "file_offset": 44688076,
+      "value": "[sqc_app_resume_mgr] on_get_revision_complete, current revision: ",
+      "section": ".rodata",
+      "virtual_address": 44688076
+    },
+    {
+      "file_offset": 44688142,
+      "value": "[sqc_app_resume_mgr] on_get_revision_complete, current revision is less than a server revision",
+      "section": ".rodata",
+      "virtual_address": 44688142
+    },
+    {
+      "file_offset": 44688237,
+      "value": "*NewRevisionAvailableText",
+      "section": ".rodata",
+      "virtual_address": 44688237
+    },
+    {
+      "file_offset": 44688301,
+      "value": "[sqc_app_resume_mgr] on_get_revision_complete, can't retrive server revision: ",
+      "section": ".rodata",
+      "virtual_address": 44688301
+    },
+    {
+      "file_offset": 44688380,
+      "value": "[sqc_backend_connection] on_revision_received_error with status: ",
+      "section": ".rodata",
+      "virtual_address": 44688380
+    },
+    {
+      "file_offset": 44747485,
+      "value": "app_revision",
+      "section": ".rodata",
+      "virtual_address": 44747485
+    },
+    {
+      "file_offset": 44766464,
+      "value": "[texture] register_texture resource already registered with different revision, may be local ?",
+      "section": ".rodata",
+      "virtual_address": 44766464
+    },
+    {
+      "file_offset": 44767360,
+      "value": "revision_low",
+      "section": ".rodata",
+      "virtual_address": 44767360
+    },
+    {
+      "file_offset": 44767478,
+      "value": "revision_crc",
+      "section": ".rodata",
+      "virtual_address": 44767478
+    },
+    {
+      "file_offset": 44768108,
+      "value": "register local resource from local revisions: ",
+      "section": ".rodata",
+      "virtual_address": 44768108
+    },
+    {
+      "file_offset": 44768197,
+      "value": "[resources_manager] bad revision (0) for texture ",
+      "section": ".rodata",
+      "virtual_address": 44768197
+    },
+    {
+      "file_offset": 44802504,
+      "value": "Warning: unknown JFIF revision number %d.%02d",
+      "section": ".rodata",
+      "virtual_address": 44802504
+    },
+    {
+      "file_offset": 44948784,
+      "value": "N5boost6detail17sp_counted_impl_pIN3sqc4city18sqc_city_frameworkEEE",
+      "section": ".rodata",
+      "virtual_address": 44948784
+    },
+    {
+      "file_offset": 44948864,
+      "value": "N5boost3_bi6bind_tINS_10shared_ptrIN3sqc15sqc_data_streamEEENS_4_mfi3mf1IS5_NS3_9framework13sqc_frameworkERKSsEENS0_5list2INS0_5valueIPNS3_4city18sqc_city_frameworkEEENS_3argILi1EEEEEEE",
+      "section": ".rodata",
+      "virtual_address": 44948864
+    },
+    {
+      "file_offset": 44958992,
+      "value": "N3sqc4city18sqc_city_frameworkE",
+      "section": ".rodata",
+      "virtual_address": 44958992
+    },
+    {
+      "file_offset": 44959776,
+      "value": "N4sstl21sstl_type_info_helperIN3sqc4city18sqc_city_frameworkENS1_9framework18sqc_framework_baseEEE",
+      "section": ".rodata",
+      "virtual_address": 44959776
+    },
+    {
+      "file_offset": 44959888,
+      "value": "N4sstl26sstl_type_info_helper_baseIN3sqc4city18sqc_city_frameworkELb0EEE",
+      "section": ".rodata",
+      "virtual_address": 44959888
+    },
+    {
+      "file_offset": 44959968,
+      "value": "N4sstl33sstl_type_info_helper_common_baseIN3sqc4city18sqc_city_frameworkEEE",
+      "section": ".rodata",
+      "virtual_address": 44959968
+    },
+    {
+      "file_offset": 44960096,
+      "value": "N4sstl26sstl_type_info_helper_baseIN3sqc4city18sqc_city_frameworkELb0EE20shared_object_helperE",
+      "section": ".rodata",
+      "virtual_address": 44960096
+    },
+    {
+      "file_offset": 44985424,
+      "value": "N3sqc4city22sqc_city_server_configE",
+      "section": ".rodata",
+      "virtual_address": 44985424
+    },
+    {
+      "file_offset": 44994080,
+      "value": "N3sqc9framework24sqc_single_file_resourceINS0_12sqc_resourceEE27downloading_task_revisionedE",
+      "section": ".rodata",
+      "virtual_address": 44994080
+    },
+    {
+      "file_offset": 44994176,
+      "value": "N5boost6detail17sp_counted_impl_pIN3sqc9framework24sqc_single_file_resourceINS3_12sqc_resourceEE27downloading_task_revisionedEEE",
+      "section": ".rodata",
+      "virtual_address": 44994176
+    },
+    {
+      "file_offset": 45053856,
+      "value": "N3sqc9framework23city_revision_error_msgE",
+      "section": ".rodata",
+      "virtual_address": 45053856
+    },
+    {
+      "file_offset": 45054976,
+      "value": "N5boost6detail17sp_counted_impl_pIN3sqc9framework23city_revision_error_msgEEE",
+      "section": ".rodata",
+      "virtual_address": 45054976
+    },
+    {
+      "file_offset": 45055216,
+      "value": "N5boost3_bi6bind_tIvNS_4_mfi3mf0IvN3sqc9framework23city_revision_error_msgEEENS0_5list1INS0_5valueIPS6_EEEEEE",
+      "section": ".rodata",
+      "virtual_address": 45055216
+    },
+    {
+      "file_offset": 45257632,
+      "value": "N3sqc4info26city_items_activity_configE",
+      "section": ".rodata",
+      "virtual_address": 45257632
+    },
+    {
+      "file_offset": 45336208,
+      "value": "N5boost6detail17sp_counted_impl_pIN3sqc4info26city_items_activity_configEEE",
+      "section": ".rodata",
+      "virtual_address": 45336208
+    },
+    {
+      "file_offset": 45343088,
+      "value": "N5boost3_bi6bind_tIxNS_4_mfi4cmf1IxN3sqc4info26city_items_activity_configESsEENS0_5list2INS0_5valueIPKS6_EENS9_ISsEEEEEE",
+      "section": ".rodata",
+      "virtual_address": 45343088
+    },
+    {
+      "file_offset": 45600448,
+      "value": "N3sqc9framework22sqc_server_config_baseE",
+      "section": ".rodata",
+      "virtual_address": 45600448
+    },
+    {
+      "file_offset": 45600496,
+      "value": "N3sqc9framework29sqc_static_objects_downloaderE",
+      "section": ".rodata",
+      "virtual_address": 45600496
+    },
+    {
+      "file_offset": 45600592,
+      "value": "N3sqc9framework17sqc_server_configE",
+      "section": ".rodata",
+      "virtual_address": 45600592
+    },
+    {
+      "file_offset": 45600688,
+      "value": "N5boost23enable_shared_from_thisIN3sqc9framework29sqc_static_objects_downloaderEEE",
+      "section": ".rodata",
+      "virtual_address": 45600688
+    },
+    {
+      "file_offset": 45600944,
+      "value": "N5boost3_bi6bind_tIvPFvNS_8weak_ptrIN3sqc9framework29sqc_static_objects_downloaderEEENS4_16sqc_request_typeERKSsS9_iENS0_5list5INS0_5valueIS6_EENSD_IS7_EENS_3argILi1EEENSG_ILi2EEENSD_IiEEEEEE",
+      "section": ".rodata",
+      "virtual_address": 45600944
+    },
+    {
+      "file_offset": 45601136,
+      "value": "N5boost3_bi6bind_tIvPFvNS_8weak_ptrIN3sqc9framework29sqc_static_objects_downloaderEEENS4_16sqc_request_typeERKSsjiENS0_5list5INS0_5valueIS6_EENSD_IS7_EENS_3argILi1EEENSG_ILi2EEENSD_IiEEEEEE",
+      "section": ".rodata",
+      "virtual_address": 45601136
+    },
+    {
+      "file_offset": 45601328,
+      "value": "N5boost3_bi6bind_tIvPFvNS_8weak_ptrIN3sqc9framework29sqc_static_objects_downloaderEEERKSsRKSt4pairIjjEENS0_5list3INS0_5valueIS6_EENS_3argILi1EEENSI_ILi2EEEEEEE",
+      "section": ".rodata",
+      "virtual_address": 45601328
+    },
+    {
+      "file_offset": 45601904,
+      "value": "N5boost6detail17sp_counted_impl_pIN3sqc9framework29sqc_static_objects_downloaderEEE",
+      "section": ".rodata",
+      "virtual_address": 45601904
+    },
+    {
+      "file_offset": 45611088,
+      "value": "N3sqc9framework18sqc_framework_baseE",
+      "section": ".rodata",
+      "virtual_address": 45611088
+    },
+    {
+      "file_offset": 45611376,
+      "value": "N4sstl21sstl_type_info_helperIN3sqc9framework18sqc_framework_baseENS2_13sqc_frameworkEEE",
+      "section": ".rodata",
+      "virtual_address": 45611376
+    },
+    {
+      "file_offset": 45611472,
+      "value": "N4sstl26sstl_type_info_helper_baseIN3sqc9framework18sqc_framework_baseELb0EEE",
+      "section": ".rodata",
+      "virtual_address": 45611472
+    },
+    {
+      "file_offset": 45611552,
+      "value": "N4sstl33sstl_type_info_helper_common_baseIN3sqc9framework18sqc_framework_baseEEE",
+      "section": ".rodata",
+      "virtual_address": 45611552
+    },
+    {
+      "file_offset": 45611648,
+      "value": "N4sstl26sstl_type_info_helper_baseIN3sqc9framework18sqc_framework_baseELb0EE20shared_object_helperE",
+      "section": ".rodata",
+      "virtual_address": 45611648
+    },
+    {
+      "file_offset": 45612144,
+      "value": "N5boost3_bi6bind_tIvNS_4_mfi3mf3IvN3sqc9framework18sqc_framework_baseERKSsS8_iEENS0_5list4INS0_5valueIPS6_EENS_3argILi1EEENSE_ILi2EEENSE_ILi3EEEEEEE",
+      "section": ".rodata",
+      "virtual_address": 45612144
+    },
+    {
+      "file_offset": 45613776,
+      "value": "7sqc_logILN4sstl14sstl_log_levelE5EN3sqc9framework18sqc_framework_baseELb1EE",
+      "section": ".rodata",
+      "virtual_address": 45613776
+    },
+    {
+      "file_offset": 45613856,
+      "value": "N5boost3_bi6bind_tIvNS_4_mfi3mf0IvN3sqc9framework18sqc_framework_baseEEENS0_5list1INS0_5valueIPS6_EEEEEE",
+      "section": ".rodata",
+      "virtual_address": 45613856
+    },
+    {
+      "file_offset": 45861856,
+      "value": "N5boost3_bi6bind_tIvNS_4_mfi3mf2IvN3sqc9framework21sqc_resources_managerEPNS4_13named_storing14storage_accessEPNS5_22sqc_resource_revisionsEEENS0_5list3INS0_5valueIPS6_EENS_3argILi1EEENSE_ISB_EEEEEE",
+      "section": ".rodata",
+      "virtual_address": 45861856
+    },
+    {
+      "file_offset": 45875792,
+      "value": "N3sqc9framework24sqc_single_file_resourceINS0_8texture220sqc_texture_resourceEE27downloading_task_revisionedE",
+      "section": ".rodata",
+      "virtual_address": 45875792
+    },
+    {
+      "file_offset": 45875904,
+      "value": "N5boost6detail17sp_counted_impl_pIN3sqc9framework24sqc_single_file_resourceINS3_8texture220sqc_texture_resourceEE27downloading_task_revisionedEEE",
+      "section": ".rodata",
+      "virtual_address": 45875904
+    }
+  ]
+}
