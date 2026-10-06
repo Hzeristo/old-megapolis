@@ -20,11 +20,12 @@
 - 当前没有可恢复的旧账号或城市存档。
 - 当前原始客户端的阻塞已确认在 `libaCity.so` 的 version-2 named storage 解析；Java 只负责 Activity、生命周期和 HTTP 传输桥。
 - 已决定进入 Android Studio/Gradle 级别的本地二次开发准备阶段，先建立可重复构建、native 替换和实机日志验证链。
+- `rebuild/native_layer/` 已建立为 native/CMake 重建工作区；它是 binary evidence、ABI contract 和 patch ledger 的工程入口，不是声称恢复了原始 C++ 源码。
 
 ## 下一步
 
 1. 建立 Android Studio/Gradle 宿主工程，固定 `armeabi-v7a`、包名、资源、签名和模拟器验证链。
 2. 将 `libaCity.so` 作为可替换 native 依赖，保留每次 patch 的 hash 和实机日志。
-3. 定向分析 `read_binary_information`、静态对象 downloader 和 server config 状态机；不要再猜测伪造 version-2 头。
+3. 在 `rebuild/native_layer/` 内定向分析 `read_binary_information`、静态对象 downloader 和 server config 状态机；不要再猜测伪造 version-2 头。
 4. 对照 2.80 → 2.85 → 3.40 → 4.07，记录规则和内容变化。
 5. 将事实、推断和可复刻部分分开记录；不要把第三方魔改 APK 当作基线。

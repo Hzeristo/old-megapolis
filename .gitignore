@@ -31,6 +31,8 @@
 *.db-wal
 *.jsonl
 *.log
+/rebuild/native_layer/build/
+/rebuild/native_layer/.cxx/
 
 # Python and local IDE state
 __pycache__/

@@ -40,6 +40,10 @@ cannot load storage with requested version 2
 - revision、静态对象下载、`read_binary_information` 和 version-2 named storage 均位于 `libaCity.so`，不能通过 Java 小补丁独立解决。
 - 初始 xref 已将 `revision.xml`、`check_revision`、`check_static_objects_exist_in_bundle`、`download_revision_error` 和 `download_static_object_error` 定位到 `0x0199xxxx–0x019bxxxx` 的 native 函数簇；`nativeInit` / `nativeSetPaths` 与该函数簇之间存在 framework 对象/回调边界。
 
+## Native C++ 工作区
+
+`rebuild/native_layer/` 已建立为正式 native 重建入口。它保留原始 `libaCity.so` 的 imported anchor、ABI 契约、证据索引和 patch ledger；不把 stripped binary 或反编译伪源码当作可编译 C++。后续 `read_binary_information`、named-storage 和静态加载状态机的重建代码只进入 `src/recovered/`，并以 API 28 模拟器实测日志验收。
+
 ## 二次开发决策
 
 正式进入 Android Studio/Gradle 级别的本地二次开发准备阶段。第一阶段必须提供：

@@ -1,0 +1,17 @@
+# Native patch ledger
+
+这里登记机器码或 ELF 层 patch。每个 patch 使用独立记录，至少包含：
+
+```text
+input_sha256:
+virtual_address:
+file_offset:
+original_bytes:
+replacement_bytes:
+reason:
+runtime_evidence:
+rollback:
+```
+
+禁止只凭字符串、HTTP 响应或一次启动结果提交 native patch。version-2 named-storage 仍是待解析格式，不得用伪造长度或版本头掩盖失败。
+
