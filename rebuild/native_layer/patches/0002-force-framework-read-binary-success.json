@@ -1,0 +1,33 @@
+{
+  "input": "analysis\\runtime\\native-baseline\\libaCity.so",
+  "output": "analysis\\runtime\\native-patch\\libaCity_v2_force_read_success.so",
+  "input_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "output_sha256": "0f8435378eb55850f456614d248fe600708c8ccfb4204652092f7c4388b304ca",
+  "output_size": 47563388,
+  "patch_set": "force-read-binary-success",
+  "patches": [
+    {
+      "name": "force-framework-read-binary-success",
+      "virtual_address": 27189792,
+      "file_offset": 27189792,
+      "original_bytes": "20 b1",
+      "replacement_bytes": "ff e7",
+      "reason": "diagnostic: bypass framework_base error branch after read_binary_information and enter its normal continuation"
+    }
+  ],
+  "status": "partial_runtime",
+  "runtime_evidence": {
+    "apk": "rebuild/local_service/data/Megapolis_4.07_v2_force_read_success_signed.apk",
+    "emulator": "Megapolis_X86_API28 / API 28",
+    "log": "rebuild/local_service/data/v2-runtime-curr_console.log",
+    "screenshot": "rebuild/local_service/data/v2-screen.png",
+    "observed": [
+      "no framework_base error branch immediately after read_binary_information",
+      "load_statics continued through update_from_hierarchy, load_restriction, load_requests and city_framework::load_statics(all)",
+      "underlying parser still emitted cannot load storage with requested version 2",
+      "current empty YAML fixtures still produced missing hierarchy/request fields",
+      "UI remained at server unavailable dialog"
+    ],
+    "conclusion": "upper-level rejection bypass works, but named-storage parser and valid static fixtures are still required"
+  }
+}
