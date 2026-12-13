@@ -9,7 +9,10 @@ from ..repository import CityRepository
 from .buildsite_ops import register_buildsite_ops
 from .city_ops import handle_pick_house, register_city_ops
 from .contract_flight_ops import handle_pick_contract_or_flight, register_contract_flight_ops
+from .expand_room_ops import register_expand_room_ops
 from .meta_ops import register_meta_ops
+from .payment_ops import register_payment_ops
+from .social_gift_ops import register_social_gift_ops
 
 
 LegacyHandler = Callable[
@@ -53,13 +56,22 @@ class LegacyCommandRouter:
         register_city_ops(self._handlers, _dispatch_pick)
         register_buildsite_ops(self._handlers)
         register_contract_flight_ops(self._handlers)
+        register_expand_room_ops(self._handlers)
+        register_payment_ops(self._handlers)
+        register_social_gift_ops(self._handlers)
         register_meta_ops(self._handlers)
 
     @property
     def registered_commands(self) -> tuple[str, ...]:
         return tuple(sorted(self._handlers))
 
-    def apply_batch(self, profile_id: str, commands: list[dict[str, Any]]) -> dict[str, Any]:
+    def apply_batch(
+        self,
+        profile_id: str,
+        commands: list[dict[str, Any]],
+        *,
+        room_id: int | None = None,
+    ) -> dict[str, Any]:
         """Atomically execute a Megapolis 4.07 `POST /check_and_perform` batch."""
         with self.repo.transaction():
             self.repo.require_profile_id(profile_id)
@@ -68,6 +80,7 @@ class LegacyCommandRouter:
             now_sec = int(profile["logical_time"])
             now_ms = now_sec * 1000
             session_epoch = int(profile["session_epoch"])
+            default_room = int(profile["active_room_id"] or 0) if room_id is None else int(room_id)
 
             ordered = sorted(
                 enumerate(commands),
@@ -76,6 +89,7 @@ class LegacyCommandRouter:
 
             applied: list[dict[str, Any]] = []
             skipped: list[int] = []
+            payments: list[dict[str, str]] = []
             needs_resync = False
             field_sync_required = False
             max_cmd_id = int(profile["last_cmd_id"])
@@ -95,7 +109,14 @@ class LegacyCommandRouter:
                 if cmd_now_ms > now_ms + 5000 or cmd_now_ms < now_ms - 60000:
                     cmd_now_ms = now_ms
 
-                ctx = CommandContext(profile_id=profile_id, now_sec=now_sec, cmd_now_ms=cmd_now_ms)
+                raw_cmd_room = str(cmd.get("room_id") or "").strip()
+                cmd_room = safe_int(raw_cmd_room, default_room) if raw_cmd_room else default_room
+                ctx = CommandContext(
+                    profile_id=profile_id,
+                    now_sec=now_sec,
+                    cmd_now_ms=cmd_now_ms,
+                    room_id=cmd_room,
+                )
                 handler = self._handlers.get(cmd_name)
                 if handler is not None:
                     outcome = handler(self.repo, self.catalog, self.clock, ctx, cmd)
@@ -106,6 +127,8 @@ class LegacyCommandRouter:
                     needs_resync = True
                 if outcome.get("field_sync_required"):
                     field_sync_required = True
+                if isinstance(outcome.get("payment_result"), dict):
+                    payments.append(outcome["payment_result"])
                 applied.append({"cmd_id": cmd_id, "command": cmd_name, **outcome})
 
                 if cmd_id >= 0:
@@ -118,12 +141,17 @@ class LegacyCommandRouter:
             if applied:
                 self.repo.update_last_cmd_id_and_bump(profile_id, max_cmd_id)
 
-            city = self.repo.build_city_payload(profile_id)
+            refreshed_profile = self.repo.require_profile(profile_id)
+            final_room = int(refreshed_profile["active_room_id"] or 0) if room_id is None else int(room_id)
+            if any(a.get("command") in {"change_room", "switch_room"} and a.get("status") == "room_changed" for a in applied):
+                final_room = int(refreshed_profile["active_room_id"] or 0)
+            city = self.repo.build_city_payload(profile_id, room_id=final_room)
             return {
                 "ok": True,
                 "server_time": city["profile"]["logical_time"],
                 "applied": applied,
                 "skipped": skipped,
+                "payments": payments,
                 "needs_resync": needs_resync,
                 "field_sync_required": field_sync_required,
                 "city": city,

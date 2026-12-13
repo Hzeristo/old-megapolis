@@ -1,0 +1,345 @@
+from __future__ import annotations
+
+import random
+from datetime import datetime, timezone
+from typing import Any
+
+from ..catalog import CatalogRegistry
+from ..clock import ClockAndTimerEngine
+from ..models import (
+    DAILY_NPC_GIFT_COUNT,
+    SOLO_NPC_BY_ID,
+    SOLO_NPC_BY_USER_ID,
+    SOLO_NPC_ROSTER,
+    CommandContext,
+    parse_complex_fill,
+    safe_int,
+)
+from ..repository import CityRepository
+
+
+MAX_UNCLAIMED_GIFTS = 100
+
+
+def _day_key(now_sec: int) -> str:
+    return datetime.fromtimestamp(max(0, int(now_sec)), tz=timezone.utc).strftime("%Y-%m-%d")
+
+
+def _resolve_npc_id(raw_id: str) -> str | None:
+    token = str(raw_id or "").strip()
+    if not token:
+        return None
+    if token in SOLO_NPC_BY_ID:
+        return token
+    if token in SOLO_NPC_BY_USER_ID:
+        return str(SOLO_NPC_BY_USER_ID[token]["npc_id"])
+    return None
+
+
+def _active_buildsite_deficit_materials(
+    repo: CityRepository, catalog: CatalogRegistry, profile_id: str
+) -> list[str]:
+    """Scan all rooms' unfinished buildsites and collect currently needed materials."""
+    needed: list[str] = []
+    seen: set[str] = set()
+    for row in repo.list_all_objects(profile_id):
+        tname = str(row["type_name"])
+        req = catalog.required_materials(tname)
+        if not req:
+            continue
+        attached = parse_complex_fill(row["input_fill"])
+        for mat, count in req.items():
+            if attached.get(mat, 0) < count and mat not in seen:
+                seen.add(mat)
+                needed.append(mat)
+    return needed
+
+
+def ensure_daily_npc_gifts(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    profile_id: str,
+    now_sec: int,
+    *,
+    force: bool = False,
+) -> int:
+    """Generate once-per-day random material & deed gifts from the 30 solo NPCs.
+
+    Weighted 3-tier draw:
+      - 40% from player's `wish_list` (when non-empty)
+      - 35% from active unfinished buildsite deficits across all rooms (when non-empty)
+      - 25% from curated common construction materials & expansion deeds (`act_of_expanding`)
+    Empty tiers redistribute weight cleanly to the remaining non-empty tiers.
+    """
+    profile = repo.require_profile(profile_id)
+    if not force and not profile_id.startswith("apk_"):
+        return 0
+
+    today = _day_key(now_sec)
+    if not force and str(profile["last_daily_gift_day"] or "") == today:
+        return 0
+
+    repo.ensure_solo_npcs(profile_id)
+    existing_gifts = repo.list_gifts(profile_id)
+    room_left = max(0, MAX_UNCLAIMED_GIFTS - len(existing_gifts))
+    if room_left <= 0:
+        repo.set_last_daily_gift_day(profile_id, today)
+        return 0
+
+    wish_pool = [m for m in repo.get_wish_list(profile_id) if catalog.get_item(m)]
+    deficit_pool = _active_buildsite_deficit_materials(repo, catalog, profile_id)
+    common_pool = catalog.common_gift_materials()
+
+    tiers: list[tuple[float, list[str]]] = []
+    if wish_pool:
+        tiers.append((0.40, wish_pool))
+    if deficit_pool:
+        tiers.append((0.35, deficit_pool))
+    if common_pool:
+        tiers.append((0.25, common_pool))
+    if not tiers:
+        return 0
+
+    total_weight = sum(w for w, _ in tiers)
+    rng = random.Random(f"megapolis-solo-gifts:{profile_id}:{today}")
+
+    npc_candidates = list(SOLO_NPC_ROSTER)
+    rng.shuffle(npc_candidates)
+    deliver_count = min(DAILY_NPC_GIFT_COUNT, len(npc_candidates), room_left)
+
+    created = 0
+    for npc in npc_candidates[:deliver_count]:
+        pick_r = rng.random() * total_weight
+        acc = 0.0
+        chosen_pool = tiers[-1][1]
+        for weight, pool in tiers:
+            acc += weight
+            if pick_r <= acc:
+                chosen_pool = pool
+                break
+        item_type = rng.choice(chosen_pool)
+        repo.add_gift(
+            profile_id,
+            npc["user_id"],
+            item_type,
+            quantity=1,
+            is_new=True,
+            created_at=now_sec,
+        )
+        created += 1
+
+    repo.set_last_daily_gift_day(profile_id, today)
+    return created
+
+
+def handle_apply_gift(
+    repo: CityRepository,
+    _catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """Claim a single gift from the inbox into `<barn>`."""
+    raw_gid = str(cmd.get("gift_id") or cmd.get("item_id") or cmd.get("id") or "").strip()
+    if not raw_gid.isdigit():
+        return {"status": "ignored_no_gift_id"}
+    qty = max(1, safe_int(cmd.get("quantity") or cmd.get("count"), 1))
+    row = repo.consume_gift(ctx.profile_id, int(raw_gid), qty)
+    if row is None:
+        return {"status": "gift_not_found", "gift_id": raw_gid, "needs_resync": True}
+    actual_qty = min(qty, int(row["quantity"]))
+    item_type = str(row["item_type"])
+    new_barn_qty = repo.add_barn_item(ctx.profile_id, item_type, actual_qty, now_sec=ctx.now_sec)
+    return {
+        "status": "gift_applied",
+        "gift_id": int(raw_gid),
+        "item_type": item_type,
+        "quantity": actual_qty,
+        "barn_quantity": new_barn_qty,
+    }
+
+
+def handle_all_gifts_to_barn(
+    repo: CityRepository,
+    _catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """Claim all (or filtered by `gift_name`) gifts from inbox into `<barn>`."""
+    filter_name = str(cmd.get("gift_name") or "").strip()
+    gifts = repo.list_gifts(ctx.profile_id)
+    if not gifts:
+        return {"status": "no_gifts"}
+    claimed_count = 0
+    claimed_items = 0
+    for g in gifts:
+        if filter_name and g["item_type"] != filter_name:
+            continue
+        row = repo.consume_gift(ctx.profile_id, g["gift_id"], g["quantity"])
+        if row is not None:
+            repo.add_barn_item(ctx.profile_id, g["item_type"], g["quantity"], now_sec=ctx.now_sec)
+            claimed_count += 1
+            claimed_items += g["quantity"]
+    return {
+        "status": "all_gifts_claimed",
+        "gifts_claimed": claimed_count,
+        "items_added": claimed_items,
+    }
+
+
+def handle_sell_gift(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    raw_gid = str(cmd.get("gift_id") or cmd.get("item_id") or cmd.get("id") or "").strip()
+    if not raw_gid.isdigit():
+        return {"status": "ignored_no_gift_id"}
+    qty = max(1, safe_int(cmd.get("quantity") or cmd.get("count"), 1))
+    row = repo.consume_gift(ctx.profile_id, int(raw_gid), qty)
+    if row is None:
+        return {"status": "gift_not_found", "gift_id": raw_gid}
+    actual_qty = min(qty, int(row["quantity"]))
+    info = catalog.get_item(str(row["item_type"]))
+    unit_sell = max(50, int(info.get("cost_sell_game") or 100))
+    refund = unit_sell * actual_qty
+    repo.add_profile_rewards(ctx.profile_id, coins_delta=refund)
+    return {
+        "status": "gift_sold",
+        "gift_id": int(raw_gid),
+        "item_type": str(row["item_type"]),
+        "refund_coins": refund,
+    }
+
+
+def handle_add_to_wishes(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    raw = cmd.get("klass") or cmd.get("type") or cmd.get("material") or cmd.get("type_id") or cmd.get("item_id")
+    type_name = catalog.resolve_type_name(raw)
+    if not type_name:
+        return {"status": "ignored_no_wish_item"}
+    wishes = repo.get_wish_list(ctx.profile_id)
+    if type_name not in wishes:
+        wishes.append(type_name)
+        wishes = repo.set_wish_list(ctx.profile_id, wishes)
+    return {"status": "wish_added", "type_name": type_name, "wish_list": wishes}
+
+
+def handle_remove_from_wishes(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    raw = cmd.get("klass") or cmd.get("type") or cmd.get("material") or cmd.get("type_id") or cmd.get("item_id")
+    type_name = catalog.resolve_type_name(raw)
+    wishes = [w for w in repo.get_wish_list(ctx.profile_id) if w != type_name]
+    wishes = repo.set_wish_list(ctx.profile_id, wishes)
+    return {"status": "wish_removed", "type_name": type_name, "wish_list": wishes}
+
+
+def handle_ask_material_gift(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """Respond to player asking NPC friends for a material (1 reply per NPC per day)."""
+    raw_mat = cmd.get("klass") or cmd.get("material") or cmd.get("type") or cmd.get("type_id")
+    mat_name = catalog.resolve_type_name(raw_mat)
+    if not mat_name:
+        return {"status": "ignored_no_material"}
+
+    repo.ensure_solo_npcs(ctx.profile_id)
+    today = _day_key(ctx.now_sec)
+    raw_friends = str(cmd.get("ask_friends") or cmd.get("friends") or cmd.get("user_id") or "").strip()
+    targets: list[str] = []
+    for tok in raw_friends.split(","):
+        nid = _resolve_npc_id(tok)
+        if nid and nid not in targets:
+            targets.append(nid)
+    if not targets:
+        targets = [npc["npc_id"] for npc in SOLO_NPC_ROSTER[:5]]
+
+    delivered = 0
+    for nid in targets[:5]:
+        if repo.record_npc_ask(ctx.profile_id, nid, today, ctx.now_sec):
+            npc = SOLO_NPC_BY_ID[nid]
+            repo.add_gift(
+                ctx.profile_id,
+                npc["user_id"],
+                mat_name,
+                quantity=1,
+                is_new=True,
+                created_at=ctx.now_sec,
+            )
+            delivered += 1
+    return {
+        "status": "ask_material_fulfilled" if delivered else "ask_material_cooldown",
+        "material": mat_name,
+        "delivered": delivered,
+    }
+
+
+def handle_send_gift_to_npc(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    cmd_name = str(cmd.get("command") or "")
+    target_raw = str(cmd.get("second_user_id") or cmd.get("friend_id") or cmd.get("user_id") or "").strip()
+    npc_id = _resolve_npc_id(target_raw) or "npc_01"
+    if cmd_name in {"gift_from_barn", "barn_gift"}:
+        mat = catalog.resolve_type_name(cmd.get("klass") or cmd.get("type") or cmd.get("material"))
+        if mat:
+            repo.consume_barn_item(ctx.profile_id, mat, 1, now_sec=ctx.now_sec)
+    repo.record_npc_gift(ctx.profile_id, npc_id, 1, ctx.now_sec)
+    return {"status": "gift_sent_to_npc", "npc_id": npc_id}
+
+
+def handle_friend_interaction(
+    repo: CityRepository,
+    _catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    target_raw = str(cmd.get("view_friend_id") or cmd.get("second_user_id") or cmd.get("user_id") or "").strip()
+    npc_id = _resolve_npc_id(target_raw)
+    if npc_id:
+        repo.ensure_solo_npcs(ctx.profile_id)
+        repo.record_npc_visit(ctx.profile_id, npc_id, ctx.now_sec)
+    return {"status": "friend_interaction_acked", "npc_id": npc_id}
+
+
+def register_social_gift_ops(registry: dict[str, Any]) -> None:
+    registry.update(
+        {
+            "apply_gift": handle_apply_gift,
+            "all_gifts_to_barn": handle_all_gifts_to_barn,
+            "sell_gift": handle_sell_gift,
+            "add_to_wishes": handle_add_to_wishes,
+            "add_to_wish_list": handle_add_to_wishes,
+            "remove_from_wishes": handle_remove_from_wishes,
+            "remove_from_wish_list": handle_remove_from_wishes,
+            "ask_material_gift": handle_ask_material_gift,
+            "send_shop_gift": handle_send_gift_to_npc,
+            "gift_from_barn": handle_send_gift_to_npc,
+            "barn_gift": handle_send_gift_to_npc,
+            "apply_friend": handle_friend_interaction,
+            "view_friend_field": handle_friend_interaction,
+            "view_own_field": handle_friend_interaction,
+        }
+    )

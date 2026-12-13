@@ -492,6 +492,10 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 "scripts2/craft_helicopter.lua",
                 'local model = get_skins_manager():get_skin_for_item("craft_helicopter")\n',
             )
+            zf.writestr(
+                "city_map_dlg.lua",
+                "if zone_btn then\n\tif framework:is_enable_map_warp_tool() then\n\t\tzone_btn.alpha = 0.5\n\tend\nend\n",
+            )
             zf.writestr("other.txt", "hello")
 
         r1 = adapt_object_images_zip_for_407(zp)
@@ -502,6 +506,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             self.assertIn("local get_table_size", patched_lua)
             patched_heli = zf.read("scripts2/craft_helicopter.lua").decode("utf-8")
             self.assertIn("_sm and _sm:get_skin_for_item", patched_heli)
+            patched_map = zf.read("city_map_dlg.lua").decode("utf-8")
+            self.assertIn("framework.is_enable_map_warp_tool and framework:is_enable_map_warp_tool()", patched_map)
+            self.assertNotIn("if framework:is_enable_map_warp_tool() then", patched_map)
             self.assertEqual(zf.read("other.txt"), b"hello")
 
         # Second run is strictly idempotent
@@ -676,6 +683,422 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertTrue(h._serve_static("/iCity/textures_2.plist"))
         self.assertEqual(responses[0][0], 200)
         self.assertEqual(responses[0][1], b"PNG_ADAPTED_PLIST")
+
+    def test_expand_via_deeds_and_megabucks_and_bounds_persistence(self) -> None:
+        import json
+
+        pid = "apk_expand_test"
+        city0 = self.authority.open_legacy_session(pid)
+        self.assertEqual(city0["room_state"]["zero_x"], 45)
+        self.assertEqual(city0["room_state"]["size_x"], 54)
+        self.assertEqual(city0["room_state"]["bounds"]["size_x"], {"x": 45, "y": 45, "width": 9, "height": 9})
+
+        # Grant 2 expansion deeds (`act_of_expanding`) into barn and expand 9 -> 11 via deeds.
+        with self.authority.repo.transaction():
+            self.authority.repo.add_barn_item(pid, "act_of_expanding", 2, now_sec=self.clock[0])
+
+        r1 = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 1, "command": "create", "klass": "city_expand11_acts", "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(r1["applied"][0]["status"], "expanded")
+        self.assertEqual(r1["applied"][0]["deeds_spent"], 2)
+        self.assertTrue(r1["field_sync_required"])
+        self.assertEqual(r1["city"]["inventory"].get("act_of_expanding", 0), 0)
+        self.assertEqual(r1["city"]["room_state"]["bounds"]["size_x"], {"x": 44, "y": 44, "width": 11, "height": 11})
+
+        # Expand 11 -> 13 via megabucks (`city_expand13_real`, cost_buy_real=3; starter gold=3).
+        r2 = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 2, "command": "buy_expand", "klass": "city_expand13_real", "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(r2["applied"][0]["status"], "expanded")
+        self.assertEqual(r2["applied"][0]["gold_spent"], 3)
+        self.assertEqual(r2["city"]["profile"]["gold"], 0)
+        self.assertEqual(r2["city"]["room_state"]["bounds"]["size_x"], {"x": 43, "y": 43, "width": 13, "height": 13})
+
+        # Verify persistence across cold SQLite restart and XML serialization (`<field>` bounds, NO synthetic `room_information`).
+        self.authority.close()
+        self.authority = self._open_authority()
+        reloaded = self.authority.open_legacy_session(pid)
+        xml_str = city_to_xml(reloaded, self.template, type_id_resolver=self.authority.type_id_for)
+        root = ET.fromstring(xml_str)
+        field = root.find("field")
+        assert field is not None
+        self.assertEqual(field.attrib["zero_x"], "43")
+        self.assertEqual(field.attrib["zero_y"], "43")
+        self.assertEqual(field.attrib["size_x"], "56")
+        self.assertEqual(field.attrib["size_y"], "56")
+        bounds = json.loads(field.attrib["bounds"])
+        self.assertEqual(bounds["size_x"], {"x": 43, "y": 43, "width": 13, "height": 13})
+        self.assertNotIn("room_information", root.attrib)
+
+    def test_multi_room_unlock_seed_isolation_and_persistence(self) -> None:
+        pid = "apk_multi_room"
+        self.authority.open_legacy_session(pid)
+
+        # Room 1 (Mining Industry, Lv.28) is initially locked at Level 1.
+        locked = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 1, "command": "change_room", "room_id": "1", "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(locked["applied"][0]["status"], "room_locked")
+
+        # Early-unlock Room 2 (Tourist Island) via `tourist_island_ulock_real` (5 gold).
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards(pid, gold_delta=10)
+        unlk = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 2, "command": "create", "klass": "tourist_island_ulock_real", "uxtime": self.clock[0]},
+                {"cmd_id": 3, "command": "change_room", "room_id": "2", "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(unlk["applied"][0]["status"], "room_unlocked")
+        self.assertEqual(unlk["applied"][1]["status"], "room_changed")
+        self.assertEqual(unlk["city"]["room_id"], 2)
+        self.assertIn("tourist_island_unlock", unlk["city"]["profile"]["unlocked_items"])
+        room2_initial_count = len(unlk["city"]["objects"])
+        self.assertGreater(room2_initial_count, 5)
+
+        # Place a house in Room 2 and verify strict Room 0 vs Room 2 object isolation.
+        placed = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 4, "command": "create", "klass": "log_hut", "x": 45, "y": 45, "room_id": "2", "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(len(placed["city"]["objects"]), room2_initial_count + 1)
+        room0_city = self.authority.get_city(pid, room_id=0)
+        self.assertEqual(len(room0_city["objects"]), 54)
+        self.assertTrue(all(o["room_id"] == 0 for o in room0_city["objects"]))
+
+        # Leveling up to Lv.28 automatically unlocks Room 5 (Lv.25) and Room 1 (Lv.28).
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards(pid, exp_delta=25000)
+        c_lv = self.authority.get_city(pid, room_id=0)
+        self.assertGreaterEqual(c_lv["profile"]["level"], 28)
+        self.assertTrue(c_lv["room_states"][1]["unlocked"])
+        self.assertTrue(c_lv["room_states"][5]["unlocked"])
+
+    def test_bank_iap_verify_purchase_idempotency_and_buy_coins(self) -> None:
+        import json
+
+        pid = "apk_bank_test"
+        start = self.authority.open_legacy_session(pid)
+        start_coins = start["profile"]["coins"]
+        start_gold = start["profile"]["gold"]
+
+        receipt = json.dumps(
+            {
+                "orderId": "LOCAL.1700000000.1",
+                "signedData": json.dumps({"orderId": "LOCAL.1700000000.1", "productId": "com.socialquantum.acity.sq.250mega"}),
+                "signedData_signature": "local_offline_sig",
+            }
+        )
+        r1 = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 1,
+                    "command": "verify_purchase",
+                    "product_id": "com.socialquantum.acity.sq.250mega",
+                    "transaction": receipt,
+                    "uxtime": self.clock[0],
+                }
+            ],
+        )
+        self.assertEqual(r1["applied"][0]["status"], "payment_verified")
+        self.assertEqual(r1["city"]["profile"]["gold"], start_gold + 250)
+        self.assertEqual(r1["payments"], [{"transaction_id": "LOCAL.1700000000.1", "status": "ok"}])
+
+        ack_xml = command_ack_to_xml(
+            pid,
+            r1["server_time"],
+            city=r1["city"],
+            payments=r1["payments"],
+        )
+        ack_root = ET.fromstring(ack_xml)
+        self.assertEqual(ack_root.attrib["gold"], str(start_gold + 250))
+        pay_node = ack_root.find("./payments/payment")
+        assert pay_node is not None
+        self.assertEqual(pay_node.attrib["transaction_id"], "LOCAL.1700000000.1")
+        self.assertEqual(pay_node.attrib["status"], "ok")
+
+        # Duplicate transaction_id must NOT double-credit.
+        r_dup = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 2,
+                    "command": "verify_purchase",
+                    "product_id": "com.socialquantum.acity.sq.250mega",
+                    "transaction": receipt,
+                    "uxtime": self.clock[0],
+                }
+            ],
+        )
+        self.assertEqual(r_dup["applied"][0]["status"], "duplicate_payment")
+        self.assertEqual(r_dup["city"]["profile"]["gold"], start_gold + 250)
+
+        # Coin pack IAP + megabucks-to-coins exchange.
+        r_coins = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 3,
+                    "command": "verify_purchase",
+                    "product_id": "com.socialquantum.acity.1500000coins",
+                    "transaction_id": "LOCAL.1700000000.2",
+                    "uxtime": self.clock[0],
+                },
+                {
+                    "cmd_id": 4,
+                    "command": "buy_coins",
+                    "gold": "10",
+                    "uxtime": self.clock[0],
+                },
+            ],
+        )
+        self.assertEqual(r_coins["city"]["profile"]["coins"], start_coins + 1_500_000 + 150_000)
+        self.assertEqual(r_coins["city"]["profile"]["gold"], start_gold + 240)
+
+    def test_solo_npcs_daily_gifts_wish_list_claim_and_next_day_refresh(self) -> None:
+        pid = "apk_social_test"
+        city_d1 = self.authority.open_legacy_session(pid)
+        self.assertEqual(len(city_d1["friends"]), 30)
+        self.assertEqual(len(city_d1["gifts"]), 20)
+
+        # Re-opening on the same calendar day does NOT duplicate daily gifts.
+        city_d1_again = self.authority.open_legacy_session(pid)
+        self.assertEqual(len(city_d1_again["gifts"]), 20)
+
+        # XML includes all 30 NPC friends and 20 received gifts.
+        xml_str = city_to_xml(city_d1, self.template, type_id_resolver=self.authority.type_id_for)
+        root = ET.fromstring(xml_str)
+        self.assertEqual(len(root.findall("./friends/friend")), 30)
+        self.assertEqual(len(root.findall("./gifts/received/*")), 20)
+
+        # Claim 1 gift via `apply_gift` and remaining 19 via `all_gifts_to_barn`.
+        first_gid = city_d1["gifts"][0]["gift_id"]
+        r_claim = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 1, "command": "apply_gift", "gift_id": str(first_gid), "uxtime": self.clock[0]},
+                {"cmd_id": 2, "command": "all_gifts_to_barn", "uxtime": self.clock[0]},
+                {"cmd_id": 3, "command": "add_to_wishes", "klass": "steel_girder", "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(len(r_claim["city"]["gifts"]), 0)
+        self.assertEqual(sum(r_claim["city"]["inventory"].values()), 20)
+        self.assertEqual(r_claim["city"]["profile"]["wish_list"], ["steel_girder"])
+
+        # Asking NPCs for a material delivers requested gifts once per NPC per day.
+        r_ask = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 4,
+                    "command": "ask_material_gift",
+                    "klass": "steel_girder",
+                    "ask_friends": "900001,900002,900003",
+                    "uxtime": self.clock[0],
+                },
+                {
+                    "cmd_id": 5,
+                    "command": "ask_material_gift",
+                    "klass": "steel_girder",
+                    "ask_friends": "900001,900002,900003",
+                    "uxtime": self.clock[0],
+                },
+            ],
+        )
+        self.assertEqual(r_ask["applied"][0]["delivered"], 3)
+        self.assertEqual(r_ask["applied"][1]["delivered"], 0)
+        self.assertEqual(len(r_ask["city"]["gifts"]), 3)
+
+        # Next calendar day (+86400s): 20 fresh gifts delivered, weighted toward wish_list (`steel_girder`).
+        self.clock[0] += 86400
+        city_d2 = self.authority.open_legacy_session(pid)
+        self.assertEqual(len(city_d2["gifts"]), 23)
+        steel_gifts = [g for g in city_d2["gifts"] if g["item_type"] == "steel_girder"]
+        self.assertGreaterEqual(len(steel_gifts), 5)
+
+    def test_xml_contract_omits_room_information_and_populates_friends_and_available_gifts(self) -> None:
+        pid = "apk_xml_contract"
+        city = self.authority.open_legacy_session(pid)
+        xml_str = city_to_xml(city, self.template, type_id_resolver=self.authority.type_id_for)
+        root = ET.fromstring(xml_str)
+
+        # `<country>` MUST NOT emit synthetic `room_information`, which clobbers
+        # `sqc_field_bounds` in 4.07 (`libaCity.so` 0x17581e0) and hides Shop -> Expand.
+        self.assertNotIn("room_information", root.attrib)
+
+        field = root.find("./field")
+        assert field is not None
+        for attr in ("zero_x", "zero_y", "size_x", "size_y", "bounds"):
+            self.assertIn(attr, field.attrib)
+
+        friends = root.findall("./friends/friend")
+        self.assertEqual(len(friends), 30)
+        seen_names: set[str] = set()
+        for friend in friends:
+            fname = friend.attrib.get("first_name", "")
+            self.assertTrue(fname and fname.isascii() and " " not in fname, f"unexpected NPC handle: {fname!r}")
+            self.assertNotIn(fname, seen_names)
+            seen_names.add(fname)
+            self.assertIn("last_name", friend.attrib)
+            self.assertEqual(friend.attrib.get("full_name"), fname)
+            self.assertEqual(friend.attrib.get("alias"), fname)
+            self.assertEqual(friend.attrib.get("respect_level"), "1")
+            self.assertEqual(friend.attrib.get("active"), "true")
+
+        avail = list(root.findall("./gifts/available/*"))
+        self.assertGreaterEqual(len(avail), 1)
+        for node in avail:
+            self.assertEqual(node.attrib.get("quantity"), "1")
+            self.assertEqual(node.attrib.get("new"), "false")
+
+    def test_gateway_http_process_check_android_balance_and_get_user_stat_room_switch(self) -> None:
+        import json
+        import threading
+        from http.server import ThreadingHTTPServer
+        from urllib.parse import urlencode
+        from urllib.request import Request, urlopen
+
+        from megapolis_local_service.gateway import GatewayHandler
+
+        handler_cls = type(
+            "TestGatewayHandler",
+            (GatewayHandler,),
+            {
+                "authority": self.authority,
+                "request_log_path": self.root / "gateway-test.jsonl",
+                "static_root": None,
+                "revision_payload": None,
+                "server_config_payload": None,
+                "default_city_template": self.template,
+                "cdn_upstream": None,
+                "cdn_cache_dir": None,
+                "cdn_negative_cache": set(),
+                "static_audit_path": None,
+                "static_dump_dir": None,
+            },
+        )
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def post_form(path: str, params: dict[str, str]) -> ET.Element:
+            body = urlencode(params).encode("utf-8")
+            req = Request(
+                f"http://127.0.0.1:{port}{path}",
+                data=body,
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                method="POST",
+            )
+            with urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                return ET.fromstring(resp.read())
+
+        try:
+            pid = "apk_http_wire_test"
+            # 1. Cold boot GET/POST `/get_user_stat` with `room_id=0`
+            boot_root = post_form(
+                "/city_server_local/get_user_stat",
+                {"user_id": pid, "room_id": "0", "first_request": "true"},
+            )
+            start_coins = int(boot_root.attrib["coins"])
+            start_gold = int(boot_root.attrib["gold"])
+            self.assertNotIn("room_information", boot_root.attrib)
+            self.assertIsNotNone(boot_root.find("./field"))
+
+            # 2. Bank IAP via 4.07's actual wire endpoint: `POST /process?command=check_android_balance`
+            tx_coins = json.dumps({"orderId": "LOCAL.HTTP.1", "signedData": "{}"})
+            pay1 = post_form(
+                "/city_server_local/process",
+                {
+                    "user_id": pid,
+                    "command": "check_android_balance",
+                    "product_id": "com.socialquantum.acity.50000coins",
+                    "transaction": tx_coins,
+                },
+            )
+            self.assertEqual(int(pay1.attrib["coins"]), start_coins + 50_000)
+            self.assertIsNone(pay1.find("./field"))
+            p1 = pay1.find("./payments/payment")
+            assert p1 is not None
+            self.assertEqual(p1.attrib["transaction_id"], "LOCAL.HTTP.1")
+            self.assertEqual(p1.attrib["status"], "ok")
+
+            # Duplicate replay must return `status="duplicate"` without double-crediting.
+            pay1_dup = post_form(
+                "/city_server_local/process",
+                {
+                    "user_id": pid,
+                    "command": "check_android_balance",
+                    "product_id": "com.socialquantum.acity.50000coins",
+                    "transaction": tx_coins,
+                },
+            )
+            self.assertEqual(int(pay1_dup.attrib["coins"]), start_coins + 50_000)
+            p1d = pay1_dup.find("./payments/payment")
+            assert p1d is not None
+            self.assertEqual(p1d.attrib["status"], "duplicate")
+
+            # Megabucks pack via `POST /process?command=check_android_balance`
+            tx_gold = json.dumps({"orderId": "LOCAL.HTTP.2", "signedData": "{}"})
+            pay2 = post_form(
+                "/city_server_local/process",
+                {
+                    "user_id": pid,
+                    "command": "check_android_balance",
+                    "product_id": "com.socialquantum.acity.sq.50mega",
+                    "transaction": tx_gold,
+                },
+            )
+            self.assertEqual(int(pay2.attrib["gold"]), start_gold + 50)
+            p2 = pay2.find("./payments/payment")
+            assert p2 is not None
+            self.assertEqual(p2.attrib["status"], "ok")
+
+            # 3. Multi-room switching via 4.07's actual wire protocol:
+            #    `room_id=<current>&change_room=1&view_room_id=<target>`
+            #    where `change_room=1` is a boolean flag, NOT the target room ID!
+            with self.authority.repo.transaction():
+                self.authority.repo.add_profile_rewards(pid, exp_delta=500_000)
+
+            # Switch 0 -> 1
+            r1 = post_form(
+                "/city_server_local/get_user_stat",
+                {"user_id": pid, "room_id": "0", "change_room": "1", "view_room_id": "1"},
+            )
+            self.assertEqual(self.authority.repo.require_profile(pid)["active_room_id"], 1)
+            f1 = r1.find("./field")
+            assert f1 is not None
+            self.assertEqual(f1.attrib["zero_x"], "115")
+
+            # Switch 1 -> 0 (`change_room=1` is STILL "1", `view_room_id=0` MUST win!)
+            r0 = post_form(
+                "/city_server_local/get_user_stat",
+                {"user_id": pid, "room_id": "1", "change_room": "1", "view_room_id": "0"},
+            )
+            self.assertEqual(self.authority.repo.require_profile(pid)["active_room_id"], 0)
+            f0 = r0.find("./field")
+            assert f0 is not None
+            self.assertEqual(f0.attrib["zero_x"], "45")
+
+            # Switch 0 -> 5 (Snow City / Rocky Mountains)
+            r5 = post_form(
+                "/city_server_local/get_user_stat",
+                {"user_id": pid, "room_id": "0", "change_room": "1", "view_room_id": "5"},
+            )
+            self.assertEqual(self.authority.repo.require_profile(pid)["active_room_id"], 5)
+            f5 = r5.find("./field")
+            assert f5 is not None
+            self.assertEqual(f5.attrib["zero_x"], "50")
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

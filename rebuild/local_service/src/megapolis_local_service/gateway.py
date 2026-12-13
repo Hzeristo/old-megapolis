@@ -24,8 +24,10 @@ from .legacy_xml import (
     empty_social_xml,
     error_to_xml,
     login_to_xml,
+    social_friends_xml,
     utc_timestamp,
 )
+from .models import SOLO_NPC_BY_USER_ID
 
 
 _CACHED_CMD_RE = re.compile(r"^cached\[(\d+)\]\[([^\]]+)\]$")
@@ -178,11 +180,38 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 self._write_xml(200, login_to_xml(profile_id, city["profile"]["logical_time"]))
                 return
             if path in {"/country", "/get_user_stat", "/get_info"}:
+                # 4.07 sends `room_id=<current>&change_room=1&view_room_id=<target>`
+                # on room switches (`change_room=1` is a boolean flag, NOT the target room ID),
+                # and `room_id=0` (without `view_room_id`) on cold boot.
+                raw_room = ""
+                for room_key in ("view_room_id", "room_id"):
+                    candidate = str(
+                        query.get(room_key) if query.get(room_key) is not None else ""
+                    ).strip()
+                    if candidate and candidate.lstrip("-").isdigit():
+                        raw_room = candidate
+                        break
+                req_room_id = int(raw_room) if raw_room else None
+                raw_target_uid = str(query.get("user_id") or query.get("friend_id") or "").strip()
+                if raw_target_uid in SOLO_NPC_BY_USER_ID:
+                    npc_city = self.authority.get_npc_visit_city(
+                        raw_target_uid, room_id=req_room_id or 0
+                    )
+                    if npc_city is not None:
+                        self._write_xml(
+                            200,
+                            city_to_xml(
+                                npc_city,
+                                self.default_city_template,
+                                type_id_resolver=self.authority.type_id_for,
+                            ),
+                        )
+                        return
                 profile_id = self._resolve_profile_id(query)
                 if path == "/get_user_stat":
-                    city = self.authority.open_legacy_session(profile_id)
+                    city = self.authority.open_legacy_session(profile_id, room_id=req_room_id)
                 else:
-                    city = self.authority.ensure_profile(profile_id)
+                    city = self.authority.ensure_profile(profile_id, room_id=req_room_id)
                 self._write_xml(
                     200,
                     city_to_xml(
@@ -192,16 +221,27 @@ class GatewayHandler(BaseHTTPRequestHandler):
                     ),
                 )
                 return
-            if path == "/sync_friends":
+            if path in {"/sync_friends", "/friends", "/get_friends"}:
                 profile_id = self._resolve_profile_id(query)
                 city = self.authority.ensure_profile(profile_id)
-                self._write_xml(200, empty_social_xml(profile_id, city["profile"]["logical_time"]))
+                self._write_xml(
+                    200,
+                    social_friends_xml(
+                        profile_id, city["profile"]["logical_time"], city.get("friends") or []
+                    ),
+                )
                 return
-            if path == "/check_and_perform":
+            if path in {"/check_and_perform", "/verify_purchase", "/mobile_payments"}:
                 profile_id = self._resolve_profile_id(query)
                 self.authority.ensure_profile(profile_id)
+                raw_room = str(query.get("room_id") or "").strip()
+                req_room_id = int(raw_room) if raw_room.lstrip("-").isdigit() else None
                 commands = parse_cached_commands(query)
-                result = self.authority.apply_legacy_batch(profile_id, commands)
+                if not commands and path in {"/verify_purchase", "/mobile_payments"}:
+                    commands = [{"command": "verify_purchase", **query}]
+                result = self.authority.apply_legacy_batch(
+                    profile_id, commands, room_id=req_room_id
+                )
                 self._write_xml(
                     200,
                     command_ack_to_xml(
@@ -211,11 +251,37 @@ class GatewayHandler(BaseHTTPRequestHandler):
                         template_xml=self.default_city_template,
                         include_field=bool(result["needs_resync"] or result.get("field_sync_required")),
                         type_id_resolver=self.authority.type_id_for,
+                        payments=result.get("payments") or None,
                     ),
                 )
                 return
             if path == "/process":
                 profile_id = self._resolve_profile_id(query)
+                self.authority.ensure_profile(profile_id)
+                raw_room = str(query.get("room_id") or "").strip()
+                req_room_id = int(raw_room) if raw_room.lstrip("-").isdigit() else None
+                commands = parse_cached_commands(query)
+                if not commands and str(query.get("command") or "").strip():
+                    commands = [{**query}]
+                if commands:
+                    result = self.authority.apply_legacy_batch(
+                        profile_id, commands, room_id=req_room_id
+                    )
+                    self._write_xml(
+                        200,
+                        command_ack_to_xml(
+                            profile_id,
+                            result["server_time"],
+                            city=result["city"],
+                            template_xml=self.default_city_template,
+                            include_field=bool(
+                                result["needs_resync"] or result.get("field_sync_required")
+                            ),
+                            type_id_resolver=self.authority.type_id_for,
+                            payments=result.get("payments") or None,
+                        ),
+                    )
+                    return
                 city = self.authority.ensure_profile(profile_id)
                 self._write_xml(
                     200,
@@ -624,12 +690,14 @@ def main() -> None:
         default_legacy_catalog = Path("data/city_items_407_catalog.json")
         if default_legacy_catalog.is_file():
             legacy_catalog_path = default_legacy_catalog
+    city_options_path = (static_root / "city_options.yml") if static_root is not None else None
     authority = LocalAuthority(
         args.db,
         args.profiles,
         args.catalog,
         default_city_template=default_city_template,
         legacy_catalog_path=legacy_catalog_path,
+        city_options_path=city_options_path,
     )
 
     handler = type(

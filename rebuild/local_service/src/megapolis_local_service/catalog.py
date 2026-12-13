@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
+
+from .models import BANK_SKU_REWARDS, COMMON_SOLO_GIFT_MATERIALS, GOLD_TO_COINS_TABLE
 
 
 # Built-in 4.07 starter catalog fallback (used when no extracted 49k-item JSON
@@ -208,6 +211,151 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
         "stage_length": 10800000,
         "build_exp": 100,
     },
+    "act_of_expanding": {
+        "superclass": "city_object_base",
+        "type_id": 24533,
+        "level": 1,
+        "cost_buy_real": 1,
+        "cost_sell_game": 500,
+        "shop_department": "act_of_expanding",
+    },
+    "city_expand11_acts": {
+        "superclass": "expand_base",
+        "type_id": 43001,
+        "level": 1,
+        "expand_zone": "size_x",
+        "expand_size": 11,
+        "expand_acts": 2,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city_expand11_real": {
+        "superclass": "expand_base",
+        "type_id": 43002,
+        "level": 1,
+        "cost_buy_real": 3,
+        "expand_zone": "size_x",
+        "expand_size": 11,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city_expand13_acts": {
+        "superclass": "expand_base",
+        "type_id": 43003,
+        "level": 1,
+        "expand_zone": "size_x",
+        "expand_size": 13,
+        "expand_acts": 5,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city_expand13_real": {
+        "superclass": "expand_base",
+        "type_id": 43004,
+        "level": 1,
+        "cost_buy_real": 3,
+        "expand_zone": "size_x",
+        "expand_size": 13,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city_room1_expand11_real": {
+        "superclass": "expand_base",
+        "type_id": 43101,
+        "level": 1,
+        "cost_buy_real": 3,
+        "expand_zone": "size_x",
+        "expand_size": 11,
+        "room_ids": [1],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "tourist_island_ulock_game": {
+        "superclass": "city_unlocker_object_base",
+        "type_id": 31001,
+        "level": 20,
+        "cost_buy_game": 200000,
+    },
+    "tourist_island_ulock_real": {
+        "superclass": "city_unlocker_object_base",
+        "type_id": 31002,
+        "level": 20,
+        "cost_buy_real": 5,
+    },
+}
+
+_SKU_MEGA_RE = re.compile(r"(?:^|\.)(\d+)mega(?:\.|$)", re.IGNORECASE)
+_SKU_COINS_RE = re.compile(r"(?:^|\.)(\d+)coins(?:\.|$)", re.IGNORECASE)
+
+_UNLOCKER_TO_ROOM: dict[str, tuple[int, str]] = {
+    "mining_unlock": (1, "mining_unlock"),
+    "tourist_island_unlock": (2, "tourist_island_unlock"),
+    "tourist_island_ulock_game": (2, "tourist_island_unlock"),
+    "tourist_island_ulock_real": (2, "tourist_island_unlock"),
+    "gambling_zone_unlock": (4, "gambling_zone_unlock"),
+    "mountains_unlock": (5, "mountains_unlock"),
+}
+
+# Built-in fallback room starter seeds (used when city_options.yml is absent).
+_BUILTIN_ROOM_SEEDS: dict[int, list[dict[str, Any]]] = {
+    1: [
+        {"type_name": "advanced_water_tower1_was_new", "x": 121, "y": 4, "rotation": 0, "state": "2"},
+        {"type_name": "advanced_water_tower1_was_new", "x": 122, "y": 4, "rotation": 0, "state": "2"},
+        {"type_name": "thermal_power_new", "x": 120, "y": 4, "rotation": 1, "state": "2"},
+        {"type_name": "thermal_power_new", "x": 121, "y": 5, "rotation": 0, "state": "2"},
+        {"type_name": "luxury_apartment_building2", "x": 117, "y": 1, "rotation": 0, "state": "2"},
+        {"type_name": "bungalow_paphos_new", "x": 121, "y": 1, "rotation": 0, "state": "2"},
+        {"type_name": "garden_lawn", "x": 119, "y": 1, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 117, "y": 0, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 118, "y": 0, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 119, "y": 0, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 120, "y": 0, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 121, "y": 0, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 122, "y": 0, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 123, "y": 0, "rotation": 0, "state": "2"},
+    ],
+    2: [
+        {"type_name": "improved_water_tower_was_new", "x": 41, "y": 49, "rotation": 0, "state": "2"},
+        {"type_name": "improved_water_tower_was_new", "x": 42, "y": 49, "rotation": 0, "state": "2"},
+        {"type_name": "improved_water_tower_was_new", "x": 43, "y": 49, "rotation": 0, "state": "2"},
+        {"type_name": "thermal_power_new", "x": 41, "y": 46, "rotation": 0, "state": "2"},
+        {"type_name": "solar_power_new", "x": 44, "y": 46, "rotation": 0, "state": "2"},
+        {"type_name": "bungalow_new_art", "x": 47, "y": 49, "rotation": 0, "state": "2"},
+        {"type_name": "bungalow_new_art", "x": 47, "y": 48, "rotation": 0, "state": "2"},
+        {"type_name": "bungalow_new_art", "x": 47, "y": 47, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 41, "y": 47, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 42, "y": 47, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 43, "y": 47, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 44, "y": 47, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 45, "y": 47, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 46, "y": 47, "rotation": 0, "state": "2"},
+    ],
+    4: [
+        {"type_name": "thermal_power_gambling", "x": 44, "y": 1, "rotation": 1, "state": "2"},
+        {"type_name": "advanced_water_tower1_was_gambling", "x": 42, "y": 1, "rotation": 0, "state": "2"},
+        {"type_name": "law_office_gambling", "x": 45, "y": 4, "rotation": 0, "state": "4"},
+        {"type_name": "house_bigley_gambling", "x": 43, "y": 4, "rotation": 0, "state": "2"},
+        {"type_name": "palm1_gambling", "x": 42, "y": 2, "rotation": 0, "state": "2"},
+        {"type_name": "palm1_gambling", "x": 42, "y": 4, "rotation": 0, "state": "2"},
+        {"type_name": "road_gambling", "x": 43, "y": 0, "rotation": 0, "state": "2"},
+        {"type_name": "road_gambling", "x": 43, "y": 1, "rotation": 0, "state": "2"},
+        {"type_name": "road_gambling", "x": 43, "y": 2, "rotation": 0, "state": "2"},
+        {"type_name": "road_gambling", "x": 43, "y": 3, "rotation": 0, "state": "2"},
+        {"type_name": "road_gambling", "x": 44, "y": 3, "rotation": 0, "state": "2"},
+        {"type_name": "road_gambling", "x": 45, "y": 3, "rotation": 0, "state": "2"},
+    ],
+    5: [
+        {"type_name": "wind_power", "x": 52, "y": 44, "rotation": 0, "state": "2"},
+        {"type_name": "water_tower_was", "x": 54, "y": 44, "rotation": 0, "state": "2"},
+        {"type_name": "log_hut", "x": 53, "y": 42, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 52, "y": 43, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 53, "y": 43, "rotation": 0, "state": "2"},
+        {"type_name": "road", "x": 54, "y": 43, "rotation": 0, "state": "2"},
+    ],
 }
 
 CONTRACT_FACTORY_SUPERCLASSES = frozenset(
@@ -243,6 +391,7 @@ class CatalogRegistry:
         self,
         v1_catalog_path: str | Path | None = None,
         legacy_catalog_path: str | Path | None = None,
+        city_options_path: str | Path | None = None,
     ):
         self.v1_catalog: dict[str, Any] = self._load_v1_catalog(v1_catalog_path)
         self.legacy_objects: dict[str, dict[str, Any]] = self._load_legacy_catalog(legacy_catalog_path)
@@ -251,6 +400,7 @@ class CatalogRegistry:
             tid = entry.get("type_id")
             if isinstance(tid, int) and tid > 0:
                 self._by_type_id.setdefault(tid, type_name)
+        self._room_seeds: dict[int, list[dict[str, Any]]] = self._load_room_seeds(city_options_path)
 
     @staticmethod
     def _load_v1_catalog(catalog_path: str | Path | None) -> dict[str, Any]:
@@ -370,3 +520,137 @@ class CatalogRegistry:
             "reward_coins": reward_coins,
             "reward_exp": reward_exp,
         }
+
+    # ------------------------------------------------------------------
+    # Phase A: Expands, Room Unlocks, Bank SKUs & Gift Material Pools
+    # ------------------------------------------------------------------
+
+    def is_expand(self, type_name: str) -> bool:
+        return self.superclass(type_name) == "expand_base"
+
+    def expand_spec(self, type_name: str) -> dict[str, Any]:
+        info = self.get_item(type_name)
+        room_ids = info.get("room_ids")
+        room_id = int(room_ids[0]) if isinstance(room_ids, list) and room_ids else 0
+        zone = str(info.get("expand_zone") or "size_x").strip() or "size_x"
+        size = max(0, int(info.get("expand_size") or 0))
+        acts = max(0, int(info.get("expand_acts") or 0))
+        invites = max(0, int(info.get("expand_invites") or 0))
+        cost_gold = max(0, int(info.get("cost_buy_real") or 0))
+        cost_coins = max(0, int(info.get("cost_buy_game") or 0))
+        level_req = max(1, int(info.get("level") or 1))
+        return {
+            "type_name": type_name,
+            "room_id": room_id,
+            "zone": zone,
+            "size": size,
+            "acts": acts,
+            "invites": invites,
+            "cost_gold": cost_gold,
+            "cost_coins": cost_coins,
+            "level": level_req,
+        }
+
+    def room_for_unlocker(self, type_name: str) -> tuple[int, str] | None:
+        return _UNLOCKER_TO_ROOM.get(type_name)
+
+    def resolve_bank_sku(self, product_id: str) -> tuple[int, int]:
+        """Resolve a native 4.07 Bank SKU into `(coins_delta, gold_delta)`."""
+        sku = str(product_id or "").strip().lower()
+        if not sku:
+            return 0, 0
+        if sku in BANK_SKU_REWARDS:
+            return BANK_SKU_REWARDS[sku]
+        m_mega = _SKU_MEGA_RE.search(sku)
+        if m_mega:
+            return 0, max(1, int(m_mega.group(1)))
+        m_coins = _SKU_COINS_RE.search(sku)
+        if m_coins:
+            return max(1000, int(m_coins.group(1))), 0
+        return 0, 0
+
+    def coins_for_gold(self, gold_amount: int) -> int:
+        g = max(0, int(gold_amount))
+        if g <= 0:
+            return 0
+        if g in GOLD_TO_COINS_TABLE:
+            return GOLD_TO_COINS_TABLE[g]
+        return g * 10_000
+
+    def is_material(self, type_name: str) -> bool:
+        info = self.get_item(type_name)
+        dept = str(info.get("shop_department") or "")
+        return dept in {"materials", "act_of_expanding", "buildmaterials_certificate"}
+
+    def common_gift_materials(self) -> list[str]:
+        """Return valid construction materials & deeds available in the active catalog."""
+        valid = [m for m in COMMON_SOLO_GIFT_MATERIALS if m in self.legacy_objects]
+        return valid or ["brick", "rope", "steel_girder", "act_of_expanding"]
+
+    def room_seed_objects(self, room_id: int) -> list[dict[str, Any]]:
+        return [dict(item) for item in self._room_seeds.get(int(room_id), [])]
+
+    @staticmethod
+    def _load_room_seeds(city_options_path: str | Path | None) -> dict[int, list[dict[str, Any]]]:
+        seeds: dict[int, list[dict[str, Any]]] = {
+            rid: [dict(obj) for obj in items] for rid, items in _BUILTIN_ROOM_SEEDS.items()
+        }
+        if city_options_path is None:
+            return seeds
+        path = Path(city_options_path)
+        if not path.is_file():
+            return seeds
+        parsed = CatalogRegistry._parse_city_options_room_maps(path)
+        for rid, items in parsed.items():
+            if items:
+                seeds[rid] = items
+        return seeds
+
+    @staticmethod
+    def _parse_city_options_room_maps(path: Path) -> dict[int, list[dict[str, Any]]]:
+        """Lightweight stdlib parser for `room_1:`, `room_2:`, `room_4:` blocks in city_options.yml."""
+        out: dict[int, list[dict[str, Any]]] = {}
+        target_headers = {"room_1:": 1, "room_2:": 2, "room_4:": 4, "room_5:": 5}
+        cur_room: int | None = None
+        in_map = False
+        cur_item: dict[str, Any] | None = None
+        for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = raw_line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if not raw_line[0].isspace():
+                if cur_room is not None and cur_item is not None:
+                    out.setdefault(cur_room, []).append(cur_item)
+                    cur_item = None
+                cur_room = target_headers.get(stripped.split("#", 1)[0].strip())
+                in_map = False
+                continue
+            if cur_room is None:
+                continue
+            if stripped == "map:":
+                in_map = True
+                continue
+            if not in_map:
+                continue
+            if stripped.startswith("- class:"):
+                if cur_item is not None:
+                    out.setdefault(cur_room, []).append(cur_item)
+                val = stripped.split(":", 1)[1].strip().strip('"').strip("'")
+                cur_item = {"type_name": val, "x": 0, "y": 0, "rotation": 0, "state": "2"}
+            elif cur_item is not None:
+                if stripped.startswith("pos:"):
+                    nums = re.findall(r"-?\d+", stripped)
+                    if len(nums) >= 2:
+                        cur_item["x"] = int(nums[0])
+                        cur_item["y"] = int(nums[1])
+                elif stripped.startswith("rotation:"):
+                    nums = re.findall(r"\d+", stripped)
+                    if nums:
+                        cur_item["rotation"] = int(nums[0])
+                elif stripped.startswith("state:"):
+                    nums = re.findall(r"\d+", stripped)
+                    if nums:
+                        cur_item["state"] = nums[0]
+        if cur_room is not None and cur_item is not None:
+            out.setdefault(cur_room, []).append(cur_item)
+        return out

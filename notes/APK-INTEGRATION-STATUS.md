@@ -13,12 +13,12 @@
 ## 已打通的 4.07 实机接入事实（零 native 逻辑绕过）
 
 - **原始基线**：`apks/Megapolis_4.07_22480.apk`（SHA-256 `30771660B24EED8A23E1832916B5D8712297E4028D92C6E7D3EA6C1C17493AAE`），正式 JADX/ELF/xref 审阅位于 `analysis/apk-dump/Megapolis_4.07_22480/`。
-- **最小接入包**：`Megapolis_4.07_native_static_signed.apk`（仅修改配置 host 字符串槽指向 `127.0.0.1:8765/mobile_assets` 并屏蔽 `client_images_bundle_task.available()`，未改动 `libaCity.so` 任何解析或网络逻辑）。
+- **现役接入包**：`Megapolis_4.07_native_static_iap_signed.apk`（由 `repack_apk.py --offline-iap` 基于原始 4.07 重打包：改写配置 host 字符串槽指向 `127.0.0.1:8765/mobile_assets`、屏蔽 `client_images_bundle_task.available()`，并仅在 Java `classes2.dex` 替换 `PaymentSystemGP_R3` 为单机免费离线内购桥；**未改动 `libaCity.so` 任何解析、玩法或内购逻辑**；此前无离线 IAP 的基线包 `Megapolis_4.07_native_static_signed.apk` 保留备查）。
 - **静态加载与 4.07 二进制键位适配**：
   - 本地冷备 `cdn-city-int-2.socialquantum.com` rev-83782 核心静态套件（`52/52` 文件，`48/48` `revision.xml` MD5 校验通过，存于 `.gitignore` 数据目录），并将 `SQA\x01` UI 包转为标准 PKZIP、剥离 `textures_2.plist` 中 `97,984` 条 `processed_format="sqi"` 为 `textures_2_png.plist`；
   - 通过反汇编 `libaCity.so`（`0x13bdf64`、`0x13f0540`、`0x1476804`、`0x175c9d8`、`0x1972608`）查明三处跨版本不兼容并全部经 `abba_adapter.py` 根治：① rev-83782 `city_items_2.bin`（`abba\x02`）相对 4.07 在 `72..148` 顶层与 5 组嵌套子键存在 `+1` 偏移；② rev-83782 将原属 `city_hierarchy.yml` 的 `drawing:` 段（含 `auto_build_place`、动画、`complex_objects`）拆分为 4.07 永不加载的 `drawings.yml`；③ rev-83782 移除 `key 10436` 导致 4.07 `building_place` 默认退化为 `OR` 模式。现统一生成 `city_items_2_407.bin`（重映射 `529,524` 顶层键 + `219,478` 嵌套键 + 注入 `830` 条 `10436=1`）与合并版 `city_hierarchy_407.yml`（`8.10 MB`），并由 `gateway.py` 与 `scripts/seed_device.ps1` 自动优先下发。
 - **登录、进城、真实时间逻辑与 SQLite 离线存档验收（纯离线模式）**：
-  - `rebuild/local_service/src/megapolis_local_service/` 已完成模块化分层重构并通过 17/17 单元测试（`models`/`catalog`/`repository`/`clock`/`handlers/*`/`v1_api`/`domain`/`legacy_xml`/`gateway`/`abba_adapter`）：
+  - `rebuild/local_service/src/megapolis_local_service/` 已完成模块化分层重构并通过 23/23 单元测试（`models`/`catalog`/`repository`/`clock`/`handlers/*`/`v1_api`/`domain`/`legacy_xml`/`gateway`/`abba_adapter`）：
     - `apps_ios.yml`、`revision.xml`（含全套 11 国 `<localizations>`）/`REVISION.txt`、`HTTP/1.1 Keep-Alive` + `Range (206/416)` + 按类型条件 `gzip`（修复 Windows `adb reverse` 下 >4 MB 资源报 `curl 18` 截断）；
     - `POST /get_user_id`（按 `libaCity.so` `0x1bb1f7c..0x1bb1f94` 移除根节点 `status` 属性）；
     - `POST /get_user_stat` / `/get_info` / `/country`（首次按 `default_city.xml` 种子化 `apk_*` 存档，后续动态输出 SQLite 权威状态 + 真实墙钟推进与惰性倒计时结算 + 推进 `session_epoch`）；
@@ -44,11 +44,16 @@
     - 反汇编 `libaCity.so`（`0xd277c0..0xd27814`）查明国际机场停机坪退化为绿草地 + 单行模糊白条的根因：4.07 期望 `city_earth.dat` 中 `overlays.<name>.variants.<variant>` 直接为行字符串数组 `[row0, ...]`，但 rev-83782 将全 7 房间 `30` 组覆盖层的 `85` 个变体统一包进了对象 `{"map": [...], "source_img": "Earth/overlay/flying_field.png", "source_img_offset": [0, 0]}`，导致 4.07 把 `source_img` 字符串本身当成第 1 行 ASCII 码减 49 拼出不存在的 `earth_0_a_20_1_0.sqi`..`earth_0_a_51_1_25.sqi`；
     - 实机联调同时暴露并规避两处隐藏隐患：① 4.07 的 `read_stream_to_string()`（`0x1f6a324`）以 8,192 字节分块读文件并在 `read()==0` 且 `eof()` 未置位时返回 `false`，导致任何大小恰为 `8192` 整倍数的文件加载失败（`adapt_city_earth_for_407` 现自动补换行避免整倍数）；② `gateway.py` 补充 `iCity/textures_2.plist → iCity/textures_2_png.plist` 与 `city_earth.dat → city_earth_407.dat` HTTP 优先映射，并同步修正 `scripts/seed_device.ps1` 的 `city_earth_407.dat` 与 `client_images_update` 路径；
     - 在 [`tools/precache_assets.py`](../rebuild/local_service/tools/precache_assets.py) 的 `earth-airport` 作用域补齐全部 `308/308` 张 `earth_0_a_*` 停机坪 PNG（并新增可选 `earth-overlays` 作用域）；纯离线冷启动实机验收，整个国际机场混凝土停机坪、黄色六边形机位框、滑行道、海边围栏、导航信标、航站楼与停在框内的两架 3D 客机全部高清呈现，`BOGUS_SQI_REQS = 0`。
+  - **Phase A 扩地、全 5 房间持久化、单机免费银行直充与 30 单机 NPC 每日赠礼（2026-12-13 纯离线实机验收）**：
+    - **流程 1（单机免费银行直充）**：实机点击原生 `+ 添加钱币和城市币` 入口，保留全部原版档位且价格显示 `$0.00`；购买 `50,000 钱币`（`com.socialquantum.acity.50000coins`，`41,300→91,300`）与 `50 城市币`（`com.socialquantum.acity.sq.50mega`，`3→53→103`）均经真实 4.07 路径 `POST /process?command=check_android_balance` 返回 `<payments><payment status="ok"/>`（客户端判定 `status = 101` / `PASSED verification`），弹窗提示成功并落库 `payments_log`（3 笔），跨冷重启精确留存；
+    - **流程 2（30 位单机 NPC 邻居与礼盒）**：补齐 `<friends><friend>` 的 `first_name`/`last_name`/`full_name`/`alias`/`respect_level`/`active` 与 `<gifts><available>` 的 `quantity="1"`/`new="false"` 后，实机 `邻居`（`1/11` 页）完整渲染 NPC 名称，礼盒显示 `发送礼物 9`（`available gifts count: 9`）与 `已获得 20`，实机执行 `sell_gift` 扣礼入账（`91,300→91,400`，`20→19`）并跨冷重启留存；随后已将 30 位 NPC 抽离至可编辑配置 [`content/npc_roster.json`](../rebuild/local_service/content/npc_roster.json) 并统一换为纯英文国际服网名风格（`sleepy_crane92`、`miso_ramen_x`、`brick_goblin`、`vortex404` 等）；
+    - **流程 3（绿钞与地契扩地）**：移除 `<country>` 人工合成 `room_information` 属性（避免覆盖 4.07 `sqc_field_bounds` 导致扩地商店空白与 `act_of_expanding` 报 `1041`）后，`商店 → 扩建` 清晰展示 8 页原版绿钞与地契卡片（零好友邀请卡）；实机依次走通绿钞扩地 `city_expand11_real`（`-3` 城市币，`room_states` Room 0 推进至 `44..55` `11×11`）→ 冷重启确认 `11×11` 消失、`13×13` 成为卡片 1 → 地契扩地 `city_expand13_acts`（`-5` `act_of_expanding`，推进至 `43..56` `13×13`）；
+    - **流程 4（全 5 房间切换、独立建路与跨冷重启隔离）**：在 `gateway.py` 修正 `/get_user_stat` 优先读取 `view_room_id`（`change_room=1` 实际为布尔标志而非目标房间 ID）并在 `abba_adapter.py` 修补 `object_images.city@2x.zip` 中 `city_map_dlg.lua` 6 处未保护的 `is_enable_map_warp_tool()` 后，全屏 HD 世界地图零报错呈现全部 5 个常驻房间；实机依次进入 **Room 0（主城，247 对象）**、**Room 1（工业园区，279 对象，实机建路 `(115, 8)`）**、**Room 2（游客小岛，离线 33 级解锁，21 对象）**、**Room 4（特大游乐场夜间棕榈地形，62 对象）**、**Room 5（落基山脉雪地地形 + 欢迎奖励，6 对象）**；经过「Room 1 建路 → 切回 Room 0 → 强杀冷重启 → 切入 Room 5 → 切回 Room 1」全程验证，Room 0（`13×13` / 247 对象）与 Room 1（新建道路 `8645671` 位于 `(115, 8)` / 279 对象）完全隔离且精确持久化。
 
 ## 下一里程碑
 
 1. **Windows 桌面化 / 原生操作体验**：推进 RTX 5060 硬件加速 + 无头模拟器 + `scrcpy` 桌面化键鼠滚轮壳，并评估基于同一套 SQLite 权威后端的纯 Windows 原生等距渲染前端。
-2. **玩法广度（Phase A / C 剩余项）**：实现扩地（`expand`）与多房间 `room_id` 持久化、单机扩地去社交化、公交车站/单轨运营指令实机闭环，并按需清理后期活动以提升 2018 时代纯度。
+2. **玩法广度（Phase C 剩余交通项 / Phase D）**：完成公交车站购车派线、单轨列车与地铁站台运营指令实机抓包闭环，并按需清理后期活动以提升 2018 时代纯度。
 
 ## 关联规格与经验文档
 

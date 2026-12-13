@@ -1,12 +1,173 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 
 PROFILE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+# Legacy 3-NPC tuple kept for v1 JSON API & unit test backward compatibility.
 NPC_IDS = ("npc_01", "npc_02", "npc_03")
+
+NPC_ROSTER_PATH = Path(__file__).resolve().parents[2] / "content" / "npc_roster.json"
+
+_FALLBACK_SOLO_NPC_ROSTER: tuple[dict[str, Any], ...] = (
+    {"npc_id": "npc_01", "user_id": "900001", "name": "sleepy_crane92", "city_name": "Harbor 92", "level": 12, "exp": 4200},
+    {"npc_id": "npc_02", "user_id": "900002", "name": "miso_ramen_x", "city_name": "Kuro Bay", "level": 15, "exp": 6500},
+    {"npc_id": "npc_03", "user_id": "900003", "name": "brick_goblin", "city_name": "Rustbelt", "level": 18, "exp": 9400},
+)
+
+
+def load_solo_npc_roster(path: Path = NPC_ROSTER_PATH) -> tuple[dict[str, Any], ...]:
+    """Load editable single-player NPC handles from `content/npc_roster.json`."""
+    if path.is_file():
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, list) and raw:
+            return tuple(dict(entry) for entry in raw if isinstance(entry, dict) and entry.get("user_id"))
+    return _FALLBACK_SOLO_NPC_ROSTER
+
+
+# 30 single-player NPC mayors served to Megapolis 4.07 profiles (`apk_*`).
+# Numeric `user_id` values (`900001..900030`) guarantee compatibility with both
+# numeric and string friend-ID checks in `libaCity.so`.
+SOLO_NPC_ROSTER: tuple[dict[str, Any], ...] = load_solo_npc_roster()
+SOLO_NPC_BY_ID: dict[str, dict[str, Any]] = {entry["npc_id"]: entry for entry in SOLO_NPC_ROSTER}
+SOLO_NPC_BY_USER_ID: dict[str, dict[str, Any]] = {entry["user_id"]: entry for entry in SOLO_NPC_ROSTER}
+
+# Permanent Megapolis 4.07 rooms (verified from city_earth_407.dat, city_options.yml,
+# and city_hierarchy_407.yml `room_zone_unlocks`).
+ROOM_DEFAULTS: dict[int, dict[str, Any]] = {
+    0: {
+        "name": "Megapolis",
+        "lock_item": "",
+        "unlock_level": 1,
+        "unlocked_default": True,
+        "zero_x": 45,
+        "zero_y": 45,
+        "size_x": 54,
+        "size_y": 54,
+        "grow_type": "center",
+        "bounds": {"size_x": {"x": 45, "y": 45, "width": 9, "height": 9}},
+    },
+    1: {
+        "name": "Mining Industry",
+        "lock_item": "mining_unlock",
+        "unlock_level": 28,
+        "unlocked_default": False,
+        "zero_x": 115,
+        "zero_y": 0,
+        "size_x": 124,
+        "size_y": 9,
+        "grow_type": "low_corner",
+        "bounds": {"size_x": {"x": 115, "y": 0, "width": 9, "height": 9}},
+    },
+    2: {
+        "name": "Tourist Island",
+        "lock_item": "tourist_island_unlock",
+        "unlock_level": 33,
+        "unlocked_default": False,
+        "zero_x": 41,
+        "zero_y": 43,
+        "size_x": 50,
+        "size_y": 52,
+        "grow_type": "right_corner",
+        "bounds": {"size_x": {"x": 41, "y": 43, "width": 9, "height": 9}},
+    },
+    4: {
+        "name": "Las Megas",
+        "lock_item": "gambling_zone_unlock",
+        "unlock_level": 38,
+        "unlocked_default": False,
+        "zero_x": 41,
+        "zero_y": 0,
+        "size_x": 50,
+        "size_y": 9,
+        "grow_type": "low_corner",
+        "bounds": {"size_x": {"x": 41, "y": 0, "width": 9, "height": 9}},
+    },
+    5: {
+        "name": "Rocky Mountains",
+        "lock_item": "mountains_unlock",
+        "unlock_level": 25,
+        "unlocked_default": False,
+        "zero_x": 50,
+        "zero_y": 40,
+        "size_x": 59,
+        "size_y": 49,
+        "grow_type": "top_corner",
+        "bounds": {"size_x": {"x": 50, "y": 40, "width": 9, "height": 9}},
+    },
+}
+
+# Native Megapolis 4.07 Bank SKU rewards (`libaCity.so` 0x2a79400..0x2a79ed8).
+# Values are `(coins_delta, gold_delta)`.
+BANK_SKU_REWARDS: dict[str, tuple[int, int]] = {
+    "com.socialquantum.acity.10000coins": (10_000, 0),
+    "com.socialquantum.acity.50000coins": (50_000, 0),
+    "com.socialquantum.acity.150000coins": (150_000, 0),
+    "com.socialquantum.acity.350000coins": (350_000, 0),
+    "com.socialquantum.acity.600000coins": (600_000, 0),
+    "com.socialquantum.acity.1500000coins": (1_500_000, 0),
+    "com.socialquantum.acity.5000000coins": (5_000_000, 0),
+    "com.socialquantum.acity.12000000coins": (12_000_000, 0),
+    "com.socialquantum.acity.sq.3mega": (0, 3),
+    "com.socialquantum.acity.sq.10mega": (0, 10),
+    "com.socialquantum.acity.sq.30mega": (0, 30),
+    "com.socialquantum.acity.sq.50mega": (0, 50),
+    "com.socialquantum.acity.sq.100mega.new": (0, 100),
+    "com.socialquantum.acity.sq.250mega": (0, 250),
+    "com.socialquantum.acity.sq.750mega": (0, 750),
+    "com.socialquantum.acity.sq.1700mega": (0, 1700),
+    "com.socialquantum.acity.sq.c2c1": (50_000, 10),
+    "com.socialquantum.acity.sq.c2c2": (250_000, 50),
+    "com.socialquantum.acity.sq.c2c3": (1_000_000, 200),
+    "com.socialquantum.acity.sq.sp1": (50_000, 15),
+    "com.socialquantum.acity.sq.sp2": (150_000, 45),
+    "com.socialquantum.acity.sq.sp3": (500_000, 120),
+    "com.socialquantum.acity.sq.sp4": (1_500_000, 350),
+}
+
+# Standard gold -> coins exchange rates for `buy_coins` / `gold_to_coins`.
+GOLD_TO_COINS_TABLE: dict[int, int] = {
+    1: 10_000,
+    3: 35_000,
+    5: 60_000,
+    10: 150_000,
+    20: 350_000,
+    30: 600_000,
+    50: 1_500_000,
+    100: 5_000_000,
+    200: 12_000_000,
+}
+
+# Curated core construction materials & expansion deeds for daily solo NPC gifts.
+COMMON_SOLO_GIFT_MATERIALS: tuple[str, ...] = (
+    "brick",
+    "rope",
+    "steel_girder",
+    "concrete_block",
+    "cement",
+    "glass",
+    "wood",
+    "metal_sheets",
+    "rebar",
+    "paint",
+    "wired_glass",
+    "asphalt",
+    "cable",
+    "pipes",
+    "crane",
+    "bulldozer",
+    "aviation_aluminum",
+    "fuselage_panel",
+    "fixing_belts",
+    "act_of_expanding",
+)
+
+DAILY_NPC_GIFT_COUNT = 20
 
 DEFAULT_COINS = 41300
 DEFAULT_GOLD = 3
@@ -17,6 +178,7 @@ DEFAULT_POPULATION = 1115
 DEFAULT_MAX_POPULATION = 2125
 DEFAULT_NEXT_OBJECT_ID = 8645200
 DEFAULT_NEXT_BARN_ID = 9000001
+DEFAULT_NEXT_GIFT_ID = 7000001
 
 
 class ServiceError(Exception):
@@ -29,11 +191,12 @@ class ServiceError(Exception):
 
 @dataclass(frozen=True)
 class CommandContext:
-    """Authoritative time & profile context for a single 4.07 legacy command."""
+    """Authoritative time, room & profile context for a single 4.07 legacy command."""
 
     profile_id: str
     now_sec: int
     cmd_now_ms: int
+    room_id: int = 0
 
 
 def safe_int(value: Any, default: int = 0) -> int:
@@ -48,6 +211,19 @@ def parse_bool_flag(value: Any) -> int:
         return 1 if value else 0
     s = str(value or "").strip().lower()
     return 1 if s in {"1", "true", "yes"} else 0
+
+
+def compute_level_curve(exp: int) -> tuple[int, int, int]:
+    """Compute authoritative `(level, current_level_exp, next_level_exp)` from total `exp`."""
+    total = max(0, int(exp))
+    level = 1
+    cur_floor = 0
+    next_cap = 50
+    while total >= next_cap and level < 500:
+        level += 1
+        cur_floor = next_cap
+        next_cap = cur_floor + max(50, level * 50)
+    return level, cur_floor, next_cap
 
 
 def parse_complex_fill(raw: Any) -> dict[str, int]:

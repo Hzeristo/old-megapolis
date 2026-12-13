@@ -47,6 +47,11 @@
 - **连带发现 4.07 引擎级读取 Bug（`0x1f6a324`）**：`read_stream_to_string()` 循环 `read(buf, 8192)` 且只要 `read() == 0` 就直接返回 `false`；当文件字节数**恰好为 `8192` 的整数倍**（如首次生成的 `city_earth_407.dat = 294,912 B = 36 × 8192`）时，读完最后一块后 `eof()` 尚未置位、下一轮 `read()` 返回 `0` 导致整文件加载失败（`[earth_descriptor] failed load description file`）。
 - **解法**：在 [`abba_adapter.py`](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) 新增 `adapt_city_earth_for_407()`，解包所有 `variants.*.map` 为数组并强制确保输出长度 `% 8192 != 0`；同时 `gateway.py` 对 `city_earth.dat` 与 `iCity/textures_2.plist` 均优先提供适配产物，并在 [`tools/precache_assets.py`](../rebuild/local_service/tools/precache_assets.py) 的 `earth-airport` 作用域补齐全部 `308/308` 张 `earth_0_a_*` 停机坪 PNG。
 
+### 1.7 `city_map_dlg.lua` 6 处漏保护 `is_enable_map_warp_tool()` 导致世界地图半屏截断
+- **现象**：打开世界地图时整个地图缩在左下角（~0.67× 比例），标题残留英文占位 `"Open area"`，且点外围雪城/旅游岛热区错位；`curr_console.log` 报错 `[string "city_map_dlg"]:1248: attempt to call method 'is_enable_map_warp_tool' (a nil value)`。
+- **根因**：rev-83782 的 `object_images.city@2x.zip :: city_map_dlg.lua` 引入了 4.07 `sqc_city_framework` 尚未实现的新方法 `is_enable_map_warp_tool()`；原厂作者在文件其余 7 处都写了 `if framework.is_enable_map_warp_tool and framework:is_enable_map_warp_tool() then`，却在 `build_zone()`（1233/1248/1270/1280/1290/1300 行）漏了 6 处空判断，导致 `draw_map()` 循环中途抛异常中断，后续缩放居中与外围房间热区初始化全部跳过。
+- **解法**：在 [`abba_adapter.py`](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) 的 `adapt_object_images_zip_for_407()` 中幂等补齐这 6 处存在性判断；重推 `object_images.city@2x.zip.108` 后世界地图立刻恢复全屏 1920×1080 HD 渲染，全部 5 个常驻房间热区与指北针/解锁度准确工作。
+
 ---
 
 ## 二、4.07 协议与权威状态机踩坑经验
@@ -64,6 +69,23 @@
 
 ### 2.4 `/get_user_id` 根节点严禁带 `status` 属性
 - 反汇编 `0x1bb1f7c..0x1bb1f94` 实证：只要 `/get_user_id` 返回的 XML 根节点存在 `status` 属性（哪怕值是 `"ok"`），4.07 客户端都会判定登录报错。
+
+### 2.5 `<country room_information="...">` 会覆盖 `sqc_field_bounds` 导致扩地商店全空
+- **现象**：在 `<country>` 根节点输出人工合成的 `room_information` JSON 属性后，`商店 → 扩建` 变为空白，从仓库点地契（`act_of_expanding`）报错 `1041`，且同城加载对象数从 `1,419` 骤降至 `154`。
+- **根因**：反汇编 `libaCity.so`（`0x17581e0..0x1758a70` `sqc_field_bounds::load_from_country_info`）实证，4.07 只要检测到 `room_information` 属性，就会先用它构造 `room_bounds_map` 并跳过 `<field bounds=...>` 回退（`0x19c7e40`）；不完整的合成 JSON 直接覆盖 `*(game+40)`，使 `field_bounds_get("size_x")`（`0x19d9044`）在商店扩地过滤（`0x13a49f0`）与地契检测（`0x1478bce`）中均返回失败。
+- **解法**：`legacy_xml.py` 严禁在 `<country>` 输出 `room_information`，统一通过 `<field zero_x zero_y size_x size_y bounds="...">` 传递当前房间边界（已加单元测试回归守卫）。
+
+### 2.6 4.07 银行内购真协议与零改 SO 单机免费直充
+- **真实链路**：4.07 Android 银行购买不走 `/verify_purchase`，而是发 `POST /city_server_local/process` 携带 `command=check_android_balance&product_id=...&transaction=...`。客户端解析响应 `/country/payments/payment`（`0x19d55a6` / `0x19d5664`），把 `status` 字符串映射为整数枚举：`"ok"→101`、`"failed"→102`、`"duplicate"→103`、`"not_verified"→104`、`"service_unavailable"→105`，收到 `101` 即确认到账且响应不应包含 `<field>`。
+- **零改 SO 方案**：仅在 `classes2.dex` 替换 Java 类 `PaymentSystemGP_R3`（`repack_apk.py --offline-iap`）拦截 Google Play Billing 返回 `$0.00` 档位与本地签收订单，再走上述原生 `/process?command=check_android_balance` 核验落库；若曾有未核验的残余交易留在 `preferences.txt`，下次点银行会自动重发并幂等恢复。
+
+### 2.7 4.07 切房间真协议：`change_room=1` 是布尔标志而非目标房间 ID
+- **坑点**：世界地图切房间不发 `check_and_perform`，而是发 `POST /get_user_stat?room_id=<旧房间>&change_room=1&view_room_id=<目标房间>`。切入 Room 1 时恰好 `change_room='1'` 与 `view_room_id='1'` 相同，容易误把 `change_room` 当作目标房间 ID——一旦从 Room 1 切回 Room 0（`room_id=1&change_room=1&view_room_id=0`）或切去 Room 2/4/5，就会被死锁在 Room 1！
+- **解法**：`gateway.py` 解析目标房间严格以 `view_room_id` 优先、`room_id` 次之（冷启动仅传 `room_id=0`），绝不读取 `change_room` 作为房间号。
+
+### 2.8 单机 NPC 好友名与可送礼物 XML 必填属性
+- `<friends><friend>` 仅写 `name` 不够，4.07 客户端读取 `first_name` / `last_name` / `full_name` / `alias`（同时附带 `respect_level="1"` 与 `active="true"`），缺省全部退化显示为 `"玩家"`；
+- `<gifts><available>` 子节点必须带 `quantity="1"` 与 `new="false"`，否则客户端把可赠送礼物数解析为 `0`（`发送礼物` 页空白）。
 
 ---
 
@@ -87,13 +109,13 @@
 ### 3.4 Windows PowerShell 5.1 与 NDK 工具链坑
 - **PowerShell 5.1 截屏损坏 PNG**：严禁使用 `adb exec-out screencap -p > out.png`（PS 5.1 管道会按文本编码转换并注入 `\r\n` 破坏二进制 PNG）；必须用 `adb shell screencap -p /sdcard/x.png` + `adb pull`。
 - **PowerShell 5.1 命令语法**：不支持 `&&` / `||`（用 `;` 并检查 `$LASTEXITCODE`）；不要把带双引号的多行 Python 塞进 `python -c $code`，应通过单引号 here-string 经标准输入管道喂给 `python -`。
-- **NDK 反汇编 ARM32 `libaCity.so`**：
-  - `libaCity.so` 已 strip，查符号表必须用 `llvm-nm -D -C`（不要用 `--defined-only`）；
-  - `libaCity.so` 代码段以 **Thumb-2** 编译，用 `llvm-objdump -d` 必须加 `--triple=thumbv7-linux-androideabi`，否则会把 16/32 位混编 Thumb 指令错解成 ARM32 乱码。
+- **NDK 反汇编 ARM32 `libaCity.so` 与离线索引工具**：
+  - 优先使用常驻工具 [`rebuild/local_service/tools/re_query.py`](../rebuild/local_service/tools/re_query.py)（离线 SQLite 索引 `analysis/runtime/libaCity_407_index.db` + 持久化已验证符号表 [`native_symbols_407.json`](../rebuild/local_service/tools/native_symbols_407.json)），避免重复编写一次性汇编脚本：`re_query.py str/class/sym/xref/func/disasm/annotate`；
+  - 若直接手动调 NDK LLVM：`libaCity.so` 已 strip，查导出符号用 `llvm-nm -D -C`（不要 `--defined-only`），demangle 用 `arm-linux-androideabi-c++filt -n`，反汇编代码段（Thumb-2）必须加 `--triple=thumbv7-linux-androideabi`。
 
 ---
 
 ## 四、验收方法论
 
-- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 17 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
+- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 23 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
 - **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。

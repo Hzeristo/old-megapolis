@@ -7,6 +7,7 @@ from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
 from ..models import CommandContext, parse_bool_flag, safe_int
 from ..repository import CityRepository
+from .expand_room_ops import apply_expand, apply_room_unlocker
 
 
 def insert_legacy_object(
@@ -66,6 +67,7 @@ def insert_legacy_object(
     repo.upsert_object(
         ctx.profile_id,
         obj_id,
+        room_id=ctx.room_id,
         type_name=type_name,
         x=x,
         y=y,
@@ -221,6 +223,10 @@ def handle_create(
     type_name = catalog.resolve_type_name(cmd.get("klass") or cmd.get("type") or cmd.get("obj_type"))
     if not type_name:
         return {"status": "ignored_no_type"}
+    if catalog.is_expand(type_name):
+        return apply_expand(repo, catalog, ctx, type_name, cmd)
+    if catalog.room_for_unlocker(type_name) is not None:
+        return apply_room_unlocker(repo, catalog, ctx, type_name)
     if "coords" in cmd and "," in str(cmd["coords"]):
         xs, ys = str(cmd["coords"]).split(",", 1)
         x, y = safe_int(xs), safe_int(ys)
@@ -268,7 +274,7 @@ def handle_mass_create(
         rotation = parse_bool_flag(rotations[idx]) if idx < len(rotations) else 0
         resolved = catalog.resolve_type_name(klass)
         # Avoid duplicating exact same tile when client auto-creates free_road tiles.
-        if repo.find_object_at(ctx.profile_id, x, y, type_name=resolved) is not None:
+        if repo.find_object_at(ctx.profile_id, x, y, type_name=resolved, room_id=ctx.room_id) is not None:
             continue
         req_id = raw_ids[idx] if idx < len(raw_ids) else None
         obj_id = insert_legacy_object(repo, catalog, ctx, resolved, x, y, rotation, requested_id=req_id)

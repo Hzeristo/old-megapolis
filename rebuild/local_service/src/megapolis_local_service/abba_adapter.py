@@ -381,6 +381,33 @@ def adapt_city_hierarchy_for_407(
             merged += "\n"
         appended = True
 
+    # Offline single-player compatibility for Room 2 (Tourist Island):
+    # Rev-83782 gated room_2 behind live event 20949 (`open_by: "event"`), which
+    # never fires offline. Replace with `open_by_level: 33` (matching its
+    # `need_anonse.level`) while preserving early buy unlocks from city_options.
+    room2_event_block = (
+        '  room_2:\n'
+        '    lock: "tourist_island_unlock"\n'
+        '    open_by: "event"\n'
+        '    associated_event: 20949\n'
+    )
+    room2_offline_block = (
+        '  room_2:\n'
+        '    lock: "tourist_island_unlock"\n'
+        '    open_by_level: 33\n'
+    )
+    room2_adapted = False
+    if room2_event_block in merged:
+        merged = merged.replace(room2_event_block, room2_offline_block, 1)
+        room2_adapted = True
+    elif room2_event_block.replace("\n", "\r\n") in merged:
+        merged = merged.replace(
+            room2_event_block.replace("\n", "\r\n"),
+            room2_offline_block.replace("\n", "\r\n"),
+            1,
+        )
+        room2_adapted = True
+
     dst = Path(dst_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(merged, encoding="utf-8")
@@ -389,6 +416,7 @@ def adapt_city_hierarchy_for_407(
         "drawings_src": str(d_src),
         "dst": str(dst),
         "appended_drawing_section": appended,
+        "room2_offline_adapted": room2_adapted,
         "size": dst.stat().st_size,
     }
 
@@ -412,6 +440,7 @@ def extract_catalog_from_abba2(
     if adapted_407:
         k_stage_len = 86
         k_shop_dept = 81
+        k_shop_avail = 82
         k_type_id = 89
         k_water_consume = 94
         k_water_produce = 95
@@ -419,6 +448,7 @@ def extract_catalog_from_abba2(
     else:
         k_stage_len = 87
         k_shop_dept = 82
+        k_shop_avail = 83
         k_type_id = 90
         k_water_consume = 95
         k_water_produce = 96
@@ -429,12 +459,14 @@ def extract_catalog_from_abba2(
         5: "time_build_length",
         17: "cost_buy_game",
         20: "cost_buy_real",
+        22: "expand_invites",
         24: "cost_sell_game",
         31: "build_exp",
         34: "extra_coins",
         35: "exp",
         43: "height",
         46: "level",
+        49: "expand_size",
         54: "max_population_increase",
         64: "population_increase",
         67: "power_consume",
@@ -444,13 +476,38 @@ def extract_catalog_from_abba2(
         k_water_consume: "water_consume",
         k_water_produce: "water_produce",
         k_width: "width",
+        621: "expand_acts_group",
+        10095: "expand_acts",
     }
     wanted_str_keys = {
+        40: "expand_zone",
         58: "type_name",
         59: "superclass",
         69: "produce",
         k_shop_dept: "shop_department",
     }
+    wanted_bool_keys = {
+        k_shop_avail: "shop_available",
+    }
+
+    def decode_room_ids_container(pos: int) -> tuple[list[int], int]:
+        """Decode key 10070 (`{10071: room_id, ...}`)."""
+        tag = buf[pos]
+        if (tag & 0x3F) != 0x00 or (tag & 0xC0) == 0:
+            return [], _skip_abba2_value(buf, pos)
+        pos += 1
+        cnt, pos = _read_count(buf, pos, tag & 0xC0)
+        rooms: list[int] = []
+        for _ in range(cnt):
+            ck = struct.unpack_from("<H", buf, pos)[0]
+            pos += 2
+            vtag = buf[pos]
+            if ck == 10071 and vtag == 0x04:
+                rooms.append(struct.unpack_from("<i", buf, pos + 1)[0])
+                pos += 5
+            else:
+                pos = _skip_abba2_value(buf, pos)
+        return rooms, pos
 
     def decode_contracts_container(pos: int) -> tuple[list[str], int]:
         """Decode key 16 (`{15: contract_name | [contract_names...]}`)."""
@@ -532,8 +589,14 @@ def extract_catalog_from_abba2(
             pos += 2
             vtag = buf[pos]
             if k in wanted_int_keys and vtag == 0x04:
-                entry[wanted_int_keys[k]] = struct.unpack_from("<i", buf, pos + 1)[0]
+                val_int = struct.unpack_from("<i", buf, pos + 1)[0]
+                # Omit zero values on sparse expand-only fields to keep catalog compact.
+                if val_int != 0 or k not in (22, 49, 621, 10095):
+                    entry[wanted_int_keys[k]] = val_int
                 pos += 5
+            elif k in wanted_bool_keys and vtag == 0x01:
+                entry[wanted_bool_keys[k]] = bool(buf[pos + 1])
+                pos += 2
             elif k in wanted_str_keys and vtag == 0x08:
                 val_str = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
                 if val_str:
@@ -547,6 +610,10 @@ def extract_catalog_from_abba2(
                 materials, pos = decode_materials_container(pos)
                 if materials:
                     entry["materials"] = materials
+            elif k == 10070:
+                room_ids, pos = decode_room_ids_container(pos)
+                if room_ids:
+                    entry["room_ids"] = room_ids
             else:
                 pos = _skip_abba2_value(buf, pos)
         type_name = entry.pop("type_name", None)
@@ -573,6 +640,8 @@ _CRAFT_HELICOPTER_NEW = (
     'local _sm = get_skins_manager(); '
     'local model = (_sm and _sm:get_skin_for_item("craft_helicopter")) or "craft_helicopter"'
 )
+_CITY_MAP_WARP_OLD = "if framework:is_enable_map_warp_tool() then"
+_CITY_MAP_WARP_NEW = "if framework.is_enable_map_warp_tool and framework:is_enable_map_warp_tool() then"
 
 
 def adapt_object_images_zip_for_407(
@@ -584,6 +653,9 @@ def adapt_object_images_zip_for_407(
        (added after 4.07).
     2. `scripts2/craft_helicopter.lua`: guards `get_skins_manager()` nil dereference
        when 4.07 lacks `lua_mechanics_manager`.
+    3. `city_map_dlg.lua`: guards 6 unguarded `framework:is_enable_map_warp_tool()`
+       calls inside `build_zone()` (method added after 4.07; unguarded calls abort
+       `draw_map()` mid-loop, leaving the World Map half-scaled and missing outer rooms).
     """
     src = Path(src_zip)
     dst = Path(dst_zip) if dst_zip is not None else src
@@ -608,6 +680,13 @@ def adapt_object_images_zip_for_407(
                 elif _CRAFT_HELICOPTER_OLD in text:
                     raw = text.replace(_CRAFT_HELICOPTER_OLD, _CRAFT_HELICOPTER_NEW, 1).encode("utf-8")
                     patched_members.append(info.filename)
+            elif info.filename == "city_map_dlg.lua":
+                text = raw.decode("utf-8", "replace")
+                if _CITY_MAP_WARP_OLD in text:
+                    raw = text.replace(_CITY_MAP_WARP_OLD, _CITY_MAP_WARP_NEW).encode("utf-8")
+                    patched_members.append(info.filename)
+                elif _CITY_MAP_WARP_NEW in text:
+                    already_patched_members.append(info.filename)
             zout.writestr(info, raw)
     tmp_dst.replace(dst)
     return {

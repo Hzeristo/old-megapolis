@@ -1,0 +1,234 @@
+{
+  "binary": {
+    "name": "libaCity.so",
+    "version": "Megapolis 4.07 (build 22480, com.socialquantum.acity, armeabi-v7a)",
+    "apk_sha256": "30771660B24EED8A23E1832916B5D8712297E4028D92C6E7D3EA6C1C17493AAE",
+    "arch": "thumbv7-linux-androideabi"
+  },
+  "symbols": [
+    {
+      "addr": "0x00d277c0",
+      "end": "0x00d27814",
+      "name": "earth_descriptor_room::load_overlays",
+      "category": "earth",
+      "note": "Reads city_earth.dat overlays.<name>.variants.<variant> as direct JSON array of row strings; rev-83782 wrapped variants into {map, source_img, source_img_offset} objects (adapted by abba_adapter.adapt_city_earth_for_407)."
+    },
+    {
+      "addr": "0x00dfc528",
+      "name": "city_main_menu_dlg::create_language_flag_button",
+      "category": "i18n",
+      "note": "Dead/uncalled in RU build because USE_MULTIPLY_LOCALE is disabled; underlying sqc_language_controller still works via revision.xml <localizations> + preferences.txt language_selected_language."
+    },
+    {
+      "addr": "0x013a49f0",
+      "name": "sqc_city_shop::filter_expand_items",
+      "category": "expand",
+      "note": "Checks sqc_field_bounds::get(\"size_x\") via *(game+40); silently hides all Shop -> Expand cards if synthetic <country room_information> clobbered field_bounds."
+    },
+    {
+      "addr": "0x013bdf64",
+      "end": "0x013be0a0",
+      "name": "sqc_city_buildingplace_info::read_from",
+      "category": "abba2",
+      "note": "Deserializes building_place from city_items_2.bin (abba\\x02). Key 75->{76:str} is unlock dependency list; key 10436 controls 0=OR / 1=AND dependency mode (default 0). Rev-83782 shifted keys 72..148 by +1 and dropped 10436."
+    },
+    {
+      "addr": "0x013f0540",
+      "end": "0x013f0778",
+      "name": "sqc_city_drawing_provider::load_hierarchy",
+      "category": "abba2",
+      "note": "Reads drawing.auto_build_place, animations, and complex_objects directly from city_hierarchy.yml (4.07 never loads split drawings.yml)."
+    },
+    {
+      "addr": "0x01476804",
+      "name": "sqc_city_item_info::read_from_abba2",
+      "category": "abba2",
+      "note": "Core abba\\x02 item property reader confirming 4.07 top-level key IDs (81=shop_department, 85=extra_exp, 86=stage_length, 89=type_id, 94=water_consume, 95=water_produce, 96=width, 110->{111}=features)."
+    },
+    {
+      "addr": "0x01478bce",
+      "name": "sqc_act_of_expanding::check_expand_bounds",
+      "category": "expand",
+      "note": "Queries field_bounds_get(\"size_x\") when using act_of_expanding from Barn; returns error 1041 if field_bounds is invalid."
+    },
+    {
+      "addr": "0x0148b580",
+      "name": "sqc_city_object::get_smart_contract_id",
+      "category": "contract",
+      "note": "Resolves active contract/flight numeric type_id from contract_input (state=3) and contract_output (state=4/5)."
+    },
+    {
+      "addr": "0x0148dbd6",
+      "name": "sqc_buildsite::parse_input_fill",
+      "category": "buildsite",
+      "note": "Parses <field> input_fill=\"<type_id>:<count>,...\" using atoi(key) for partial multi-stage material attachment progress."
+    },
+    {
+      "addr": "0x01492ddc",
+      "name": "sqc_contract_factory::parse_contract_input",
+      "category": "contract",
+      "note": "Reads numeric contract_input attribute for in-progress (state=3) factory contracts and airport flights."
+    },
+    {
+      "addr": "0x01493f50",
+      "name": "sqc_contract_factory::parse_contract_output",
+      "category": "contract",
+      "note": "Reads numeric contract_output attribute for ready-to-collect (state=4) or expired (state=5) contracts/flights."
+    },
+    {
+      "addr": "0x014b9c9e",
+      "name": "sqc_buildsite::apply_complex_fill_entry",
+      "category": "buildsite",
+      "note": "Applies parsed numeric type_id:count entry into buildsite material progress map."
+    },
+    {
+      "addr": "0x0157bb02",
+      "name": "sqc_airport_plane::read_input_fill",
+      "category": "buildsite",
+      "note": "Reads numeric type_id:count input_fill for multi-stage airport airplane upgrades."
+    },
+    {
+      "addr": "0x017581e0",
+      "end": "0x01758a70",
+      "name": "sqc_field_bounds::load_from_country_info",
+      "category": "expand",
+      "note": "If <country room_information=\"...\"> exists, constructs room_bounds_map from it BEFORE <field bounds=...> fallback (0x19c7e40). Never emit synthetic room_information on <country>."
+    },
+    {
+      "addr": "0x0175c9d8",
+      "end": "0x0175d050",
+      "name": "sqc_city_field::add_extra_objects",
+      "category": "infra",
+      "note": "Spawns map infrastructure auto_build_place items for the current room; enforces key 10436 AND/OR unlock logic at 0x175cbe2."
+    },
+    {
+      "addr": "0x01972608",
+      "name": "sqc_city_named_storage::load_items",
+      "category": "abba2",
+      "note": "Top-level city_items_2.bin (abba\\x02) loader."
+    },
+    {
+      "addr": "0x019bebe4",
+      "end": "0x019bec40",
+      "name": "sqc_xml_object::parse_process_end",
+      "category": "protocol",
+      "note": "Parses <field> object process_end attribute as RELATIVE remaining milliseconds (not absolute unix timestamp)."
+    },
+    {
+      "addr": "0x019c7e40",
+      "name": "sqc_country_parser::parse_field_bounds_fallback",
+      "category": "expand",
+      "note": "Loads current room bounds from <field zero_x/zero_y/size_x/size_y bounds=\"...\"> when room_information is absent."
+    },
+    {
+      "addr": "0x019d1f14",
+      "end": "0x019d1f96",
+      "name": "sqc_xml_object::apply_process_end_timer",
+      "category": "protocol",
+      "note": "Converts relative remaining ms from XML process_end into local deadline clock."
+    },
+    {
+      "addr": "0x019d23fc",
+      "end": "0x019d24a0",
+      "name": "sqc_xml_object::parse_complex_fill_attr",
+      "category": "buildsite",
+      "note": "Splits comma-separated key:count input_fill / complex_fill pairs on <field> object XML."
+    },
+    {
+      "addr": "0x019d28fc",
+      "end": "0x019d29a4",
+      "name": "sqc_xml_object::serialize_complex_fill",
+      "category": "buildsite",
+      "note": "Companion serializer for complex_fill key:count pairs."
+    },
+    {
+      "addr": "0x019d4280",
+      "end": "0x019d4428",
+      "name": "sqc_country_parser::parse_barn",
+      "category": "barn",
+      "note": "Parses <barn> children formatted strictly as <{type_name} id=\"{barn_id}\" quantity=\"{qty}\" updated_at=\"{ts}\"/>."
+    },
+    {
+      "addr": "0x019d542c",
+      "end": "0x019d5738",
+      "name": "sqc_country_parser::parse_payments",
+      "category": "payment",
+      "note": "Parses /country/payments/payment (0x19d55a6/0x19d5664); maps status string ok->101, failed->102, duplicate->103, not_verified->104, service_unavailable->105."
+    },
+    {
+      "addr": "0x019d9044",
+      "name": "sqc_field_bounds::get_bound_by_key",
+      "category": "expand",
+      "note": "Looks up named bound rect (e.g. \"size_x\") on *(game+40) for Shop -> Expand and act_of_expanding."
+    },
+    {
+      "addr": "0x01a25488",
+      "name": "sqc_barn::sync_from_xml",
+      "category": "barn",
+      "note": "Synchronizes local Barn inventory from parsed <barn> nodes."
+    },
+    {
+      "addr": "0x01a7c91c",
+      "end": "0x01a7cd88",
+      "name": "sqc_billing_verifier::on_check_android_balance_response",
+      "category": "payment",
+      "note": "Handles POST /process?command=check_android_balance response; status 101 completes verification at 0x01a7cd36 and triggers purchase success popup."
+    },
+    {
+      "addr": "0x01bb1f7c",
+      "end": "0x01bb1f94",
+      "name": "sqc_login_parser::check_status_attr",
+      "category": "protocol",
+      "note": "Treats ANY status attribute on /get_user_id XML root as a login error; login_to_xml must omit status."
+    },
+    {
+      "addr": "0x01cf8bda",
+      "name": "sqc_app::is_international_flag",
+      "category": "i18n",
+      "note": "Hardcoded 0 in RU 4.07 APK (USE_MULTIPLY_LOCALE=0, companion is_used_muliply_locale at 0x01cf8c04)."
+    },
+    {
+      "addr": "0x01f51a9c",
+      "end": "0x01f51ca0",
+      "name": "sqc_archive::open",
+      "category": "archive",
+      "note": "Checks magic bytes 'S','Q','A',1 at 0x01f51c78 with NO PKZIP fallback. Used by 3D .nqm GPU texture upload (0x021a22d4); .nqm files must remain native SQA\\x01."
+    },
+    {
+      "addr": "0x01f6a324",
+      "name": "sqc_file::read_stream_to_string",
+      "category": "archive",
+      "note": "Reads stream in 8192-byte chunks and returns false if read()==0 before eof() is set; any file whose byte length is an exact multiple of 8192 fails to load."
+    },
+    {
+      "addr": "0x021a22d4",
+      "name": "sqc_nqm_texture::lazy_upload_gpu",
+      "category": "archive",
+      "note": "Lazy 3D .nqm texture GPU uploader; calls sqc_archive::open (SQA\\x01 only). Converting .nqm to PKZIP causes '[archive] invalid signature' every frame and binds stale 2D sprites onto 3D planes/cars."
+    },
+    {
+      "addr": "0x021d5d38",
+      "name": "__cxa_pure_virtual",
+      "category": "rtti",
+      "note": "Exported pure virtual stub appearing inside abstract C++ vtables."
+    },
+    {
+      "addr": "0x02d4f520",
+      "name": "_ZTVN10__cxxabiv117__class_type_infoE",
+      "category": "rtti",
+      "note": "Vtable for root C++ RTTI class_type_info (vptr in _ZTI structs is +8 = 0x02d4f528)."
+    },
+    {
+      "addr": "0x02d4f688",
+      "name": "_ZTVN10__cxxabiv120__si_class_type_infoE",
+      "category": "rtti",
+      "note": "Vtable for single-inheritance C++ RTTI si_class_type_info (vptr = 0x02d4f690)."
+    },
+    {
+      "addr": "0x02d4f6f0",
+      "name": "_ZTVN10__cxxabiv121__vmi_class_type_infoE",
+      "category": "rtti",
+      "note": "Vtable for multiple/virtual-inheritance C++ RTTI vmi_class_type_info (vptr = 0x02d4f6f8)."
+    }
+  ]
+}

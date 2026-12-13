@@ -4,6 +4,9 @@ import argparse
 import io
 import json
 import re
+import shutil
+import subprocess
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -131,6 +134,84 @@ def copy_zip_info(source: zipfile.ZipInfo) -> zipfile.ZipInfo:
     return info
 
 
+def build_offline_iap_classes2(
+    input_apk: Path,
+    out_dex: Path,
+    *,
+    android_jar: Path,
+    d8_bat: Path,
+    jadx_jar: Path,
+) -> dict[str, str]:
+    """Compile PaymentSystemGP_R3 offline bridge and splice it into APK's classes2.dex."""
+    iap_dir = Path(__file__).resolve().parent / "offline_iap"
+    src_java = iap_dir / "src" / "com" / "socialquantum" / "acountry" / "iap" / "PaymentSystemGP_R3.java"
+    stubs_dir = iap_dir / "stubs"
+    replacer_java = iap_dir / "DexClassReplacer.java"
+    for req in (src_java, replacer_java, android_jar, d8_bat, jadx_jar):
+        if not req.is_file():
+            raise FileNotFoundError(f"Required offline-IAP build input missing: {req}")
+
+    with tempfile.TemporaryDirectory(prefix="megapolis_iap_") as tmp:
+        tmp_path = Path(tmp)
+        stub_classes = tmp_path / "stub_classes"
+        patch_classes = tmp_path / "patch_classes"
+        patch_dex_dir = tmp_path / "patch_dex"
+        replacer_classes = tmp_path / "replacer_classes"
+        for d in (stub_classes, patch_classes, patch_dex_dir, replacer_classes):
+            d.mkdir(parents=True, exist_ok=True)
+
+        # 1. Compile stubs (compile-time only, never dexed)
+        stub_files = [str(p) for p in stubs_dir.rglob("*.java")]
+        subprocess.run(
+            ["javac", "-source", "8", "-target", "8", "-cp", str(android_jar), "-d", str(stub_classes), *stub_files],
+            check=True,
+        )
+
+        # 2. Compile PaymentSystemGP_R3 against android.jar + stubs
+        cp = f"{android_jar};{stub_classes}"
+        subprocess.run(
+            ["javac", "-source", "8", "-target", "8", "-cp", cp, "-d", str(patch_classes), str(src_java)],
+            check=True,
+        )
+
+        # 3. Convert ONLY PaymentSystemGP_R3*.class into patch classes.dex using d8
+        compiled_classes = sorted(str(p) for p in patch_classes.rglob("*.class"))
+        if not compiled_classes:
+            raise RuntimeError("javac produced no PaymentSystemGP_R3 class files")
+        subprocess.run(
+            [str(d8_bat), "--min-api", "16", "--lib", str(android_jar), "--output", str(patch_dex_dir), *compiled_classes],
+            check=True,
+        )
+        patch_dex = patch_dex_dir / "classes.dex"
+
+        # 4. Compile & run DexClassReplacer against jadx's dexlib2
+        subprocess.run(
+            ["javac", "-source", "8", "-target", "8", "-cp", str(jadx_jar), "-d", str(replacer_classes), str(replacer_java)],
+            check=True,
+        )
+        base_classes2 = tmp_path / "base_classes2.dex"
+        with zipfile.ZipFile(input_apk, "r") as zin:
+            base_classes2.write_bytes(zin.read("classes2.dex"))
+
+        out_dex.parent.mkdir(parents=True, exist_ok=True)
+        res = subprocess.run(
+            [
+                "java",
+                "-cp",
+                f"{replacer_classes};{jadx_jar}",
+                "DexClassReplacer",
+                str(base_classes2),
+                str(patch_dex),
+                str(out_dex),
+                "Lcom/socialquantum/acountry/iap/PaymentSystemGP_R3",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return {"status": "ok", "summary": res.stdout.strip(), "classes": str(len(compiled_classes))}
+
+
 def repack(
     input_apk: Path,
     output_apk: Path,
@@ -138,6 +219,7 @@ def repack(
     report_path: Path,
     offline_static: bool = False,
     native_library: Path | None = None,
+    classes2_dex: Path | None = None,
 ) -> None:
     changed: list[str] = []
     output_apk.parent.mkdir(parents=True, exist_ok=True)
@@ -155,6 +237,9 @@ def repack(
                 data, did_patch = disable_external_bundle(data)
                 if did_patch:
                     changed.append("<disabled client_images external bundle>")
+            if name == "classes2.dex" and classes2_dex is not None:
+                data = classes2_dex.read_bytes()
+                changed.append(f"<replaced classes2.dex with offline IAP bridge: {classes2_dex.name}>")
             if name.endswith("/libaCity.so"):
                 if native_library is not None:
                     data = native_library.read_bytes()
@@ -211,18 +296,56 @@ def main() -> None:
         type=Path,
         help="replace the APK's libaCity.so with a guarded patched candidate",
     )
+    parser.add_argument(
+        "--offline-iap",
+        action="store_true",
+        help="replace PaymentSystemGP_R3 in classes2.dex with local offline single-player IAP bridge (zero libaCity.so changes)",
+    )
+    parser.add_argument(
+        "--android-jar",
+        type=Path,
+        default=Path(r"D:\Android\Sdk\platforms\android-28\android.jar"),
+    )
+    parser.add_argument(
+        "--d8",
+        type=Path,
+        default=Path(r"D:\Android\Sdk\build-tools\36.0.0\d8.bat"),
+    )
+    parser.add_argument(
+        "--jadx-jar",
+        type=Path,
+        default=Path(__file__).resolve().parents[3] / "analysis" / "jadx" / "lib" / "jadx-1.5.6-all.jar",
+    )
     args = parser.parse_args()
     report = args.report or args.output_apk.with_suffix(".repack.json")
     if args.native_library is not None and not args.native_library.is_file():
         parser.error(f"native library does not exist: {args.native_library}")
-    repack(
-        args.input_apk,
-        args.output_apk,
-        args.endpoint,
-        report,
-        offline_static=args.offline_static,
-        native_library=args.native_library,
-    )
+    patched_classes2: Path | None = None
+    tmp_dex_dir: Path | None = None
+    try:
+        if args.offline_iap:
+            tmp_dex_dir = Path(tempfile.mkdtemp(prefix="megapolis_repack_dex_"))
+            patched_classes2 = tmp_dex_dir / "classes2_offline_iap.dex"
+            iap_info = build_offline_iap_classes2(
+                args.input_apk,
+                patched_classes2,
+                android_jar=args.android_jar,
+                d8_bat=args.d8,
+                jadx_jar=args.jadx_jar,
+            )
+            print(f"offline_iap: {iap_info['summary']}")
+        repack(
+            args.input_apk,
+            args.output_apk,
+            args.endpoint,
+            report,
+            offline_static=args.offline_static,
+            native_library=args.native_library,
+            classes2_dex=patched_classes2,
+        )
+    finally:
+        if tmp_dex_dir is not None and tmp_dex_dir.exists():
+            shutil.rmtree(tmp_dex_dir, ignore_errors=True)
     print(f"repacked: {args.output_apk}")
     print(f"report: {report}")
 

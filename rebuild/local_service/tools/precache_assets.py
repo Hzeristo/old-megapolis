@@ -517,7 +517,15 @@ def main() -> None:
         "--scopes",
         nargs="+",
         default=["core-infra", "all-nqm"],
-        choices=["core-infra", "all-nqm", "all-room0", "earth-airport", "earth-overlays"],
+        choices=[
+            "core-infra",
+            "all-nqm",
+            "all-room0",
+            "earth-airport",
+            "earth-overlays",
+            "earth-outer-rooms",
+            "earth-outer-rooms-full",
+        ],
         help="Asset scopes to audit/download",
     )
     parser.add_argument("--workers", type=int, default=16)
@@ -615,6 +623,67 @@ def main() -> None:
                 overlay_files.add(f"{tk}{ext}")
         needed.update(overlay_files)
         scope_stats["earth-overlays"] = {"files": len(overlay_files)}
+
+    if "earth-outer-rooms" in args.scopes or "earth-outer-rooms-full" in args.scopes:
+        # Outer permanent rooms: Room 1 (mind), Room 2 (tourist), Room 4 (night), Room 5 (winter).
+        # Uses `city_earth_407.dat`'s actual map rows so repeated grass/water tiles (`0`, `w`, `=`, etc.)
+        # are skipped, while all mipmaps, repeated custom tiles (`*_n*`), non-repeated starter/playable
+        # tiles, starter buildings, and solo gift/deed icons are cached cleanly.
+        full_outer = "earth-outer-rooms-full" in args.scopes
+        outer_earth: set[str] = set()
+        earth_doc = json.loads((static_root / "city_earth_407.dat").read_text(encoding="utf-8"))
+        # Playable core tile windows (row_min..row_max, col_min..col_max) computed from each room's
+        # `offsetMap` (Y-flipped: row = sizeInTile_y - offsetMap_y/128, col = offsetMap_x/128)
+        # plus starter building offset from `anchorPoint`.
+        core_windows = {
+            "mind": (25, 74, 40, 125),
+            "tourist": (32, 82, 20, 88),
+            "night": (8, 56, 54, 120),
+            "winter": (16, 72, 48, 118),
+        }
+        outer_maps: dict[str, list[str]] = {}
+        for r in earth_doc.get("descriptor", {}).get("rooms", []):
+            pref = str((r.get("common") or {}).get("prefix") or "")
+            if pref in core_windows:
+                outer_maps[pref] = r.get("map") or []
+        for tk, (fmt, _has_anim, _has_etc) in tex_index.items():
+            ext = ".png4" if fmt == "png4444" else ".png"
+            # Always cache mipmaps & repeated custom tiles (`mind_mip`, `mind_n10`, `tourist_n71`, ...)
+            if re.match(r"^(mind|tourist|night|winter)_(mip|n\d+|[a-z]+_\d+_mip)$", tk):
+                outer_earth.add(f"{tk}{ext}")
+                continue
+            if full_outer and (
+                re.match(r"^(mind|tourist|night|winter)_\d+_\d+$", tk)
+                or re.match(r"^(mind|tourist|night|winter)_[a-z]+_\d+_", tk)
+            ):
+                outer_earth.add(f"{tk}{ext}")
+                continue
+            m_rc = re.match(r"^(mind|tourist|night|winter)_(\d+)_(\d+)$", tk)
+            if m_rc:
+                pref, r_i, c_i = m_rc.group(1), int(m_rc.group(2)), int(m_rc.group(3))
+                r0, r1, c0, c1 = core_windows[pref]
+                rows = outer_maps.get(pref) or []
+                if r0 <= r_i <= r1 and c0 <= c_i <= c1:
+                    if r_i < len(rows) and c_i < len(rows[r_i]) and rows[r_i][c_i] in {"1", "2", "3"}:
+                        outer_earth.add(f"{tk}{ext}")
+        # Also include starter room buildings & roads (Room 1/2/4/5) + solo gift/deed icons.
+        from megapolis_local_service.catalog import CatalogRegistry
+        from megapolis_local_service.models import COMMON_SOLO_GIFT_MATERIALS
+        cat = CatalogRegistry(city_options_path=static_root / "city_options.yml")
+        outer_seeds: set[str] = set(COMMON_SOLO_GIFT_MATERIALS)
+        for rid in (1, 2, 4, 5):
+            for obj in cat.room_seed_objects(rid):
+                tn = str(obj.get("type_name") or "").strip()
+                if tn:
+                    outer_seeds.add(tn)
+        _, outer_obj_files = resolve_files_for_objects(outer_seeds, items, drawings, tex_index)
+        needed.update(outer_earth)
+        needed.update(outer_obj_files)
+        scope_stats["earth-outer-rooms-full" if full_outer else "earth-outer-rooms"] = {
+            "earth_files": len(outer_earth),
+            "starter_obj_files": len(outer_obj_files),
+            "rooms_in_earth_dat": len(earth_doc.get("descriptor", {}).get("rooms", [])),
+        }
 
     def _needs_fetch(rel: str) -> bool:
         p = cache_icity / rel

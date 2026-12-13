@@ -78,7 +78,10 @@ if ($ClearOfflineQueue) {
 # Update preferences.txt idempotently
 $tmpPref = Join-Path $env:TEMP "megapolis_seed_preferences.txt"
 Remove-Item $tmpPref -ErrorAction SilentlyContinue
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 & $adb pull "$remoteDir/preferences.txt" $tmpPref 2>$null | Out-Null
+$ErrorActionPreference = $prevEap
 $lines = @()
 if (Test-Path $tmpPref) {
     $lines = Get-Content -Path $tmpPref -Encoding UTF8

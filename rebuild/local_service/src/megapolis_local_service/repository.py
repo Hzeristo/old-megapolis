@@ -15,12 +15,17 @@ from .models import (
     DEFAULT_LEVEL,
     DEFAULT_MAX_POPULATION,
     DEFAULT_NEXT_BARN_ID,
+    DEFAULT_NEXT_GIFT_ID,
     DEFAULT_NEXT_OBJECT_ID,
     DEFAULT_NEXT_LEVEL_EXP,
     DEFAULT_POPULATION,
     NPC_IDS,
     PROFILE_ID_RE,
+    ROOM_DEFAULTS,
+    SOLO_NPC_BY_ID,
+    SOLO_NPC_ROSTER,
     ServiceError,
+    compute_level_curve,
     parse_bool_flag,
     safe_int,
 )
@@ -117,12 +122,18 @@ class CityRepository:
                     settings_json TEXT NOT NULL DEFAULT '{}',
                     next_object_id INTEGER NOT NULL DEFAULT 8645200,
                     next_barn_id INTEGER NOT NULL DEFAULT 9000001,
+                    next_gift_id INTEGER NOT NULL DEFAULT 7000001,
                     last_cmd_id INTEGER NOT NULL DEFAULT 0,
-                    session_epoch INTEGER NOT NULL DEFAULT 1
+                    session_epoch INTEGER NOT NULL DEFAULT 1,
+                    active_room_id INTEGER NOT NULL DEFAULT 0,
+                    wish_list_json TEXT NOT NULL DEFAULT '[]',
+                    last_daily_gift_day TEXT NOT NULL DEFAULT '',
+                    unlocked_items_json TEXT NOT NULL DEFAULT '[]'
                 );
                 CREATE TABLE IF NOT EXISTS objects (
                     profile_id TEXT NOT NULL,
                     object_id TEXT NOT NULL,
+                    room_id INTEGER NOT NULL DEFAULT 0,
                     type_name TEXT NOT NULL,
                     x INTEGER NOT NULL,
                     y INTEGER NOT NULL,
@@ -141,6 +152,40 @@ class CityRepository:
                     PRIMARY KEY(profile_id, object_id),
                     FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
                 );
+                CREATE TABLE IF NOT EXISTS room_states (
+                    profile_id TEXT NOT NULL,
+                    room_id INTEGER NOT NULL,
+                    unlocked INTEGER NOT NULL DEFAULT 0,
+                    seeded INTEGER NOT NULL DEFAULT 0,
+                    zero_x INTEGER NOT NULL,
+                    zero_y INTEGER NOT NULL,
+                    size_x INTEGER NOT NULL,
+                    size_y INTEGER NOT NULL,
+                    bounds_json TEXT NOT NULL,
+                    PRIMARY KEY(profile_id, room_id),
+                    FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS gifts (
+                    profile_id TEXT NOT NULL,
+                    gift_id INTEGER NOT NULL,
+                    from_user_id TEXT NOT NULL,
+                    item_type TEXT NOT NULL,
+                    quantity INTEGER NOT NULL DEFAULT 1,
+                    is_new INTEGER NOT NULL DEFAULT 1,
+                    created_at INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(profile_id, gift_id),
+                    FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS payments_log (
+                    profile_id TEXT NOT NULL,
+                    transaction_id TEXT NOT NULL,
+                    product_id TEXT NOT NULL,
+                    coins_delta INTEGER NOT NULL DEFAULT 0,
+                    gold_delta INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(profile_id, transaction_id),
+                    FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
+                );
                 CREATE TABLE IF NOT EXISTS inventory (
                     profile_id TEXT NOT NULL,
                     item_type TEXT NOT NULL,
@@ -156,6 +201,8 @@ class CityRepository:
                     visits INTEGER NOT NULL,
                     gifts_sent INTEGER NOT NULL,
                     last_interaction_at INTEGER,
+                    daily_ask_day TEXT NOT NULL DEFAULT '',
+                    asked_today INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY(profile_id, npc_id),
                     FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
                 );
@@ -208,8 +255,13 @@ class CityRepository:
                 ("settings_json", "TEXT NOT NULL DEFAULT '{}'"),
                 ("next_object_id", f"INTEGER NOT NULL DEFAULT {DEFAULT_NEXT_OBJECT_ID}"),
                 ("next_barn_id", f"INTEGER NOT NULL DEFAULT {DEFAULT_NEXT_BARN_ID}"),
+                ("next_gift_id", f"INTEGER NOT NULL DEFAULT {DEFAULT_NEXT_GIFT_ID}"),
                 ("last_cmd_id", "INTEGER NOT NULL DEFAULT 0"),
                 ("session_epoch", "INTEGER NOT NULL DEFAULT 1"),
+                ("active_room_id", "INTEGER NOT NULL DEFAULT 0"),
+                ("wish_list_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("last_daily_gift_day", "TEXT NOT NULL DEFAULT ''"),
+                ("unlocked_items_json", "TEXT NOT NULL DEFAULT '[]'"),
             ]
             for col, spec in profile_additions:
                 if col not in profile_cols:
@@ -219,6 +271,7 @@ class CityRepository:
                 row["name"] for row in self._conn.execute("PRAGMA table_info(objects)").fetchall()
             }
             object_additions = [
+                ("room_id", "INTEGER NOT NULL DEFAULT 0"),
                 ("rotation", "INTEGER NOT NULL DEFAULT 0"),
                 ("output_fill", "INTEGER"),
                 ("input_fill", "TEXT"),
@@ -240,6 +293,17 @@ class CityRepository:
             for col, spec in inv_additions:
                 if col not in inv_cols:
                     self._conn.execute(f"ALTER TABLE inventory ADD COLUMN {col} {spec}")
+
+            npc_cols = {
+                row["name"] for row in self._conn.execute("PRAGMA table_info(npc_relations)").fetchall()
+            }
+            npc_additions = [
+                ("daily_ask_day", "TEXT NOT NULL DEFAULT ''"),
+                ("asked_today", "INTEGER NOT NULL DEFAULT 0"),
+            ]
+            for col, spec in npc_additions:
+                if col not in npc_cols:
+                    self._conn.execute(f"ALTER TABLE npc_relations ADD COLUMN {col} {spec}")
 
         legacy_cmd_cols = {
             row["name"] for row in self._conn.execute("PRAGMA table_info(legacy_cmd_log)").fetchall()
@@ -418,13 +482,17 @@ class CityRepository:
         coins = max(0, int(profile["coins"]) + coins_delta)
         gold = max(0, int(profile["gold"]) + gold_delta)
         exp = max(0, int(profile["exp"]) + exp_delta)
-        level = int(profile["level"])
+        cur_level = int(profile["level"])
         cur_lvl_exp = int(profile["current_level_exp"])
         next_lvl_exp = int(profile["next_level_exp"])
-        while next_lvl_exp > 0 and exp >= next_lvl_exp:
-            level += 1
-            cur_lvl_exp = next_lvl_exp
-            next_lvl_exp = cur_lvl_exp + max(50, level * 50)
+        if exp_delta != 0 or next_lvl_exp <= 0:
+            calc_level, calc_floor, calc_next = compute_level_curve(exp)
+            if calc_level >= cur_level:
+                level, cur_lvl_exp, next_lvl_exp = calc_level, calc_floor, calc_next
+            else:
+                level = cur_level
+        else:
+            level = cur_level
         pop = int(profile["population"]) if population_value is None else population_value
         max_pop = max(0, int(profile["max_population"]) + max_population_delta)
         self._conn.execute(
@@ -433,6 +501,8 @@ class CityRepository:
             "WHERE profile_id = ?",
             (coins, gold, exp, level, cur_lvl_exp, next_lvl_exp, pop, max_pop, profile_id),
         )
+        if level > cur_level:
+            self.sync_level_room_unlocks(profile_id, level)
 
     def update_settings(self, profile_id: str, incoming: dict[str, Any]) -> None:
         profile = self.require_profile(profile_id)
@@ -461,16 +531,25 @@ class CityRepository:
         return row
 
     def find_object_at(
-        self, profile_id: str, x: int, y: int, *, type_name: str | None = None
+        self,
+        profile_id: str,
+        x: int,
+        y: int,
+        *,
+        type_name: str | None = None,
+        room_id: int | None = None,
     ) -> sqlite3.Row | None:
-        if type_name is None:
-            return self._conn.execute(
-                "SELECT * FROM objects WHERE profile_id = ? AND x = ? AND y = ?",
-                (profile_id, x, y),
-            ).fetchone()
+        clauses = ["profile_id = ?", "x = ?", "y = ?"]
+        params: list[Any] = [profile_id, x, y]
+        if type_name is not None:
+            clauses.append("type_name = ?")
+            params.append(type_name)
+        if room_id is not None:
+            clauses.append("room_id = ?")
+            params.append(int(room_id))
         return self._conn.execute(
-            "SELECT * FROM objects WHERE profile_id = ? AND type_name = ? AND x = ? AND y = ?",
-            (profile_id, type_name, x, y),
+            f"SELECT * FROM objects WHERE {' AND '.join(clauses)}",
+            params,
         ).fetchone()
 
     def list_due_objects(self, profile_id: str, now_ms: int) -> list[sqlite3.Row]:
@@ -479,9 +558,23 @@ class CityRepository:
             (profile_id, now_ms),
         ).fetchall()
 
-    def list_objects_newest_first(self, profile_id: str) -> list[sqlite3.Row]:
+    def list_objects_newest_first(
+        self, profile_id: str, *, room_id: int | None = None
+    ) -> list[sqlite3.Row]:
+        if room_id is None:
+            return self._conn.execute(
+                "SELECT * FROM objects WHERE profile_id = ? ORDER BY CAST(object_id AS INTEGER) DESC",
+                (profile_id,),
+            ).fetchall()
         return self._conn.execute(
-            "SELECT * FROM objects WHERE profile_id = ? ORDER BY CAST(object_id AS INTEGER) DESC",
+            "SELECT * FROM objects WHERE profile_id = ? AND room_id = ? "
+            "ORDER BY CAST(object_id AS INTEGER) DESC",
+            (profile_id, int(room_id)),
+        ).fetchall()
+
+    def list_all_objects(self, profile_id: str) -> list[sqlite3.Row]:
+        return self._conn.execute(
+            "SELECT * FROM objects WHERE profile_id = ? ORDER BY room_id, object_id",
             (profile_id,),
         ).fetchall()
 
@@ -493,6 +586,7 @@ class CityRepository:
         type_name: str,
         x: int,
         y: int,
+        room_id: int = 0,
         level: int = 1,
         object_state: str = "2",
         rotation: int = 0,
@@ -506,12 +600,13 @@ class CityRepository:
         in_val = None if input_fill is None else str(input_fill)
         self._conn.execute(
             "INSERT OR REPLACE INTO objects("
-            "profile_id, object_id, type_name, x, y, level, object_state, "
+            "profile_id, object_id, room_id, type_name, x, y, level, object_state, "
             "rotation, output_fill, input_fill, process_end_ms, contract_id, extra_attrs_json"
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 profile_id,
                 object_id,
+                int(room_id),
                 type_name,
                 x,
                 y,
@@ -530,6 +625,7 @@ class CityRepository:
         if not fields:
             return
         allowed = {
+            "room_id",
             "type_name",
             "x",
             "y",
@@ -646,6 +742,330 @@ class CityRepository:
                 }
             )
         return out
+
+    # ------------------------------------------------------------------
+    # Rooms, Territory Bounds & Unlocks
+    # ------------------------------------------------------------------
+
+    def ensure_room_states(self, profile_id: str) -> None:
+        profile = self.require_profile(profile_id)
+        player_level = int(profile["level"])
+        existing = {
+            int(row["room_id"])
+            for row in self._conn.execute(
+                "SELECT room_id FROM room_states WHERE profile_id = ?", (profile_id,)
+            ).fetchall()
+        }
+        for rid, spec in ROOM_DEFAULTS.items():
+            if rid in existing:
+                continue
+            unlocked = 1 if (spec["unlocked_default"] or player_level >= int(spec["unlock_level"])) else 0
+            seeded = 1 if rid == 0 else 0
+            self._conn.execute(
+                "INSERT INTO room_states("
+                "profile_id, room_id, unlocked, seeded, zero_x, zero_y, size_x, size_y, bounds_json"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    profile_id,
+                    rid,
+                    unlocked,
+                    seeded,
+                    int(spec["zero_x"]),
+                    int(spec["zero_y"]),
+                    int(spec["size_x"]),
+                    int(spec["size_y"]),
+                    json.dumps(spec["bounds"], ensure_ascii=False, separators=(",", ":")),
+                ),
+            )
+            if unlocked and spec.get("lock_item"):
+                self.add_unlocked_item(profile_id, str(spec["lock_item"]))
+
+    def sync_level_room_unlocks(self, profile_id: str, level: int) -> list[int]:
+        self.ensure_room_states(profile_id)
+        newly_unlocked: list[int] = []
+        for rid, spec in ROOM_DEFAULTS.items():
+            if rid == 0:
+                continue
+            if level >= int(spec["unlock_level"]):
+                row = self.get_room_state(profile_id, rid)
+                if not row["unlocked"]:
+                    self.mark_room_unlocked(profile_id, rid)
+                    newly_unlocked.append(rid)
+        return newly_unlocked
+
+    def get_room_state(self, profile_id: str, room_id: int) -> dict[str, Any]:
+        self.ensure_room_states(profile_id)
+        rid = int(room_id)
+        row = self._conn.execute(
+            "SELECT * FROM room_states WHERE profile_id = ? AND room_id = ?",
+            (profile_id, rid),
+        ).fetchone()
+        if row is None:
+            spec = ROOM_DEFAULTS.get(rid) or ROOM_DEFAULTS[0]
+            self._conn.execute(
+                "INSERT OR IGNORE INTO room_states("
+                "profile_id, room_id, unlocked, seeded, zero_x, zero_y, size_x, size_y, bounds_json"
+                ") VALUES (?, ?, 1, 0, ?, ?, ?, ?, ?)",
+                (
+                    profile_id,
+                    rid,
+                    int(spec["zero_x"]),
+                    int(spec["zero_y"]),
+                    int(spec["size_x"]),
+                    int(spec["size_y"]),
+                    json.dumps(spec["bounds"], ensure_ascii=False, separators=(",", ":")),
+                ),
+            )
+            row = self._conn.execute(
+                "SELECT * FROM room_states WHERE profile_id = ? AND room_id = ?",
+                (profile_id, rid),
+            ).fetchone()
+        return self._room_state_row_to_dict(row)
+
+    def list_room_states(self, profile_id: str) -> dict[int, dict[str, Any]]:
+        self.ensure_room_states(profile_id)
+        rows = self._conn.execute(
+            "SELECT * FROM room_states WHERE profile_id = ? ORDER BY room_id",
+            (profile_id,),
+        ).fetchall()
+        return {int(row["room_id"]): self._room_state_row_to_dict(row) for row in rows}
+
+    @staticmethod
+    def _room_state_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "room_id": int(row["room_id"]),
+            "unlocked": bool(row["unlocked"]),
+            "seeded": bool(row["seeded"]),
+            "zero_x": int(row["zero_x"]),
+            "zero_y": int(row["zero_y"]),
+            "size_x": int(row["size_x"]),
+            "size_y": int(row["size_y"]),
+            "bounds": json.loads(row["bounds_json"] or "{}"),
+        }
+
+    def update_room_bounds(
+        self,
+        profile_id: str,
+        room_id: int,
+        *,
+        zero_x: int,
+        zero_y: int,
+        size_x: int,
+        size_y: int,
+        bounds: dict[str, dict[str, int]],
+    ) -> dict[str, Any]:
+        self.get_room_state(profile_id, room_id)
+        self._conn.execute(
+            "UPDATE room_states SET zero_x = ?, zero_y = ?, size_x = ?, size_y = ?, bounds_json = ? "
+            "WHERE profile_id = ? AND room_id = ?",
+            (
+                int(zero_x),
+                int(zero_y),
+                int(size_x),
+                int(size_y),
+                json.dumps(bounds, ensure_ascii=False, separators=(",", ":")),
+                profile_id,
+                int(room_id),
+            ),
+        )
+        return self.get_room_state(profile_id, room_id)
+
+    def mark_room_unlocked(self, profile_id: str, room_id: int) -> None:
+        self.get_room_state(profile_id, room_id)
+        self._conn.execute(
+            "UPDATE room_states SET unlocked = 1 WHERE profile_id = ? AND room_id = ?",
+            (profile_id, int(room_id)),
+        )
+        spec = ROOM_DEFAULTS.get(int(room_id))
+        if spec and spec.get("lock_item"):
+            self.add_unlocked_item(profile_id, str(spec["lock_item"]))
+
+    def mark_room_seeded(self, profile_id: str, room_id: int) -> None:
+        self.get_room_state(profile_id, room_id)
+        self._conn.execute(
+            "UPDATE room_states SET seeded = 1 WHERE profile_id = ? AND room_id = ?",
+            (profile_id, int(room_id)),
+        )
+
+    def set_active_room(self, profile_id: str, room_id: int) -> None:
+        self._conn.execute(
+            "UPDATE profiles SET active_room_id = ? WHERE profile_id = ?",
+            (int(room_id), profile_id),
+        )
+
+    def list_unlocked_items(self, profile_id: str) -> list[str]:
+        profile = self.require_profile(profile_id)
+        raw = json.loads(profile["unlocked_items_json"] or "[]")
+        return [str(x) for x in raw if str(x).strip()] if isinstance(raw, list) else []
+
+    def add_unlocked_item(self, profile_id: str, item_name: str) -> list[str]:
+        name = str(item_name or "").strip()
+        items = self.list_unlocked_items(profile_id)
+        if name and name not in items:
+            items.append(name)
+            self._conn.execute(
+                "UPDATE profiles SET unlocked_items_json = ? WHERE profile_id = ?",
+                (json.dumps(items, ensure_ascii=False), profile_id),
+            )
+        return items
+
+    # ------------------------------------------------------------------
+    # Gifts, Wish List & Solo NPCs
+    # ------------------------------------------------------------------
+
+    def allocate_gift_id(self, profile_id: str) -> int:
+        profile = self.require_profile(profile_id)
+        next_id = int(profile["next_gift_id"] or DEFAULT_NEXT_GIFT_ID)
+        self._conn.execute(
+            "UPDATE profiles SET next_gift_id = ? WHERE profile_id = ?",
+            (next_id + 1, profile_id),
+        )
+        return next_id
+
+    def add_gift(
+        self,
+        profile_id: str,
+        from_user_id: str,
+        item_type: str,
+        quantity: int = 1,
+        *,
+        is_new: bool = True,
+        created_at: int = 0,
+    ) -> int:
+        gid = self.allocate_gift_id(profile_id)
+        self._conn.execute(
+            "INSERT INTO gifts(profile_id, gift_id, from_user_id, item_type, quantity, is_new, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (profile_id, gid, str(from_user_id), str(item_type), max(1, int(quantity)), 1 if is_new else 0, int(created_at)),
+        )
+        return gid
+
+    def get_gift(self, profile_id: str, gift_id: int) -> sqlite3.Row | None:
+        return self._conn.execute(
+            "SELECT * FROM gifts WHERE profile_id = ? AND gift_id = ?",
+            (profile_id, int(gift_id)),
+        ).fetchone()
+
+    def list_gifts(self, profile_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT gift_id, from_user_id, item_type, quantity, is_new, created_at "
+            "FROM gifts WHERE profile_id = ? AND quantity > 0 ORDER BY gift_id",
+            (profile_id,),
+        ).fetchall()
+        return [
+            {
+                "gift_id": int(r["gift_id"]),
+                "from_user_id": str(r["from_user_id"]),
+                "item_type": str(r["item_type"]),
+                "quantity": int(r["quantity"]),
+                "is_new": bool(r["is_new"]),
+                "created_at": int(r["created_at"]),
+            }
+            for r in rows
+        ]
+
+    def consume_gift(self, profile_id: str, gift_id: int, quantity: int = 1) -> sqlite3.Row | None:
+        row = self.get_gift(profile_id, gift_id)
+        if row is None:
+            return None
+        rem = int(row["quantity"]) - max(1, int(quantity))
+        if rem <= 0:
+            self._conn.execute(
+                "DELETE FROM gifts WHERE profile_id = ? AND gift_id = ?",
+                (profile_id, int(gift_id)),
+            )
+        else:
+            self._conn.execute(
+                "UPDATE gifts SET quantity = ?, is_new = 0 WHERE profile_id = ? AND gift_id = ?",
+                (rem, profile_id, int(gift_id)),
+            )
+        return row
+
+    def clear_all_gifts(self, profile_id: str) -> list[dict[str, Any]]:
+        gifts = self.list_gifts(profile_id)
+        self._conn.execute("DELETE FROM gifts WHERE profile_id = ?", (profile_id,))
+        return gifts
+
+    def get_wish_list(self, profile_id: str) -> list[str]:
+        profile = self.require_profile(profile_id)
+        raw = json.loads(profile["wish_list_json"] or "[]")
+        return [str(x) for x in raw if str(x).strip()] if isinstance(raw, list) else []
+
+    def set_wish_list(self, profile_id: str, items: list[str]) -> list[str]:
+        deduped: list[str] = []
+        for item in items:
+            s = str(item or "").strip()
+            if s and s not in deduped:
+                deduped.append(s)
+        deduped = deduped[:20]
+        self._conn.execute(
+            "UPDATE profiles SET wish_list_json = ? WHERE profile_id = ?",
+            (json.dumps(deduped, ensure_ascii=False), profile_id),
+        )
+        return deduped
+
+    def set_last_daily_gift_day(self, profile_id: str, day_key: str) -> None:
+        self._conn.execute(
+            "UPDATE profiles SET last_daily_gift_day = ? WHERE profile_id = ?",
+            (str(day_key), profile_id),
+        )
+
+    def ensure_solo_npcs(self, profile_id: str) -> None:
+        existing = {
+            row["npc_id"]
+            for row in self._conn.execute(
+                "SELECT npc_id FROM npc_relations WHERE profile_id = ?", (profile_id,)
+            ).fetchall()
+        }
+        for npc in SOLO_NPC_ROSTER:
+            if npc["npc_id"] not in existing:
+                self._conn.execute(
+                    "INSERT INTO npc_relations(profile_id, npc_id, visits, gifts_sent) VALUES (?, ?, 0, 0)",
+                    (profile_id, npc["npc_id"]),
+                )
+
+    def record_npc_ask(self, profile_id: str, npc_id: str, day_key: str, now_sec: int) -> bool:
+        row = self._conn.execute(
+            "SELECT daily_ask_day, asked_today FROM npc_relations WHERE profile_id = ? AND npc_id = ?",
+            (profile_id, npc_id),
+        ).fetchone()
+        if row is None:
+            return False
+        if str(row["daily_ask_day"] or "") == day_key and int(row["asked_today"] or 0) > 0:
+            return False
+        self._conn.execute(
+            "UPDATE npc_relations SET daily_ask_day = ?, asked_today = 1, last_interaction_at = ? "
+            "WHERE profile_id = ? AND npc_id = ?",
+            (day_key, now_sec, profile_id, npc_id),
+        )
+        return True
+
+    # ------------------------------------------------------------------
+    # Payments Idempotency Log
+    # ------------------------------------------------------------------
+
+    def has_payment_tx(self, profile_id: str, transaction_id: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM payments_log WHERE profile_id = ? AND transaction_id = ?",
+            (profile_id, str(transaction_id)),
+        ).fetchone()
+        return row is not None
+
+    def record_payment_tx(
+        self,
+        profile_id: str,
+        transaction_id: str,
+        product_id: str,
+        coins_delta: int,
+        gold_delta: int,
+        created_at: int,
+    ) -> None:
+        self._conn.execute(
+            "INSERT OR IGNORE INTO payments_log("
+            "profile_id, transaction_id, product_id, coins_delta, gold_delta, created_at"
+            ") VALUES (?, ?, ?, ?, ?, ?)",
+            (profile_id, str(transaction_id), str(product_id), int(coins_delta), int(gold_delta), int(created_at)),
+        )
 
     # ------------------------------------------------------------------
     # Quests, NPCs & Command Logs
@@ -765,7 +1185,8 @@ class CityRepository:
         default_city_template: bytes | None = None,
         force_template: bool = False,
     ) -> None:
-        if default_city_template and (force_template or profile_id.startswith("apk_")):
+        is_legacy_apk = bool(default_city_template and (force_template or profile_id.startswith("apk_")))
+        if is_legacy_apk:
             self._seed_profile_from_template(profile_id, default_city_template)
         else:
             for object_id, type_name, x, y in (
@@ -773,15 +1194,19 @@ class CityRepository:
                 ("seed-bungalow", "bungalow_new", 47, 50),
             ):
                 self._conn.execute(
-                    "INSERT INTO objects(profile_id, object_id, type_name, x, y, level, object_state) "
-                    "VALUES (?, ?, ?, ?, ?, 1, 'placed')",
+                    "INSERT INTO objects(profile_id, object_id, room_id, type_name, x, y, level, object_state) "
+                    "VALUES (?, ?, 0, ?, ?, ?, 1, 'placed')",
                     (profile_id, object_id, type_name, x, y),
                 )
-        for npc_id in NPC_IDS:
-            self._conn.execute(
-                "INSERT INTO npc_relations(profile_id, npc_id, visits, gifts_sent) VALUES (?, ?, 0, 0)",
-                (profile_id, npc_id),
-            )
+        self.ensure_room_states(profile_id)
+        if profile_id.startswith("apk_") or force_template:
+            self.ensure_solo_npcs(profile_id)
+        else:
+            for npc_id in NPC_IDS:
+                self._conn.execute(
+                    "INSERT INTO npc_relations(profile_id, npc_id, visits, gifts_sent) VALUES (?, ?, 0, 0)",
+                    (profile_id, npc_id),
+                )
 
     def _seed_profile_from_template(self, profile_id: str, template_xml: bytes) -> None:
         root = ET.fromstring(template_xml.decode("utf-8"))
@@ -847,13 +1272,18 @@ class CityRepository:
             (max_id + 1, profile_id),
         )
 
-    def build_city_payload(self, profile_id: str) -> dict[str, Any]:
+    def build_city_payload(
+        self, profile_id: str, *, room_id: int | None = None
+    ) -> dict[str, Any]:
         profile = self.require_profile(profile_id)
+        self.ensure_room_states(profile_id)
+        target_room = int(profile["active_room_id"] or 0) if room_id is None else int(room_id)
         now_ms = int(profile["logical_time"]) * 1000
         objects = [
             self.object_to_dict(row, now_ms=now_ms)
             for row in self._conn.execute(
-                "SELECT * FROM objects WHERE profile_id = ? ORDER BY object_id", (profile_id,)
+                "SELECT * FROM objects WHERE profile_id = ? AND room_id = ? ORDER BY object_id",
+                (profile_id, target_room),
             ).fetchall()
         ]
         barn_items = self.list_barn_items(profile_id)
@@ -861,8 +1291,8 @@ class CityRepository:
         relations = [
             dict(row)
             for row in self._conn.execute(
-                "SELECT npc_id, visits, gifts_sent, last_interaction_at FROM npc_relations "
-                "WHERE profile_id = ? ORDER BY npc_id",
+                "SELECT npc_id, visits, gifts_sent, last_interaction_at, daily_ask_day, asked_today "
+                "FROM npc_relations WHERE profile_id = ? ORDER BY npc_id",
                 (profile_id,),
             ).fetchall()
         ]
@@ -879,6 +1309,31 @@ class CityRepository:
                 (profile_id,),
             ).fetchall()
         ]
+        room_states = self.list_room_states(profile_id)
+        current_room_state = room_states.get(target_room) or self.get_room_state(profile_id, target_room)
+        gifts = self.list_gifts(profile_id)
+        wish_list = self.get_wish_list(profile_id)
+        unlocked_items = self.list_unlocked_items(profile_id)
+
+        rel_by_id = {row["npc_id"]: row for row in relations}
+        friends: list[dict[str, Any]] = []
+        if profile_id.startswith("apk_") or len(relations) > len(NPC_IDS):
+            gift_senders = {g["from_user_id"] for g in gifts if g["is_new"]}
+            for npc in SOLO_NPC_ROSTER:
+                rel = rel_by_id.get(npc["npc_id"], {})
+                friends.append(
+                    {
+                        "npc_id": npc["npc_id"],
+                        "user_id": npc["user_id"],
+                        "name": npc["name"],
+                        "city_name": npc["city_name"],
+                        "level": npc["level"],
+                        "exp": npc["exp"],
+                        "have_gift": npc["user_id"] in gift_senders,
+                        "visits": int(rel.get("visits") or 0),
+                        "gifts_sent": int(rel.get("gifts_sent") or 0),
+                    }
+                )
         return {
             "profile": {
                 "profile_id": profile["profile_id"],
@@ -898,10 +1353,19 @@ class CityRepository:
                 "last_cmd_id": profile["last_cmd_id"],
                 "logical_time": profile["logical_time"],
                 "state_version": profile["state_version"],
+                "active_room_id": target_room,
+                "wish_list": wish_list,
+                "unlocked_items": unlocked_items,
+                "last_daily_gift_day": str(profile["last_daily_gift_day"] or ""),
             },
+            "room_id": target_room,
+            "room_state": current_room_state,
+            "room_states": room_states,
             "objects": objects,
             "inventory": inventory,
             "barn": barn_items,
+            "gifts": gifts,
+            "friends": friends,
             "npc_relations": relations,
             "quests": quests,
         }
@@ -922,6 +1386,7 @@ class CityRepository:
             parsed_input_fill = raw_input_fill
         return {
             "object_id": row["object_id"],
+            "room_id": int(row["room_id"]) if "room_id" in row.keys() else 0,
             "type_name": row["type_name"],
             "x": row["x"],
             "y": row["y"],

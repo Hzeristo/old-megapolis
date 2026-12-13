@@ -6,6 +6,8 @@ from typing import Any, Callable
 from .catalog import BUILTIN_LEGACY_CATALOG, CatalogRegistry
 from .clock import ClockAndTimerEngine
 from .handlers import LegacyCommandRouter
+from .handlers.expand_room_ops import ensure_room_seeded
+from .handlers.social_gift_ops import ensure_daily_npc_gifts
 from .models import (
     DEFAULT_COINS,
     DEFAULT_EXP,
@@ -17,6 +19,8 @@ from .models import (
     DEFAULT_POPULATION,
     NPC_IDS,
     PROFILE_ID_RE,
+    ROOM_DEFAULTS,
+    SOLO_NPC_BY_USER_ID,
     ServiceError,
 )
 from .repository import CityRepository
@@ -43,6 +47,7 @@ class LocalAuthority:
         clock_source: Callable[[], int] | None = None,
         default_city_template: bytes | None = None,
         legacy_catalog_path: str | Path | None = None,
+        city_options_path: str | Path | None = None,
     ):
         self.db_path = Path(db_path)
         self.profiles_root = Path(profiles_root or self.db_path.parent / "profiles")
@@ -50,7 +55,9 @@ class LocalAuthority:
         self.default_city_template = default_city_template
 
         self.repo = CityRepository(self.db_path)
-        self.catalog_registry = CatalogRegistry(catalog_path, legacy_catalog_path)
+        self.catalog_registry = CatalogRegistry(
+            catalog_path, legacy_catalog_path, city_options_path=city_options_path
+        )
         self.clock = ClockAndTimerEngine(self.repo, self.catalog_registry, clock_source=clock_source)
         self.legacy_router = LegacyCommandRouter(self.repo, self.catalog_registry, self.clock)
         self.v1_api = V1ApiController(
@@ -97,7 +104,13 @@ class LocalAuthority:
     def list_profiles(self) -> list[dict[str, Any]]:
         return self.repo.list_profiles()
 
-    def ensure_profile(self, profile_id: str, *, display_name: str | None = None) -> dict[str, Any]:
+    def ensure_profile(
+        self,
+        profile_id: str,
+        *,
+        display_name: str | None = None,
+        room_id: int | None = None,
+    ) -> dict[str, Any]:
         """Idempotently create or load a profile in a single atomic transaction."""
         with self.repo.transaction():
             self.repo.require_profile_id(profile_id)
@@ -111,14 +124,25 @@ class LocalAuthority:
                 )
             elif display_name:
                 self.repo.update_display_name(profile_id, display_name)
-            self.clock.sync_profile_clock(profile_id)
-            return self.repo.build_city_payload(profile_id)
+            now_sec = self.clock.sync_profile_clock(profile_id)
+            if profile_id.startswith("apk_"):
+                self.repo.ensure_solo_npcs(profile_id)
+                ensure_daily_npc_gifts(self.repo, self.catalog_registry, profile_id, now_sec)
+            profile = self.repo.require_profile(profile_id)
+            self.repo.sync_level_room_unlocks(profile_id, int(profile["level"]))
+            if room_id is not None:
+                rid = int(room_id)
+                st = self.repo.get_room_state(profile_id, rid)
+                if st["unlocked"]:
+                    ensure_room_seeded(self.repo, self.catalog_registry, profile_id, rid)
+                    self.repo.set_active_room(profile_id, rid)
+            return self.repo.build_city_payload(profile_id, room_id=room_id)
 
-    def get_city(self, profile_id: str) -> dict[str, Any]:
+    def get_city(self, profile_id: str, *, room_id: int | None = None) -> dict[str, Any]:
         with self.repo.transaction():
             self.repo.require_profile_id(profile_id)
             self.clock.sync_profile_clock(profile_id)
-            return self.repo.build_city_payload(profile_id)
+            return self.repo.build_city_payload(profile_id, room_id=room_id)
 
     def handle_command(self, envelope: dict[str, Any]) -> dict[str, Any]:
         return self.v1_api.handle_command(envelope)
@@ -130,18 +154,111 @@ class LocalAuthority:
             self.clock.sync_profile_clock(profile_id)
             return self.repo.advance_session_epoch(profile_id)
 
-    def open_legacy_session(self, profile_id: str) -> dict[str, Any]:
-        """Atomically ensure profile, advance session epoch, settle timers, and return city."""
+    def open_legacy_session(
+        self, profile_id: str, *, room_id: int | None = None
+    ) -> dict[str, Any]:
+        """Atomically ensure profile, advance session epoch, settle timers, deliver daily gifts, and return city."""
         with self.repo.transaction():
-            self.ensure_profile(profile_id)
+            self.ensure_profile(profile_id, room_id=room_id)
             self.repo.advance_session_epoch(profile_id)
-            return self.repo.build_city_payload(profile_id)
+            return self.repo.build_city_payload(profile_id, room_id=room_id)
+
+    def get_npc_visit_city(self, npc_user_id: str, *, room_id: int = 0) -> dict[str, Any] | None:
+        """Build a lightweight showcase city payload when the player visits a solo NPC neighbor."""
+        npc = SOLO_NPC_BY_USER_ID.get(str(npc_user_id).strip())
+        if npc is None:
+            return None
+        now_sec = self.clock.now_seconds()
+        rid = int(room_id) if int(room_id) in ROOM_DEFAULTS else 0
+        spec = ROOM_DEFAULTS[rid]
+        seed_objs = (
+            self.catalog_registry.room_seed_objects(rid)
+            if rid != 0
+            else [
+                {"type_name": "log_hut", "x": 46, "y": 50, "state": "2"},
+                {"type_name": "bungalow_new", "x": 48, "y": 50, "state": "2"},
+                {"type_name": "burger_joint", "x": 45, "y": 48, "state": "5"},
+                {"type_name": "wind_power", "x": 49, "y": 52, "state": "2"},
+                {"type_name": "water_tower_was", "x": 48, "y": 51, "state": "2"},
+                {"type_name": "tree_oak", "x": 45, "y": 50, "state": "2"},
+            ]
+        )
+        objects = [
+            {
+                "object_id": str(8900000 + idx),
+                "room_id": rid,
+                "type_name": obj["type_name"],
+                "x": int(obj["x"]),
+                "y": int(obj["y"]),
+                "level": 1,
+                "state": str(obj.get("state") or "2"),
+                "rotation": bool(obj.get("rotation")),
+                "output_fill": None,
+                "input_fill": None,
+                "remaining_ms": 0,
+                "contract_id": None,
+                "extra_attrs": {},
+            }
+            for idx, obj in enumerate(seed_objs, start=1)
+        ]
+        return {
+            "profile": {
+                "profile_id": npc["user_id"],
+                "display_name": npc["name"],
+                "coins": 500000,
+                "gold": 50,
+                "level": npc["level"],
+                "exp": npc["exp"],
+                "current_level_exp": max(0, npc["exp"] - 1000),
+                "next_level_exp": npc["exp"] + 2000,
+                "population": 5000,
+                "max_population": 10000,
+                "tax": 0,
+                "respect": 100,
+                "respect_level": 5,
+                "logical_time": now_sec,
+                "active_room_id": rid,
+                "wish_list": [],
+                "unlocked_items": [],
+            },
+            "room_id": rid,
+            "room_state": {
+                "room_id": rid,
+                "unlocked": True,
+                "zero_x": spec["zero_x"],
+                "zero_y": spec["zero_y"],
+                "size_x": spec["size_x"],
+                "size_y": spec["size_y"],
+                "bounds": spec["bounds"],
+            },
+            "room_states": {
+                r: {
+                    "room_id": r,
+                    "unlocked": True,
+                    "zero_x": s["zero_x"],
+                    "zero_y": s["zero_y"],
+                    "size_x": s["size_x"],
+                    "size_y": s["size_y"],
+                    "bounds": s["bounds"],
+                }
+                for r, s in ROOM_DEFAULTS.items()
+            },
+            "objects": objects,
+            "barn": [],
+            "inventory": {},
+            "gifts": [],
+            "friends": [],
+        }
 
     def apply_legacy_batch(
-        self, profile_id: str, commands: list[dict[str, Any]]
+        self,
+        profile_id: str,
+        commands: list[dict[str, Any]],
+        *,
+        room_id: int | None = None,
     ) -> dict[str, Any]:
         """Atomically execute a Megapolis 4.07 `POST /check_and_perform` batch."""
-        return self.legacy_router.apply_batch(profile_id, commands)
+        return self.legacy_router.apply_batch(profile_id, commands, room_id=room_id)
 
 
 __all__ = [

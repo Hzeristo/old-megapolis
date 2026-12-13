@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Callable
 from xml.etree.ElementTree import Element, SubElement, fromstring, tostring
 
-from .models import parse_complex_fill
+from .models import COMMON_SOLO_GIFT_MATERIALS, ROOM_DEFAULTS, parse_complex_fill
 
 
 def _populate_barn_items(barn: Element, city: dict[str, Any]) -> None:
@@ -105,10 +106,6 @@ def _populate_field_objects(
                 resolved_cid = type_id_resolver(raw_cid)
                 if resolved_cid is not None:
                     wire_cid = str(resolved_cid)
-            # Verified via `libaCity.so` (`0x148b580` get_smart_contract_id,
-            # `0x1492ddc` get_contract_output, `0x1493f50` get_contract_input):
-            # 4.07 reads `contract_input` during `state='3'` (working/in-flight)
-            # and `contract_output` during `state='4'/'5'` (ready/expired).
             if numeric_state in {"4", "5"}:
                 attrs["contract_output"] = wire_cid
             else:
@@ -120,7 +117,121 @@ def _populate_field_objects(
         SubElement(field, str(obj["type_name"]), attrs)
 
 
-def _apply_profile_attrs(country: Element, profile: dict[str, Any]) -> None:
+def _format_room_information(city: dict[str, Any]) -> str:
+    """Serialize 4.07 `<country room_information='...'>` JSON (`libaCity.so` 0x19c8618..0x19c8b84)."""
+    room_states = city.get("room_states") or {}
+    rooms_map: dict[str, dict[str, int]] = {}
+    for rid, spec in ROOM_DEFAULTS.items():
+        st = room_states.get(rid) or room_states.get(str(rid))
+        if isinstance(st, dict):
+            bounds = st.get("bounds") or {}
+            sz = bounds.get("size_x") if isinstance(bounds, dict) else None
+            w = int(sz["width"]) if isinstance(sz, dict) and "width" in sz else max(9, int(st["size_x"]) - int(st["zero_x"]))
+            h = int(sz["height"]) if isinstance(sz, dict) and "height" in sz else max(9, int(st["size_y"]) - int(st["zero_y"]))
+            entry = {"size_x": w, "size_y": h}
+            if isinstance(bounds, dict):
+                for zkey, zrect in bounds.items():
+                    if zkey != "size_x" and isinstance(zrect, dict) and "width" in zrect:
+                        entry[zkey] = int(zrect["width"])
+                        ykey = zkey.replace("size_x_", "size_y_", 1)
+                        entry[ykey] = int(zrect.get("height", zrect["width"]))
+            rooms_map[f"room_{rid}"] = entry
+        else:
+            rooms_map[f"room_{rid}"] = {"size_x": 9, "size_y": 9}
+    return json.dumps({"rooms": rooms_map}, ensure_ascii=False, separators=(",", ":"))
+
+
+def _apply_field_bounds(field: Element, city: dict[str, Any]) -> None:
+    room_state = city.get("room_state")
+    if isinstance(room_state, dict):
+        field.set("zero_x", str(int(room_state.get("zero_x", 45))))
+        field.set("zero_y", str(int(room_state.get("zero_y", 45))))
+        field.set("size_x", str(int(room_state.get("size_x", 54))))
+        field.set("size_y", str(int(room_state.get("size_y", 54))))
+        bounds = room_state.get("bounds") or {"size_x": {"x": 45, "y": 45, "width": 9, "height": 9}}
+        field.set("bounds", json.dumps(bounds, ensure_ascii=False, separators=(",", ":")))
+
+
+def _populate_gifts(country: Element, city: dict[str, Any]) -> None:
+    gifts_elem = country.find("gifts")
+    if gifts_elem is None:
+        gifts_elem = SubElement(country, "gifts")
+    received = gifts_elem.find("received")
+    if received is None:
+        received = SubElement(gifts_elem, "received")
+    for child in list(received):
+        received.remove(child)
+    for g in city.get("gifts") or []:
+        item_type = str(g.get("item_type") or "").strip()
+        qty = int(g.get("quantity") or 0)
+        if not item_type or qty <= 0:
+            continue
+        attrs = {
+            "id": str(g.get("gift_id") or ""),
+            "from_user_id": str(g.get("from_user_id") or "900001"),
+            "quantity": str(qty),
+            "new": "true" if g.get("is_new") else "false",
+        }
+        SubElement(received, item_type, attrs)
+
+    available = gifts_elem.find("available")
+    if available is None:
+        available = SubElement(gifts_elem, "available")
+    for child in list(available):
+        available.remove(child)
+    if city.get("friends"):
+        for idx, mat in enumerate(COMMON_SOLO_GIFT_MATERIALS[:12], start=1):
+            SubElement(available, mat, {"id": str(idx), "quantity": "1", "new": "false"})
+
+
+def _populate_friends(country: Element, friends: list[dict[str, Any]]) -> None:
+    friends_elem = country.find("friends")
+    if friends_elem is None:
+        friends_elem = SubElement(country, "friends")
+    for child in list(friends_elem):
+        friends_elem.remove(child)
+    for f in friends:
+        uid = str(f.get("user_id") or f.get("npc_id") or "")
+        if not uid:
+            continue
+        display_name = str(f.get("name") or uid)
+        attrs = {
+            "id": uid,
+            "user_id": uid,
+            "name": display_name,
+            "first_name": display_name,
+            "last_name": "",
+            "full_name": display_name,
+            "alias": display_name,
+            "country_name": str(f.get("city_name") or "Megapolis"),
+            "level": str(int(f.get("level") or 10)),
+            "exp": str(int(f.get("exp") or 1000)),
+            "respect_level": "1",
+            "active": "true",
+            "is_neighbor": "true",
+            "have_gift": "true" if f.get("have_gift") else "false",
+            "next_gift_time": "0",
+            "help_points": "5",
+        }
+        SubElement(friends_elem, "friend", attrs)
+
+
+def _populate_payments(country: Element, payments: list[dict[str, str]] | None) -> None:
+    if not payments:
+        return
+    pay_elem = country.find("payments")
+    if pay_elem is None:
+        pay_elem = SubElement(country, "payments")
+    for child in list(pay_elem):
+        pay_elem.remove(child)
+    for p in payments:
+        tx_id = str(p.get("transaction_id") or "").strip()
+        status = str(p.get("status") or "ok").strip()
+        if tx_id:
+            SubElement(pay_elem, "payment", {"transaction_id": tx_id, "status": status})
+
+
+def _apply_profile_attrs(country: Element, profile: dict[str, Any], city: dict[str, Any] | None = None) -> None:
     country.set("owner_id", str(profile["profile_id"]))
     country.set("user_id", str(profile["profile_id"]))
     country.set("level", str(profile.get("level", 1)))
@@ -136,6 +247,21 @@ def _apply_profile_attrs(country: Element, profile: dict[str, Any]) -> None:
     country.set("respect_level", str(profile.get("respect_level", 1)))
     country.set("server_time", str(profile["logical_time"]))
     country.set("time", str(profile["logical_time"]))
+    room_id = int((city or {}).get("room_id", profile.get("active_room_id", 0)))
+    country.set("room_id", str(room_id))
+    wishes = profile.get("wish_list")
+    if isinstance(wishes, list):
+        country.set("wish_list", ",".join(str(w) for w in wishes if str(w).strip()))
+    unlocked = profile.get("unlocked_items")
+    if isinstance(unlocked, list) and unlocked:
+        country.set("unlocked_items", ",".join(str(u) for u in unlocked if str(u).strip()))
+    # Note: intentionally omit synthetic `room_information` JSON on `<country>`.
+    # In 4.07 (`libaCity.so` 0x17581e0..0x1758a70), a partial `room_information`
+    # map overrides `sqc_field_bounds` before `<field bounds=...>` fallback runs,
+    # causing `field_bounds_get("size_x")` to fail and hiding all Shop -> Expand
+    # items (plus `act_of_expanding` error 1041). Without it, 4.07 cleanly loads
+    # per-room bounds from `<field zero_x/zero_y/size_x/size_y bounds=...>` on
+    # initial load and every `/get_user_stat?change_room=<id>` room transition.
 
 
 def city_to_xml(
@@ -145,11 +271,12 @@ def city_to_xml(
     is_response_to_command: bool = False,
     field_all: bool = False,
     type_id_resolver: Callable[[str], int | None] | None = None,
+    payments: list[dict[str, str]] | None = None,
 ) -> str:
     profile = city["profile"]
     if template_xml:
         country = fromstring(template_xml.decode("utf-8"))
-        _apply_profile_attrs(country, profile)
+        _apply_profile_attrs(country, profile, city)
         if is_response_to_command:
             country.set("is_response_to_command", "true")
         field = country.find("field")
@@ -165,14 +292,18 @@ def city_to_xml(
                     "bounds": '{"size_x":{"x":45,"y":45,"width":9,"height":9}}',
                 },
             )
+        _apply_field_bounds(field, city)
         if field_all:
             field.set("all", "true")
-        if city.get("objects"):
+        if "objects" in city:
             _populate_field_objects(field, city["objects"], type_id_resolver=type_id_resolver)
         barn = country.find("barn")
         if barn is None:
             barn = SubElement(country, "barn")
         _populate_barn_items(barn, city)
+        _populate_gifts(country, city)
+        _populate_friends(country, city.get("friends") or [])
+        _populate_payments(country, payments)
         return "<?xml version='1.0' encoding='UTF-8'?>" + tostring(country, encoding="unicode")
 
     country = Element(
@@ -197,7 +328,7 @@ def city_to_xml(
             "bonus": "",
         },
     )
-    _apply_profile_attrs(country, profile)
+    _apply_profile_attrs(country, profile, city)
     if is_response_to_command:
         country.set("is_response_to_command", "true")
     field = SubElement(
@@ -211,19 +342,19 @@ def city_to_xml(
             "bounds": '{"size_x":{"x":45,"y":45,"width":9,"height":9}}',
         },
     )
+    _apply_field_bounds(field, city)
     if field_all:
         field.set("all", "true")
     _populate_field_objects(field, city.get("objects", []), type_id_resolver=type_id_resolver)
     barn = SubElement(country, "barn")
     _populate_barn_items(barn, city)
     SubElement(country, "quests")
-    gifts = SubElement(country, "gifts")
-    SubElement(gifts, "received")
-    SubElement(gifts, "available")
-    SubElement(country, "friends")
-    neighbors = SubElement(country, "neighbors", {"max_neighbors": "9", "last_suggest_neighbors_date": "0"})
+    _populate_gifts(country, city)
+    _populate_friends(country, city.get("friends") or [])
+    neighbors = SubElement(country, "neighbors", {"max_neighbors": "30", "last_suggest_neighbors_date": "0"})
     SubElement(neighbors, "new_neighbors")
     SubElement(country, "messages")
+    _populate_payments(country, payments)
     return "<?xml version='1.0' encoding='UTF-8'?>" + tostring(country, encoding="unicode")
 
 
@@ -235,6 +366,7 @@ def command_ack_to_xml(
     template_xml: bytes | None = None,
     include_field: bool = False,
     type_id_resolver: Callable[[str], int | None] | None = None,
+    payments: list[dict[str, str]] | None = None,
 ) -> str:
     """Serialize the HTTP 200 XML acknowledgement for `POST /check_and_perform`.
 
@@ -244,9 +376,12 @@ def command_ack_to_xml(
       `<errors><error>` on success.
     - When `<field>` is omitted, the client cleanly commits `commiting_requests`
       (clearing the `OFFLINE` badge) without replacing live client animations.
-    - When `include_field=True` (e.g. after rejecting an invalid cooldown action),
-      returning `<field all="true">` forces the client to resync to authoritative
-      SQLite state.
+    - When `include_field=True` (cooldown rejection, new-object real ID sync,
+      land expansion, or room switch), returning `<field all="true">` forces
+      the client to resync to authoritative SQLite state.
+    - When `payments` is non-empty (`verify_purchase`), `<payments>` is included
+      along with updated `coins`/`gold` on `<country>` so the IAP manager
+      completes verification cleanly.
     """
     if include_field and city is not None:
         return city_to_xml(
@@ -255,6 +390,7 @@ def command_ack_to_xml(
             is_response_to_command=True,
             field_all=True,
             type_id_resolver=type_id_resolver,
+            payments=payments,
         )
     country = Element(
         "country",
@@ -266,6 +402,9 @@ def command_ack_to_xml(
             "is_response_to_command": "true",
         },
     )
+    if city is not None and "profile" in city:
+        _apply_profile_attrs(country, city["profile"], city)
+    _populate_payments(country, payments)
     return "<?xml version='1.0' encoding='UTF-8'?>" + tostring(country, encoding="unicode")
 
 
@@ -299,11 +438,24 @@ def login_to_xml(profile_id: str, server_time: int) -> str:
     return "<?xml version='1.0' encoding='UTF-8'?>" + tostring(response, encoding="unicode")
 
 
-def empty_social_xml(profile_id: str, server_time: int) -> str:
-    country = Element("country", {"owner_id": str(profile_id), "server_time": str(server_time)})
-    SubElement(country, "friends")
-    SubElement(country, "neighbors")
+def social_friends_xml(
+    profile_id: str, server_time: int, friends: list[dict[str, Any]] | None = None
+) -> str:
+    country = Element(
+        "country",
+        {
+            "owner_id": str(profile_id),
+            "user_id": str(profile_id),
+            "server_time": str(server_time),
+        },
+    )
+    _populate_friends(country, friends or [])
+    SubElement(country, "neighbors", {"max_neighbors": "30", "last_suggest_neighbors_date": "0"})
     return "<?xml version='1.0' encoding='UTF-8'?>" + tostring(country, encoding="unicode")
+
+
+def empty_social_xml(profile_id: str, server_time: int) -> str:
+    return social_friends_xml(profile_id, server_time, [])
 
 
 def error_to_xml(code: str, message: str, path: str) -> str:
