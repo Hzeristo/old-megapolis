@@ -286,6 +286,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 self._record_static_payload(relative, payload, source)
                 self._write_bytes(200, payload, content_type)
                 return True
+            if relative.lower().startswith("icity/"):
+                return False
             fixture = static_fixture(relative)
             if fixture is None:
                 return False
@@ -333,7 +335,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
             with self.cdn_lock:
                 self.cdn_negative_cache.add(rel_posix)
             return None
-        if raw[:4] == b"SQA\x01":
+        # 4.07 UI bundles (*.zip) are opened via sqc_zip_bundle (PKZIP only), whereas
+        # 3D models (*.nqm) upload GPU textures via sqc_archive which ONLY accepts native SQA\x01.
+        if raw[:4] == b"SQA\x01" and not rel_posix.lower().endswith(".nqm"):
             raw = sqa1_to_zip(raw)
         if cache_file is not None:
             cache_file.parent.mkdir(parents=True, exist_ok=True)

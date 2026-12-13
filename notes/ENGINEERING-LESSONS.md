@@ -1,6 +1,6 @@
 # Megapolis 4.07 逆向与单机复刻工程实战经验手册 (`ENGINEERING-LESSONS`)
 
-更新日期：2026-12-12  
+更新日期：2026-12-13  
 适用对象：后续维护、扩展玩法、Windows 桌面化/原生前端迁移与同类旧网游单机化工程
 
 本文只收录经本机反汇编、实机日志与截图**直接实证**的工程经验与避坑结论，不收录未经验证的猜测。
@@ -34,6 +34,12 @@
   1. `gateway.py` 在 `revision.xml` 下发 `<localizations>` 激活底层 `sqc_language_controller` 全部 11 国语言枚举（`ru=1, en=2, de=3, ko=4, fr=5, zh=6, es=8, jp=9, pt=10, it=11, tr=12`）；
   2. 4.07 切到中文（`6`）时会自动挂载最高优先级外部 ZIP `iCity/ui/font_zh.zip`（用于读取 `stxihei.ttf`）；将 `code.zh.strings` 重命名为 `Code.strings.zh` 一并打进 `font_zh.zip`，即可在不重打包 APK、不改 `libaCity.so` 的前提下让全局按钮/菜单/设置/商店全部切换为简体中文；
   3. 通过 `preferences.txt` 写入 `language_selected_language=6` 生效（已封装至 [`scripts/switch_language.ps1`](../scripts/switch_language.ps1)）。
+
+### 1.5 3D `.nqm` 模型必须保留原生 `SQA\x01`，严禁转为 PKZIP（飞机/车辆错贴 2D 贴图根因）
+- **现象**：3D 客机（`etc/passenger_airplane_stage1_3d.nqm`）与路面 3D 车辆（`etc/car_*.nqm`）模型轮廓正确显示，但机身与地面阴影片上却错贴了上一帧绘制的 2D 建筑/图标贴图，且无论 `-gpu swiftshader_indirect` 还是 `-gpu host`（RTX 5060）均 100% 复现，`curr_console.log` 以 ~60 次/秒狂刷 `[archive] invalid signature`。
+- **根因**：反汇编 `libaCity.so` 实证，4.07 对 UI 包（`.zip`）使用 `sqc_zip_bundle`（仅认 PKZIP），但对 3D `.nqm` 模型存在**两套不对称路径**——网格加载阶段会从 `sqc_archive`（`SQA\x01`）回退到 PKZIP，因此 3D 几何体能正常显示；而惰性 GPU 纹理上传函数 `0x21a22d4` 仅调用 `sqc_archive::open`（`0x1f51a9c` → `0x1f51c78` 硬校验魔数 `'S','Q','A',1`），**无任何 PKZIP 回退**！把 `.nqm` 转成 PKZIP 会导致每帧纹理上传返回 `nullptr`，OpenGL 沿用上次绑定的 2D `GL_TEXTURE_2D`。
+- **解法**：`gateway.py` 与 [`tools/precache_assets.py`](../rebuild/local_service/tools/precache_assets.py) 仅对非 `.nqm` 的 `SQA\x01` 归档（如 UI `.zip`）执行 `sqa1_to_zip`，所有 `.nqm`（`647/647`）保留原生 `SQA\x01`；同时缺失 `/iCity/*` 资源必须直接返回 HTTP 404，绝不能回落空 `<dict/>`（否则客户端会缓存空动画 `.plist` 导致建筑退化成虚线框）。
+- **缓存刷新铁律**：真机/模拟器重测替换过的 `/iCity/*` 资源时，切勿只删 `cache/` 下单个文件，必须整目录清空 `/storage/emulated/0/Android/data/com.socialquantum.acity/cache/*`，否则客户端内部缓存索引仍记录旧 revision 而不重新拉取。
 
 ---
 
@@ -70,7 +76,7 @@
 - **编辑 `preferences.txt`**：修改前必须先 `adb shell am force-stop com.socialquantum.acity`，否则游戏挂起/退出时会用内存中的旧偏好覆写磁盘文件。
 - **重置测试存档**：若替换或清空服务端 SQLite DB，必须同步删除模拟器上的客户端离线队列 `/sdcard/Android/data/com.socialquantum.acity/social_quantum_*_requests.xml*`，否则旧会话未发完的指令会污染新库。
 - **AVD 镜像选型**：4.07 原生库仅含 `armeabi-v7a`，应使用 API 28 `x86` Google APIs 镜像（`Megapolis_X86_API28`，带 ARM Native Bridge），而非无 ARM32 翻译层的镜像。
-- **GPU 渲染模式**：宿主机 RTX 5060 在 `-gpu swiftshader_indirect` 下 100% 稳定通关全部功能验证（~31 FPS）；后续做 Windows 桌面壳时可单独验证 `-gpu host` 的兼容性与帧率收益。
+- **GPU 渲染模式**：`-gpu swiftshader_indirect`（~31 FPS）与 RTX 5060 硬件加速 `-gpu host`（~56 FPS，切换 GPU 模式时需带 `-no-snapshot-load` 冷启动）均已实机通关验证。
 
 ### 3.4 Windows PowerShell 5.1 与 NDK 工具链坑
 - **PowerShell 5.1 截屏损坏 PNG**：严禁使用 `adb exec-out screencap -p > out.png`（PS 5.1 管道会按文本编码转换并注入 `\r\n` 破坏二进制 PNG）；必须用 `adb shell screencap -p /sdcard/x.png` + `adb pull`。
@@ -83,5 +89,5 @@
 
 ## 四、验收方法论
 
-- **严禁把单测通过等同于客户端跑通**：9 项 `unittest` 只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
+- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 16 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
 - **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。

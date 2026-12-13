@@ -154,7 +154,7 @@
 | `/check_and_perform` | POST | 用 `parse_cached_commands()`（`keep_blank_values=True`）解析 `cached[i][*]`，提交 `apply_legacy_batch()` 并返回 `command_ack_to_xml` |
 | `/sync_friends`, `/friends`, `/get_friends` | GET/POST | 返回 `empty_social_xml` |
 | `/set_android_push_token`, `/track_*`, `/metrics`, `/log` | GET/POST | 返回空 `<response/>`（本地吸收不阻塞） |
-| `/iCity/*` 及静态文件 | GET | 查找顺序：`static_root`（对 `city_items_2.bin` / `city_hierarchy.yml` 自动优先提供 `*_407` 适配产物）→ `cdn_cache_dir` →（若开启 `--cdn-upstream`）远程写透拉取 + 自动 `SQA\x01→PKZIP` 转封装并原子落盘缓存 → `static_fixture` 兜底 |
+| `/iCity/*` 及静态文件 | GET | 查找顺序：`static_root`（对 `city_items_2.bin` / `city_hierarchy.yml` 自动优先提供 `*_407` 适配产物）→ `cdn_cache_dir` →（若开启 `--cdn-upstream`）远程写透拉取（仅对非 `.nqm` 的 `SQA\x01` 如 UI `.zip` 转封装为 PKZIP；`.nqm` 保留原生 `SQA\x01`）并原子落盘缓存 → `/iCity/*` 未命中直接返回 HTTP 404（禁止回落空 `<dict/>` 污染客户端缓存），其余旧配置接口由 `static_fixture` 兜底 |
 
 - **关键 CLI 参数**：`--host`、`--port`、`--db`、`--static-root`、`--server-config`、`--config-endpoint`、`--revision`、`--legacy-catalog`、`--cdn-cache-dir`、`--cdn-upstream`（留空即为纯离线模式）、`--log`、`--static-audit-log`、`--static-dump-dir`。
 
@@ -166,6 +166,7 @@
 |---|---|---|---|
 | JSON API 服务 | `rebuild/local_service/src/megapolis_local_service/server.py` | 现役 | 面向未来独立 Windows/Web 前端与自动化调试的纯 JSON HTTP 服务 |
 | 运维启动脚本 | `scripts/{start_game,stop_game,start_gateway,seed_device,switch_language}.ps1` | 现役主线 | 统一的一键开玩、停服、设备预置与切语言入口（见 [`scripts/README.md`](../scripts/README.md)） |
+| 资产离线预缓存 | `rebuild/local_service/tools/precache_assets.py` | 现役主线 | 解析 `textures.plist`、`city_items_2_407.bin`（`key 6`/`69` 传递链）与 `drawings.yml`（`:NNNN`、`complex_objects`、`custom_images`、`*_no_ff`），支持 `core-infra` / `all-nqm` / `earth-airport` / `all-room0` 分域 Keep-Alive 并发预拉并自动修复误转 PKZIP 的 `.nqm` 为原生 `SQA\x01` |
 | 环境/打包工具 | `rebuild/local_service/tools/{setup_android.ps1,repack_apk.py}` | 现役 | AVD 初始化（`Megapolis_X86_API28` API 28 x86）与 4.07 APK 最小配置重打包 |
 | 逆向分析工具 | `rebuild/local_service/tools/{dump_native_binary.py,analyze_native_xrefs.py}` | 现役辅助 | `libaCity.so` ELF 段/导出符号/关键字符串 xref 自动化索引 |
 | 原生重建底座 | `rebuild/native_layer/` | 储备/实验 | NDK 21.4 + CMake 3.22 原生 C++ 重建与二进制 patch 登记簿（4.07 主线零改 SO，无需启用历史诊断 patch） |

@@ -509,6 +509,99 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertFalse(r2["patched"])
         self.assertTrue(r2["already_patched"])
 
+    def test_gateway_does_not_return_empty_fixture_for_missing_icity_plist(self) -> None:
+        from megapolis_local_service.gateway import GatewayHandler
+
+        static_root = self.root / "static"
+        static_root.mkdir(parents=True, exist_ok=True)
+        cache_dir = self.root / "cdn_cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
+        responses: list[tuple[int, bytes, str]] = []
+
+        class DummyHandler(GatewayHandler):
+            def __init__(self) -> None:
+                pass
+
+            def _write_bytes(self, status: int, encoded: bytes, content_type: str) -> None:
+                responses.append((status, encoded, content_type))
+
+        DummyHandler.static_root = static_root
+        DummyHandler.cdn_cache_dir = cache_dir
+        DummyHandler.cdn_upstream = None
+        DummyHandler.static_audit_path = None
+        DummyHandler.static_dump_dir = None
+
+        h = DummyHandler()
+        # Missing /iCity/*.plist must NOT return HTTP 200 empty <dict/> fixture
+        self.assertFalse(h._serve_static("/iCity/missing_anim.plist"))
+        self.assertEqual(responses, [])
+
+        # Cached /iCity/*.plist is served cleanly from disk cache
+        cached_plist = cache_dir / "iCity" / "cached_anim.plist"
+        cached_plist.parent.mkdir(parents=True, exist_ok=True)
+        cached_plist.write_bytes(b"<plist><dict><key>ok</key></dict></plist>")
+        self.assertTrue(h._serve_static("/iCity/cached_anim.plist"))
+        self.assertEqual(len(responses), 1)
+        self.assertEqual(responses[0][0], 200)
+        self.assertIn(b"<key>ok</key>", responses[0][1])
+
+    def test_gateway_preserves_sqa1_for_nqm_and_converts_zip(self) -> None:
+        import struct
+        from unittest.mock import patch
+        from megapolis_local_service.gateway import GatewayHandler
+
+        # Build a minimal valid SQA\x01 archive containing one uncompressed file "info.xml"
+        payload = b"<model/>"
+        name_bytes = b"info.xml\x00"
+        rec_sz = 16 + len(name_bytes)
+        toc_size = rec_sz
+        data_off = 16 + toc_size
+        sqa1_bytes = (
+            struct.pack("<4sIII", b"SQA\x01", data_off + len(payload), toc_size, 0)
+            + struct.pack("<HHIII", rec_sz, 0, data_off, len(payload), len(payload))
+            + name_bytes
+            + payload
+        )
+
+        class FakeResp:
+            headers = {}
+
+            def read(self) -> bytes:
+                return sqa1_bytes
+
+            def __enter__(self) -> "FakeResp":
+                return self
+
+            def __exit__(self, *_args: object) -> bool:
+                return False
+
+        cache_dir = self.root / "cdn_cache_sqa1"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
+        class DummyHandler(GatewayHandler):
+            def __init__(self) -> None:
+                pass
+
+        DummyHandler.cdn_cache_dir = cache_dir
+        DummyHandler.cdn_upstream = "https://cdn.example.invalid"
+        DummyHandler.cdn_negative_cache = set()
+        h = DummyHandler()
+
+        with patch("urllib.request.urlopen", return_value=FakeResp()):
+            nqm_res = h._serve_cdn_cached("iCity/etc/test_plane.nqm")
+            zip_res = h._serve_cdn_cached("iCity/ui/test_bundle.zip")
+
+        self.assertIsNotNone(nqm_res)
+        self.assertIsNotNone(zip_res)
+        assert nqm_res is not None and zip_res is not None
+        # .nqm MUST remain native SQA\x01 so 4.07's 3D GPU texture uploader succeeds
+        self.assertEqual(nqm_res[0][:4], b"SQA\x01")
+        self.assertEqual((cache_dir / "iCity/etc/test_plane.nqm").read_bytes()[:4], b"SQA\x01")
+        # .zip UI bundles MUST be converted to standard PKZIP for sqc_zip_bundle
+        self.assertEqual(zip_res[0][:4], b"PK\x03\x04")
+        self.assertEqual((cache_dir / "iCity/ui/test_bundle.zip").read_bytes()[:4], b"PK\x03\x04")
+
 
 if __name__ == "__main__":
     unittest.main()
