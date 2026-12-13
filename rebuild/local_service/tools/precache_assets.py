@@ -517,7 +517,7 @@ def main() -> None:
         "--scopes",
         nargs="+",
         default=["core-infra", "all-nqm"],
-        choices=["core-infra", "all-nqm", "all-room0", "earth-airport"],
+        choices=["core-infra", "all-nqm", "all-room0", "earth-airport", "earth-overlays"],
         help="Asset scopes to audit/download",
     )
     parser.add_argument("--workers", type=int, default=16)
@@ -591,6 +591,7 @@ def main() -> None:
 
     if "earth-airport" in args.scopes:
         # Room-0 international airport, runway, coast, and starting-bridge corridor (row 74..107, col 98..169)
+        # PLUS all `earth_0_a_*` international airport concrete tarmac/flying-field overlay tiles.
         earth_files: set[str] = set()
         for row in range(74, 108):
             for col in range(98, 170):
@@ -599,8 +600,21 @@ def main() -> None:
                 if entry:
                     ext = ".png4" if entry[0] == "png4444" else ".png"
                     earth_files.add(f"{key}{ext}")
+        for tk, (fmt, _has_anim, _has_etc) in tex_index.items():
+            if tk.startswith("earth_0_a_"):
+                ext = ".png4" if fmt == "png4444" else ".png"
+                earth_files.add(f"{tk}{ext}")
         needed.update(earth_files)
         scope_stats["earth-airport"] = {"files": len(earth_files)}
+
+    if "earth-overlays" in args.scopes:
+        overlay_files: set[str] = set()
+        for tk, (fmt, _has_anim, _has_etc) in tex_index.items():
+            if re.match(r"^earth_0_[a-z]_", tk):
+                ext = ".png4" if fmt == "png4444" else ".png"
+                overlay_files.add(f"{tk}{ext}")
+        needed.update(overlay_files)
+        scope_stats["earth-overlays"] = {"files": len(overlay_files)}
 
     def _needs_fetch(rel: str) -> bool:
         p = cache_icity / rel

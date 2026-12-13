@@ -41,6 +41,12 @@
 - **解法**：`gateway.py` 与 [`tools/precache_assets.py`](../rebuild/local_service/tools/precache_assets.py) 仅对非 `.nqm` 的 `SQA\x01` 归档（如 UI `.zip`）执行 `sqa1_to_zip`，所有 `.nqm`（`647/647`）保留原生 `SQA\x01`；同时缺失 `/iCity/*` 资源必须直接返回 HTTP 404，绝不能回落空 `<dict/>`（否则客户端会缓存空动画 `.plist` 导致建筑退化成虚线框）。
 - **缓存刷新铁律**：真机/模拟器重测替换过的 `/iCity/*` 资源时，切勿只删 `cache/` 下单个文件，必须整目录清空 `/storage/emulated/0/Android/data/com.socialquantum.acity/cache/*`，否则客户端内部缓存索引仍记录旧 revision 而不重新拉取。
 
+### 1.6 `city_earth.dat` 地表覆盖层结构演变与 4.07 的 8,192 字节整倍数读取 Bug
+- **现象**：国际机场跑道与航站楼贴图完好，但飞机下方停机坪却是大片绿草地，仅商务机机位下方有一条模糊白色长条，且网关收到 `earth_0_a_20_1_0.sqi`、`earth_0_a_48_1_1.sqi`、`earth_0_a_65_1_2.sqi` 等诡异请求。
+- **根因**：反汇编 `0xd277c0..0xd27814` 实证，4.07 期望 `city_earth.dat` 中 `overlays.<name>.variants.<variant>` 直接是行字符串数组 `[row0, row1, ...]`；而 rev-83782 把全 7 房间 `30` 组覆盖层共 `85` 个变体全包进了对象 `{"map": [...], "source_img": "Earth/overlay/flying_field.png", "source_img_offset": [0, 0]}`。4.07 用整数下标 `[0..13]` 去索引该对象时，只有 `[1]`（`"source_img"`）是字符串，于是把 `"Earth/overlay/flying_field.png"` 的每个字符按 `ord(c) - 49` 算成了瓦片变体号（`'E'→20, 'a'→48, 'r'→65...`），其余 13 行全空！
+- **连带发现 4.07 引擎级读取 Bug（`0x1f6a324`）**：`read_stream_to_string()` 循环 `read(buf, 8192)` 且只要 `read() == 0` 就直接返回 `false`；当文件字节数**恰好为 `8192` 的整数倍**（如首次生成的 `city_earth_407.dat = 294,912 B = 36 × 8192`）时，读完最后一块后 `eof()` 尚未置位、下一轮 `read()` 返回 `0` 导致整文件加载失败（`[earth_descriptor] failed load description file`）。
+- **解法**：在 [`abba_adapter.py`](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) 新增 `adapt_city_earth_for_407()`，解包所有 `variants.*.map` 为数组并强制确保输出长度 `% 8192 != 0`；同时 `gateway.py` 对 `city_earth.dat` 与 `iCity/textures_2.plist` 均优先提供适配产物，并在 [`tools/precache_assets.py`](../rebuild/local_service/tools/precache_assets.py) 的 `earth-airport` 作用域补齐全部 `308/308` 张 `earth_0_a_*` 停机坪 PNG。
+
 ---
 
 ## 二、4.07 协议与权威状态机踩坑经验
@@ -89,5 +95,5 @@
 
 ## 四、验收方法论
 
-- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 16 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
+- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 17 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
 - **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。

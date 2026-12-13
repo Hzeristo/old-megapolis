@@ -602,6 +602,81 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(zip_res[0][:4], b"PK\x03\x04")
         self.assertEqual((cache_dir / "iCity/ui/test_bundle.zip").read_bytes()[:4], b"PK\x03\x04")
 
+    def test_adapt_city_earth_unwraps_overlay_variant_maps(self) -> None:
+        import json
+        from megapolis_local_service.abba_adapter import adapt_city_earth_for_407
+        from megapolis_local_service.gateway import GatewayHandler
+
+        src = self.root / "city_earth.dat"
+        dst = self.root / "city_earth_407.dat"
+        sample = {
+            "descriptor": {
+                "version": 1,
+                "rooms": [
+                    {
+                        "common": {"prefix": "earth_0"},
+                        "overlays": {
+                            "airport": {
+                                "prefix": "a",
+                                "rect": [102, 92, 4, 2],
+                                "variants": {
+                                    "data": {
+                                        "map": ["0110", "1111"],
+                                        "source_img": "Earth/overlay/flying_field.png",
+                                        "source_img_offset": [0, 0],
+                                    }
+                                },
+                            }
+                        },
+                    }
+                ],
+            }
+        }
+        src.write_text(json.dumps(sample), encoding="utf-8")
+        rep = adapt_city_earth_for_407(src, dst)
+        self.assertEqual(rep["overlays_scanned"], 1)
+        self.assertEqual(rep["variants_unwrapped"], 1)
+        out = json.loads(dst.read_text(encoding="utf-8"))
+        self.assertEqual(
+            out["descriptor"]["rooms"][0]["overlays"]["airport"]["variants"]["data"],
+            ["0110", "1111"],
+        )
+
+        # Verify gateway serves city_earth_407.dat when city_earth.dat is requested
+        responses: list[tuple[int, bytes, str]] = []
+
+        class DummyHandler(GatewayHandler):
+            def __init__(self) -> None:
+                pass
+
+            def _write_bytes(self, status: int, encoded: bytes, content_type: str) -> None:
+                responses.append((status, encoded, content_type))
+
+        DummyHandler.static_root = self.root
+        DummyHandler.cdn_cache_dir = None
+        DummyHandler.cdn_upstream = None
+        DummyHandler.static_audit_path = None
+        DummyHandler.static_dump_dir = None
+        h = DummyHandler()
+        self.assertTrue(h._serve_static("/city_earth.dat"))
+        self.assertEqual(responses[0][0], 200)
+        served = json.loads(responses[0][1].decode("utf-8"))
+        self.assertEqual(
+            served["descriptor"]["rooms"][0]["overlays"]["airport"]["variants"]["data"],
+            ["0110", "1111"],
+        )
+        self.assertNotEqual(dst.stat().st_size % 8192, 0)
+
+        # Verify gateway also prefers iCity/textures_2_png.plist over iCity/textures_2.plist
+        icity_dir = self.root / "iCity"
+        icity_dir.mkdir(parents=True, exist_ok=True)
+        (icity_dir / "textures_2.plist").write_bytes(b"RAW_SQI_PLIST")
+        (icity_dir / "textures_2_png.plist").write_bytes(b"PNG_ADAPTED_PLIST")
+        responses.clear()
+        self.assertTrue(h._serve_static("/iCity/textures_2.plist"))
+        self.assertEqual(responses[0][0], 200)
+        self.assertEqual(responses[0][1], b"PNG_ADAPTED_PLIST")
+
 
 if __name__ == "__main__":
     unittest.main()

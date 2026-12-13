@@ -27,10 +27,10 @@ Write-Output "Force-stopping com.socialquantum.acity before seeding..."
 & $adb shell am force-stop com.socialquantum.acity | Out-Null
 & $adb shell mkdir -p $remoteDir | Out-Null
 
-# Core .108 static objects (using 4.07-adapted city_items_2 & city_hierarchy, PNG-only textures_2, and rev83782 city_earth)
+# Core .108 static objects (using 4.07-adapted city_items_2, city_hierarchy & city_earth, and PNG-only textures_2)
 $coreFiles = @(
     @{ Src = "city_allow_building_map.yml"; Dst = "city_allow_building_map.yml.108" },
-    @{ Src = "city_earth.dat"; Dst = "city_earth.dat.108" },
+    @{ Src = "city_earth_407.dat"; Dst = "city_earth.dat.108" },
     @{ Src = "city_hierarchy_407.yml"; Dst = "city_hierarchy.yml.108" },
     @{ Src = "city_items_2_407.bin"; Dst = "city_items_2.bin.108" },
     @{ Src = "city_options.yml"; Dst = "city_options.yml.108" },
@@ -41,7 +41,7 @@ $coreFiles = @(
     @{ Src = "og_actions.yml"; Dst = "og_actions.yml.108" },
     @{ Src = "iCity\textures_2_png.plist"; Dst = "textures_2.plist.108" },
     @{ Src = "iCity\ui\object_images.city@2x.zip"; Dst = "object_images.city@2x.zip.108" },
-    @{ Src = "iCity\ui\update_city\client_images_update.city32@2x.zip"; Dst = "client_images_update.city32@2x.zip.108" },
+    @{ Src = "iCity\ui\update_city\client_images_update\client_images_update.city32@2x.zip"; Dst = "client_images_update.city32@2x.zip.108" },
     @{ Src = "iCity\ui\font_zh.zip"; Dst = "font_zh.zip" }
 )
 

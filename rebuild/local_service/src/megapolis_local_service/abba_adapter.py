@@ -621,6 +621,58 @@ def adapt_object_images_zip_for_407(
     }
 
 
+def adapt_city_earth_for_407(src_dat: str | Path, dst_dat: str | Path) -> dict[str, Any]:
+    """Adapt rev-83782 city_earth.dat overlays for Megapolis 4.07.
+
+    4.07's `earth_descriptor_room` JSON loader (libaCity.so `0xd277c0..0xd27814`)
+    expects each `overlays.<name>.variants.<variant>` value to be a JSON array of
+    row strings directly. Rev-83782 wrapped each variant into an object
+    `{"map": [...], "source_img": "...", "source_img_offset": [...]}` across all
+    rooms, causing 4.07 to index index [1] (`"source_img"`) as row 1 and skip all
+    other rows (breaking the international airport concrete flying field and all
+    other earth overlays).
+    """
+    src = Path(src_dat)
+    dst = Path(dst_dat)
+    doc = json.loads(src.read_text(encoding="utf-8"))
+    rooms = doc.get("descriptor", {}).get("rooms", [])
+    overlays_scanned = 0
+    variants_unwrapped = 0
+    for room in rooms:
+        overlays = room.get("overlays")
+        if not isinstance(overlays, dict):
+            continue
+        for ov in overlays.values():
+            if not isinstance(ov, dict):
+                continue
+            overlays_scanned += 1
+            variants = ov.get("variants")
+            if not isinstance(variants, dict):
+                continue
+            for vname, vval in list(variants.items()):
+                if isinstance(vval, dict) and isinstance(vval.get("map"), list):
+                    variants[vname] = vval["map"]
+                    variants_unwrapped += 1
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    encoded = (json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    # 4.07's read_stream_to_string() (libaCity.so 0x1f6a324) reads 8192-byte chunks and
+    # returns false if read() yields 0 before eof() is flagged — i.e., any file whose
+    # exact byte length is a multiple of 8192 fails to load!
+    if len(encoded) % 8192 == 0:
+        encoded += b"\n"
+    tmp = dst.with_suffix(dst.suffix + ".tmp")
+    tmp.write_bytes(encoded)
+    tmp.replace(dst)
+    return {
+        "src": str(src),
+        "dst": str(dst),
+        "rooms_scanned": len(rooms),
+        "overlays_scanned": overlays_scanned,
+        "variants_unwrapped": variants_unwrapped,
+        "size": dst.stat().st_size,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Adapt rev-83782 city_items_2.bin key IDs for Megapolis 4.07")
     parser.add_argument("src", type=Path, help="Input rev-83782 city_items_2.bin")
@@ -645,6 +697,14 @@ def main() -> None:
         default=None,
         help="Optional: patch scripts2/airport_new_plane.lua get_table_size in-place inside an object_images zip",
     )
+    parser.add_argument(
+        "--adapt-city-earth",
+        nargs=2,
+        metavar=("SRC_DAT", "DST_DAT"),
+        type=Path,
+        default=None,
+        help="Optional: unwrap rev-83782 city_earth.dat overlay variant objects into 4.07 row arrays",
+    )
     args = parser.parse_args()
     report = adapt_city_items_for_407(args.src, args.dst)
     print(json.dumps(report, indent=2))
@@ -662,6 +722,9 @@ def main() -> None:
     if args.patch_object_images_zip:
         z_report = adapt_object_images_zip_for_407(args.patch_object_images_zip)
         print(json.dumps(z_report, indent=2))
+    if args.adapt_city_earth:
+        e_report = adapt_city_earth_for_407(*args.adapt_city_earth)
+        print(json.dumps(e_report, indent=2))
 
 
 if __name__ == "__main__":
