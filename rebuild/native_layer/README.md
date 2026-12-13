@@ -11,6 +11,8 @@
 - `src/recovered/`：只放经过证据支持的重建 C++，目前保持空白，不复制反编译伪源码。
 - `tests/static_loader_smoke.cpp`：验证当前重建组件的最小行为。
 
+> **当前主线定位（2026-12-12）**：4.07 现已通过真实 `rev83782` 静态资源 + `abba_adapter.py` 在**零 `libaCity.so` 逻辑修改**下完成纯离线进城、真实时间逻辑、SQLite 存档、高清海岸地形与简体中文闭环；因此本目录不再是进城前置阻塞，而是作为未来可选轻量补丁（如复活俄区 APK 编译期隐藏的国旗语言菜单按钮 `0xdfc528`）与长期原生 C++ 重建的 NDK/CMake 储备底座。
+
 当前输入库：
 
 - `analysis/apk-dump/Megapolis_4.07_22480/apk-contents/lib/armeabi-v7a/libaCity.so`

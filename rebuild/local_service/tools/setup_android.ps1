@@ -1,6 +1,6 @@
 param(
     [string]$AndroidRoot = "D:\Android",
-    [string]$AvdName = "megapolis_api28",
+    [string]$AvdName = "Megapolis_X86_API28",
     [switch]$Start
 )
 
@@ -27,7 +27,7 @@ $packages = @(
     "platform-tools",
     "emulator",
     "platforms;android-28",
-    "system-images;android-28;google_apis;x86_64"
+    "system-images;android-28;google_apis;x86"
 )
 & $sdkManager.FullName "--sdk_root=$sdkRoot" $packages
 if($LASTEXITCODE -ne 0) { throw "sdkmanager failed with exit code $LASTEXITCODE" }
@@ -37,7 +37,7 @@ $licenseInput | & $sdkManager.FullName "--sdk_root=$sdkRoot" "--licenses" | Out-
 
 $existing = & $avdManager.FullName "list" "avd" | Select-String -SimpleMatch "Name: $AvdName"
 if(-not $existing) {
-    "no" | & $avdManager.FullName "create" "avd" "-n" $AvdName "-k" "system-images;android-28;google_apis;x86_64" "--device" "pixel_2" "--force"
+    "no" | & $avdManager.FullName "create" "avd" "-n" $AvdName "-k" "system-images;android-28;google_apis;x86" "--device" "pixel_2" "--force"
     if($LASTEXITCODE -ne 0) { throw "avdmanager failed with exit code $LASTEXITCODE" }
 }
 

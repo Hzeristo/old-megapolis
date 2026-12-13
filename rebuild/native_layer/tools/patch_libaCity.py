@@ -16,7 +16,7 @@ PATCH_SETS = {
             "file_offset": 0x1A3387E,
             "original": bytes.fromhex("37 d1"),
             "replacement": bytes.fromhex("37 e0"),
-            "reason": "diagnostic: skip the version-2-specific repacker path while preserving all other read_binary_information stages",
+            "reason": "diagnostic: skip the requested-version conditional gate at 0x1a3387e; 4.07 repacker_2 -> storage_container/open-section is statically located, but payload format and successful reader outcome remain unverified",
         },
     ),
     "force-read-binary-success": (
