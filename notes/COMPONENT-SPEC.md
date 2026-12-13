@@ -180,9 +180,9 @@
 | 类别 | 组件路径 | 状态 | 职责说明 |
 |---|---|---|---|
 | JSON API 服务 | `rebuild/local_service/src/megapolis_local_service/server.py` | 现役 | 面向未来独立 Windows/Web 前端与自动化调试的纯 JSON HTTP 服务 |
-| 运维启动脚本 | `scripts/{start_game,stop_game,start_gateway,seed_device,switch_language}.ps1` | 现役主线 | 统一的一键开玩、停服、设备预置与切语言入口（见 [`scripts/README.md`](../scripts/README.md)） |
+| 运维启动脚本 | `Play_Megapolis_407.bat` + `scripts/{start_game,stop_game,start_gateway,seed_device,switch_language}.ps1` | 现役主线 | 双击 PC 桌面化壳（RTX `-gpu host` 无头模拟器 + `scrcpy 5.0.1` D3D11VA 窗口 + 关窗自动存档回收）、启停、设备预置与切语言入口（见 [`scripts/README.md`](../scripts/README.md)） |
 | 资产离线预缓存 | `rebuild/local_service/tools/precache_assets.py` | 现役主线 | 解析 `textures.plist`、`city_items_2_407.bin`（`key 6`/`69` 传递链）与 `drawings.yml`（`:NNNN`、`complex_objects`、`custom_images`、`*_no_ff`），支持 `core-infra` / `all-nqm` / `earth-airport`（含 `earth_0_a_*` 停机坪）/ `earth-overlays` / `all-room0` 分域 Keep-Alive 并发预拉并自动修复误转 PKZIP 的 `.nqm` 为原生 `SQA\x01` |
-| 环境/打包工具 | `rebuild/local_service/tools/{setup_android.ps1,repack_apk.py,offline_iap/}` | 现役 | AVD 初始化（`Megapolis_X86_API28` API 28 x86）与 4.07 APK 最小配置重打包（`--offline-iap` 仅替换 `classes2.dex` 的 `PaymentSystemGP_R3` 生成 `Megapolis_4.07_native_static_iap_signed.apk`，零 `libaCity.so` 改动） |
+| 环境/打包工具 | `rebuild/local_service/tools/{setup_android.ps1,repack_apk.py,offline_iap/}` | 现役 | AVD 初始化（`Megapolis_X86_API28` API 28 x86）与 4.07 APK 最小配置重打包（`--offline-iap` 仅在 `classes2.dex` 替换 `PaymentSystemGP_R3` 单机内购桥与 `ACountryView` 鼠标滚轮缩放桥，生成 `Megapolis_4.07_native_static_iap_signed.apk`，零 `libaCity.so` 改动） |
 | 逆向分析与符号查询工具 | `rebuild/local_service/tools/{re_query.py,native_symbols_407.json,dump_native_binary.py,analyze_native_xrefs.py}` | 现役主线 | `re_query.py`（纯 stdlib + NDK LLVM）~2s 构建 `analysis/runtime/libaCity_407_index.db` 全量离线索引（90,196 函数、11,063 已 demangle RTTI 类、8,385 虚表 / 209,831 槽位、35,107 字符串、181,816 PIC 引用），与 git 追踪的 `native_symbols_407.json` 联动，支持 `str`/`class`/`sym`/`xref`/`func`/`disasm`（自动内联注释字符串、虚表与调用目标）及 `annotate` 持久沉淀 |
 | 原生重建底座 | `rebuild/native_layer/` | 储备/实验 | NDK 21.4 + CMake 3.22 原生 C++ 重建与二进制 patch 登记簿（4.07 主线零改 SO，无需启用历史诊断 patch） |
 | 历史诊断脚本 | `rebuild/local_service/tools/{build_named_storage_probe.py,find_static_payloads.py}` | 历史归档 | 2026-10-06 无真实资源时期用于探测 `abba\x02` 语法与本地 payload 的一次性脚本，保留备查 |

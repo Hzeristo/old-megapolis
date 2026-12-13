@@ -8,6 +8,14 @@ param(
 $ErrorActionPreference = "Continue"
 $adb = Join-Path $AndroidSdk "platform-tools\adb.exe"
 
+# 0. Stop any open Megapolis scrcpy desktop shell windows
+$scrcpyProcs = Get-CimInstance Win32_Process -Filter "Name = 'scrcpy.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine -match 'Megapolis' }
+foreach ($sp in $scrcpyProcs) {
+    Write-Output "Stopping scrcpy process PID=$($sp.ProcessId) ..."
+    Stop-Process -Id $sp.ProcessId -Force -ErrorAction SilentlyContinue
+}
+
 # 1. Stop game (and optionally emulator)
 if (Test-Path $adb) {
     $devicesOut = & $adb devices 2>$null

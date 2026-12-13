@@ -7,22 +7,27 @@ import com.android.tools.smali.dexlib2.writer.pool.DexPool;
 import java.io.File;
 
 /**
- * Replaces a target class (and its $inner classes) in an existing DEX file
+ * Replaces one or more target classes (and their $inner classes) in an existing DEX file
  * with classes compiled into a patch DEX file, preserving all other classes intact.
  */
 public class DexClassReplacer {
     public static void main(String[] args) throws Exception {
-        if (args.length != 4) {
-            System.err.println("Usage: DexClassReplacer <base.dex> <patch.dex> <out.dex> <classPrefixDescriptor>");
+        if (args.length < 4) {
+            System.err.println("Usage: DexClassReplacer <base.dex> <patch.dex> <out.dex> <classPrefixDescriptor> [...]");
             System.err.println("Example prefix: Lcom/socialquantum/acountry/iap/PaymentSystemGP_R3");
             System.exit(2);
         }
         File baseFile = new File(args[0]);
         File patchFile = new File(args[1]);
         File outFile = new File(args[2]);
-        String prefix = args[3];
-        String exactDesc = prefix + ";";
-        String innerPrefix = prefix + "$";
+        int prefixCount = args.length - 3;
+        String[] exactDescs = new String[prefixCount];
+        String[] innerPrefixes = new String[prefixCount];
+        for (int i = 0; i < prefixCount; i++) {
+            String prefix = args[3 + i];
+            exactDescs[i] = prefix + ";";
+            innerPrefixes[i] = prefix + "$";
+        }
 
         DexFile baseDex = DexFileFactory.loadDexFile(baseFile, Opcodes.getDefault());
         DexFile patchDex = DexFileFactory.loadDexFile(patchFile, Opcodes.getDefault());
@@ -32,7 +37,14 @@ public class DexClassReplacer {
         int removed = 0;
         for (ClassDef cd : baseDex.getClasses()) {
             String type = cd.getType();
-            if (type.equals(exactDesc) || type.startsWith(innerPrefix)) {
+            boolean shouldRemove = false;
+            for (int i = 0; i < prefixCount; i++) {
+                if (type.equals(exactDescs[i]) || type.startsWith(innerPrefixes[i])) {
+                    shouldRemove = true;
+                    break;
+                }
+            }
+            if (shouldRemove) {
                 removed++;
                 continue;
             }

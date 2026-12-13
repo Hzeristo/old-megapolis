@@ -142,14 +142,17 @@ def build_offline_iap_classes2(
     d8_bat: Path,
     jadx_jar: Path,
 ) -> dict[str, str]:
-    """Compile PaymentSystemGP_R3 offline bridge and splice it into APK's classes2.dex."""
+    """Compile offline Java bridges (PaymentSystemGP_R3 + ACountryView wheel-zoom) into APK's classes2.dex."""
     iap_dir = Path(__file__).resolve().parent / "offline_iap"
-    src_java = iap_dir / "src" / "com" / "socialquantum" / "acountry" / "iap" / "PaymentSystemGP_R3.java"
+    src_dir = iap_dir / "src"
+    src_files = sorted(str(p) for p in src_dir.rglob("*.java"))
     stubs_dir = iap_dir / "stubs"
     replacer_java = iap_dir / "DexClassReplacer.java"
-    for req in (src_java, replacer_java, android_jar, d8_bat, jadx_jar):
+    for req in (replacer_java, android_jar, d8_bat, jadx_jar):
         if not req.is_file():
             raise FileNotFoundError(f"Required offline-IAP build input missing: {req}")
+    if not src_files:
+        raise FileNotFoundError(f"No Java sources found under {src_dir}")
 
     with tempfile.TemporaryDirectory(prefix="megapolis_iap_") as tmp:
         tmp_path = Path(tmp)
@@ -167,17 +170,17 @@ def build_offline_iap_classes2(
             check=True,
         )
 
-        # 2. Compile PaymentSystemGP_R3 against android.jar + stubs
+        # 2. Compile PaymentSystemGP_R3 + ACountryView against android.jar + stubs
         cp = f"{android_jar};{stub_classes}"
         subprocess.run(
-            ["javac", "-source", "8", "-target", "8", "-cp", cp, "-d", str(patch_classes), str(src_java)],
+            ["javac", "-source", "8", "-target", "8", "-cp", cp, "-d", str(patch_classes), *src_files],
             check=True,
         )
 
-        # 3. Convert ONLY PaymentSystemGP_R3*.class into patch classes.dex using d8
+        # 3. Convert patched classes into patch classes.dex using d8
         compiled_classes = sorted(str(p) for p in patch_classes.rglob("*.class"))
         if not compiled_classes:
-            raise RuntimeError("javac produced no PaymentSystemGP_R3 class files")
+            raise RuntimeError("javac produced no patch class files")
         subprocess.run(
             [str(d8_bat), "--min-api", "16", "--lib", str(android_jar), "--output", str(patch_dex_dir), *compiled_classes],
             check=True,
@@ -204,6 +207,7 @@ def build_offline_iap_classes2(
                 str(patch_dex),
                 str(out_dex),
                 "Lcom/socialquantum/acountry/iap/PaymentSystemGP_R3",
+                "Lcom/socialquantum/acountry/ACountryView",
             ],
             check=True,
             capture_output=True,

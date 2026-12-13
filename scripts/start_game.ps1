@@ -1,15 +1,23 @@
 param(
     [string]$AvdName = "Megapolis_X86_API28",
-    [ValidateSet("swiftshader_indirect", "host", "auto")]
-    [string]$Gpu = "swiftshader_indirect",
+    [ValidateSet("host", "swiftshader_indirect", "auto")]
+    [string]$Gpu = "host",
     [int]$Port = 8765,
     [string]$DbPath = "",
     [string]$AndroidSdk = "D:\Android\Sdk",
     [ValidateSet("", "zh", "en", "ru", "de", "fr", "es", "pt", "it", "jp", "ko", "tr")]
     [string]$Lang = "",
+    [switch]$Desktop,
+    [string]$ScrcpyPath = "",
+    [int]$WindowWidth = 1600,
+    [switch]$Fullscreen,
+    [switch]$Borderless,
+    [switch]$Mute,
+    [switch]$KeepRunningOnExit,
     [switch]$OnlineCdn,
     [switch]$Headless,
     [switch]$ColdBoot,
+    [switch]$ReinstallApk,
     [switch]$SkipLaunchApp
 )
 
@@ -18,10 +26,40 @@ $ErrorActionPreference = "Stop"
 $adb = Join-Path $AndroidSdk "platform-tools\adb.exe"
 $emulator = Join-Path $AndroidSdk "emulator\emulator.exe"
 $startGateway = Join-Path $PSScriptRoot "start_gateway.ps1"
+$stopGame = Join-Path $PSScriptRoot "stop_game.ps1"
 $switchLang = Join-Path $PSScriptRoot "switch_language.ps1"
 
 if (-not (Test-Path $adb)) { throw "adb.exe not found at $adb" }
 if (-not (Test-Path $emulator)) { throw "emulator.exe not found at $emulator" }
+
+function Resolve-ScrcpyPath {
+    param([string]$ExplicitPath)
+    if ($ExplicitPath) {
+        if (Test-Path $ExplicitPath) { return (Resolve-Path $ExplicitPath).Path }
+        throw "scrcpy.exe not found at explicit path: $ExplicitPath"
+    }
+    $cmd = Get-Command scrcpy -ErrorAction SilentlyContinue
+    if ($cmd -and (Test-Path $cmd.Source)) { return $cmd.Source }
+
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\scrcpy.exe")
+    )
+    $wingetPkgs = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages"
+    if (Test-Path $wingetPkgs) {
+        $found = Get-ChildItem -Path $wingetPkgs -Filter "scrcpy.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($found) { $candidates += $found.FullName }
+    }
+    foreach ($cand in $candidates) {
+        if ($cand -and (Test-Path $cand)) { return $cand }
+    }
+    throw "scrcpy.exe not found. Install via: winget install --id Genymobile.scrcpy"
+}
+
+$resolvedScrcpy = ""
+if ($Desktop) {
+    $resolvedScrcpy = Resolve-ScrcpyPath -ExplicitPath $ScrcpyPath
+    $Headless = $true
+}
 
 # 1. Start local gateway (pure-offline by default)
 $gwParams = @{ Port = $Port; Background = $true }
@@ -30,19 +68,28 @@ if ($OnlineCdn) { $gwParams["OnlineCdn"] = $true }
 & $startGateway @gwParams
 
 # 2. Ensure Android emulator is running and booted
-& $adb start-server | Out-Null
-$devicesOut = & $adb devices
-$hasDevice = ($devicesOut | Select-String -Pattern "`tdevice$").Count -gt 0
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $adb start-server 2>&1 | Out-Null
+$devicesOut = & $adb devices 2>&1
+$ErrorActionPreference = $prevEap
+$deviceLines = @($devicesOut | Select-String -Pattern "^(\S+)\s+device$")
+$hasDevice = $deviceLines.Count -gt 0
+$launchedEmulator = $false
 
 if (-not $hasDevice) {
-    $emuArgs = @("-avd", $AvdName, "-gpu", $Gpu, "-no-audio")
+    $emuArgs = @("-avd", $AvdName, "-gpu", $Gpu)
+    if ($Mute -or (-not $Desktop)) { $emuArgs += "-no-audio" }
     if ($ColdBoot) { $emuArgs += "-no-snapshot-load" }
     if ($Headless) { $emuArgs += "-no-window" }
-    Write-Output "Launching AVD '$AvdName' (gpu=$Gpu, headless=$Headless, coldBoot=$ColdBoot)..."
-    Start-Process -FilePath $emulator -ArgumentList $emuArgs | Out-Null
+    Write-Output "Launching AVD '$AvdName' (gpu=$Gpu, headless=$Headless, audio=$(-not ($Mute -or (-not $Desktop))), coldBoot=$ColdBoot)..."
+    Start-Process -FilePath $emulator -ArgumentList $emuArgs -WindowStyle Hidden | Out-Null
+    $launchedEmulator = $true
 
     Write-Output "Waiting for ADB device and Android boot completion..."
-    & $adb wait-for-device | Out-Null
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $adb wait-for-device 2>&1 | Out-Null
     $booted = $false
     for ($i = 0; $i -lt 90; $i++) {
         $prop = (& $adb shell getprop sys.boot_completed 2>$null | Out-String).Trim()
@@ -52,27 +99,121 @@ if (-not $hasDevice) {
         }
         Start-Sleep -Seconds 2
     }
+    $ErrorActionPreference = $prevEap
     if (-not $booted) {
         throw "Emulator failed to finish booting within 180s."
     }
     Write-Output "Emulator booted."
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $devicesOut = & $adb devices 2>&1
+    $ErrorActionPreference = $prevEap
+    $deviceLines = @($devicesOut | Select-String -Pattern "^(\S+)\s+device$")
 } else {
     Write-Output "Reusing running Android emulator."
 }
 
+$serial = if ($deviceLines.Count -gt 0) { $deviceLines[0].Matches[0].Groups[1].Value } else { "emulator-5554" }
+
 # 3. Forward localhost port to host gateway
-& $adb reverse "tcp:$Port" "tcp:$Port" | Out-Null
-Write-Output "Configured adb reverse tcp:$Port -> tcp:$Port"
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $adb -s $serial reverse "tcp:$Port" "tcp:$Port" 2>&1 | Out-Null
+$revExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($revExit -ne 0) { throw "adb reverse failed with exit code $revExit" }
+Write-Output "Configured adb reverse ($serial) tcp:$Port -> tcp:$Port"
 
 # 4. Optional language switch (restarts app automatically)
 if ($Lang) {
     & $switchLang -Lang $Lang -AdbPath $adb -Port $Port
-    exit 0
+    if (-not $Desktop) { exit 0 }
+}
+
+# 4.5. Ensure Megapolis 4.07 APK is installed (auto-install if missing or -ReinstallApk specified)
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$defaultApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_native_static_iap_signed.apk"
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$pmPath = ""
+for ($i = 0; $i -lt 10; $i++) {
+    $pmPath = (& $adb -s $serial shell pm path com.socialquantum.acity 2>$null | Out-String).Trim()
+    if ($pmPath -match "package:") { break }
+    $pmReady = (& $adb -s $serial shell pm path android 2>$null | Out-String).Trim()
+    if ($pmReady -match "package:") { break }
+    Start-Sleep -Seconds 1
+}
+$ErrorActionPreference = $prevEap
+
+if (($ReinstallApk -or ($pmPath -notmatch "package:")) -and (Test-Path $defaultApk)) {
+    Write-Output "Installing $(Split-Path -Leaf $defaultApk) onto $serial ..."
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $adb -s $serial install -r $defaultApk 2>&1 | Out-String | Write-Output
+    $instExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($instExit -ne 0) { throw "Failed to install APK (exit=$instExit)" }
 }
 
 # 5. Launch Megapolis 4.07 APK
 if (-not $SkipLaunchApp) {
     Write-Output "Launching com.socialquantum.acity ..."
-    & $adb shell monkey -p com.socialquantum.acity -c android.intent.category.LAUNCHER 1 | Out-Null
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $monkeyExit = 1
+    $monkeyOut = ""
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        $monkeyOut = (& $adb -s $serial shell monkey -p com.socialquantum.acity -c android.intent.category.LAUNCHER 1 2>&1 | Out-String).Trim()
+        $monkeyExit = $LASTEXITCODE
+        if ($monkeyExit -eq 0) { break }
+        Start-Sleep -Seconds 1
+    }
+    $ErrorActionPreference = $prevEap
+    if ($monkeyExit -ne 0) { throw "Failed to launch com.socialquantum.acity (exit=$monkeyExit): $monkeyOut" }
     Write-Output "Megapolis 4.07 launched."
+}
+
+# 6. Desktop scrcpy shell (foreground window; auto-cleanup on window close)
+if ($Desktop) {
+    # Force scrcpy to reuse Android SDK's adb.exe so adb reverse tunnel is never reset.
+    $env:ADB = $adb
+    $scrcpyArgs = @(
+        "--serial=$serial",
+        "--window-title=Megapolis 4.07",
+        "--no-audio",
+        "--max-fps=60",
+        "--video-bit-rate=16M",
+        "--stay-awake"
+    )
+    if ($Fullscreen) {
+        $scrcpyArgs += "--fullscreen"
+    } else {
+        $scrcpyArgs += "--window-width=$WindowWidth"
+    }
+    if ($Borderless) {
+        $scrcpyArgs += "--window-borderless"
+    }
+
+    Write-Output ""
+    Write-Output "=== Megapolis 4.07 Desktop Shell (RTX host GPU + scrcpy) ==="
+    Write-Output "  Left Click / Drag : Tap & pan city map"
+    Write-Output "  Mouse Wheel       : Zoom in/out at cursor (ACountryView wheel bridge)"
+    Write-Output "  Ctrl + Left Drag  : Continuous pinch-to-zoom"
+    Write-Output "  Right Click       : Back / dismiss dialog"
+    Write-Output "  Close Window      : Auto-save & stop emulator/gateway (pass -KeepRunningOnExit to keep warm)"
+    Write-Output ""
+
+    try {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & $resolvedScrcpy @scrcpyArgs
+        $ErrorActionPreference = $prevEap
+    } finally {
+        if (-not $KeepRunningOnExit) {
+            Write-Output "Desktop window closed; shutting down Megapolis cleanly..."
+            & $stopGame -Port $Port -AndroidSdk $AndroidSdk
+        } else {
+            Write-Output "Desktop window closed (-KeepRunningOnExit set; emulator & gateway kept running)."
+        }
+    }
 }

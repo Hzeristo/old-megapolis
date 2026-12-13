@@ -23,16 +23,18 @@
   - 继续挂载 2 件二阶段半成品材料（`drawing_mining_standard:1,fuselage_panel:1`）并推进航班到期二次冷重启：实机成功以 `state='4'` + `contract_output='10015680'` 弹出黄色收货图标，点击 `pick` 精确结算 `+16,000` 金币 / `+110` 经验且 `curr_console.log` 零 `local_proc_pick` 报错，打开升级面板准确显示跨重启保留的 `2 / 16`（`机身壁板 1/2`）进度；
   - **完工桥梁、机场 2D/3D 贴图与国际机场停机坪地面闭环（已纯离线实机验收，`-gpu host` RTX 5060 ~56 FPS）**：修复 `gateway.py` 缺失 `/iCity/*` 返回真实 404（不再回落空 `<dict/>` 污染客户端缓存）、HTTP 下发自动优先 `textures_2_png.plist` / `city_earth_407.dat`、保留 `.nqm` 原生 `SQA\x01`（4.07 `0x21a22d4` 3D GPU 贴图上传器仅认 `SQA\x01`）；新增 `adapt_city_earth_for_407()` 解包全 7 房间 `30` 组地表覆盖层 `variants.*.map`（规避 4.07 `0x1f6a324` 8,192 字节整倍数流读取 bug）并预冷备 `308/308` 张 `earth_0_a_*` 停机坪瓦片；实机纯离线验收 `bridge` 成品拱桥、`big_airport_stage1` 航站楼、`big_airport_runway_stage1` 跑道、完整混凝土停机坪与黄色六边形机位标线/滑行道/围栏及 3D 客机（`passenger_airplane4_stage1`、`passenger_airplane1_buildsite`）高清贴图与地面投影，零虚线框，`[archive] invalid signature = 0`、`BOGUS_SQI_REQS = 0`；
   - **Phase A 四大链路纯离线实机验收（2026-12-13）**：① 银行直充：原版钱币（`50,000`）与城市币（`50`）档位显示 `$0.00`、点击即经 `POST /process?command=check_android_balance` 返回 `status=101` 入账并落库 `payments_log`，跨冷重启留存；② 单机 NPC 与礼盒：30 位邻居真实姓名显示、`发送礼物 9` / `已获得 20` 正常渲染、`sell_gift` 扣礼入账跨冷重启留存；③ 扩地：`商店 → 扩建` 仅显示原版绿钞与地契（8 页、零好友邀请卡），实机走通绿钞扩地 `city_expand11_real`（`11×11`）与地契扩地 `city_expand13_acts`（`13×13`）且跨冷重启留存；④ 全 5 房间多区持久化：修补 `city_map_dlg.lua` 后全屏 HD 世界地图零报错，实机切入全部 5 个房间（`Room 0 主城` / `Room 1 工业园区` / `Room 2 游客小岛` / `Room 4 特大游乐场` / `Room 5 落基山脉`），在 Room 1 建路 `(115, 8)` 后经「Room 1 → Room 0 → 冷重启 → Room 5 → Room 1」全程保持各房间对象完全隔离且新建道路精确留存。
-- **统一运维启动脚本**：已收敛至 [`scripts/`](scripts/README.md)（`start_game.ps1`、`stop_game.ps1`、`start_gateway.ps1`、`seed_device.ps1`、`switch_language.ps1`）。
+- **统一运维启动脚本与 Windows 桌面化一键壳（2026-12-13 实机验证通过）**：
+  - 根目录 [`Play_Megapolis_407.bat`](Play_Megapolis_407.bat) 与 [`scripts/`](scripts/README.md)（`start_game.ps1 -Desktop`、`stop_game.ps1`、`start_gateway.ps1`、`seed_device.ps1`、`switch_language.ps1`）：双击即自动拉起纯离线网关 + RTX 5060 `-gpu host` 无头模拟器 + `scrcpy 5.0.1`（D3D11VA 1920×1080 60 FPS，强制复用 SDK `adb.exe` 避免断开 `adb reverse`）；
+  - `classes2.dex` 新增纯 Java `ACountryView.onGenericMotionEvent` 鼠标滚轮转双指缩放桥（零 `libaCity.so` 改动），支持鼠标左键点击/拖拽平移、**滚轮光标处直接缩放**、`Ctrl+拖拽` 精细缩放、右键返回以及关闭窗口自动存档停机。
 
 ## 下一阶段工作
 
-1. **Windows 原生 / 桌面化操作体验（下一阶段 P0）**：
-   - 短期：验证 RTX 5060 `-gpu host` 硬件加速 + `-Headless` 无头后台 + `scrcpy` 桌面化键鼠滚轮一键壳（100% 复用现有 Windows 原生 Python/SQLite 后端）；
-   - 中期/终极：基于已跑通的 SQLite 权威后端 + 全量 PNG / `textures_2_png.plist` / `city_items_407_catalog.json` 资产，评估自研纯 Windows 原生等距渲染前端。
-2. **玩法广度与时代纯度**：
-   - 推进 [`notes/GAMEPLAY-RESTORATION-PLAN.md`](notes/GAMEPLAY-RESTORATION-PLAN.md) 中剩余的 Phase C（公交车站购车派线、单轨列车与地铁站台运营指令实机闭环）与 Phase D（按需裁剪 rev-83782 后期活动条目以提升 2018 时代纯度）；
-   - （可选）若需要游戏内菜单直接点选语言，可通过单条 patch 复活 `city_main_menu_dlg` 中编译期被屏蔽的国旗按钮函数 `0xdfc528`（详见 [`notes/ENGINEERING-LESSONS.md`](notes/ENGINEERING-LESSONS.md) §1.4）。
+1. **Phase C 剩余交通系统专项闭环（P1）**：
+   - 使用 [`tools/re_query.py`](rebuild/local_service/tools/re_query.py) 快速定位并实机收口公交车站（购车/派线）、单轨列车（Room 0 / Room 4）与地铁站台协议，按需补全零星离线贴图。
+2. **Phase D：2018 时代纯度与进阶体验（P2）**：
+   - 按需裁剪 rev-83782 后期活动条目以提升 2018 时代纯度；
+   - （可选）若需要游戏内菜单直接点选语言，可通过单条 patch 复活 `city_main_menu_dlg` 中编译期被屏蔽的国旗按钮函数 `0xdfc528`（详见 [`notes/ENGINEERING-LESSONS.md`](notes/ENGINEERING-LESSONS.md) §1.4）；
+   - （远期）基于现有 SQLite 权威后端 + 全量 PNG / `textures_2_png.plist` / `city_items_407_catalog.json` 资产，评估自研纯 Windows 原生等距渲染前端。
 
 ## 文档地图（单一真值源索引）
 
