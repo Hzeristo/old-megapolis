@@ -60,6 +60,14 @@
   3. **`.sqf` 动画与 `.nqm` 一样严禁转 PKZIP**：`gateway.py` 与 `precache_assets.py` 将 `SQA\x01→PKZIP` 严格限定为 `.zip`；同时 `gateway.py` 新增 `decode_request_path()` 正确还原被 HTTP 服务器按 Latin-1 误读的 UTF-8 及 percent-encoded 西里尔路径；
   4. **离线冷备限速绕开**：`precache_assets.py` 新增可选 `--connect-ips`（`_PinnedHTTPSConnection` 直连 CloudFront 边缘 IP 并保持完整 TLS SNI 与证书校验），在不走代理时可将吞吐从 ~0.13 MB/s 提升至 2.1+ MB/s。
 
+### 1.9 地图缩放极限（`assets/init.lua`）与任务跳转链接（`quests_updates.yml` + `quest_goals_hints_templates`）
+- **缩小倍率下调（零改 SO）**：`sqc_framework::create_game`（`0x01cf21c6`）→ `0x01cf2968` 会执行 APK 内 `assets/init.lua :: get_zoom_data(config)` 并把匹配到的 `{minimum, minimum_ratio, maximum, maximum_ratio, default}` 喂给 `milk_scroll_zoom_area::set_zoom_data`（`0x01ed10dc`）。注意 `min_zoom_rubber`（`[this+612]`）仅在 `minimum_ratio != 0.0f` 时才会更新为 `minimum * minimum_ratio`——因此在 `repack_apk.py :: patch_init_lua_zoom()` 中必须同时写入 `minimum`（默认 `0.14`）与 `minimum_ratio`（默认 `0.85`），既可将 1920×1080 视野从默认 `0.228753` 拉远至全景，又保证弹性回弹不卡死且保留原 `max_zoom`（`0.915`）。
+- **任务直达建筑/建造跳转链接缺失根因（三环缺一不可）**：
+  1. 与 `drawings.yml` 相同，rev-83782 将原属 `city_hierarchy.yml` 的 `quests_goals_updates:` 拆出至 `quests_updates.yml`，导致 4.07 `load_quests_goals_update`（`0x00c20f9c`）读到 0 条记录；
+  2. `sqc_city_quests_processor::load_quests_updates`（`0x01368468`）从 `city_hierarchy.yml` 根部读取布尔键 `use_new_quest_hints`（`vfunc[63]` `0x013685be`），`city_quest_goals_dlg::create_cell`（`0x01092a60`）为 `false` 时直接跳过 `quest_goal_helper` 放大镜跳转按钮管线；
+  3. `options_loader::load_quest_hints_templates`（`0x01487c8c`）在 `load_statics`（`0x00c19016`）阶段从 `city_options.yml` 读取 `quest_goals_hints_templates:`（`sqc_quest_goal_helper` `0x01cc9964` 按 `"<type>:<action>"` 或 `"<type>"` 查表，支持 `source`: `field`/`field_craft`/`shop`/`barn`/`social`/`material`/`visit_room`/`require`），而 rev-83782 移除了该节点。
+- **解法与注意事项**：`abba_adapter.py` 仅抽离 `quests_goals_updates:`（跳过 `can_start_events:` 防止后期实时活动弹屏）并注入 `use_new_quest_hints: true` 至 `city_hierarchy_407.yml`，同时通过 `adapt_city_options_for_407()` 生成含全套 `quest_goals_hints_templates:` 的 `city_options_407.yml`。此外需留意：`0x01b9a1de` 打印的 `shop error: unable to fill shop item by type_name: X. no class factory` 是原厂拷贝粘贴报错文案，实际代表 `fill_shop_item()` 返回 `false`（常见于 rev-83782 新增的后期超类如 `infrastructure_buildsite_base`/`craft_mine_base` 在 4.07 类工厂中不存在）。
+
 ---
 
 ## 二、4.07 协议与权威状态机踩坑经验
@@ -131,5 +139,5 @@
 
 ## 四、验收方法论
 
-- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 27 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
+- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 28 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
 - **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。

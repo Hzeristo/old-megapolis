@@ -33,7 +33,7 @@ $coreFiles = @(
     @{ Src = "city_earth_407.dat"; Dst = "city_earth.dat.108" },
     @{ Src = "city_hierarchy_407.yml"; Dst = "city_hierarchy.yml.108" },
     @{ Src = "city_items_2_407.bin"; Dst = "city_items_2.bin.108" },
-    @{ Src = "city_options.yml"; Dst = "city_options.yml.108" },
+    @{ Src = "city_options_407.yml"; Dst = "city_options.yml.108" },
     @{ Src = "city_quests.yml"; Dst = "city_quests.yml.108" },
     @{ Src = "city_requests.yml"; Dst = "city_requests.yml.108" },
     @{ Src = "city_stat.yml"; Dst = "city_stat.yml.108" },

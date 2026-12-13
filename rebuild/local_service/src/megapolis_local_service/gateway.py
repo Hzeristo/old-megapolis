@@ -343,6 +343,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
             adapted_override = "city_items_2_407.bin"
         elif relative.lower() == "city_hierarchy.yml":
             adapted_override = "city_hierarchy_407.yml"
+        elif relative.lower() == "city_options.yml":
+            adapted_override = "city_options_407.yml"
         elif relative.lower() == "city_earth.dat":
             adapted_override = "city_earth_407.dat"
         elif relative.lower() in {"icity/textures_2.plist", "textures_2.plist"}:

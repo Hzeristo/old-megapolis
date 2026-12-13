@@ -7,6 +7,12 @@
   },
   "symbols": [
     {
+      "addr": "0x00c20f9c",
+      "name": "sqc_city_framework::load_quests_goals_update",
+      "category": "quests",
+      "note": "Loads quests_goals_updates from city_hierarchy.yml during on_hierarchy_loaded (0x00c1b034)"
+    },
+    {
       "addr": "0x00c74de8",
       "name": "sqc_city_game::fill_station_info",
       "category": "transport",
@@ -128,6 +134,24 @@
       "note": "Computes region distance via 0x015c16a4(bus_config, friend_region, player_region) and checks distance <= bus_max_range via 0x0132c568; hides cell_button (Select) if unreachable"
     },
     {
+      "addr": "0x01368468",
+      "name": "sqc_city_quests_processor::load_quests_updates",
+      "category": "quests",
+      "note": "Reads quests_updates and use_new_quest_hints (stored at [this+648]) from city_hierarchy.yml"
+    },
+    {
+      "addr": "0x013685be",
+      "name": "sqc_city_quests_processor::is_use_new_quest_hints",
+      "category": "quests",
+      "note": "vfunc[63]: returns [this+648] (use_new_quest_hints); gates universal quest_goal_helper find_button in city_quest_goals_dlg"
+    },
+    {
+      "addr": "0x01376f2c",
+      "name": "city_quest_goal_helper::create_hint_by_source",
+      "category": "quests",
+      "note": "vfunc[9]: dispatches quest_goals_hints_templates source (field/field_craft/shop/barn/social/material/visit_room/require)"
+    },
+    {
       "addr": "0x013a49f0",
       "name": "sqc_city_shop::filter_expand_items",
       "category": "expand",
@@ -158,6 +182,12 @@
       "name": "sqc_act_of_expanding::check_expand_bounds",
       "category": "expand",
       "note": "Queries field_bounds_get(\"size_x\") when using act_of_expanding from Barn; returns error 1041 if field_bounds is invalid."
+    },
+    {
+      "addr": "0x01487c8c",
+      "name": "options_loader::load_quest_hints_templates",
+      "category": "quests",
+      "note": "Called from sqc_city_framework::load_statics (0x00c19016); parses quest_goals_hints_templates from city_options.yml"
     },
     {
       "addr": "0x0148b580",
@@ -356,10 +386,34 @@
       "note": "Treats ANY status attribute on /get_user_id XML root as a login error; login_to_xml must omit status."
     },
     {
+      "addr": "0x01cc9658",
+      "name": "sqc_quest_goal_helper::find_hint",
+      "category": "quests",
+      "note": "vfunc[5]: resolves best actionable jump hint for a quest goal using templates loaded from city_options.yml"
+    },
+    {
+      "addr": "0x01cc9964",
+      "name": "sqc_quest_goal_helper::build_template_key",
+      "category": "quests",
+      "note": "vfunc[8]: builds lookup key '<type>:<action>' (colon @ 0x01cc9b60) or '<type>' when action is empty"
+    },
+    {
+      "addr": "0x01cf2968",
+      "name": "sqc_framework::read_zoom_data_from_lua",
+      "category": "camera",
+      "note": "Calls assets/init.lua :: get_zoom_data(config) and reads {minimum, minimum_ratio, maximum, maximum_ratio, default}"
+    },
+    {
       "addr": "0x01cf8bda",
       "name": "sqc_app::is_international_flag",
       "category": "i18n",
       "note": "Hardcoded 0 in RU 4.07 APK (USE_MULTIPLY_LOCALE=0, companion is_used_muliply_locale at 0x01cf8c04)."
+    },
+    {
+      "addr": "0x01ed10dc",
+      "name": "milk_scroll_zoom_area::set_zoom_data",
+      "category": "camera",
+      "note": "Applies min_zoom ([this+604]) and min_zoom_rubber = minimum * minimum_ratio ([this+612], updated only when minimum_ratio != 0)"
     },
     {
       "addr": "0x01f51a9c",

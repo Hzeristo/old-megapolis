@@ -76,6 +76,41 @@ def disable_external_bundle(data: bytes) -> tuple[bytes, bool]:
     return patched.encode("utf-8"), count == 1
 
 
+def patch_init_lua_zoom(
+    data: bytes,
+    min_zoom: float,
+    min_zoom_ratio: float = 0.85,
+) -> tuple[bytes, bool]:
+    """Add a device-agnostic minimum zoom override to assets/init.lua :: get_zoom_data().
+
+    Megapolis 4.07 (`sqc_framework::create_game` 0x01cf21c6 -> `0x01cf2968`)
+    reads `{minimum, minimum_ratio, maximum, maximum_ratio, default}` from
+    `get_zoom_data(config)` in `assets/init.lua` and forwards it to
+    `milk_scroll_zoom_area::set_zoom_data` (`0x01ed10dc`), allowing a wider
+    desktop zoom-out range with zero `libaCity.so` changes.
+    """
+    if min_zoom <= 0.0:
+        return data, False
+    text = data.decode("utf-8")
+    marker = "-- megapolis_407_desktop_zoom_override"
+    if marker in text:
+        return data, False
+    entry = (
+        f"\t\t{{\n"
+        f"\t\t\t{marker}\n"
+        f"\t\t\tmodel = '.*',\n"
+        f"\t\t\tminimum = {min_zoom:.4f},\n"
+        f"\t\t\tminimum_ratio = {min_zoom_ratio:.4f}\n"
+        f"\t\t}},\n"
+    )
+    pattern = re.compile(
+        r"(function\s+get_zoom_data\s*\(\s*config\s*\).*?local\s+zooms\s*=\s*\{.*?)(\n\t\})",
+        flags=re.DOTALL,
+    )
+    patched, count = pattern.subn(rf"\1\n{entry}\2", text, count=1)
+    return patched.encode("utf-8"), count == 1
+
+
 def rewrite_native_static_hosts(data: bytes, endpoint: str) -> tuple[bytes, list[str]]:
     """Redirect the native fallback static host used before YAML is downloaded.
 
@@ -224,6 +259,8 @@ def repack(
     offline_static: bool = False,
     native_library: Path | None = None,
     classes2_dex: Path | None = None,
+    min_zoom: float | None = None,
+    min_zoom_ratio: float = 0.85,
 ) -> None:
     changed: list[str] = []
     output_apk.parent.mkdir(parents=True, exist_ok=True)
@@ -241,6 +278,10 @@ def repack(
                 data, did_patch = disable_external_bundle(data)
                 if did_patch:
                     changed.append("<disabled client_images external bundle>")
+            if name == "assets/init.lua" and min_zoom is not None and min_zoom > 0.0:
+                data, did_zoom = patch_init_lua_zoom(data, min_zoom, min_zoom_ratio)
+                if did_zoom:
+                    changed.append(f"<patched init.lua get_zoom_data min_zoom={min_zoom:.4f} ratio={min_zoom_ratio:.4f}>")
             if name == "classes2.dex" and classes2_dex is not None:
                 data = classes2_dex.read_bytes()
                 changed.append(f"<replaced classes2.dex with offline IAP bridge: {classes2_dex.name}>")
@@ -306,6 +347,18 @@ def main() -> None:
         help="replace PaymentSystemGP_R3 in classes2.dex with local offline single-player IAP bridge (zero libaCity.so changes)",
     )
     parser.add_argument(
+        "--min-zoom",
+        type=float,
+        default=None,
+        help="override minimum zoom scale in assets/init.lua get_zoom_data (defaults to 0.14 when --offline-iap is enabled; 0 disables)",
+    )
+    parser.add_argument(
+        "--min-zoom-ratio",
+        type=float,
+        default=0.85,
+        help="rubberband ratio multiplier for --min-zoom (default: 0.85)",
+    )
+    parser.add_argument(
         "--android-jar",
         type=Path,
         default=Path(r"D:\Android\Sdk\platforms\android-28\android.jar"),
@@ -338,6 +391,9 @@ def main() -> None:
                 jadx_jar=args.jadx_jar,
             )
             print(f"offline_iap: {iap_info['summary']}")
+        effective_min_zoom = args.min_zoom
+        if effective_min_zoom is None and args.offline_iap:
+            effective_min_zoom = 0.14
         repack(
             args.input_apk,
             args.output_apk,
@@ -346,6 +402,8 @@ def main() -> None:
             offline_static=args.offline_static,
             native_library=args.native_library,
             classes2_dex=patched_classes2,
+            min_zoom=effective_min_zoom,
+            min_zoom_ratio=args.min_zoom_ratio,
         )
     finally:
         if tmp_dex_dir is not None and tmp_dex_dir.exists():

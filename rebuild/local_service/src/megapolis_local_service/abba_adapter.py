@@ -489,17 +489,169 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     }
 
 
+DEFAULT_QUEST_GOALS_HINTS_TEMPLATES_YAML = """
+# 4.07 quest goal jump-to-building / shop / barn hint templates
+# (reconstructed from libaCity.so options_loader::load_quest_hints_templates 0x01487c8c,
+# sqc_quest_goal_helper 0x01cc9658..0x01cc9964, and city_quest_goal_helper 0x01376f2c..0x0137cf08)
+quest_goals_hints_templates:
+  field:
+    - {source: field, state: building}
+    - {source: field}
+    - {source: barn}
+    - {source: shop}
+    - {source: visit_room}
+  "field:create":
+    - {source: barn}
+    - {source: shop}
+    - {source: field}
+    - {source: visit_room}
+  "event:put":
+    - {source: field_craft, state: standby}
+    - {source: field_craft}
+    - {source: field}
+    - {source: shop}
+    - {source: visit_room}
+  "event:craft_put_contract":
+    - {source: field_craft, state: standby}
+    - {source: field_craft}
+    - {source: field}
+    - {source: shop}
+    - {source: visit_room}
+  "event:craft_pick_contract":
+    - {source: field_craft, state: working}
+    - {source: field_craft}
+    - {source: field}
+    - {source: visit_room}
+  "event:pick":
+    - {source: field_craft}
+    - {source: field}
+    - {source: shop}
+    - {source: visit_room}
+  "event:pick_house":
+    - {source: field, action: center}
+    - {source: shop, shop_category: houses}
+  "event:pick_leisure":
+    - {source: field, action: center}
+    - {source: shop, shop_category: business}
+  "event:complete":
+    - {source: field, state: building}
+    - {source: field}
+    - {source: shop}
+    - {source: visit_room}
+  "event:complete_order":
+    - {source: field}
+    - {source: visit_room}
+  "event:board_order_complete":
+    - {source: field}
+    - {source: visit_room}
+  "event:ship_sent":
+    - {source: field}
+    - {source: visit_room}
+  "event:pick_bus_passangers":
+    - {source: field}
+    - {source: visit_room}
+  "event:picked_passengers":
+    - {source: field}
+    - {source: visit_room}
+  "event:picked_coins":
+    - {source: field, action: center}
+    - {source: visit_room}
+  "event:change_tax":
+    - {source: field, object: city_hall_new}
+    - {source: field}
+  "event:tourists_collect":
+    - {source: field}
+    - {source: visit_room}
+  "event:put_tourists":
+    - {source: field}
+    - {source: visit_room}
+  "event:send":
+    - {source: field}
+    - {source: visit_room}
+  "event:touch":
+    - {source: field}
+    - {source: visit_room}
+  "event:create":
+    - {source: barn}
+    - {source: shop}
+    - {source: field}
+    - {source: visit_room}
+  "event:apply":
+    - {source: field, state: building}
+    - {source: field}
+    - {source: material}
+    - {source: barn}
+  "event:mine_dig":
+    - {source: field}
+    - {source: visit_room}
+  "event:mine_reward":
+    - {source: field}
+    - {source: visit_room}
+  "event:collect_clicker":
+    - {source: field, action: center}
+    - {source: visit_room}
+  "event:get_click_reward":
+    - {source: field, action: center}
+    - {source: visit_room}
+  "event:open_chest":
+    - {source: field}
+    - {source: barn}
+  "event:buy_automate":
+    - {source: field}
+  barn:
+    - {source: barn}
+    - {source: material}
+    - {source: shop}
+  "barn:unique":
+    - {source: barn}
+    - {source: field}
+    - {source: shop}
+  user:
+    - {source: field}
+    - {source: shop}
+    - {source: visit_room}
+  unlock:
+    - {source: require}
+    - {source: field}
+    - {source: shop}
+    - {source: visit_room}
+"""
+
+
+def _extract_top_level_yaml_section(text: str, key: str) -> str | None:
+    """Extract a top-level YAML block starting with `<key>:` up to the next top-level key."""
+    lines = text.splitlines(keepends=True)
+    start_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if line.startswith(f"{key}:"):
+            start_idx = idx
+            break
+    if start_idx is None:
+        return None
+    end_idx = len(lines)
+    for idx in range(start_idx + 1, len(lines)):
+        line = lines[idx]
+        if line and not line[0].isspace() and not line.startswith("#") and ":" in line:
+            end_idx = idx
+            break
+    return "".join(lines[start_idx:end_idx]).rstrip() + "\n"
+
+
 def adapt_city_hierarchy_for_407(
     hierarchy_path: str | Path,
     drawings_path: str | Path,
     dst_path: str | Path,
+    *,
+    quests_updates_path: str | Path | None = None,
+    enable_new_quest_hints: bool = True,
 ) -> dict[str, Any]:
-    """Merge rev-83782 `drawings.yml` (`drawing:` root) back into `city_hierarchy.yml` for 4.07.
+    """Merge rev-83782 `drawings.yml` & quest jump metadata back into `city_hierarchy.yml` for 4.07.
 
-    Megapolis 4.07 (`sqc_city_drawing_provider`) parses the `drawing:` section
-    (containing `auto_build_place`, `auto_build_place_room_*`, `complex_objects`,
-    `stage_animations`, `has_animation`, etc.) directly inside `city_hierarchy.yml`,
-    whereas later CDN revisions split it out into a separate `drawings.yml` file.
+    Megapolis 4.07 parses `drawing:` (`sqc_city_drawing_provider`),
+    `quests_goals_updates:` (`sqc_city_framework::load_quests_goals_update`, `0x00c20f9c`),
+    and `use_new_quest_hints:` (`sqc_city_quests_processor::load_quests_updates`, `0x01368468`)
+    directly inside `city_hierarchy.yml`, whereas later CDN revisions split them out
+    into separate `drawings.yml` and `quests_updates.yml` files.
     """
     h_src = Path(hierarchy_path)
     d_src = Path(drawings_path)
@@ -519,6 +671,36 @@ def adapt_city_hierarchy_for_407(
         if not merged.endswith("\n"):
             merged += "\n"
         appended = True
+
+    # Merge `quests_goals_updates:` from rev-83782 `quests_updates.yml` when supplied
+    # (deliberately skipping `can_start_events:` / live-event `force_start` entries).
+    appended_goals_updates = False
+    goals_updates_entries = 0
+    if quests_updates_path is not None:
+        qu_src = Path(quests_updates_path)
+        if qu_src.is_file():
+            qu_txt = qu_src.read_text(encoding="utf-8", errors="replace")
+            has_goals_updates = any(line.startswith("quests_goals_updates:") for line in merged.splitlines())
+            if not has_goals_updates:
+                section = _extract_top_level_yaml_section(qu_txt, "quests_goals_updates")
+                if section:
+                    goals_updates_entries = sum(
+                        1 for line in section.splitlines() if line.startswith("    goals_updates:")
+                    )
+                    merged = merged.rstrip() + "\n\n" + section
+                    appended_goals_updates = True
+
+    # Enable 4.07's universal `quest_goal_helper` jump-to-building / shop system
+    # (`sqc_city_quests_processor::load_quests_updates` 0x01368468 reads `use_new_quest_hints`
+    # from the root of `city_hierarchy.yml`, checked by `city_quest_goals_dlg` at 0x01092a60).
+    injected_new_quest_hints = False
+    if enable_new_quest_hints:
+        merged_lines = merged.splitlines()
+        if not any(line.startswith("quests_updates:") for line in merged_lines):
+            merged = merged.rstrip() + "\n\nquests_updates: {}\n"
+        if not any(line.startswith("use_new_quest_hints:") for line in merged_lines):
+            merged = merged.rstrip() + "\n\nuse_new_quest_hints: true\n"
+            injected_new_quest_hints = True
 
     # Offline single-player compatibility for Room 2 (Tourist Island):
     # Rev-83782 gated room_2 behind live event 20949 (`open_by: "event"`), which
@@ -553,9 +735,47 @@ def adapt_city_hierarchy_for_407(
     return {
         "hierarchy_src": str(h_src),
         "drawings_src": str(d_src),
+        "quests_updates_src": str(quests_updates_path) if quests_updates_path is not None else None,
         "dst": str(dst),
         "appended_drawing_section": appended,
+        "appended_quests_goals_updates": appended_goals_updates,
+        "quests_goals_updates_entries": goals_updates_entries,
+        "injected_use_new_quest_hints": injected_new_quest_hints,
         "room2_offline_adapted": room2_adapted,
+        "size": dst.stat().st_size,
+    }
+
+
+def adapt_city_options_for_407(
+    src_path: str | Path,
+    dst_path: str | Path,
+) -> dict[str, Any]:
+    """Restore `quest_goals_hints_templates:` in rev-83782 `city_options.yml` for 4.07.
+
+    Megapolis 4.07 (`options_loader::load_quest_hints_templates`, `0x01487c8c`,
+    called during `sqc_city_framework::load_statics` at `0x00c19016`) loads
+    `quest_goals_hints_templates` from `city_options.yml` into `city_quest_goal_helper`
+    so every quest goal gets a working jump-to-building / open-in-shop / barn button.
+    Later CDN revisions removed this node from `city_options.yml`.
+    """
+    src = Path(src_path)
+    dst = Path(dst_path)
+    text = src.read_text(encoding="utf-8")
+    has_templates = any(line.startswith("quest_goals_hints_templates:") for line in text.splitlines())
+    if has_templates:
+        out = text
+        injected = False
+    else:
+        out = text.rstrip() + "\n" + DEFAULT_QUEST_GOALS_HINTS_TEMPLATES_YAML.lstrip("\n")
+        if not out.endswith("\n"):
+            out += "\n"
+        injected = True
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(out, encoding="utf-8")
+    return {
+        "src": str(src),
+        "dst": str(dst),
+        "injected_quest_goals_hints_templates": injected,
         "size": dst.stat().st_size,
     }
 
@@ -1202,7 +1422,21 @@ def main() -> None:
         metavar=("HIERARCHY_YML", "DRAWINGS_YML", "DST_YML"),
         type=Path,
         default=None,
-        help="Optional: also merge drawings.yml into city_hierarchy.yml for 4.07",
+        help="Optional: also merge drawings.yml (and --quests-updates if supplied) into city_hierarchy.yml for 4.07",
+    )
+    parser.add_argument(
+        "--quests-updates",
+        type=Path,
+        default=None,
+        help="Optional: rev-83782 quests_updates.yml to merge quests_goals_updates into --merge-hierarchy",
+    )
+    parser.add_argument(
+        "--adapt-city-options",
+        nargs=2,
+        metavar=("SRC_OPTIONS_YML", "DST_OPTIONS_YML"),
+        type=Path,
+        default=None,
+        help="Optional: inject 4.07 quest_goals_hints_templates into city_options.yml",
     )
     parser.add_argument(
         "--patch-object-images-zip",
@@ -1230,8 +1464,14 @@ def main() -> None:
         )
         print(f"Exported {len(catalog)} objects to {args.export_catalog}")
     if args.merge_hierarchy:
-        h_report = adapt_city_hierarchy_for_407(*args.merge_hierarchy)
+        h_report = adapt_city_hierarchy_for_407(
+            *args.merge_hierarchy,
+            quests_updates_path=args.quests_updates,
+        )
         print(json.dumps(h_report, indent=2))
+    if args.adapt_city_options:
+        o_report = adapt_city_options_for_407(*args.adapt_city_options)
+        print(json.dumps(o_report, indent=2))
     if args.patch_object_images_zip:
         z_report = adapt_object_images_zip_for_407(args.patch_object_images_zip)
         print(json.dumps(z_report, indent=2))

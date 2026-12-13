@@ -1639,6 +1639,145 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(rep2["nested_keys_remapped"], 0)
         self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
 
+    def test_zoom_init_lua_patch_and_quest_jump_static_adapters(self) -> None:
+        import importlib.util
+        import threading
+        from http.server import ThreadingHTTPServer
+        from urllib.request import urlopen
+
+        from megapolis_local_service.abba_adapter import (
+            adapt_city_hierarchy_for_407,
+            adapt_city_options_for_407,
+        )
+        from megapolis_local_service.gateway import GatewayHandler
+
+        # 1. `repack_apk.patch_init_lua_zoom` injects `get_zoom_data` override idempotently
+        repack_path = Path(__file__).resolve().parents[1] / "tools" / "repack_apk.py"
+        spec = importlib.util.spec_from_file_location("repack_apk", repack_path)
+        assert spec is not None and spec.loader is not None
+        repack_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(repack_mod)
+
+        sample_init_lua = (
+            b"function get_zoom_data(config)\n"
+            b"\tlocal zooms = {\n"
+            b"\t\t{\n"
+            b"\t\t\tmodel = 'iPad',\n"
+            b"\t\t\tminimum = 0.25\n"
+            b"\t\t},\n"
+            b"\t}\n"
+            b"\treturn zooms\n"
+            b"end\n"
+        )
+        untouched, did_zero = repack_mod.patch_init_lua_zoom(sample_init_lua, 0.0)
+        self.assertFalse(did_zero)
+        self.assertEqual(untouched, sample_init_lua)
+
+        patched_lua, did_patch = repack_mod.patch_init_lua_zoom(sample_init_lua, 0.14, 0.85)
+        self.assertTrue(did_patch)
+        patched_text = patched_lua.decode("utf-8")
+        self.assertIn("model = '.*'", patched_text)
+        self.assertIn("minimum = 0.1400", patched_text)
+        self.assertIn("minimum_ratio = 0.8500", patched_text)
+        patched_again, did_patch_again = repack_mod.patch_init_lua_zoom(patched_lua, 0.14, 0.85)
+        self.assertFalse(did_patch_again)
+        self.assertEqual(patched_again, patched_lua)
+
+        # 2. `adapt_city_hierarchy_for_407` merges `quests_goals_updates:` (skipping live events)
+        #    and enables `use_new_quest_hints: true` idempotently.
+        h_src = self.root / "city_hierarchy.yml"
+        d_src = self.root / "drawings.yml"
+        qu_src = self.root / "quests_updates.yml"
+        h_dst = self.root / "city_hierarchy_407.yml"
+        h_dst2 = self.root / "city_hierarchy_407_pass2.yml"
+
+        h_src.write_text("rooms:\n  room_0:\n    id: 0\n", encoding="utf-8")
+        d_src.write_text("drawing:\n  bridge:\n    image: bridge.png\n", encoding="utf-8")
+        qu_src.write_text(
+            "quests_goals_updates:\n"
+            "  badge_engineer_1:\n"
+            "    id: 102054\n"
+            "    goals_updates:\n"
+            "    - {executable_room: 0, button_type: find_in_field}\n"
+            "can_start_events:\n"
+            "  live_spam_event:\n"
+            "    force_start: true\n",
+            encoding="utf-8",
+        )
+
+        h_rep = adapt_city_hierarchy_for_407(h_src, d_src, h_dst, quests_updates_path=qu_src)
+        self.assertTrue(h_rep["appended_drawing_section"])
+        self.assertTrue(h_rep["appended_quests_goals_updates"])
+        self.assertEqual(h_rep["quests_goals_updates_entries"], 1)
+        self.assertTrue(h_rep["injected_use_new_quest_hints"])
+        h_text = h_dst.read_text(encoding="utf-8")
+        self.assertIn("quests_goals_updates:", h_text)
+        self.assertIn("badge_engineer_1:", h_text)
+        self.assertIn("quests_updates: {}", h_text)
+        self.assertIn("use_new_quest_hints: true", h_text)
+        self.assertNotIn("can_start_events:", h_text)
+        self.assertNotIn("live_spam_event", h_text)
+
+        h_rep2 = adapt_city_hierarchy_for_407(h_dst, d_src, h_dst2, quests_updates_path=qu_src)
+        self.assertFalse(h_rep2["appended_drawing_section"])
+        self.assertFalse(h_rep2["appended_quests_goals_updates"])
+        self.assertFalse(h_rep2["injected_use_new_quest_hints"])
+        self.assertEqual(h_dst.read_text(encoding="utf-8"), h_dst2.read_text(encoding="utf-8"))
+
+        # 3. `adapt_city_options_for_407` injects `quest_goals_hints_templates:` idempotently.
+        opt_src = self.root / "city_options.yml"
+        opt_dst = self.root / "city_options_407.yml"
+        opt_dst2 = self.root / "city_options_407_pass2.yml"
+        opt_src.write_text("options:\n  version: 108\n", encoding="utf-8")
+
+        o_rep = adapt_city_options_for_407(opt_src, opt_dst)
+        self.assertTrue(o_rep["injected_quest_goals_hints_templates"])
+        opt_text = opt_dst.read_text(encoding="utf-8")
+        for expected_key in (
+            "quest_goals_hints_templates:",
+            "  field:",
+            '  "field:create":',
+            '  "event:put":',
+            '  "event:picked_coins":',
+            '  "event:change_tax":',
+        ):
+            self.assertIn(expected_key, opt_text)
+
+        o_rep2 = adapt_city_options_for_407(opt_dst, opt_dst2)
+        self.assertFalse(o_rep2["injected_quest_goals_hints_templates"])
+        self.assertEqual(opt_dst.read_text(encoding="utf-8"), opt_dst2.read_text(encoding="utf-8"))
+
+        # 4. Gateway static router automatically serves `city_options_407.yml` for `/city_options.yml`.
+        handler_cls = type(
+            "OptionsGatewayHandler",
+            (GatewayHandler,),
+            {
+                "authority": self.authority,
+                "request_log_path": self.root / "gateway-options-test.jsonl",
+                "static_root": self.root,
+                "revision_payload": None,
+                "server_config_payload": None,
+                "default_city_template": self.template,
+                "cdn_upstream": None,
+                "cdn_cache_dir": None,
+                "cdn_negative_cache": set(),
+                "static_audit_path": None,
+                "static_dump_dir": None,
+            },
+        )
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urlopen(f"http://127.0.0.1:{port}/city_options.yml") as resp:
+                served = resp.read().decode("utf-8")
+            self.assertIn("quest_goals_hints_templates:", served)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
