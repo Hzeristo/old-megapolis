@@ -9,6 +9,8 @@ from typing import Any, Iterator
 from xml.etree import ElementTree as ET
 
 from .models import (
+    BUS_REGIONS,
+    BUS_REGION_COUNTRIES,
     DEFAULT_COINS,
     DEFAULT_EXP,
     DEFAULT_GOLD,
@@ -18,12 +20,17 @@ from .models import (
     DEFAULT_NEXT_GIFT_ID,
     DEFAULT_NEXT_OBJECT_ID,
     DEFAULT_NEXT_LEVEL_EXP,
+    DEFAULT_PLAYER_BUS_REGION,
     DEFAULT_POPULATION,
     NPC_IDS,
     PROFILE_ID_RE,
     ROOM_DEFAULTS,
     SOLO_NPC_BY_ID,
     SOLO_NPC_ROSTER,
+    TRANSPORT_STATE_READY,
+    TRANSPORT_STATE_REPAIRING,
+    TRANSPORT_STATE_WAIT,
+    TRANSPORT_STATE_WORK,
     ServiceError,
     compute_level_curve,
     parse_bool_flag,
@@ -231,6 +238,33 @@ class CityRepository:
                     applied_at INTEGER NOT NULL,
                     result_json TEXT NOT NULL,
                     PRIMARY KEY(profile_id, session_epoch, cmd_id),
+                    FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS transport_sequences (
+                    profile_id TEXT NOT NULL,
+                    xml_node TEXT NOT NULL,
+                    id_seq INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY(profile_id, xml_node),
+                    FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS transport_vehicles (
+                    profile_id TEXT NOT NULL,
+                    xml_node TEXT NOT NULL,
+                    station_id TEXT NOT NULL,
+                    vehicle_id INTEGER NOT NULL,
+                    type_name TEXT NOT NULL,
+                    item_id INTEGER NOT NULL,
+                    state INTEGER NOT NULL DEFAULT 0,
+                    cost INTEGER NOT NULL DEFAULT 0,
+                    total_time INTEGER NOT NULL DEFAULT 0,
+                    process_end_at INTEGER NOT NULL DEFAULT 0,
+                    race INTEGER NOT NULL DEFAULT 0,
+                    resources TEXT NOT NULL DEFAULT '',
+                    repair_count INTEGER NOT NULL DEFAULT 0,
+                    repair_end_at INTEGER NOT NULL DEFAULT 0,
+                    materials_json TEXT NOT NULL DEFAULT '{}',
+                    route_json TEXT NOT NULL DEFAULT '[]',
+                    PRIMARY KEY(profile_id, xml_node, station_id, vehicle_id),
                     FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
                 );
                 """
@@ -1175,6 +1209,232 @@ class CityRepository:
         )
 
     # ------------------------------------------------------------------
+    # Transport Vehicles (`buses2`, `train`, `gambling_train`, `mining_trains`)
+    # ------------------------------------------------------------------
+
+    def alloc_transport_vehicle_id(self, profile_id: str, xml_node: str) -> int:
+        row = self._conn.execute(
+            "SELECT id_seq FROM transport_sequences WHERE profile_id = ? AND xml_node = ?",
+            (profile_id, xml_node),
+        ).fetchone()
+        if row is None:
+            vid = 1
+            self._conn.execute(
+                "INSERT INTO transport_sequences(profile_id, xml_node, id_seq) VALUES (?, ?, ?)",
+                (profile_id, xml_node, 2),
+            )
+            return vid
+        vid = max(1, int(row["id_seq"]))
+        self._conn.execute(
+            "UPDATE transport_sequences SET id_seq = ? WHERE profile_id = ? AND xml_node = ?",
+            (vid + 1, profile_id, xml_node),
+        )
+        return vid
+
+    def insert_transport_vehicle(
+        self,
+        profile_id: str,
+        xml_node: str,
+        station_id: str,
+        *,
+        type_name: str,
+        item_id: int,
+        vehicle_id: int | None = None,
+        state: int = TRANSPORT_STATE_WAIT,
+        total_time: int = 0,
+        materials: dict[str, int] | None = None,
+        route: list[Any] | None = None,
+    ) -> int:
+        if vehicle_id is None or vehicle_id <= 0:
+            vid = self.alloc_transport_vehicle_id(profile_id, xml_node)
+        else:
+            vid = int(vehicle_id)
+            row = self._conn.execute(
+                "SELECT id_seq FROM transport_sequences WHERE profile_id = ? AND xml_node = ?",
+                (profile_id, xml_node),
+            ).fetchone()
+            if row is None:
+                self._conn.execute(
+                    "INSERT INTO transport_sequences(profile_id, xml_node, id_seq) VALUES (?, ?, ?)",
+                    (profile_id, xml_node, vid + 1),
+                )
+            elif int(row["id_seq"]) <= vid:
+                self._conn.execute(
+                    "UPDATE transport_sequences SET id_seq = ? WHERE profile_id = ? AND xml_node = ?",
+                    (vid + 1, profile_id, xml_node),
+                )
+        self._conn.execute(
+            "INSERT INTO transport_vehicles("
+            "profile_id, xml_node, station_id, vehicle_id, type_name, item_id, state, "
+            "cost, total_time, process_end_at, race, resources, repair_count, repair_end_at, "
+            "materials_json, route_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 0, '', 0, 0, ?, ?)",
+            (
+                profile_id,
+                xml_node,
+                str(station_id),
+                vid,
+                type_name,
+                int(item_id),
+                int(state),
+                int(total_time),
+                json.dumps(materials or {}, ensure_ascii=False, sort_keys=True),
+                json.dumps(route or [], ensure_ascii=False),
+            ),
+        )
+        return vid
+
+    def get_transport_vehicle(
+        self,
+        profile_id: str,
+        station_id: str,
+        vehicle_id: int,
+        xml_node: str | None = None,
+    ) -> sqlite3.Row | None:
+        if xml_node:
+            return self._conn.execute(
+                "SELECT * FROM transport_vehicles "
+                "WHERE profile_id = ? AND xml_node = ? AND station_id = ? AND vehicle_id = ?",
+                (profile_id, xml_node, str(station_id), int(vehicle_id)),
+            ).fetchone()
+        return self._conn.execute(
+            "SELECT * FROM transport_vehicles "
+            "WHERE profile_id = ? AND station_id = ? AND vehicle_id = ?",
+            (profile_id, str(station_id), int(vehicle_id)),
+        ).fetchone()
+
+    def list_transport_vehicles_for_station(
+        self, profile_id: str, station_id: str, xml_node: str | None = None
+    ) -> list[sqlite3.Row]:
+        if xml_node:
+            return self._conn.execute(
+                "SELECT * FROM transport_vehicles "
+                "WHERE profile_id = ? AND xml_node = ? AND station_id = ? ORDER BY vehicle_id",
+                (profile_id, xml_node, str(station_id)),
+            ).fetchall()
+        return self._conn.execute(
+            "SELECT * FROM transport_vehicles "
+            "WHERE profile_id = ? AND station_id = ? ORDER BY vehicle_id",
+            (profile_id, str(station_id)),
+        ).fetchall()
+
+    def update_transport_vehicle(
+        self,
+        profile_id: str,
+        xml_node: str,
+        station_id: str,
+        vehicle_id: int,
+        **fields: Any,
+    ) -> None:
+        if not fields:
+            return
+        allowed = {
+            "type_name",
+            "item_id",
+            "state",
+            "cost",
+            "total_time",
+            "process_end_at",
+            "race",
+            "resources",
+            "repair_count",
+            "repair_end_at",
+            "materials_json",
+            "route_json",
+        }
+        assignments = []
+        values: list[Any] = []
+        for col, val in fields.items():
+            if col not in allowed:
+                raise ValueError(f"Unsupported transport_vehicles column: {col}")
+            assignments.append(f"{col} = ?")
+            values.append(val)
+        values.extend([profile_id, xml_node, str(station_id), int(vehicle_id)])
+        self._conn.execute(
+            f"UPDATE transport_vehicles SET {', '.join(assignments)} "
+            "WHERE profile_id = ? AND xml_node = ? AND station_id = ? AND vehicle_id = ?",
+            tuple(values),
+        )
+
+    def delete_transport_vehicle(
+        self, profile_id: str, xml_node: str, station_id: str, vehicle_id: int
+    ) -> None:
+        self._conn.execute(
+            "DELETE FROM transport_vehicles "
+            "WHERE profile_id = ? AND xml_node = ? AND station_id = ? AND vehicle_id = ?",
+            (profile_id, xml_node, str(station_id), int(vehicle_id)),
+        )
+
+    def list_due_transport_vehicles(self, profile_id: str, now_sec: int) -> list[sqlite3.Row]:
+        return self._conn.execute(
+            "SELECT * FROM transport_vehicles WHERE profile_id = ? AND ("
+            "(state = ? AND process_end_at > 0 AND process_end_at <= ?) OR "
+            "(state = ? AND repair_end_at > 0 AND repair_end_at <= ?))",
+            (
+                profile_id,
+                TRANSPORT_STATE_WORK,
+                int(now_sec),
+                TRANSPORT_STATE_REPAIRING,
+                int(now_sec),
+            ),
+        ).fetchall()
+
+    def build_transport_fleets_payload(
+        self, profile_id: str, now_sec: int
+    ) -> dict[str, dict[str, Any]]:
+        """Project transport fleets into exact 4.07 `<country buses2='...'>` JSON format.
+
+        Verified from `libaCity.so` (`0x00752ce0..0x00752fa0`, `0x0154787e`):
+        - `total_time`, `process_end`, `time_ro_repair` (note original typo!) are
+          in SECONDS (unlike `<field>` object timers which are in ms).
+        """
+        seqs = {
+            str(r["xml_node"]): int(r["id_seq"])
+            for r in self._conn.execute(
+                "SELECT xml_node, id_seq FROM transport_sequences WHERE profile_id = ?",
+                (profile_id,),
+            ).fetchall()
+        }
+        rows = self._conn.execute(
+            "SELECT * FROM transport_vehicles WHERE profile_id = ? "
+            "ORDER BY xml_node, station_id, vehicle_id",
+            (profile_id,),
+        ).fetchall()
+        fleets: dict[str, dict[str, Any]] = {}
+        for xml_node, seq in seqs.items():
+            fleets[xml_node] = {"id_seq": max(1, seq), "items": {}, "friends": {}}
+        for r in rows:
+            xml_node = str(r["xml_node"])
+            fleet = fleets.setdefault(
+                xml_node,
+                {"id_seq": max(1, seqs.get(xml_node, 1)), "items": {}, "friends": {}},
+            )
+            st_id = str(r["station_id"])
+            vid = str(int(r["vehicle_id"]))
+            st_entry = fleet["items"].setdefault(st_id, {"list": {}})
+            state = int(r["state"])
+            proc_end_at = int(r["process_end_at"] or 0)
+            rep_end_at = int(r["repair_end_at"] or 0)
+            rem_proc = max(0, proc_end_at - now_sec) if (state == TRANSPORT_STATE_WORK and proc_end_at > 0) else 0
+            rem_rep = max(0, rep_end_at - now_sec) if (state == TRANSPORT_STATE_REPAIRING and rep_end_at > 0) else 0
+            materials = json.loads(r["materials_json"] or "{}")
+            route = json.loads(r["route_json"] or "[]")
+            st_entry["list"][vid] = {
+                "item_id": int(r["item_id"]),
+                "state": state,
+                "cost": int(r["cost"] or 0),
+                "total_time": int(r["total_time"] or 0),
+                "process_end": rem_proc,
+                "race": int(r["race"] or 0),
+                "resources": str(r["resources"] or ""),
+                "repair_count": int(r["repair_count"] or 0),
+                "time_ro_repair": rem_rep,
+                "materials": materials if isinstance(materials, dict) else {},
+                "route": route if isinstance(route, list) else [],
+            }
+        return fleets
+
+    # ------------------------------------------------------------------
     # Seeding & Payload Projection
     # ------------------------------------------------------------------
 
@@ -1319,21 +1579,30 @@ class CityRepository:
         friends: list[dict[str, Any]] = []
         if profile_id.startswith("apk_") or len(relations) > len(NPC_IDS):
             gift_senders = {g["from_user_id"] for g in gifts if g["is_new"]}
-            for npc in SOLO_NPC_ROSTER:
+            for idx, npc in enumerate(SOLO_NPC_ROSTER):
                 rel = rel_by_id.get(npc["npc_id"], {})
+                bus_region = str(npc.get("bus_region") or BUS_REGIONS[idx % len(BUS_REGIONS)])
+                region_countries = BUS_REGION_COUNTRIES.get(bus_region) or ("United States",)
+                country_name = str(
+                    npc.get("country_name")
+                    or region_countries[(idx // len(BUS_REGIONS)) % len(region_countries)]
+                )
                 friends.append(
                     {
                         "npc_id": npc["npc_id"],
                         "user_id": npc["user_id"],
                         "name": npc["name"],
                         "city_name": npc["city_name"],
+                        "country_name": country_name,
                         "level": npc["level"],
                         "exp": npc["exp"],
+                        "bus_region": bus_region,
                         "have_gift": npc["user_id"] in gift_senders,
                         "visits": int(rel.get("visits") or 0),
                         "gifts_sent": int(rel.get("gifts_sent") or 0),
                     }
                 )
+        transport_fleets = self.build_transport_fleets_payload(profile_id, int(profile["logical_time"]))
         return {
             "profile": {
                 "profile_id": profile["profile_id"],
@@ -1357,6 +1626,7 @@ class CityRepository:
                 "wish_list": wish_list,
                 "unlocked_items": unlocked_items,
                 "last_daily_gift_day": str(profile["last_daily_gift_day"] or ""),
+                "bus_region": DEFAULT_PLAYER_BUS_REGION,
             },
             "room_id": target_room,
             "room_state": current_room_state,
@@ -1368,6 +1638,7 @@ class CityRepository:
             "friends": friends,
             "npc_relations": relations,
             "quests": quests,
+            "transport_fleets": transport_fleets,
         }
 
     def object_payload(self, profile_id: str, object_id: str) -> dict[str, Any]:

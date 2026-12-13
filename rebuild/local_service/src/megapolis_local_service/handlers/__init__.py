@@ -13,6 +13,7 @@ from .expand_room_ops import register_expand_room_ops
 from .meta_ops import register_meta_ops
 from .payment_ops import register_payment_ops
 from .social_gift_ops import register_social_gift_ops
+from .transport_ops import register_transport_ops
 
 
 LegacyHandler = Callable[
@@ -60,6 +61,7 @@ class LegacyCommandRouter:
         register_payment_ops(self._handlers)
         register_social_gift_ops(self._handlers)
         register_meta_ops(self._handlers)
+        register_transport_ops(self._handlers)
 
     @property
     def registered_commands(self) -> tuple[str, ...]:

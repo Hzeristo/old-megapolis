@@ -227,6 +227,29 @@ def handle_create(
         return apply_expand(repo, catalog, ctx, type_name, cmd)
     if catalog.room_for_unlocker(type_name) is not None:
         return apply_room_unlocker(repo, catalog, ctx, type_name)
+    instant_spec = catalog.instant_contract_create_spec(type_name)
+    if instant_spec is not None:
+        spent_coins, spent_gold = repo.deduct_currency(
+            ctx.profile_id,
+            coins=instant_spec["coins_cost"],
+            gold=instant_spec["gold_cost"],
+            clamp=True,
+        )
+        if instant_spec["exp_gain"] > 0:
+            repo.add_profile_rewards(ctx.profile_id, exp_delta=instant_spec["exp_gain"])
+        for item_key, qty in instant_spec["barn_items"].items():
+            repo.add_barn_item(ctx.profile_id, item_key, qty, now_sec=ctx.now_sec)
+        for unlock_key in instant_spec["unlocks"]:
+            repo.add_unlocked_item(ctx.profile_id, unlock_key)
+        return {
+            "status": "contract_purchased",
+            "type_name": type_name,
+            "spent_coins": spent_coins,
+            "spent_gold": spent_gold,
+            "exp_gain": instant_spec["exp_gain"],
+            "barn_items": dict(instant_spec["barn_items"]),
+            "field_sync_required": True,
+        }
     if "coords" in cmd and "," in str(cmd["coords"]):
         xs, ys = str(cmd["coords"]).split(",", 1)
         x, y = safe_int(xs), safe_int(ys)

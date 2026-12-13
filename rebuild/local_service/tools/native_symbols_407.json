@@ -7,6 +7,102 @@
   },
   "symbols": [
     {
+      "addr": "0x00c74de8",
+      "name": "sqc_city_game::fill_station_info",
+      "category": "transport",
+      "note": "vfunc[128]: parses /country/friends/friend and reads direct boolean XML attributes (have_bus_station, have_train_station, have_international_port, have_big_airport) via 0x019c2614 into friend+148 map"
+    },
+    {
+      "addr": "0x00cdf720",
+      "name": "sqc_put_bus_command::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'put_object' (params: item_id, klass) moving bus from barn into station"
+    },
+    {
+      "addr": "0x00cdf90c",
+      "name": "sqc_create_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'create_bus' (param: item_id) creating vehicle directly for train/gambling_train/mining_trains"
+    },
+    {
+      "addr": "0x00cdfafc",
+      "name": "sqc_sell_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'sell_bus' (params: item_id, object_id)"
+    },
+    {
+      "addr": "0x00cdfd18",
+      "name": "sqc_send_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'send_bus' (params: item_id, object_id, optional resources)"
+    },
+    {
+      "addr": "0x00cdfe40",
+      "name": "sqc_pick_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'pick_bus' (params: item_id, object_id)"
+    },
+    {
+      "addr": "0x00cdfe8c",
+      "name": "sqc_repair_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'repair_bus' (params: item_id, object_id)"
+    },
+    {
+      "addr": "0x00cdfed8",
+      "name": "sqc_route_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'bus_route' (params: item_id, object_id, comma-separated route)"
+    },
+    {
+      "addr": "0x00ce02a0",
+      "name": "city_transport_regional_route::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'transport_route' (params: item_id, object_id, route, optional railway_up_ids)"
+    },
+    {
+      "addr": "0x00ce046c",
+      "name": "sqc_force_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'force_bus' (params: item_id, object_id)"
+    },
+    {
+      "addr": "0x00ce0e00",
+      "name": "city_apply_item_command::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'apply_item' (params: item_id, object_id, klass) applying crew/materials to vehicle"
+    },
+    {
+      "addr": "0x00ce1454",
+      "name": "city_buy_all_item_command::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'buy_all_items' (params: item_id, object_id, klass)"
+    },
+    {
+      "addr": "0x00cfe508",
+      "name": "sqc_send_bus_command_handler::process_impl",
+      "category": "transport_handler",
+      "note": "Multiplies send_bus coins & stage_length by route_size (umull @ 0xcfec94), divides ms/1000 for seconds timer"
+    },
+    {
+      "addr": "0x00d01fe0",
+      "name": "sqc_pick_bus_command_handler::process_impl",
+      "category": "transport_handler",
+      "note": "Checks race >= max_races -> state 3 NEEDS_REPAIR else 0 WAIT; awards route_size * pick_coins & pick_pop"
+    },
+    {
+      "addr": "0x00d03e04",
+      "name": "sqc_repair_bus_command_handler::process_impl",
+      "category": "transport_handler",
+      "note": "Checks state == 3, deducts bus_info+28 coins, sets state = 0 WAIT and race = 0 immediately"
+    },
+    {
+      "addr": "0x00d04f9c",
+      "name": "sqc_route_bus_command_handler::process_impl",
+      "category": "transport_handler",
+      "note": "Parses comma-separated route (getline delim ',') into global bus route stops"
+    },
+    {
       "addr": "0x00d277c0",
       "end": "0x00d27814",
       "name": "earth_descriptor_room::load_overlays",
@@ -18,6 +114,18 @@
       "name": "city_main_menu_dlg::create_language_flag_button",
       "category": "i18n",
       "note": "Dead/uncalled in RU build because USE_MULTIPLY_LOCALE is disabled; underlying sqc_language_controller still works via revision.xml <localizations> + preferences.txt language_selected_language."
+    },
+    {
+      "addr": "0x0111cb18",
+      "name": "city_bus_station_bus::fill_route_friends",
+      "category": "transport",
+      "note": "Checks friend station flag map at 0x0111ce3a..0x0111ce54; if missing/false and not bot, assigns route state 4 (no bus station / Invite button)"
+    },
+    {
+      "addr": "0x0113d590",
+      "name": "city_transport_station_route_dlg::create_route_select_cell",
+      "category": "transport",
+      "note": "Computes region distance via 0x015c16a4(bus_config, friend_region, player_region) and checks distance <= bus_max_range via 0x0132c568; hides cell_button (Select) if unreachable"
     },
     {
       "addr": "0x013a49f0",
@@ -82,10 +190,64 @@
       "note": "Applies parsed numeric type_id:count entry into buildsite material progress map."
     },
     {
+      "addr": "0x01546af8",
+      "name": "sqc_bus_object::bus_status_image",
+      "category": "transport_model",
+      "note": "TBB switch proving bus state enum: 0=WAIT, 1=WORK, 2=READY, 3=NEEDS_REPAIR, 4=REPAIRING, 5=EXPIRED"
+    },
+    {
+      "addr": "0x0154787e",
+      "name": "sqc_bus_object::get_remaining_seconds",
+      "category": "transport_model",
+      "note": "Computes (now_ms - sync_ms)/1000 and subtracts from process_end, proving buses2 timers are in SECONDS"
+    },
+    {
+      "addr": "0x0154cd4c",
+      "name": "sqc_city_bus_info_base::read_from",
+      "category": "abba2",
+      "note": "Reads transport vehicle properties: 10410/10411/10412/10415, 10530 (+18 vs rev-83782 10512), 11022/11027/11029, 11074 (+2 vs rev-83782 11072)."
+    },
+    {
+      "addr": "0x0154de7c",
+      "name": "sqc_city_transport_contract_info_base::read_from",
+      "category": "abba2",
+      "note": "Reads transport/research contract properties: 10527..10529 (+18 vs 10509..10511), 10556 produce_barn_item (+18 vs 10538), 10557..10560 tier durations (+18 vs 10539..10542), 10561..10564 (+18 vs 10543..10546), 10568 (+18 vs 10550), 11078..11081 (+2 vs 11076..11079)."
+    },
+    {
       "addr": "0x0157bb02",
       "name": "sqc_airport_plane::read_input_fill",
       "category": "buildsite",
       "note": "Reads numeric type_id:count input_fill for multi-stage airport airplane upgrades."
+    },
+    {
+      "addr": "0x015c16a4",
+      "name": "sqc_city_bus_config::get_region_distance",
+      "category": "transport",
+      "note": "Looks up 8-region bus distance matrix (city_items_2.bin rk=10200 key 10523[10524][bus][10255] after 4.07 remap: Africa/Asia/Australia/EastEurope/NearEast/NorthAmerica/SouthAmerica/WestEurope); returns 1000 if either region missing"
+    },
+    {
+      "addr": "0x015c2470",
+      "name": "city_transport_config::read_regions_map",
+      "category": "abba2",
+      "note": "Reads transport regions_map under key 10523 using 4.07 keys 10267(region_list)->10268(region_name), 10266(countries)->10269(country) (-10 vs rev-83782 10276..10279)."
+    },
+    {
+      "addr": "0x015c3810",
+      "name": "sqc_city_bus_config::read_from",
+      "category": "abba2",
+      "note": "Parses per-transport config dict (4.07 key 10526): default_region 10254, distance_matrix 10255..10261, tier_multipliers 10262..10265, repair_timeout 10285, design_dept 10301, flag bytes 11084, plus 11116..11373 helpers."
+    },
+    {
+      "addr": "0x015c3fa8",
+      "name": "city_transport_config::read_from",
+      "category": "abba2",
+      "note": "Loads global transport config from city_items_2.bin rk=10200 using 4.07 keys 10523..10526 (+18 vs rev-83782 10505..10508). Missing remap leaves transport map empty and breaks Bus Route select buttons."
+    },
+    {
+      "addr": "0x015c46ec",
+      "name": "city_transport_config::get_region_by_country",
+      "category": "transport",
+      "note": "Maps friend country_name XML attribute against city_items_2.bin bus_transport regions_map; unrecognized country names fall back to Russia"
     },
     {
       "addr": "0x017581e0",
@@ -119,6 +281,12 @@
       "name": "sqc_country_parser::parse_field_bounds_fallback",
       "category": "expand",
       "note": "Loads current room bounds from <field zero_x/zero_y/size_x/size_y bounds=\"...\"> when room_information is absent."
+    },
+    {
+      "addr": "0x019c8fd0",
+      "name": "sqc_country::serialize_unlocked_items",
+      "category": "country_xml",
+      "note": "Serializes unlocked_items as comma-separated item type_name string attribute on <country>"
     },
     {
       "addr": "0x019d1f14",
@@ -160,6 +328,12 @@
       "name": "sqc_field_bounds::get_bound_by_key",
       "category": "expand",
       "note": "Looks up named bound rect (e.g. \"size_x\") on *(game+40) for Shop -> Expand and act_of_expanding."
+    },
+    {
+      "addr": "0x019e6910",
+      "name": "sqc_friend::parse_social_params",
+      "category": "friend_xml",
+      "note": "Parses <friend social_params='...'> JSON object accepting string/int values (e.g. have_bus_station: 1)"
     },
     {
       "addr": "0x01a25488",

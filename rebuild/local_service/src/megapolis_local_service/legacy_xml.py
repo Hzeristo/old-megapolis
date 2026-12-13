@@ -5,7 +5,13 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 from xml.etree.ElementTree import Element, SubElement, fromstring, tostring
 
-from .models import COMMON_SOLO_GIFT_MATERIALS, ROOM_DEFAULTS, parse_complex_fill
+from .models import (
+    COMMON_SOLO_GIFT_MATERIALS,
+    DEFAULT_PLAYER_BUS_REGION,
+    FRIEND_STATION_FLAGS,
+    ROOM_DEFAULTS,
+    parse_complex_fill,
+)
 
 
 def _populate_barn_items(barn: Element, city: dict[str, Any]) -> None:
@@ -112,7 +118,7 @@ def _populate_field_objects(
                 attrs["contract_input"] = wire_cid
             attrs["contract_id"] = wire_cid
         for k, v in (obj.get("extra_attrs") or {}).items():
-            if k not in attrs and k != "route_stops" and v is not None and str(v) != "":
+            if k not in attrs and k not in {"route_stops", "contract_tier"} and v is not None and str(v) != "":
                 attrs[str(k)] = str(v)
         SubElement(field, str(obj["type_name"]), attrs)
 
@@ -184,6 +190,17 @@ def _populate_gifts(country: Element, city: dict[str, Any]) -> None:
             SubElement(available, mat, {"id": str(idx), "quantity": "1", "new": "false"})
 
 
+_SOLO_FRIEND_SOCIAL_PARAMS = json.dumps(
+    {
+        "have_bus_station": 1,
+        "have_train_station": 1,
+        "have_international_port": 1,
+        "have_big_airport": 1,
+    },
+    separators=(",", ":"),
+)
+
+
 def _populate_friends(country: Element, friends: list[dict[str, Any]]) -> None:
     friends_elem = country.find("friends")
     if friends_elem is None:
@@ -195,6 +212,8 @@ def _populate_friends(country: Element, friends: list[dict[str, Any]]) -> None:
         if not uid:
             continue
         display_name = str(f.get("name") or uid)
+        city_name = str(f.get("city_name") or "Megapolis")
+        country_name = str(f.get("country_name") or "United States")
         attrs = {
             "id": uid,
             "user_id": uid,
@@ -203,16 +222,25 @@ def _populate_friends(country: Element, friends: list[dict[str, Any]]) -> None:
             "last_name": "",
             "full_name": display_name,
             "alias": display_name,
-            "country_name": str(f.get("city_name") or "Megapolis"),
+            "city_name": city_name,
+            "country_name": country_name,
             "level": str(int(f.get("level") or 10)),
             "exp": str(int(f.get("exp") or 1000)),
+            "population": str(int(f.get("population") or 25000)),
+            "max_population": str(int(f.get("max_population") or 50000)),
             "respect_level": "1",
             "active": "true",
             "is_neighbor": "true",
             "have_gift": "true" if f.get("have_gift") else "false",
             "next_gift_time": "0",
             "help_points": "5",
+            "bus_region": str(f.get("bus_region") or DEFAULT_PLAYER_BUS_REGION),
+            "social_params": _SOLO_FRIEND_SOCIAL_PARAMS,
         }
+        # `sqc_city_game::fill_station_info` (libaCity.so 0x00c74de8) reads each
+        # `station_flag_name` as a direct boolean XML attribute on `<friend>`.
+        for flag_name in FRIEND_STATION_FLAGS:
+            attrs[flag_name] = "true"
         SubElement(friends_elem, "friend", attrs)
 
 
@@ -255,6 +283,21 @@ def _apply_profile_attrs(country: Element, profile: dict[str, Any], city: dict[s
     unlocked = profile.get("unlocked_items")
     if isinstance(unlocked, list) and unlocked:
         country.set("unlocked_items", ",".join(str(u) for u in unlocked if str(u).strip()))
+    bus_region = str(profile.get("bus_region") or "").strip()
+    if bus_region:
+        country.set("bus_region", bus_region)
+    transport_fleets = (city or {}).get("transport_fleets")
+    if isinstance(transport_fleets, dict):
+        for xml_node, fleet in transport_fleets.items():
+            if not isinstance(fleet, dict):
+                continue
+            items = fleet.get("items")
+            id_seq = int(fleet.get("id_seq") or 1)
+            if (isinstance(items, dict) and items) or id_seq > 1:
+                country.set(
+                    str(xml_node),
+                    json.dumps(fleet, ensure_ascii=False, separators=(",", ":")),
+                )
     # Note: intentionally omit synthetic `room_information` JSON on `<country>`.
     # In 4.07 (`libaCity.so` 0x17581e0..0x1758a70), a partial `room_information`
     # map overrides `sqc_field_bounds` before `<field bounds=...>` fallback runs,

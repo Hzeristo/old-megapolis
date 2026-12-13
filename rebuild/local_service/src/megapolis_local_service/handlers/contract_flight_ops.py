@@ -60,13 +60,21 @@ def handle_put_contract_or_flight(
             "remaining_ms": process_end_ms - ctx.cmd_now_ms,
             "needs_resync": True,
         }
-    spec = catalog.contract_spec(contract_id) if contract_id else {
-        "cost_coins": 0,
-        "cost_gold": 0,
-        "duration_ms": 300000,
-        "reward_coins": 0,
-        "reward_exp": 1,
-    }
+    unlocked_items = repo.list_unlocked_items(ctx.profile_id)
+    spec = (
+        catalog.contract_spec(contract_id, unlocked_items=unlocked_items)
+        if contract_id
+        else {
+            "cost_coins": 0,
+            "cost_gold": 0,
+            "duration_ms": 300000,
+            "reward_coins": 0,
+            "reward_exp": 1,
+            "produce_barn_items": {},
+            "unlock_items": [],
+            "tier_index": 0,
+        }
+    )
     if spec["cost_coins"] or spec["cost_gold"]:
         repo.deduct_currency(
             ctx.profile_id,
@@ -86,22 +94,31 @@ def handle_put_contract_or_flight(
         extra.pop("route_stops", None)
     if cmd.get("man_hour"):
         extra["man_hour"] = str(cmd["man_hour"]).strip()
+    extra["contract_tier"] = str(int(spec.get("tier_index") or 0))
 
     is_plane = catalog.is_plane(str(row["type_name"]))
+    duration_ms = int(spec["duration_ms"])
+    if duration_ms <= 0:
+        new_state = "4"
+        new_process_end = 0
+    else:
+        new_state = "3"
+        new_process_end = ctx.cmd_now_ms + duration_ms
     repo.update_object(
         ctx.profile_id,
         item_id,
-        object_state="3",
+        object_state=new_state,
         contract_id=contract_id or None,
-        process_end_ms=ctx.cmd_now_ms + spec["duration_ms"],
+        process_end_ms=new_process_end,
         extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
     )
     return {
         "status": "flight_dispatched" if is_plane else "contract_started",
         "item_id": item_id,
         "contract_id": contract_id,
-        "duration_ms": spec["duration_ms"],
+        "duration_ms": duration_ms,
         "route_stops": len(stops) if stops else 1,
+        "tier_index": int(spec.get("tier_index") or 0),
     }
 
 
@@ -128,10 +145,26 @@ def handle_pick_contract_or_flight(
     extra = json.loads(row["extra_attrs_json"] or "{}")
     route_stops = max(1, safe_int(extra.get("route_stops"), 1))
 
+    produced_barn: dict[str, int] = {}
+    unlocked_now: list[str] = []
     if contract_id:
-        spec = catalog.contract_spec(contract_id)
+        tier_idx = safe_int(extra.get("contract_tier"), -1) if "contract_tier" in extra else None
+        unlocked_items = repo.list_unlocked_items(ctx.profile_id)
+        spec = catalog.contract_spec(
+            contract_id,
+            unlocked_items=unlocked_items,
+            tier_index=tier_idx if (tier_idx is not None and tier_idx >= 0) else None,
+        )
         coins_gain = spec["reward_coins"] * route_stops
         exp_gain = spec["reward_exp"] * route_stops
+        for b_item, b_qty in (spec.get("produce_barn_items") or {}).items():
+            if b_item and int(b_qty) > 0:
+                repo.add_barn_item(ctx.profile_id, str(b_item), int(b_qty), now_sec=ctx.now_sec)
+                produced_barn[str(b_item)] = int(b_qty)
+        for u_item in spec.get("unlock_items") or []:
+            if u_item:
+                repo.add_unlocked_item(ctx.profile_id, str(u_item))
+                unlocked_now.append(str(u_item))
     else:
         info = catalog.get_item(type_name)
         coins_gain = max(0, int(info.get("extra_coins") or 0))
@@ -142,6 +175,7 @@ def handle_pick_contract_or_flight(
     extra.pop("route", None)
     extra.pop("route_stops", None)
     extra.pop("man_hour", None)
+    extra.pop("contract_tier", None)
     repo.update_object(
         ctx.profile_id,
         item_id,
@@ -152,7 +186,7 @@ def handle_pick_contract_or_flight(
         extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
     )
     is_plane = catalog.is_plane(type_name)
-    return {
+    out: dict[str, Any] = {
         "status": "flight_picked" if is_plane else "picked_generic",
         "item_id": item_id,
         "contract_id": contract_id or None,
@@ -160,6 +194,11 @@ def handle_pick_contract_or_flight(
         "exp_gain": exp_gain,
         "route_stops": route_stops,
     }
+    if produced_barn:
+        out["produced_barn_items"] = produced_barn
+    if unlocked_now:
+        out["unlocked_items"] = unlocked_now
+    return out
 
 
 def handle_force_contract(

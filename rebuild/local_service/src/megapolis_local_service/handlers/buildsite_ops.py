@@ -423,14 +423,27 @@ def handle_create_to_barn(
     if not item_type:
         return {"status": "ignored_no_type"}
     qty = max(1, safe_int(cmd.get("quantity") or cmd.get("count"), 1))
-    coins, gold = catalog.material_cost(item_type)
+    info = catalog.get_item(item_type)
+    produced_item = str(info.get("produce_barn_item") or "").strip()
+    if produced_item:
+        spec = catalog.contract_spec(item_type)
+        coins = int(spec["cost_coins"])
+        gold = int(spec["cost_gold"])
+        exp_gain = int(spec["reward_exp"]) * qty
+        target_item = produced_item
+    else:
+        coins, gold = catalog.material_cost(item_type)
+        exp_gain = 0
+        target_item = item_type
     spent_coins, spent_gold = repo.deduct_currency(
         ctx.profile_id, coins=coins * qty, gold=gold * qty, clamp=True
     )
-    new_qty = repo.add_barn_item(ctx.profile_id, item_type, qty, now_sec=ctx.now_sec)
+    if exp_gain > 0:
+        repo.add_profile_rewards(ctx.profile_id, exp_delta=exp_gain)
+    new_qty = repo.add_barn_item(ctx.profile_id, target_item, qty, now_sec=ctx.now_sec)
     return {
         "status": "added_to_barn",
-        "item_type": item_type,
+        "item_type": target_item,
         "added": qty,
         "quantity": new_qty,
         "spent_coins": spent_coins,

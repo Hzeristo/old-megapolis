@@ -5,7 +5,13 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .models import BANK_SKU_REWARDS, COMMON_SOLO_GIFT_MATERIALS, GOLD_TO_COINS_TABLE
+from .models import (
+    BANK_SKU_REWARDS,
+    COMMON_SOLO_GIFT_MATERIALS,
+    DEFAULT_BUS_CREW_SLOTS,
+    GOLD_TO_COINS_TABLE,
+    TRANSPORT_XML_NODES,
+)
 
 
 # Built-in 4.07 starter catalog fallback (used when no extracted 49k-item JSON
@@ -286,6 +292,241 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
         "level": 20,
         "cost_buy_real": 5,
     },
+    # Phase C transport fixtures (Bus Station, Monorail, Subway) for fast unit tests.
+    "bus_station_stage3": {
+        "superclass": "bus_station_terrain_base",
+        "type_id": 26217,
+        "level": 32,
+        "cost_buy_game": 86900,
+        "shop_department": "bus_station",
+        "max_population_increase": 15500,
+        "build_exp": 2250,
+        "transport_type": "bus",
+        "station_capacity": 10,
+    },
+    "motor_works_stage2": {
+        "superclass": "motor_works_city_factory_base",
+        "type_id": 26210,
+        "level": 29,
+        "cost_sell_game": 20000,
+        "shop_department": "bus_station_transport",
+        "transport_type": "bus",
+        "contracts": ["bus_transport1_contract", "bus_transport3_contract"],
+    },
+    "bus_design_department_stage2": {
+        "superclass": "bus_design_department_city_factory_base",
+        "type_id": 26205,
+        "level": 29,
+        "cost_buy_game": 140000,
+        "cost_sell_game": 28000,
+        "shop_department": "bus_station_transport",
+        "transport_type": "bus",
+        "contracts": ["car_mover"],
+    },
+    "bus_transport1": {
+        "superclass": "bus_transport_base",
+        "type_id": 26301,
+        "level": 1,
+        "cost_sell_game": 10000,
+        "shop_department": "bus_transport",
+        "stage_length": 7200000,
+        "build_exp": 100,
+        "transport_type": "bus",
+        "max_route_points": 2,
+        "max_races": 7,
+        "repair_length_ms": 7200000,
+        "crew_slots": 1,
+        "bus_passengers": 40,
+        "vehicle_mode": "global",
+        "needs_repair": True,
+        "action_rules": [
+            {
+                "create_bus": [{"item": "bus_transport1", "qty": -1}],
+                "force": [{"item": "gold", "qty": -1}],
+                "pick": [{"item": "coins", "qty": 1000}, {"item": "population", "qty": 7}],
+                "sell_bus": [{"item": "sell_bus_transport1_unlock", "qty": 1}],
+                "send_bus": [{"item": "coins", "qty": -560}],
+            }
+        ],
+    },
+    "bus_transport2": {
+        "superclass": "bus_transport_base",
+        "type_id": 26302,
+        "level": 1,
+        "cost_sell_game": 10000,
+        "shop_department": "bus_transport",
+        "stage_length": 10800000,
+        "build_exp": 200,
+        "transport_type": "bus",
+        "max_route_points": 4,
+        "max_races": 20,
+        "repair_length_ms": 7200000,
+        "crew_slots": 1,
+        "bus_passengers": 60,
+        "vehicle_mode": "global",
+        "needs_repair": True,
+        "action_rules": [
+            {
+                "create_bus": [{"item": "bus_transport2", "qty": -1}],
+                "force": [{"item": "gold", "qty": -1}],
+                "pick": [{"item": "coins", "qty": 6500}, {"item": "population", "qty": 20}],
+                "send_bus": [{"item": "coins", "qty": -1600}],
+            }
+        ],
+    },
+    "bus_transport2_contract": {
+        "superclass": "contract_base",
+        "type_id": 26402,
+        "level": 1,
+        "shop_department": "contracts",
+        "build_exp": 30,
+        "produce_barn_item": "bus_transport2",
+        "research_tier_ms": [0],
+        "action_rules": [
+            {
+                "create": [
+                    {"item": "gold", "qty": -15},
+                    {"item": "bus_transport2", "qty": 1},
+                    {"item": "exp", "qty": 30},
+                ],
+                "force": [{"item": "gold", "qty": -1}],
+                "pick": [{"item": "bus_transport2", "qty": 1}, {"item": "exp", "qty": 30}],
+                "put": [{"item": "gold", "qty": -15}],
+            }
+        ],
+    },
+    "bus_transport1_contract": {
+        "superclass": "contract_base",
+        "type_id": 26401,
+        "level": 1,
+        "shop_department": "contracts",
+        "build_exp": 10,
+        "produce_barn_item": "bus_transport1",
+        "research_tier_ms": [0],
+        "action_rules": [
+            {
+                "create": [
+                    {"item": "coins", "qty": -50000},
+                    {"item": "bus_transport1", "qty": 1},
+                    {"item": "exp", "qty": 10},
+                ],
+                "force": [{"item": "gold", "qty": -1}],
+                "pick": [{"item": "bus_transport1", "qty": 1}, {"item": "exp", "qty": 10}],
+                "put": [{"item": "coins", "qty": -50000}],
+            }
+        ],
+    },
+    "bus_transport3_contract": {
+        "superclass": "contract_base",
+        "type_id": 26403,
+        "level": 1,
+        "shop_department": "contracts",
+        "stage_length": 63000,
+        "build_exp": 2,
+        "produce_barn_item": "bus_transport3",
+        "action_rules": [
+            {
+                "force": [{"item": "gold", "qty": -1}],
+                "pick": [{"item": "bus_transport3", "qty": 1}, {"item": "exp", "qty": 2}],
+                "put": [{"item": "coins", "qty": -25000}],
+            }
+        ],
+    },
+    "car_mover": {
+        "superclass": "research_contract_base",
+        "type_id": 26322,
+        "level": 1,
+        "shop_department": "contracts",
+        "research_tier_ms": [60000, 7200000],
+        "action_rules": [
+            {
+                "force": [{"item": "gold", "qty": -1}],
+                "pick": [{"item": "exp", "qty": 1}, {"item": "car_mover_unlock1", "qty": 1}],
+                "put": [{"item": "coins", "qty": -15000}],
+            },
+            {
+                "force": [{"item": "gold", "qty": -1}],
+                "pick": [{"item": "exp", "qty": 60}, {"item": "car_mover_unlock2", "qty": 1}],
+                "put": [
+                    {"item": "level", "qty": -999999, "unlocker": "car_mover_unlock1"},
+                    {"item": "coins", "qty": -20000},
+                ],
+            },
+        ],
+    },
+    "driver": {
+        "superclass": "city_object_base",
+        "type_id": 12098,
+        "level": 1,
+        "cost_buy_real": 1,
+    },
+    "co_driver": {
+        "superclass": "city_object_base",
+        "type_id": 12099,
+        "level": 1,
+        "cost_buy_real": 1,
+    },
+    "guide": {
+        "superclass": "city_object_base",
+        "type_id": 19700,
+        "level": 1,
+        "cost_buy_real": 1,
+    },
+    "north_station_final": {
+        "superclass": "north_station_factory_base",
+        "type_id": 18699,
+        "level": 33,
+        "cost_sell_game": 14000,
+        "max_population_increase": 13000,
+        "build_exp": 350,
+        "contracts": ["monorail_maintenance"],
+        "materials": {"concrete_ring": 10, "gypsum_fiber": 5, "steel_reinforcing": 10, "tickets": 10},
+        "produce": "north_station_up1",
+    },
+    "monorail_maintenance": {
+        "superclass": "contract_base",
+        "type_id": 15774,
+        "level": 1,
+        "cost_buy_game": 18300,
+        "cost_sell_game": 79400,
+        "stage_length": 21600000,
+        "build_exp": 240,
+    },
+    "subway_train_a_stage1": {
+        "superclass": "subway_train_city_factory_base",
+        "type_id": 18086,
+        "level": 34,
+        "cost_buy_game": 190000,
+        "cost_sell_game": 38000,
+        "contracts": ["subway_weekend2"],
+        "materials": {"pads": 10, "skin_car": 5},
+        "produce": "subway_train_a_stage2",
+    },
+    "subway_train_a_stage2": {
+        "superclass": "subway_train_city_factory_base",
+        "type_id": 18087,
+        "level": 34,
+        "cost_buy_game": 190000,
+        "cost_sell_game": 38000,
+        "contracts": ["subway_weekend2"],
+    },
+    "subway_weekend2": {
+        "superclass": "extended_contract_base",
+        "type_id": 15977,
+        "level": 1,
+        "stage_length": 32400000,
+        "cost_buy_game": 1850,
+        "cost_sell_game": 4750,
+        "build_exp": 14,
+        "extended_variants": [
+            {
+                "station": "subway_underground_station_stage1",
+                "cost_buy_game": 1850,
+                "cost_sell_game": 4750,
+                "build_exp": 14,
+            }
+        ],
+    },
 }
 
 _SKU_MEGA_RE = re.compile(r"(?:^|\.)(\d+)mega(?:\.|$)", re.IGNORECASE)
@@ -368,9 +609,38 @@ CONTRACT_FACTORY_SUPERCLASSES = frozenset(
         "island_airport_city_factory_base",
         "additional_island_airport_factory",
         "bus_design_department_city_factory_base",
+        "motor_works_city_factory_base",
+        "north_station_factory_base",
+        "subway_train_city_factory_base",
+        "astro_train_center_factory_base",
         "factory_with_queue_base",
     }
 )
+
+TRANSPORT_VEHICLE_SUPERCLASSES = frozenset(
+    {
+        "bus_transport_base",
+        "train_transport_base",
+    }
+)
+
+TRANSPORT_STATION_SUPERCLASSES = frozenset(
+    {
+        "bus_station_terrain_base",
+        "train_station_global_terrain_base",
+        "train_station_terrain_base",
+        "train_station_with_parts",
+        "horizontal_lift_rail_road_train_station",
+        "neighborhood_mechanics_orders_train_station_base",
+        "neighborhood_secondary_train_station_base",
+    }
+)
+
+_DEFAULT_CREATED_VEHICLES: dict[str, str] = {
+    "train": "train_transport0",
+    "gambling_train": "gambling_train_transport0",
+    "mining_trains": "mining_train_transport0",
+}
 
 PLANE_SUPERCLASSES = frozenset(
     {
@@ -497,28 +767,310 @@ class CatalogRegistry:
         gold = max(0, int(info.get("cost_buy_real") or 0))
         return coins, gold
 
-    def contract_spec(self, contract_name: str) -> dict[str, int]:
-        """Return authoritative contract/flight cost, duration, and payout.
+    def contract_spec(
+        self,
+        contract_name: str,
+        *,
+        unlocked_items: list[str] | set[str] | None = None,
+        tier_index: int | None = None,
+    ) -> dict[str, Any]:
+        """Return authoritative contract/flight/research cost, duration, and payout.
 
-        Verified from `city_items_2_407.bin` (`fresh_vegetables`, `air_walk1`,
-        `airport_charter`, `monorail_maintenance`):
-        - key 17 (`cost_buy_game`) = contract start cost in coins
-        - key 86 (`stage_length`)  = duration in ms
-        - key 24 (`cost_sell_game`) = payout in coins on pick
-        - key 31 (`build_exp`)      = payout in exp on pick
+        Supports all 4.07 contract encodings verified from `city_items_2_407.bin`:
+        - Standard `contract_base` (`fresh_vegetables`, `air_walk1`, `monorail_maintenance`):
+          key 17 (`cost_buy_game`), key 86 (`stage_length`), key 24 (`cost_sell_game`),
+          key 31 (`build_exp`).
+        - `extended_contract_base` (Subway `subway_rush_hour1`, `subway_weekend2`):
+          costs/rewards from key 10012 (`extended_variants`).
+        - Motor Works bus contracts (`bus_transport1..10_contract`):
+          key 620 `action_rules` (`put` coins, `pick` barn item + exp) + key 10538
+          (`produce_barn_item`); instant when `stage_length` absent and `research_tier_ms=[0]`.
+        - Bus Design Department `research_contract_base` (`car_mover`, ...):
+          multi-tier key 620 `action_rules` + key 10539 `research_tier_ms`, selecting the
+          next uncompleted tier whose `*_unlockN` is not yet in `unlocked_items`.
         """
         info = self.get_item(contract_name)
+        sc = str(info.get("superclass") or "")
+        unlocked_set = {str(u) for u in (unlocked_items or ()) if str(u)}
+
         cost_coins = max(0, int(info.get("cost_buy_game") or 0))
         cost_gold = max(0, int(info.get("cost_buy_real") or 0))
-        duration_ms = max(1000, int(info.get("stage_length") or info.get("time_build_length") or 300000))
         reward_coins = max(0, int(info.get("cost_sell_game") or info.get("extra_coins") or 0))
         reward_exp = max(0, int(info.get("build_exp") or info.get("exp") or 1))
+        produce_barn_items: dict[str, int] = {}
+        unlock_items: list[str] = []
+
+        # Extended contract fallback from first station variant when top-level keys absent.
+        ext_vars = info.get("extended_variants")
+        if isinstance(ext_vars, list) and ext_vars:
+            first_var = ext_vars[0]
+            if not cost_coins and first_var.get("cost_buy_game"):
+                cost_coins = max(0, int(first_var["cost_buy_game"]))
+            if not reward_coins and first_var.get("cost_sell_game"):
+                reward_coins = max(0, int(first_var["cost_sell_game"]))
+            if reward_exp <= 1 and first_var.get("build_exp"):
+                reward_exp = max(0, int(first_var["build_exp"]))
+
+        raw_rules = info.get("action_rules")
+        rules_list = raw_rules if isinstance(raw_rules, list) else []
+        raw_tiers_ms = info.get("research_tier_ms")
+        tiers_ms = raw_tiers_ms if isinstance(raw_tiers_ms, list) else []
+
+        selected_tier = 0
+        if rules_list:
+            if tier_index is not None and 0 <= tier_index < len(rules_list):
+                selected_tier = tier_index
+            elif sc == "research_contract_base" or len(rules_list) > 1:
+                selected_tier = len(rules_list) - 1
+                for idx, tier in enumerate(rules_list):
+                    pick_entries = tier.get("pick") or []
+                    tier_unlocks = [
+                        str(e.get("item") or "")
+                        for e in pick_entries
+                        if isinstance(e, dict)
+                        and str(e.get("item") or "") not in {"coins", "gold", "exp", "population", "level"}
+                        and int(e.get("qty") or 0) > 0
+                    ]
+                    if not tier_unlocks or any(u not in unlocked_set for u in tier_unlocks):
+                        selected_tier = idx
+                        break
+
+            tier_rule = rules_list[selected_tier]
+            if isinstance(tier_rule, dict):
+                put_entries = tier_rule.get("put") or tier_rule.get("create") or []
+                for e in put_entries:
+                    if not isinstance(e, dict):
+                        continue
+                    iname = str(e.get("item") or "")
+                    qty = int(e.get("qty") or 0) if isinstance(e.get("qty"), int) else 0
+                    if iname == "coins" and qty < 0 and cost_coins == 0:
+                        cost_coins = -qty
+                    elif iname == "gold" and qty < 0 and cost_gold == 0:
+                        cost_gold = -qty
+
+                pick_entries = tier_rule.get("pick") or []
+                for e in pick_entries:
+                    if not isinstance(e, dict):
+                        continue
+                    iname = str(e.get("item") or "")
+                    qty = int(e.get("qty") or 0) if isinstance(e.get("qty"), int) else 0
+                    if qty <= 0 or not iname:
+                        continue
+                    if iname == "coins" and reward_coins == 0:
+                        reward_coins = qty
+                    elif iname == "exp":
+                        reward_exp = qty
+                    elif iname in {"gold", "population", "level"}:
+                        continue
+                    elif (
+                        self.superclass(iname) == "city_unlocker_object_base"
+                        or "_unlock" in iname
+                    ):
+                        if iname not in unlock_items:
+                            unlock_items.append(iname)
+                    else:
+                        produce_barn_items[iname] = produce_barn_items.get(iname, 0) + qty
+
+        prod_barn = str(info.get("produce_barn_item") or "").strip()
+        if prod_barn and prod_barn not in produce_barn_items:
+            produce_barn_items[prod_barn] = 1
+
+        # Determine duration_ms (respecting explicit 0ms on instant bus_transport1/2/10_contract).
+        raw_stage = info.get("stage_length")
+        if sc == "research_contract_base" and selected_tier < len(tiers_ms):
+            duration_ms = max(0, int(tiers_ms[selected_tier]))
+        elif raw_stage is not None:
+            duration_ms = max(0, int(raw_stage))
+        elif selected_tier < len(tiers_ms):
+            duration_ms = max(0, int(tiers_ms[selected_tier]))
+        elif info.get("time_build_length") is not None:
+            duration_ms = max(0, int(info["time_build_length"]))
+        else:
+            duration_ms = 300000
+
         return {
             "cost_coins": cost_coins,
             "cost_gold": cost_gold,
             "duration_ms": duration_ms,
             "reward_coins": reward_coins,
             "reward_exp": reward_exp,
+            "produce_barn_items": produce_barn_items,
+            "unlock_items": unlock_items,
+            "tier_index": selected_tier,
+        }
+
+    # ------------------------------------------------------------------
+    # Phase C: Bus, Train, Monorail & Regional Transport Specs
+    # ------------------------------------------------------------------
+
+    def transport_type_for(self, type_name: str) -> str:
+        info = self.get_item(type_name)
+        t = str(info.get("transport_type") or "").strip()
+        if t:
+            return t
+        sc = self.superclass(type_name)
+        if sc in {"bus_station_terrain_base", "bus_transport_base"}:
+            return "bus"
+        if sc == "train_transport_base":
+            if "gambling" in type_name:
+                return "gambling_train"
+            if "mining" in type_name:
+                return "mining_trains"
+            return "train"
+        return ""
+
+    def transport_xml_node_for(self, transport_type: str) -> str:
+        key = str(transport_type or "").strip()
+        return TRANSPORT_XML_NODES.get(key, "buses2")
+
+    def is_transport_vehicle(self, type_name: str) -> bool:
+        return self.superclass(type_name) in TRANSPORT_VEHICLE_SUPERCLASSES
+
+    def is_transport_station(self, type_name: str) -> bool:
+        return self.superclass(type_name) in TRANSPORT_STATION_SUPERCLASSES
+
+    def default_created_vehicle(self, transport_type: str) -> str:
+        return _DEFAULT_CREATED_VEHICLES.get(str(transport_type or "").strip(), "bus_transport1")
+
+    def vehicle_spec(self, vehicle_type: str) -> dict[str, Any]:
+        """Return authoritative vehicle timing, costs, rewards, crew & repair specs."""
+        info = self.get_item(vehicle_type)
+        t_type = self.transport_type_for(vehicle_type) or "bus"
+        xml_node = self.transport_xml_node_for(t_type)
+        mode = str(info.get("vehicle_mode") or "global").strip() or "global"
+        stage_len_ms = max(1000, int(info.get("stage_length") or 7200000))
+        repair_len_ms = max(0, int(info.get("repair_length_ms") or stage_len_ms))
+        max_route_points = max(1, int(info.get("max_route_points") or 2))
+        max_races = max(0, int(info.get("max_races") or 0))
+        needs_repair = bool(info.get("needs_repair", max_races > 0))
+        crew_slots = max(0, int(info.get("crew_slots") or 0))
+        passengers = max(0, int(info.get("bus_passengers") or 0))
+        sell_coins = max(0, int(info.get("cost_sell_game") or 0))
+        repair_coins = sell_coins  # libaCity.so 0x00d0406c reads bus_info+28 (cost_sell_game)
+
+        send_coins = 0
+        pick_coins = 0
+        pick_population = 0
+        force_gold = 1
+        create_coins = max(0, int(info.get("cost_buy_game") or 0))
+        create_barn_consume = False
+        sell_unlocks: list[str] = []
+
+        raw_rules = info.get("action_rules")
+        if isinstance(raw_rules, list) and raw_rules and isinstance(raw_rules[0], dict):
+            rule = raw_rules[0]
+            for action_key in ("send_bus", f"send_{t_type}"):
+                for e in rule.get(action_key) or []:
+                    if isinstance(e, dict) and e.get("item") == "coins" and isinstance(e.get("qty"), int) and e["qty"] < 0:
+                        send_coins = -e["qty"]
+            for e in rule.get("pick") or []:
+                if not isinstance(e, dict) or not isinstance(e.get("qty"), int):
+                    continue
+                if e.get("item") == "coins" and e["qty"] > 0:
+                    pick_coins = e["qty"]
+                elif e.get("item") == "population" and e["qty"] > 0:
+                    pick_population = e["qty"]
+            for e in rule.get("force") or []:
+                if isinstance(e, dict) and e.get("item") == "gold" and isinstance(e.get("qty"), int) and e["qty"] < 0:
+                    force_gold = max(1, -e["qty"])
+            for action_key in ("create_bus", f"create_{t_type}"):
+                for e in rule.get(action_key) or []:
+                    if not isinstance(e, dict) or not isinstance(e.get("qty"), int):
+                        continue
+                    if e.get("item") == "coins" and e["qty"] < 0:
+                        create_coins = -e["qty"]
+                    elif e.get("item") == vehicle_type and e["qty"] < 0:
+                        create_barn_consume = True
+            for e in rule.get("sell_bus") or []:
+                if isinstance(e, dict) and e.get("item") and isinstance(e.get("qty"), int) and e["qty"] > 0:
+                    sell_unlocks.append(str(e["item"]))
+
+        required_crew: dict[str, int] = {}
+        req_mats = self.required_materials(vehicle_type)
+        if req_mats:
+            required_crew.update(req_mats)
+        else:
+            for slot_name in DEFAULT_BUS_CREW_SLOTS[:crew_slots]:
+                required_crew[slot_name] = 1
+
+        return {
+            "type_name": vehicle_type,
+            "type_id": self.type_id_for(vehicle_type) or 0,
+            "transport_type": t_type,
+            "xml_node": xml_node,
+            "vehicle_mode": mode,
+            "stage_length_sec": max(1, stage_len_ms // 1000),
+            "repair_length_sec": max(0, repair_len_ms // 1000),
+            "max_route_points": max_route_points,
+            "max_races": max_races,
+            "needs_repair": needs_repair,
+            "crew_slots": crew_slots,
+            "passengers": passengers,
+            "send_coins": send_coins,
+            "pick_coins": pick_coins,
+            "pick_population": pick_population,
+            "force_gold": force_gold,
+            "sell_coins": sell_coins,
+            "sell_unlocks": sell_unlocks,
+            "repair_coins": repair_coins,
+            "create_coins": create_coins,
+            "create_barn_consume": create_barn_consume,
+            "required_materials": required_crew,
+        }
+
+    def instant_contract_create_spec(self, type_name: str) -> dict[str, Any] | None:
+        """Return purchase spec when `create` buys an instant vehicle contract into `<barn>`.
+
+        4.07's Buy Bus dialog sends `command=create&klass=bus_transport2_contract&x=0&y=0`
+        instead of placing a map object: `action_rules[0]["create"]` specifies currency
+        cost (coins/gold), exp gain, and produced barn vehicle (`produce_barn_item`).
+        """
+        if self.superclass(type_name) not in {"contract_base", "research_contract_base"}:
+            return None
+        info = self.get_item(type_name)
+        produce_barn = str(info.get("produce_barn_item") or "").strip()
+        raw_rules = info.get("action_rules")
+        create_entries: list[dict[str, Any]] = []
+        if isinstance(raw_rules, list) and raw_rules and isinstance(raw_rules[0], dict):
+            entries = raw_rules[0].get("create")
+            if isinstance(entries, list):
+                create_entries = [e for e in entries if isinstance(e, dict)]
+        if not produce_barn and not create_entries:
+            return None
+
+        coins_cost = max(0, int(info.get("cost_buy_game") or 0))
+        gold_cost = max(0, int(info.get("cost_buy_real") or 0))
+        exp_gain = max(0, int(info.get("build_exp") or 0))
+        barn_items: dict[str, int] = {}
+        unlocks: list[str] = []
+
+        for e in create_entries:
+            item = str(e.get("item") or "").strip()
+            qty = e.get("qty")
+            if not item or not isinstance(qty, int):
+                continue
+            if item == "coins" and qty < 0:
+                coins_cost = -qty
+            elif item == "gold" and qty < 0:
+                gold_cost = -qty
+            elif item == "exp" and qty > 0:
+                exp_gain = qty
+            elif qty > 0:
+                if item.endswith("_unlock") or "_unlock" in item:
+                    unlocks.append(item)
+                else:
+                    barn_items[item] = barn_items.get(item, 0) + qty
+
+        if produce_barn and produce_barn not in barn_items:
+            barn_items[produce_barn] = 1
+
+        return {
+            "type_name": type_name,
+            "coins_cost": coins_cost,
+            "gold_cost": gold_cost,
+            "exp_gain": exp_gain,
+            "barn_items": barn_items,
+            "unlocks": unlocks,
         }
 
     # ------------------------------------------------------------------

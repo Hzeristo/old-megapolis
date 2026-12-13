@@ -15,7 +15,7 @@ import zipfile
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .domain import LocalAuthority, ServiceError
 from .legacy_xml import (
@@ -31,6 +31,15 @@ from .models import SOLO_NPC_BY_USER_ID
 
 
 _CACHED_CMD_RE = re.compile(r"^cached\[(\d+)\]\[([^\]]+)\]$")
+
+
+def decode_request_path(raw: str) -> str:
+    """Decode both raw UTF-8 paths (misdecoded as latin-1 by http.server) and percent-encoded UTF-8."""
+    try:
+        raw = raw.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        pass
+    return unquote(raw)
 
 
 def parse_cached_commands(params: dict[str, str]) -> list[dict[str, str]]:
@@ -151,7 +160,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
     def _handle_request(self, method: str) -> None:
         parsed = urlparse(self.path)
-        raw_path = parsed.path
+        raw_path = decode_request_path(parsed.path)
         path = raw_path
         for prefix in ("/city_server_local", "/mobile_assets"):
             if path == prefix:
@@ -391,7 +400,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         with self.cdn_lock:
             if rel_posix in self.cdn_negative_cache:
                 return None
-        url = self.cdn_upstream.rstrip("/") + "/" + rel_posix
+        url = self.cdn_upstream.rstrip("/") + "/" + quote(rel_posix, safe="/@")
         try:
             req = urllib.request.Request(
                 url,
@@ -406,8 +415,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 self.cdn_negative_cache.add(rel_posix)
             return None
         # 4.07 UI bundles (*.zip) are opened via sqc_zip_bundle (PKZIP only), whereas
-        # 3D models (*.nqm) upload GPU textures via sqc_archive which ONLY accepts native SQA\x01.
-        if raw[:4] == b"SQA\x01" and not rel_posix.lower().endswith(".nqm"):
+        # 3D models (*.nqm) upload GPU textures via sqc_archive which ONLY accepts native SQA\x01,
+        # and *.sqf animations use raw sqf::decoder payloads.
+        if raw[:4] == b"SQA\x01" and rel_posix.lower().endswith(".zip"):
             raw = sqa1_to_zip(raw)
         if cache_file is not None:
             cache_file.parent.mkdir(parents=True, exist_ok=True)

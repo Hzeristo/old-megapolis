@@ -52,6 +52,14 @@
 - **根因**：rev-83782 的 `object_images.city@2x.zip :: city_map_dlg.lua` 引入了 4.07 `sqc_city_framework` 尚未实现的新方法 `is_enable_map_warp_tool()`；原厂作者在文件其余 7 处都写了 `if framework.is_enable_map_warp_tool and framework:is_enable_map_warp_tool() then`，却在 `build_zone()`（1233/1248/1270/1280/1290/1300 行）漏了 6 处空判断，导致 `draw_map()` 循环中途抛异常中断，后续缩放居中与外围房间热区初始化全部跳过。
 - **解法**：在 [`abba_adapter.py`](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) 的 `adapt_object_images_zip_for_407()` 中幂等补齐这 6 处存在性判断；重推 `object_images.city@2x.zip.108` 后世界地图立刻恢复全屏 1920×1080 HD 渲染，全部 5 个常驻房间热区与指北针/解锁度准确工作。
 
+### 1.8 `city_items_2.bin` 交通配置与车辆/研究合同键位偏移、`.sqf` 原生规则与西里尔路径解码
+- **现象**：① 公交车站路线界面未选中的好友行缺失绿色 `选择` 按钮，日志报 `can't get transport config for transport type: 'bus'`；② 购车弹窗空白，日志报 `[city_transport_buy_bus_controller::fill_buses] can't get sqc_city_bus_info_base for `；③ 大巴设计院研究时长显示异常；④ 部分带俄文西里尔字母的文件路径经 HTTP 请求后被按 Latin-1 误解码导致本地缓存未命中；⑤ 大量并发通过代理拉取 `all-plist` 触发 CloudFront 对单出口 IP 的 1 Mbps 限速。
+- **根因与实证**：
+  1. **`rk=10200` 全局交通配置段偏移**（`0x015c3fa8`/`0x015c2470`/`0x015c3810`）：rev-83782 中交通配置字典键相对 4.07 存在多组偏移——`10505..10508 → 10523..10526`（`+18`，缺失即导致 `create_route_select_cell` `0x0113d590` 找不到 `'bus'` 配置）、`10264..10279 → 10254..10269`（`-10`）、`10295→10285`、`10311→10301`、`11082→11084`（`+2`）、`11106..11111`/`11148`/`11152..11155`/`11286..11289`（`+10`）、`11346..11353`（`+20`）；
+  2. **巴士车辆与生产/研究合同对象键偏移**（`0x0154cd4c`/`0x0154de7c`）：`10509..10512 → 10527..10530`（`+18`）、`10538 → 10556`（`produce_barn_item`，缺失使 `fill_buses` 取不到 `sqc_city_bus_info_base`）、`10539..10542 → 10557..10560`（研究档位时长）、`10543..10546 → 10561..10564`、`10550 → 10568`、`11072 → 11074`（`+2`）、`11076..11079 → 11078..11081`（`+2`）；
+  3. **`.sqf` 动画与 `.nqm` 一样严禁转 PKZIP**：`gateway.py` 与 `precache_assets.py` 将 `SQA\x01→PKZIP` 严格限定为 `.zip`；同时 `gateway.py` 新增 `decode_request_path()` 正确还原被 HTTP 服务器按 Latin-1 误读的 UTF-8 及 percent-encoded 西里尔路径；
+  4. **离线冷备限速绕开**：`precache_assets.py` 新增可选 `--connect-ips`（`_PinnedHTTPSConnection` 直连 CloudFront 边缘 IP 并保持完整 TLS SNI 与证书校验），在不走代理时可将吞吐从 ~0.13 MB/s 提升至 2.1+ MB/s。
+
 ---
 
 ## 二、4.07 协议与权威状态机踩坑经验
@@ -87,6 +95,12 @@
 - `<friends><friend>` 仅写 `name` 不够，4.07 客户端读取 `first_name` / `last_name` / `full_name` / `alias`（同时附带 `respect_level="1"` 与 `active="true"`），缺省全部退化显示为 `"玩家"`；
 - `<gifts><available>` 子节点必须带 `quantity="1"` 与 `new="false"`，否则客户端把可赠送礼物数解析为 `0`（`发送礼物` 页空白）。
 
+### 2.9 Phase C 公交、单轨与地铁实机协议细节
+- **`buses2` 计时器单位是秒，且含原厂拼写 `time_ro_repair`**：与 `<field process_end>` 的毫秒制不同，`<country buses2="...">` 中的 `total_time`、`process_end`、`time_ro_repair`（注意原厂确实拼作 `ro` 而非 `to`，见 `0x0154787e`）全部以**秒**计。
+- **`<friend>` 必须写 4 个直属交通站布尔属性 + 精确 8 大区域**：`0x00c74de8` 直接从 `<friend>` XML 属性读取 `have_bus_station="true"`、`have_train_station="true"`、`have_international_port="true"`、`have_big_airport="true"`（光塞进 `social_params` 不生效，会导致公交路线页全部提示"没有公共汽车站"）；同时 `bus_region` 必须严格落在 `city_items_2.bin` 距离矩阵定义的 8 个区域内（`WestEurope`, `EastEurope`, `SouthAmerica`, `Asia`, `Australia`, `NearEast`, `Africa`, `NorthAmerica`，玩家默认 `"NorthAmerica"`），`country_name` 需匹配 `regions_map` 否则 `0x015c46ec` 会统一回落成俄罗斯国旗。
+- **购车弹窗走两段式 `create(contract)` → `<barn>` + `create_bus(bus_item_id)`**：在公交车站购车弹窗买长途汽车时，客户端先发 `command=create&klass=bus_transport2_contract&x=0&y=0`（服务端必须走 `CatalogRegistry.instant_contract_create_spec()` 扣城市币、加经验并把 `bus_transport2` 放进 `<barn>`，**切不可在 `(0,0)` 生成实体建筑**！），紧接着发 `command=create_bus&item_id=<station>&bus_item_id=26302` 按数字 `type_id` 消耗 `<barn>` 库存并把新巴士停入车站空位。
+- **地铁扩展合同藏在 `key 10012`（`extended_variants`）**：地铁站按站点差异化的合同成本与收益不在顶层普通合同字段里，而在 ABBA2 `key 10012` 的 `extended_variants` 子表中，需由 `abba_adapter.py` 与 `catalog.py` 联合导出与查询。
+
 ---
 
 ## 三、Android 模拟器 / `adb reverse` / Windows 5.1 基础设施避坑
@@ -117,5 +131,5 @@
 
 ## 四、验收方法论
 
-- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 23 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
+- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 27 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
 - **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。

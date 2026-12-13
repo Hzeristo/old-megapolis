@@ -5,6 +5,12 @@ import time
 from typing import Callable
 
 from .catalog import CatalogRegistry
+from .models import (
+    TRANSPORT_STATE_READY,
+    TRANSPORT_STATE_REPAIRING,
+    TRANSPORT_STATE_WAIT,
+    TRANSPORT_STATE_WORK,
+)
 from .repository import CityRepository
 
 
@@ -34,7 +40,60 @@ class ClockAndTimerEngine:
         if effective > int(row["logical_time"]):
             self.repo.set_logical_time(profile_id, effective)
         self.settle_due_objects(profile_id, effective * 1000)
+        self.settle_due_transport_vehicles(profile_id, effective)
         return effective
+
+    def settle_due_transport_vehicles(self, profile_id: str, now_sec: int) -> int:
+        rows = self.repo.list_due_transport_vehicles(profile_id, now_sec)
+        for row in rows:
+            self.settle_transport_vehicle(profile_id, row)
+        return len(rows)
+
+    def settle_transport_vehicle_if_due(
+        self, profile_id: str, row: sqlite3.Row, now_sec: int
+    ) -> sqlite3.Row:
+        state = int(row["state"])
+        proc_end = int(row["process_end_at"] or 0)
+        rep_end = int(row["repair_end_at"] or 0)
+        due = (state == TRANSPORT_STATE_WORK and 0 < proc_end <= now_sec) or (
+            state == TRANSPORT_STATE_REPAIRING and 0 < rep_end <= now_sec
+        )
+        if due:
+            self.settle_transport_vehicle(profile_id, row)
+            refreshed = self.repo.get_transport_vehicle(
+                profile_id,
+                str(row["station_id"]),
+                int(row["vehicle_id"]),
+                xml_node=str(row["xml_node"]),
+            )
+            if refreshed is not None:
+                return refreshed
+        return row
+
+    def settle_transport_vehicle(self, profile_id: str, row: sqlite3.Row) -> None:
+        state = int(row["state"])
+        xml_node = str(row["xml_node"])
+        station_id = str(row["station_id"])
+        vehicle_id = int(row["vehicle_id"])
+        if state == TRANSPORT_STATE_WORK:
+            self.repo.update_transport_vehicle(
+                profile_id,
+                xml_node,
+                station_id,
+                vehicle_id,
+                state=TRANSPORT_STATE_READY,
+                process_end_at=0,
+            )
+        elif state == TRANSPORT_STATE_REPAIRING:
+            self.repo.update_transport_vehicle(
+                profile_id,
+                xml_node,
+                station_id,
+                vehicle_id,
+                state=TRANSPORT_STATE_WAIT,
+                repair_end_at=0,
+                race=0,
+            )
 
     def settle_due_objects(self, profile_id: str, now_ms: int) -> int:
         rows = self.repo.list_due_objects(profile_id, now_ms)

@@ -169,6 +169,51 @@ COMMON_SOLO_GIFT_MATERIALS: tuple[str, ...] = (
 
 DAILY_NPC_GIFT_COUNT = 20
 
+# Phase C transport constants (verified from city_hierarchy.yml L26526..26638,
+# city_items_2.bin rk=10200 key 10505 (`bus` distance matrix 10265 & default
+# region 10264="NorthAmerica"), and libaCity.so 0x00c74de8 / 0x0111cb18 /
+# 0x0113d590 / 0x015c16a4 / 0x01545ad8..0x01547b08).
+BUS_REGIONS: tuple[str, ...] = (
+    "WestEurope",
+    "EastEurope",
+    "SouthAmerica",
+    "Asia",
+    "Australia",
+    "NearEast",
+    "Africa",
+    "NorthAmerica",
+)
+BUS_REGION_COUNTRIES: dict[str, tuple[str, ...]] = {
+    "WestEurope": ("United Kingdom", "Germany", "France", "Italy", "Spain", "Netherlands", "Switzerland"),
+    "EastEurope": ("Poland", "Czech Republic", "Sweden", "Norway", "Finland", "Hungary"),
+    "SouthAmerica": ("Argentina", "Chile", "Colombia"),
+    "Asia": ("Singapore", "Thailand", "India", "Malaysia"),
+    "Australia": ("Australia", "New Zealand"),
+    "NearEast": ("United Arab Emirates", "Israel"),
+    "Africa": ("Morocco", "Egypt", "Tunisia"),
+    "NorthAmerica": ("Canada", "Mexico"),
+}
+DEFAULT_PLAYER_BUS_REGION = "NorthAmerica"
+FRIEND_STATION_FLAGS: tuple[str, ...] = (
+    "have_bus_station",
+    "have_train_station",
+    "have_international_port",
+    "have_big_airport",
+)
+TRANSPORT_XML_NODES: dict[str, str] = {
+    "bus": "buses2",
+    "train": "train",
+    "gambling_train": "gambling_train",
+    "mining_trains": "mining_trains",
+}
+TRANSPORT_STATE_WAIT = 0
+TRANSPORT_STATE_WORK = 1
+TRANSPORT_STATE_READY = 2
+TRANSPORT_STATE_NEEDS_REPAIR = 3
+TRANSPORT_STATE_REPAIRING = 4
+TRANSPORT_STATE_EXPIRED = 5
+DEFAULT_BUS_CREW_SLOTS: tuple[str, ...] = ("driver", "co_driver", "guide")
+
 DEFAULT_COINS = 41300
 DEFAULT_GOLD = 3
 DEFAULT_LEVEL = 1

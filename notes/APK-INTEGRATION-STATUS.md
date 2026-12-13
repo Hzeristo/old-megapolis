@@ -16,9 +16,9 @@
 - **现役接入包**：`Megapolis_4.07_native_static_iap_signed.apk`（由 `repack_apk.py --offline-iap` 基于原始 4.07 重打包：改写配置 host 字符串槽指向 `127.0.0.1:8765/mobile_assets`、屏蔽 `client_images_bundle_task.available()`，并仅在 Java `classes2.dex` 替换 `PaymentSystemGP_R3` 单机免费内购桥与 `ACountryView` 鼠标滚轮转双指缩放桥；**未改动 `libaCity.so` 任何解析、玩法或内购逻辑**；此前无离线 IAP 的基线包 `Megapolis_4.07_native_static_signed.apk` 保留备查）。
 - **静态加载与 4.07 二进制键位适配**：
   - 本地冷备 `cdn-city-int-2.socialquantum.com` rev-83782 核心静态套件（`52/52` 文件，`48/48` `revision.xml` MD5 校验通过，存于 `.gitignore` 数据目录），并将 `SQA\x01` UI 包转为标准 PKZIP、剥离 `textures_2.plist` 中 `97,984` 条 `processed_format="sqi"` 为 `textures_2_png.plist`；
-  - 通过反汇编 `libaCity.so`（`0x13bdf64`、`0x13f0540`、`0x1476804`、`0x175c9d8`、`0x1972608`）查明三处跨版本不兼容并全部经 `abba_adapter.py` 根治：① rev-83782 `city_items_2.bin`（`abba\x02`）相对 4.07 在 `72..148` 顶层与 5 组嵌套子键存在 `+1` 偏移；② rev-83782 将原属 `city_hierarchy.yml` 的 `drawing:` 段（含 `auto_build_place`、动画、`complex_objects`）拆分为 4.07 永不加载的 `drawings.yml`；③ rev-83782 移除 `key 10436` 导致 4.07 `building_place` 默认退化为 `OR` 模式。现统一生成 `city_items_2_407.bin`（重映射 `529,524` 顶层键 + `219,478` 嵌套键 + 注入 `830` 条 `10436=1`）与合并版 `city_hierarchy_407.yml`（`8.10 MB`），并由 `gateway.py` 与 `scripts/seed_device.ps1` 自动优先下发。
+  - 通过反汇编 `libaCity.so`（`0x13bdf64`、`0x13f0540`、`0x1476804`、`0x154cd4c`、`0x154de7c`、`0x15c3fa8`、`0x175c9d8`、`0x1972608`）查明跨版本不兼容并全部经 `abba_adapter.py` 根治：① rev-83782 `city_items_2.bin`（`abba\x02`）相对 4.07 在 `72..148` 顶层与 5 组嵌套子键存在 `+1` 偏移；② rev-83782 将原属 `city_hierarchy.yml` 的 `drawing:` 段（含 `auto_build_place`、动画、`complex_objects`）拆分为 4.07 永不加载的 `drawings.yml`；③ rev-83782 移除 `key 10436` 导致 4.07 `building_place` 默认退化为 `OR` 模式；④ rev-83782 在 `rk=10200` 全局交通配置段（`10505..10508→10523..10526` 及子键）及巴士车辆/研究合同对象键（`10509..11079`）存在系统性偏移。现统一生成 `city_items_2_407.bin`（重映射 `529,833` 顶层键 + `219,964` 嵌套键 + `5,948` 交通配置键 + 注入 `830` 条 `10436=1`）与合并版 `city_hierarchy_407.yml`（`8.10 MB`），并由 `gateway.py` 与 `scripts/seed_device.ps1` 自动优先下发。
 - **登录、进城、真实时间逻辑与 SQLite 离线存档验收（纯离线模式）**：
-  - `rebuild/local_service/src/megapolis_local_service/` 已完成模块化分层重构并通过 23/23 单元测试（`models`/`catalog`/`repository`/`clock`/`handlers/*`/`v1_api`/`domain`/`legacy_xml`/`gateway`/`abba_adapter`）：
+  - `rebuild/local_service/src/megapolis_local_service/` 已完成模块化分层重构并通过 27/27 单元测试（`models`/`catalog`/`repository`/`clock`/`handlers/*`（含 `transport_ops`）/`v1_api`/`domain`/`legacy_xml`/`gateway`/`abba_adapter`）：
     - `apps_ios.yml`、`revision.xml`（含全套 11 国 `<localizations>`）/`REVISION.txt`、`HTTP/1.1 Keep-Alive` + `Range (206/416)` + 按类型条件 `gzip`（修复 Windows `adb reverse` 下 >4 MB 资源报 `curl 18` 截断）；
     - `POST /get_user_id`（按 `libaCity.so` `0x1bb1f7c..0x1bb1f94` 移除根节点 `status` 属性）；
     - `POST /get_user_stat` / `/get_info` / `/country`（首次按 `default_city.xml` 种子化 `apk_*` 存档，后续动态输出 SQLite 权威状态 + 真实墙钟推进与惰性倒计时结算 + 推进 `session_epoch`）；
@@ -52,10 +52,17 @@
   - **Windows 桌面化一键壳（RTX 5060 + 无头模拟器 + `scrcpy 5.0.1` + 鼠标滚轮缩放，2026-12-13 实机与人工双重验收）**：
     - `Play_Megapolis_407.bat` / `scripts/start_game.ps1 -Desktop` 自动拉起纯离线网关、RTX 5060 `-gpu host` 无头模拟器并强制 `scrcpy 5.0.1` 复用 Android SDK `adb.exe`（D3D11VA 硬件解码 `1920×1088`、60 FPS，零 `adb reverse` 断链）；
     - `classes2.dex` 内 `ACountryView.onGenericMotionEvent` 拦截 `ACTION_SCROLL` 并合成双指缩放手势，实机截图与人工操作共同验证鼠标滚轮放大/缩小、左键点选/拖拽平移、纯英文网名邻居栏（`pinecone_hq` / `monorail_sam` / `boba_builder`）及关窗自动停服回收全部工作正常。
+  - **全量离线贴图与商店资源冷备及零 404 巡检（2026-12-13 纯离线实机验收）**：
+    - `gateway.py` 补齐 `decode_request_path()` 修复拉丁误解码 UTF-8 / 百分号编码的西里尔路径，并将 `SQA\x01→PKZIP` 严格限定为 `.zip`（`.nqm` 与 `.sqf` 保持原生）；`tools/precache_assets.py` 新增 `--scopes all-plist`、`--failed-log` 与 `--connect-ips`（直连 CloudFront 边缘并保留完整 TLS SNI 与证书校验），将 `textures.plist` 全部可下载资源与 `ui/splash_screen_images.city@2x.zip`（`982,882` B PKZIP）全量落盘至 `data/cdn_rev83782_asset_cache/iCity/`：**总计 `217,359` 文件 / `13.90 GB`**（`data/precache_all_failed.json` 仅余 `37` 条上游 S3/CloudFront 永久 `HTTP 403` 的历史废弃条目，瞬态失败 = `0`）；
+    - 清空模拟器整个 `/sdcard/Android/data/com.socialquantum.acity/cache/*` 后以纯离线模式启动，逐一巡检 Room 0 地图、左侧任务栏（零 `?` 占位）、**全部 8 个商店页签**（`额外 85 页`、`住宅 178 页`、`生产 26 页`、`城市建筑 336 页`、`装饰 218 页`、`资源 15 页`、`资产 253 页`、`扩建 8 页`，视觉目检零转圈加载）与 Room 4 拉斯梅加斯；审计结果：`curr_console.log` 中 `/iCity/` 404 = `0`、`HALT marked as error` = `0`，网关 `338/338` 条唯一 `/iCity/` 请求全部本地命中。
+  - **Phase C 交通系统（公交车站/汽车厂/大巴设计院、单轨列车与地铁）纯离线实机验收（2026-12-13）**：
+    - **协议与静态表收口**：反汇编 `libaCity.so` 并沉淀 10 个新符号至 `native_symbols_407.json`（总计 64 个），在 `abba_adapter.py` 补齐 `rk=10200` 全局交通配置（`5,948` 处）及巴士车辆/研究合同对象键重映射；新增 `handlers/transport_ops.py` 与 SQLite `transport_sequences`/`transport_vehicles` 表，对齐 `<country bus_region="NorthAmerica" buses2="..." unlocked_items="..."/>`（秒制、`time_ro_repair`）、`<friend>` 4 项直属交通站布尔属性与 8 大区域距离表、`create(bus_transport2_contract)` 直入 `<barn>` + `create_bus(bus_item_id=26302)`，以及地铁 `key 10012` `extended_variants`；
+    - **公交车站 (`bus_station_stage3`)、汽车厂 (`motor_works_stage2`) 与大巴设计院 (`bus_design_department_stage2`)**：实机验证墙钟自动结算 `bus 1` `state=1→2`（`READY 2000/2000, 14/14`）及 `pick_bus`（`+2,000` 金币 / `+14` 人口）；8 大区域国旗、国家名与绿色 `选择` 按钮全部正确渲染（零"没有公共汽车站"）；实机执行 `bus_route` + `send_bus`（`-560` 金币、`state 0→1`、`race 1→2`、`1小时59分` 倒计时）跨冷重启留存；购车弹窗 3 页（`摆渡车`/`长途汽车`/`市区公共汽车`）完整填充，实机花 15 城市币购买 `长途汽车`（`gold 503→488`，入 `<barn>`）并 `create_bus(bus_item_id=26302)` 停入 5 号车位（`公共汽车 3/10`，3D 客车实景渲染并落库 `transport_vehicles`）；汽车厂生产弹窗与设计院研发项目（`市区公共汽车设计`、`车身 0/4 级`、`1分 0秒`）均实机正常；
+    - **单轨列车与地铁**：Room 0 高架 3D 单轨列车（`monorail_train_1_train/cart.nqm`）带阴影运行，`north_station_final (-14, 84)`、`traction_substation_final (-30, 89)` 与 `river_station` 高清呈现；实机收取到期 `monorail_maintenance`（`pick` `+79,400` 金币 / `+240` 经验，`state 4→2`）并派遣 `planning_passengers_volume`（`put` `-1,380` 金币，`state 2→3`，2h 倒计时持久化），切入 Room 4 拉斯梅加斯夜间地形无异常；`subway_train_a_stage1 (61, 79)` 实机收取 `subway_weekend2`（`+4,750`）并派遣 `subway_rush_hour2`（`-1,450`）落库。
 
 ## 下一里程碑
 
-1. **玩法广度（Phase C 剩余交通项 / Phase D）**：借助 `re_query.py` 离线符号索引完成公交车站购车派线、单轨列车与地铁站台运营指令实机抓包闭环，并按需清理后期活动以提升 2018 时代纯度。
+1. **玩法纯度与打包迁移（Phase D）**：按需裁剪 rev-83782 后期活动条目以提升 2018 时代纯度，以及利用已完备的 `13.90 GB` 纯离线资产库按需打包迁移至 `E:` 盘。
 2. **远期 PC 原生前端评估**：基于现有 SQLite 权威后端 + 全量 PNG / `textures_2_png.plist` / `city_items_407_catalog.json` 资产，按需评估纯 Windows 原生等距渲染前端。
 
 ## 关联规格与经验文档

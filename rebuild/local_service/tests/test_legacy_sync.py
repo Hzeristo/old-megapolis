@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -1099,6 +1100,544 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_gateway_decodes_utf8_and_percent_encoded_cyrillic_asset_paths(self) -> None:
+        from megapolis_local_service.gateway import GatewayHandler, decode_request_path
+
+        cyrillic_name = "сommercial_buy_quest_icon@2x.png"  # starts with Cyrillic U+0441
+        # Simulate http.server latin-1 decoding of raw UTF-8 request bytes
+        latin1_mojibake = f"/city_server_local/iCity/{cyrillic_name}".encode("utf-8").decode("latin-1")
+        self.assertEqual(
+            decode_request_path(latin1_mojibake),
+            f"/city_server_local/iCity/{cyrillic_name}",
+        )
+        # Simulate percent-encoded UTF-8 request path
+        self.assertEqual(
+            decode_request_path("/city_server_local/iCity/%D1%81ommercial_buy_quest_icon@2x.png"),
+            f"/city_server_local/iCity/{cyrillic_name}",
+        )
+
+        # Verify GatewayHandler serves the cached Cyrillic file cleanly
+        static_root = self.root / "static_utf8"
+        static_root.mkdir(parents=True, exist_ok=True)
+        cache_dir = self.root / "cdn_utf8"
+        target_file = cache_dir / "iCity" / cyrillic_name
+        target_file.parent.mkdir(parents=True, exist_ok=True)
+        target_file.write_bytes(b"\x89PNG\r\n\x1a\nCYRILLIC")
+
+        responses: list[tuple[int, bytes, str]] = []
+
+        class DummyHandler(GatewayHandler):
+            def __init__(self) -> None:
+                pass
+
+            def _write_bytes(self, status: int, encoded: bytes, content_type: str) -> None:
+                responses.append((status, encoded, content_type))
+
+        DummyHandler.static_root = static_root
+        DummyHandler.cdn_cache_dir = cache_dir
+        DummyHandler.cdn_upstream = None
+        DummyHandler.static_audit_path = None
+        DummyHandler.static_dump_dir = None
+
+        h = DummyHandler()
+        decoded = decode_request_path(latin1_mojibake)[len("/city_server_local") :]
+        self.assertTrue(h._serve_static(decoded))
+        self.assertEqual(responses[0][0], 200)
+        self.assertEqual(responses[0][1], b"\x89PNG\r\n\x1a\nCYRILLIC")
+
+    def test_phase_c_bus_station_full_lifecycle_and_restart_persistence(self) -> None:
+        pid = "apk_bus_lifecycle"
+        self._ensure_apk_profile(pid)
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards(
+                pid, coins_delta=500_000, gold_delta=20, max_population_delta=50_000
+            )
+            station_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, station_id, type_name="bus_station_stage3", x=-28, y=73, object_state="2"
+            )
+            factory_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, factory_id, type_name="motor_works_stage2", x=10, y=10, object_state="2"
+            )
+
+        # 1. Produce bus_transport1 via instant Motor Works contract -> barn
+        coins_before = self.authority.repo.require_profile(pid)["coins"]
+        res_prod = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 1,
+                    "command": "put",
+                    "item_id": factory_id,
+                    "contract_id": "bus_transport1_contract",
+                    "uxtime": self.clock[0],
+                },
+                {
+                    "cmd_id": 2,
+                    "command": "pick",
+                    "item_id": factory_id,
+                    "uxtime": self.clock[0],
+                },
+            ],
+        )
+        self.assertEqual(res_prod["applied"][0]["status"], "contract_started")
+        self.assertEqual(res_prod["applied"][0]["duration_ms"], 0)
+        self.assertEqual(res_prod["applied"][1]["produced_barn_items"], {"bus_transport1": 1})
+        self.assertEqual(res_prod["city"]["inventory"].get("bus_transport1"), 1)
+        self.assertEqual(res_prod["city"]["profile"]["coins"], coins_before - 50_000)
+
+        # 2. Place bus from barn into bus_station_stage3 (`put_object`) + attach crew (`apply_item`)
+        res_put = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 3,
+                    "command": "put_object",
+                    "item_id": station_id,
+                    "klass": "bus_transport1",
+                    "uxtime": self.clock[0],
+                }
+            ],
+        )
+        self.assertEqual(res_put["applied"][0]["status"], "bus_placed")
+        self.assertTrue(res_put["field_sync_required"])
+        bus_id = res_put["applied"][0]["vehicle_id"]
+        self.assertEqual(bus_id, 1)
+        self.assertNotIn("bus_transport1", res_put["city"]["inventory"])
+
+        res_crew = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 4,
+                    "command": "apply_item",
+                    "item_id": station_id,
+                    "object_id": str(bus_id),
+                    "klass": "driver",
+                    "source": "shop",
+                    "uxtime": self.clock[0],
+                }
+            ],
+        )
+        self.assertEqual(res_crew["applied"][0]["status"], "vehicle_material_applied")
+        self.assertEqual(res_crew["applied"][0]["materials"], {"driver": 1})
+
+        # 3. Assign 2-stop global route (`bus_route`) and dispatch (`send_bus`)
+        res_send = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 5,
+                    "command": "bus_route",
+                    "item_id": station_id,
+                    "object_id": str(bus_id),
+                    "route": "900001,900002",
+                    "uxtime": self.clock[0],
+                },
+                {
+                    "cmd_id": 6,
+                    "command": "send_bus",
+                    "item_id": station_id,
+                    "object_id": str(bus_id),
+                    "uxtime": self.clock[0],
+                },
+            ],
+        )
+        self.assertEqual(res_send["applied"][0]["stops"], ["900001", "900002"])
+        self.assertEqual(res_send["applied"][1]["status"], "bus_sent")
+        self.assertEqual(res_send["applied"][1]["total_time_sec"], 14400)  # 2 stops * 7200s
+        self.assertEqual(res_send["applied"][1]["spent_coins"], 1120)  # 2 * 560
+
+        # 4. Advance clock by 3600s and simulate cold restart -> verify `<country buses2='...'>`
+        #    and `<friend bus_region='...' social_params='...'>` XML contract.
+        self.clock[0] += 3600
+        self.authority.close()
+        self.authority = self._open_authority()
+        city = self.authority.get_city(pid)
+        xml_str = city_to_xml(city, type_id_resolver=self.authority.type_id_for)
+        root = ET.fromstring(xml_str)
+        self.assertEqual(root.attrib.get("bus_region"), "NorthAmerica")
+        buses2 = json.loads(root.attrib["buses2"])
+        bus_entry = buses2["items"][station_id]["list"][str(bus_id)]
+        self.assertEqual(bus_entry["item_id"], 26301)
+        self.assertEqual(bus_entry["state"], 1)  # WORK
+        self.assertEqual(bus_entry["total_time"], 14400)
+        self.assertEqual(bus_entry["process_end"], 10800)  # 14400 - 3600 seconds remaining
+        self.assertEqual(bus_entry["race"], 1)
+        self.assertEqual(bus_entry["materials"], {"driver": 1})
+        self.assertEqual(
+            bus_entry["route"],
+            [{"id": "900001", "state": 0, "pay": False}, {"id": "900002", "state": 0, "pay": False}],
+        )
+        friends = root.findall("./friends/friend")
+        self.assertGreaterEqual(len(friends), 3)
+        regions_seen = {f.attrib.get("bus_region") for f in friends}
+        countries_seen = {f.attrib.get("country_name") for f in friends}
+        self.assertEqual(len(regions_seen), 8)
+        self.assertIn("United Kingdom", countries_seen)
+        self.assertIn("Singapore", countries_seen)
+        for flag in ("have_bus_station", "have_train_station", "have_international_port", "have_big_airport"):
+            self.assertEqual(friends[0].attrib.get(flag), "true")
+        sp = json.loads(friends[0].attrib["social_params"])
+        self.assertEqual(sp.get("have_bus_station"), 1)
+
+        # Premature pick_bus must reject with cooldown
+        premature = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 10, "command": "pick_bus", "item_id": station_id, "object_id": str(bus_id), "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(premature["applied"][0]["status"], "rejected_cooldown")
+        self.assertTrue(premature["needs_resync"])
+
+        # 5. Advance past completion -> auto-settle to READY (2), pick_bus awards 2*1000 coins & 2*7 pop
+        self.clock[0] += 10801
+        coins_pre_pick = self.authority.repo.require_profile(pid)["coins"]
+        pop_pre_pick = self.authority.repo.require_profile(pid)["population"]
+        picked = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 11, "command": "pick_bus", "item_id": station_id, "object_id": str(bus_id), "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(picked["applied"][0]["status"], "bus_picked")
+        self.assertEqual(picked["applied"][0]["coins_gain"], 2000)
+        self.assertEqual(picked["applied"][0]["population_gain"], 14)
+        self.assertEqual(picked["applied"][0]["next_state"], 0)
+        self.assertEqual(picked["city"]["profile"]["coins"], coins_pre_pick + 2000)
+        self.assertEqual(picked["city"]["profile"]["population"], pop_pre_pick + 14)
+
+        # 6. Reach max_races (7) via force_bus + pick_bus -> enters state 3 (NEEDS_REPAIR) -> repair_bus -> sell_bus
+        with self.authority.repo.transaction():
+            self.authority.repo.update_transport_vehicle(pid, "buses2", station_id, bus_id, race=6)
+        wear_res = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 12, "command": "send_bus", "item_id": station_id, "object_id": str(bus_id), "uxtime": self.clock[0]},
+                {"cmd_id": 13, "command": "force_bus", "item_id": station_id, "object_id": str(bus_id), "uxtime": self.clock[0]},
+                {"cmd_id": 14, "command": "pick_bus", "item_id": station_id, "object_id": str(bus_id), "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(wear_res["applied"][1]["status"], "bus_forced")
+        self.assertEqual(wear_res["applied"][2]["next_state"], 3)  # NEEDS_REPAIR
+
+        repair_res = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 15, "command": "repair_bus", "item_id": station_id, "object_id": str(bus_id), "uxtime": self.clock[0]},
+                {"cmd_id": 16, "command": "sell_bus", "item_id": station_id, "object_id": str(bus_id), "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(repair_res["applied"][0]["status"], "bus_repaired")
+        self.assertEqual(repair_res["applied"][0]["repair_count"], 1)
+        self.assertEqual(repair_res["applied"][1]["status"], "bus_sold")
+        self.assertEqual(repair_res["applied"][1]["refund_coins"], 10000)
+        self.assertIn("sell_bus_transport1_unlock", repair_res["city"]["profile"]["unlocked_items"])
+        self.assertEqual(repair_res["city"]["transport_fleets"]["buses2"]["items"], {})
+
+        # 7. Buy Coach (`bus_transport2_contract`) via `create` (gold -> barn) then place via `create_bus(bus_item_id=26302)`
+        gold_before_coach = self.authority.repo.require_profile(pid)["gold"]
+        buy_coach = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 17,
+                    "command": "create",
+                    "klass": "bus_transport2_contract",
+                    "x": "0",
+                    "y": "0",
+                    "uxtime": self.clock[0],
+                },
+                {
+                    "cmd_id": 18,
+                    "command": "create_bus",
+                    "item_id": station_id,
+                    "bus_item_id": "26302",
+                    "uxtime": self.clock[0],
+                },
+            ],
+        )
+        self.assertEqual(buy_coach["applied"][0]["status"], "contract_purchased")
+        self.assertEqual(buy_coach["applied"][0]["spent_gold"], 15)
+        self.assertEqual(buy_coach["applied"][1]["status"], "bus_created")
+        self.assertEqual(buy_coach["applied"][1]["type_name"], "bus_transport2")
+        self.assertEqual(buy_coach["city"]["profile"]["gold"], gold_before_coach - 15)
+        self.assertNotIn("bus_transport2", buy_coach["city"]["inventory"])
+        self.assertFalse(
+            any(o["type_name"] == "bus_transport2_contract" for o in buy_coach["city"]["objects"])
+        )
+        coach_vid = buy_coach["applied"][1]["vehicle_id"]
+        self.assertEqual(
+            buy_coach["city"]["transport_fleets"]["buses2"]["items"][station_id]["list"][str(coach_vid)]["item_id"],
+            26302,
+        )
+
+    def test_phase_c_bus_design_research_monorail_and_subway_contracts(self) -> None:
+        pid = "apk_transport_contracts"
+        self._ensure_apk_profile(pid)
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards(pid, coins_delta=500_000, gold_delta=10)
+            design_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, design_id, type_name="bus_design_department_stage2", x=12, y=12, object_state="2"
+            )
+            mono_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, mono_id, type_name="north_station_final", x=-14, y=84, object_state="2"
+            )
+            subway_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, subway_id, type_name="subway_train_a_stage1", x=61, y=79, object_state="2"
+            )
+
+        # 1. Bus Design Department multi-tier research (`car_mover`: tier 0 -> 60s -> car_mover_unlock1, tier 1 -> 7200s -> car_mover_unlock2)
+        r_start = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 1, "command": "put", "item_id": design_id, "contract_id": "car_mover", "uxtime": self.clock[0]},
+                {"cmd_id": 2, "command": "put", "item_id": mono_id, "contract_id": "monorail_maintenance", "uxtime": self.clock[0]},
+                {"cmd_id": 3, "command": "put", "item_id": subway_id, "contract_id": "subway_weekend2", "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(r_start["applied"][0]["duration_ms"], 60_000)
+        self.assertEqual(r_start["applied"][0]["tier_index"], 0)
+        self.assertEqual(r_start["applied"][1]["duration_ms"], 21_600_000)
+        self.assertEqual(r_start["applied"][2]["duration_ms"], 32_400_000)
+
+        # Advance 61s -> collect car_mover tier 0 -> car_mover_unlock1 persisted
+        self.clock[0] += 61
+        r_t0 = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 4, "command": "pick", "item_id": design_id, "uxtime": self.clock[0]},
+                {"cmd_id": 5, "command": "put", "item_id": design_id, "contract_id": "car_mover", "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(r_t0["applied"][0]["unlocked_items"], ["car_mover_unlock1"])
+        self.assertIn("car_mover_unlock1", r_t0["city"]["profile"]["unlocked_items"])
+        self.assertEqual(r_t0["applied"][1]["tier_index"], 1)
+        self.assertEqual(r_t0["applied"][1]["duration_ms"], 7_200_000)
+
+        # Advance past all contracts (32,400s) -> collect tier 1 research + monorail + subway extended contract
+        self.clock[0] += 32_500
+        coins_before = self.authority.repo.require_profile(pid)["coins"]
+        r_done = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 6, "command": "pick", "item_id": design_id, "uxtime": self.clock[0]},
+                {"cmd_id": 7, "command": "pick", "item_id": mono_id, "uxtime": self.clock[0]},
+                {"cmd_id": 8, "command": "pick", "item_id": subway_id, "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(r_done["applied"][0]["unlocked_items"], ["car_mover_unlock2"])
+        self.assertEqual(r_done["applied"][1]["coins_gain"], 79_400)
+        self.assertEqual(r_done["applied"][1]["exp_gain"], 240)
+        self.assertEqual(r_done["applied"][2]["coins_gain"], 4_750)
+        self.assertEqual(r_done["applied"][2]["exp_gain"], 14)
+        self.assertEqual(r_done["city"]["profile"]["coins"], coins_before + 79_400 + 4_750)
+
+        # Cold restart XML verifies unlocked_items persists cleanly
+        self.authority.close()
+        self.authority = self._open_authority()
+        xml_root = ET.fromstring(
+            city_to_xml(self.authority.get_city(pid), type_id_resolver=self.authority.type_id_for)
+        )
+        unlocked_attr = xml_root.attrib.get("unlocked_items", "").split(",")
+        self.assertIn("car_mover_unlock1", unlocked_attr)
+        self.assertIn("car_mover_unlock2", unlocked_attr)
+
+    def test_abba2_adapter_remaps_global_transport_config_idempotently(self) -> None:
+        import struct
+
+        from megapolis_local_service.abba_adapter import (
+            _read_count,
+            _skip_abba2_value,
+            adapt_city_items_for_407,
+            extract_catalog_from_abba2,
+        )
+
+        # Build a minimal valid abba v2 binary with string table (rk=500),
+        # global config (rk=10200 -> 10201 -> 10203 -> 10505), and a transport
+        # contract + bus vehicle mirroring rev-83782 shifted keys.
+        strings = [
+            "bus",
+            "NorthAmerica",
+            "United States",
+            "168",
+            "bus_design_department_building",
+            "1",
+            "bus_transport1_contract",
+            "contract_base",
+            "bus_transport1",
+            "bus_transport_base",
+        ]
+        pool = bytearray()
+        offsets: list[int] = []
+        for s in strings:
+            offsets.append(len(pool))
+            pool += s.encode("utf-8") + b"\x00"
+
+        def enc_dict(items: list[tuple[int, bytes]]) -> bytes:
+            body = b"".join(struct.pack("<H", k) + v for k, v in items)
+            return struct.pack("<BB", 0x40, len(items)) + body
+
+        def enc_str(idx: int) -> bytes:
+            return struct.pack("<BI", 0x08, idx)
+
+        def enc_i32(val: int) -> bytes:
+            return struct.pack("<Bi", 0x04, val)
+
+        def enc_bool(val: bool) -> bytes:
+            return struct.pack("<BB", 0x01, 1 if val else 0)
+
+        def enc_bytes8(val: int = 60_000) -> bytes:
+            return struct.pack("<BBq", 0x49, 8, val)
+
+        rk500 = enc_dict(
+            [
+                (1, struct.pack("<BH", 0x89, len(pool)) + bytes(pool)),
+                (2, struct.pack("<BB", 0x44, len(offsets)) + struct.pack(f"<{len(offsets)}I", *offsets)),
+            ]
+        )
+        bus_cfg = enc_dict(
+            [
+                (10264, enc_str(1)),  # default_region -> 10254
+                (10295, enc_str(3)),  # repair_timeout -> 10285
+                (10311, enc_str(4)),  # design_dept -> 10301
+                (
+                    10265,
+                    enc_dict(
+                        [
+                            (
+                                10266,
+                                enc_dict(
+                                    [
+                                        (10267, enc_str(1)),
+                                        (
+                                            10268,
+                                            enc_dict(
+                                                [(10269, enc_dict([(10270, enc_str(1)), (10271, enc_str(5))]))]
+                                            ),
+                                        ),
+                                    ]
+                                ),
+                            )
+                        ]
+                    ),
+                ),
+                (10272, enc_dict([(10273, enc_dict([(10274, enc_str(5)), (10275, enc_i32(1))]))])),
+                (11023, enc_dict([(11025, enc_i32(0))])),  # unchanged +0
+                (11082, enc_bytes8()),  # -> 11084
+                (11106, enc_dict([(11107, enc_i32(0))])),  # -> 11116, 11117
+                (11346, enc_dict([(11347, enc_i32(0))])),  # -> 11366, 11367
+            ]
+        )
+        tc_block = enc_dict(
+            [
+                (
+                    10277,
+                    enc_dict(
+                        [
+                            (10278, enc_str(1)),
+                            (10276, enc_dict([(10279, enc_str(2))])),
+                        ]
+                    ),
+                ),
+                (10506, enc_dict([(10507, enc_str(0)), (10508, bus_cfg)])),
+            ]
+        )
+        rk10200 = enc_dict([(10201, enc_dict([(10203, enc_dict([(10505, tc_block)]))]))])
+        rk_contract = enc_dict(
+            [
+                (58, enc_str(6)),  # bus_transport1_contract
+                (59, enc_str(7)),  # contract_base
+                (10509, enc_str(0)),  # -> 10527
+                (10538, enc_str(8)),  # produce_barn_item -> 10556
+                (10539, enc_dict([(10540, enc_dict([(10541, enc_i32(0)), (10542, enc_bytes8(60_000))]))])),
+                (10543, enc_dict([(10544, enc_dict([(10545, enc_i32(0)), (10546, enc_i32(1))]))])),
+                (11076, enc_dict([])),
+            ]
+        )
+        rk_bus = enc_dict(
+            [
+                (58, enc_str(8)),  # bus_transport1
+                (59, enc_str(9)),  # bus_transport_base
+                (10512, enc_i32(40)),  # -> 10530
+                (11072, enc_bool(True)),  # -> 11074
+            ]
+        )
+        raw_abba = (
+            b"abba"
+            + struct.pack("<I", 2)
+            + enc_dict([(500, rk500), (10200, rk10200), (1, rk_contract), (2, rk_bus)])
+        )
+
+        src = Path(self.temp_dir.name) / "mini_city_items.bin"
+        dst1 = Path(self.temp_dir.name) / "mini_city_items_407.bin"
+        dst2 = Path(self.temp_dir.name) / "mini_city_items_407_pass2.bin"
+        src.write_bytes(raw_abba)
+
+        rep1 = adapt_city_items_for_407(src, dst1)
+        self.assertGreater(rep1["transport_config_keys_remapped"], 20)
+        self.assertEqual(rep1["remapped_transport_config_counts"].get("10505->10523"), 1)
+        self.assertEqual(rep1["remapped_transport_config_counts"].get("10264->10254"), 1)
+        self.assertEqual(rep1["remapped_transport_config_counts"].get("10277->10267"), 1)
+        self.assertEqual(rep1["remapped_transport_config_counts"].get("11082->11084"), 1)
+        self.assertEqual(rep1["remapped_transport_config_counts"].get("11106->11116"), 1)
+        self.assertEqual(rep1["remapped_transport_config_counts"].get("11346->11366"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("10538"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("10512"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("11072"), 1)
+        self.assertEqual(rep1["remapped_nested_counts"].get("10540->10558"), 1)
+        self.assertEqual(rep1["remapped_nested_counts"].get("10542->10560"), 1)
+
+        # Catalog extractor must read produce_barn_item, research_tier_ms, and bus_passengers from adapted binary
+        cat = extract_catalog_from_abba2(dst1, adapted_407=True)
+        self.assertEqual(cat["bus_transport1_contract"]["produce_barn_item"], "bus_transport1")
+        self.assertEqual(cat["bus_transport1_contract"]["research_tier_ms"], [60_000])
+        self.assertEqual(cat["bus_transport1"]["bus_passengers"], 40)
+
+        # Collect all keys under rk=10200 in adapted binary
+        adapted = dst1.read_bytes()
+        seen_keys: set[int] = set()
+
+        def collect_keys(pos: int) -> int:
+            tag = adapted[pos]
+            sb = tag & 0xC0
+            bt = tag & 0x3F
+            if bt != 0 or sb == 0:
+                return _skip_abba2_value(adapted, pos)
+            pos += 1
+            cnt, pos = _read_count(adapted, pos, sb)
+            for _ in range(cnt):
+                k = struct.unpack_from("<H", adapted, pos)[0]
+                pos += 2
+                seen_keys.add(k)
+                pos = collect_keys(pos)
+            return pos
+
+        p = 8
+        rt = adapted[p]
+        p += 1
+        rc, p = _read_count(adapted, p, rt & 0xC0)
+        for _ in range(rc):
+            rk = struct.unpack_from("<H", adapted, p)[0]
+            p += 2
+            if rk == 10200:
+                p = collect_keys(p)
+            else:
+                p = _skip_abba2_value(adapted, p)
+
+        for expected in (10523, 10524, 10525, 10526, 10254, 10255, 10262, 10266, 10267, 10268, 10269, 10285, 10301, 11023, 11025, 11084, 11116, 11117, 11366, 11367):
+            self.assertIn(expected, seen_keys)
+        for stale in (10505, 10506, 10507, 10508, 10277, 10278, 10279, 10295, 10311, 11082, 11106, 11346):
+            self.assertNotIn(stale, seen_keys)
+
+        # Pass 2 must be strictly idempotent (0 keys remapped, byte-for-byte identical)
+        rep2 = adapt_city_items_for_407(dst1, dst2)
+        self.assertEqual(rep2["transport_config_keys_remapped"], 0)
+        self.assertEqual(rep2["keys_remapped"], 0)
+        self.assertEqual(rep2["nested_keys_remapped"], 0)
+        self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
 
 
 if __name__ == "__main__":

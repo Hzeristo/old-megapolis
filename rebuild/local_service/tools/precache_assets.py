@@ -5,11 +5,13 @@ import concurrent.futures
 import gzip
 import http.client
 import json
+import os
 import re
 import ssl
 import struct
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -196,9 +198,53 @@ def scan_city_items(city_items_path: Path) -> dict[str, dict[str, Any]]:
     return items
 
 
+def tex_key_to_files(tk: str, entry: tuple[str, bool, bool]) -> list[str]:
+    """Map a textures.plist key and (format, has_anim, has_etc) entry to exact /iCity/ relative paths."""
+    clean_tk = tk.lstrip("/")
+    if not clean_tk:
+        return []
+    fmt, has_anim, has_etc = entry
+    if fmt == "nqm":
+        return [f"etc/{clean_tk}.nqm" if has_etc else f"{clean_tk}.nqm"]
+    if fmt == "sqf":
+        return [f"{clean_tk}.sqf"]
+    if fmt == "mp3":
+        return [f"{clean_tk}.mp3"]
+    if fmt == "png4444":
+        files = [f"{clean_tk}.png4"]
+    elif fmt in ("png8888", "png565", "png5551", "png"):
+        files = [f"{clean_tk}.png"]
+    else:
+        return []
+    if has_anim or clean_tk.endswith("_animation"):
+        files.append(f"{clean_tk}.plist")
+    return files
+
+
+def scan_existing_cache(cache_icity: Path) -> set[str]:
+    """Build a POSIX relative-path set of all existing cached files via fast os.walk."""
+    existing: set[str] = set()
+    if not cache_icity.is_dir():
+        return existing
+    root_str = str(cache_icity)
+    prefix_len = len(root_str) + 1
+    for dirpath, _dirnames, filenames in os.walk(root_str):
+        rel_dir = dirpath[prefix_len:].replace("\\", "/") if len(dirpath) > prefix_len else ""
+        if rel_dir:
+            for fn in filenames:
+                if not fn.endswith(".tmp"):
+                    existing.add(f"{rel_dir}/{fn}")
+        else:
+            for fn in filenames:
+                if not fn.endswith(".tmp"):
+                    existing.add(fn)
+    return existing
+
+
 def parse_drawings_yml(drawings_path: Path) -> dict[str, Any]:
     lines = drawings_path.read_text(encoding="utf-8", errors="replace").splitlines()
     room0_places: set[str] = set()
+    all_room_places: set[str] = set()
     custom_images: dict[str, str] = {}
     custom_icons: dict[str, str] = {}
     stage_anims: dict[str, set[str]] = {}
@@ -226,7 +272,18 @@ def parse_drawings_yml(drawings_path: Path) -> dict[str, Any]:
         if section == "auto_build_place" and indent == 4:
             m = re.match(r'^-\s*"?([^"\s]+)"?', stripped)
             if m:
-                room0_places.add(m.group(1).split(":", 1)[0])
+                obj_name = m.group(1).split(":", 1)[0]
+                room0_places.add(obj_name)
+                all_room_places.add(obj_name)
+        elif section in (
+            "auto_build_place_room_1",
+            "auto_build_place_room_2",
+            "auto_build_place_room_4",
+            "auto_build_place_room_5",
+        ) and indent == 4:
+            m = re.match(r'^-\s*"?([^"\s]+)"?', stripped)
+            if m:
+                all_room_places.add(m.group(1).split(":", 1)[0])
         elif section == "custom_images" and indent == 4:
             m = re.match(r'^([^:\s]+)(?::\d+)?:\s*"?([^"\s]+)"?', stripped)
             if m:
@@ -275,7 +332,7 @@ def parse_drawings_yml(drawings_path: Path) -> dict[str, Any]:
                 if stripped.startswith("use_custom_animation:"):
                     cur_sub_field = "anim"
                     continue
-                if re.match(r'^[a-zA-Z0-9_]+:', stripped):
+                if re.match(r'^(?:-\s+)?[a-zA-Z0-9_]+:', stripped):
                     cur_sub_field = ""
                     continue
                 if stripped.startswith("- ") and cur_sub_field in ("stage_textures", "anim"):
@@ -290,6 +347,7 @@ def parse_drawings_yml(drawings_path: Path) -> dict[str, Any]:
 
     return {
         "room0_places": room0_places,
+        "all_room_places": all_room_places,
         "custom_images": custom_images,
         "custom_icons": custom_icons,
         "stage_anims": stage_anims,
@@ -354,19 +412,7 @@ def resolve_files_for_objects(
             entry = tex_index.get(ck)
             if not entry:
                 continue
-            fmt, has_anim, has_etc = entry
-            if has_anim or ck.endswith("_animation"):
-                files.append(f"{ck}.plist")
-                if fmt == "png4444":
-                    files.append(f"{ck}.png4")
-                elif fmt in ("png8888", "png565", "png5551", "png"):
-                    files.append(f"{ck}.png")
-            elif fmt == "nqm":
-                files.append(f"etc/{ck}.nqm" if has_etc else f"{ck}.nqm")
-            elif fmt == "png4444":
-                files.append(f"{ck}.png4")
-            elif fmt in ("png8888", "png565", "png5551", "png"):
-                files.append(f"{ck}.png")
+            files.extend(tex_key_to_files(ck, entry))
         return files
 
     custom_images = drawings["custom_images"]
@@ -400,11 +446,37 @@ def resolve_files_for_objects(
     return reachable, needed
 
 
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPSConnection connecting to a pinned IP while preserving TLS SNI & cert verification."""
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        connect_ip: str,
+        timeout: float = 25,
+        context: ssl.SSLContext | None = None,
+    ) -> None:
+        super().__init__(host, port, timeout=timeout, context=context)
+        self._connect_ip = connect_ip
+
+    def connect(self) -> None:
+        raw_sock = self._create_connection(
+            (self._connect_ip, self.port), self.timeout, self.source_address
+        )
+        if self._tunnel_host:
+            self.sock = raw_sock
+            self._tunnel()
+        self.sock = self._context.wrap_socket(raw_sock, server_hostname=self.host)
+
+
 def download_missing_files(
     missing: list[str],
     cache_icity: Path,
     cdn_base: str,
     workers: int = 24,
+    connect_ips: list[str] | None = None,
 ) -> dict[str, Any]:
     parsed = urllib.parse.urlparse(cdn_base.rstrip("/"))
     use_https = parsed.scheme.lower() == "https"
@@ -412,20 +484,32 @@ def download_missing_files(
     port = parsed.port or (443 if use_https else 80)
     base_prefix = parsed.path.rstrip("/") + "/iCity/"
     ssl_ctx = ssl.create_default_context() if use_https else None
+    pinned_ips = [ip.strip() for ip in (connect_ips or []) if ip.strip()]
 
     ok_count = 0
     total_bytes = 0
     failed: list[tuple[str, str]] = []
     lock = threading.Lock()
     tls = threading.local()
+    conn_seq = 0
+    t_start = time.perf_counter()
+    report_every = 1000 if len(missing) >= 5000 else 200
 
     def get_conn() -> http.client.HTTPConnection:
+        nonlocal conn_seq
         conn = getattr(tls, "conn", None)
         if conn is None:
-            if use_https:
-                conn = http.client.HTTPSConnection(host, port, timeout=20, context=ssl_ctx)
+            if use_https and pinned_ips:
+                with lock:
+                    ip = pinned_ips[conn_seq % len(pinned_ips)]
+                    conn_seq += 1
+                conn = _PinnedHTTPSConnection(
+                    host, port, connect_ip=ip, timeout=25, context=ssl_ctx
+                )
+            elif use_https:
+                conn = http.client.HTTPSConnection(host, port, timeout=25, context=ssl_ctx)
             else:
-                conn = http.client.HTTPConnection(host, port, timeout=20)
+                conn = http.client.HTTPConnection(host, port, timeout=25)
             tls.conn = conn
         return conn
 
@@ -440,10 +524,11 @@ def download_missing_files(
 
     def fetch_one(rel: str) -> None:
         nonlocal ok_count, total_bytes
-        req_path = base_prefix + rel
-        dst = cache_icity / rel
+        clean_rel = rel.lstrip("/")
+        req_path = base_prefix + urllib.parse.quote(clean_rel, safe="/@")
+        dst = cache_icity / clean_rel
         last_err = ""
-        for _attempt in range(3):
+        for attempt in range(4):
             try:
                 conn = get_conn()
                 conn.request(
@@ -464,10 +549,12 @@ def download_missing_files(
                     if status in (403, 404):
                         break
                     reset_conn()
+                    time.sleep(0.25 * (attempt + 1))
                     continue
                 if ce == "gzip" or raw[:2] == b"\x1f\x8b":
                     raw = gzip.decompress(raw)
-                if raw[:4] == b"SQA\x01" and not rel.lower().endswith(".nqm"):
+                # Only UI *.zip bundles need SQA\x01 -> PKZIP conversion; *.nqm and *.sqf stay raw.
+                if raw[:4] == b"SQA\x01" and clean_rel.lower().endswith(".zip"):
                     raw = sqa1_to_zip(raw)
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 tmp = dst.with_suffix(dst.suffix + f".{threading.get_ident()}.tmp")
@@ -476,9 +563,16 @@ def download_missing_files(
                 with lock:
                     ok_count += 1
                     total_bytes += len(raw)
-                    if ok_count % 200 == 0 or ok_count == len(missing):
+                    done_total = ok_count + len(failed)
+                    if done_total % report_every == 0 or done_total == len(missing):
+                        elapsed = max(0.001, time.perf_counter() - t_start)
+                        rate = done_total / elapsed
+                        mb = total_bytes / (1024 * 1024)
+                        mb_s = mb / elapsed
+                        eta_s = (len(missing) - done_total) / max(0.1, rate)
                         print(
-                            f"[precache] progress: {ok_count}/{len(missing)} downloaded ({total_bytes / (1024 * 1024):.1f} MB)",
+                            f"[precache] progress: {ok_count}/{len(missing)} ok ({len(failed)} fail) "
+                            f"| {mb:.1f} MB ({mb_s:.2f} MB/s, {rate:.1f} f/s, ETA {eta_s/60:.1f}m)",
                             flush=True,
                         )
                 return
@@ -486,7 +580,7 @@ def download_missing_files(
                 last_err = str(exc)
                 reset_conn()
         with lock:
-            failed.append((rel, last_err))
+            failed.append((clean_rel, last_err))
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(fetch_one, missing))
@@ -495,8 +589,10 @@ def download_missing_files(
         "requested": len(missing),
         "downloaded": ok_count,
         "bytes": total_bytes,
+        "elapsed_sec": round(time.perf_counter() - t_start, 2),
         "failed_count": len(failed),
         "failed_sample": failed[:30],
+        "failed_all": failed,
     }
 
 
@@ -520,15 +616,30 @@ def main() -> None:
         choices=[
             "core-infra",
             "all-nqm",
+            "all-sqf",
+            "all-mp3",
             "all-room0",
+            "all-rooms-infra",
             "earth-airport",
             "earth-overlays",
+            "earth-room0-full",
             "earth-outer-rooms",
             "earth-outer-rooms-full",
+            "earth-all",
+            "all-ui-icons",
+            "all-shop-and-objects",
+            "all-plist",
         ],
         help="Asset scopes to audit/download",
     )
-    parser.add_argument("--workers", type=int, default=16)
+    parser.add_argument("--workers", type=int, default=32)
+    parser.add_argument(
+        "--connect-ips",
+        nargs="+",
+        default=None,
+        help="Optional direct CDN IP(s) to connect to (bypasses fake-ip DNS while keeping TLS SNI/cert verification)",
+    )
+    parser.add_argument("--failed-log", type=Path, default=None)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -589,13 +700,54 @@ def main() -> None:
         needed.update(files)
         scope_stats["all-room0"] = {"seeds": len(seeds), "reachable": len(reachable), "files": len(files)}
 
+    if "all-rooms-infra" in args.scopes:
+        seeds = set(drawings["all_room_places"])
+        for kw in ("bus_", "busstation", "monorail", "metro", "subway", "railway", "train_", "airport", "airplane", "bridge"):
+            for k in items:
+                if kw in k.lower():
+                    seeds.add(k)
+        reachable, files = resolve_files_for_objects(seeds, items, drawings, tex_index)
+        needed.update(files)
+        scope_stats["all-rooms-infra"] = {"seeds": len(seeds), "reachable": len(reachable), "files": len(files)}
+
     if "all-nqm" in args.scopes:
         nqm_files: set[str] = set()
-        for tk, (fmt, _has_anim, has_etc) in tex_index.items():
-            if fmt == "nqm":
-                nqm_files.add(f"etc/{tk}.nqm" if has_etc else f"{tk}.nqm")
+        for tk, entry in tex_index.items():
+            if entry[0] == "nqm":
+                nqm_files.update(tex_key_to_files(tk, entry))
         needed.update(nqm_files)
         scope_stats["all-nqm"] = {"files": len(nqm_files)}
+
+    if "all-sqf" in args.scopes:
+        sqf_files: set[str] = set()
+        for tk, entry in tex_index.items():
+            if entry[0] == "sqf":
+                sqf_files.update(tex_key_to_files(tk, entry))
+        needed.update(sqf_files)
+        scope_stats["all-sqf"] = {"files": len(sqf_files)}
+
+    if "all-mp3" in args.scopes:
+        mp3_files: set[str] = set()
+        for tk, entry in tex_index.items():
+            if entry[0] == "mp3":
+                mp3_files.update(tex_key_to_files(tk, entry))
+        needed.update(mp3_files)
+        scope_stats["all-mp3"] = {"files": len(mp3_files)}
+
+    if "all-ui-icons" in args.scopes:
+        ui_files: set[str] = set()
+        for tk, entry in tex_index.items():
+            low = tk.lstrip("/").lower()
+            if (
+                low.startswith(("expand_", "badge_", "icon_", "ico_"))
+                or low.endswith(("_gui", "_icon", "_icon@2x", "_ico"))
+                or "quest_icon" in low
+                or "foundation_" in low
+                or low in ("compass_expand", "dozer_expand")
+            ):
+                ui_files.update(tex_key_to_files(tk, entry))
+        needed.update(ui_files)
+        scope_stats["all-ui-icons"] = {"files": len(ui_files)}
 
     if "earth-airport" in args.scopes:
         # Room-0 international airport, runway, coast, and starting-bridge corridor (row 74..107, col 98..169)
@@ -617,12 +769,43 @@ def main() -> None:
 
     if "earth-overlays" in args.scopes:
         overlay_files: set[str] = set()
-        for tk, (fmt, _has_anim, _has_etc) in tex_index.items():
-            if re.match(r"^earth_0_[a-z]_", tk):
-                ext = ".png4" if fmt == "png4444" else ".png"
-                overlay_files.add(f"{tk}{ext}")
+        for tk, entry in tex_index.items():
+            if re.match(r"^earth_0_([a-z]_|n\d+$|mip$|[a-z]+_mip$)", tk):
+                overlay_files.update(tex_key_to_files(tk, entry))
         needed.update(overlay_files)
         scope_stats["earth-overlays"] = {"files": len(overlay_files)}
+
+    if "earth-room0-full" in args.scopes:
+        r0_files: set[str] = set()
+        for tk, entry in tex_index.items():
+            if tk.startswith("earth_0"):
+                r0_files.update(tex_key_to_files(tk, entry))
+        needed.update(r0_files)
+        scope_stats["earth-room0-full"] = {"files": len(r0_files)}
+
+    if "earth-all" in args.scopes:
+        ea_files: set[str] = set()
+        for tk, entry in tex_index.items():
+            if re.match(r"^(earth_0|mind|tourist|night|winter|neighborhood|ny2020)_", tk) or tk == "earth_0_mip":
+                ea_files.update(tex_key_to_files(tk, entry))
+        needed.update(ea_files)
+        scope_stats["earth-all"] = {"files": len(ea_files)}
+
+    if "all-shop-and-objects" in args.scopes:
+        obj_files: set[str] = set()
+        for tk, entry in tex_index.items():
+            clean_tk = tk.lstrip("/")
+            if not (re.match(r"^(earth_0|mind|tourist|night|winter|neighborhood|ny2020)_", clean_tk) or clean_tk == "earth_0_mip"):
+                obj_files.update(tex_key_to_files(tk, entry))
+        needed.update(obj_files)
+        scope_stats["all-shop-and-objects"] = {"files": len(obj_files)}
+
+    if "all-plist" in args.scopes:
+        all_files: set[str] = set()
+        for tk, entry in tex_index.items():
+            all_files.update(tex_key_to_files(tk, entry))
+        needed.update(all_files)
+        scope_stats["all-plist"] = {"files": len(all_files)}
 
     if "earth-outer-rooms" in args.scopes or "earth-outer-rooms-full" in args.scopes:
         # Outer permanent rooms: Room 1 (mind), Room 2 (tourist), Room 4 (night), Room 5 (winter).
@@ -685,18 +868,37 @@ def main() -> None:
             "rooms_in_earth_dat": len(earth_doc.get("descriptor", {}).get("rooms", [])),
         }
 
+    existing = scan_existing_cache(cache_icity)
+
     def _needs_fetch(rel: str) -> bool:
-        p = cache_icity / rel
-        if not p.is_file():
+        clean_rel = rel.lstrip("/")
+        if clean_rel not in existing:
             return True
         # Repair previously PKZIP-converted .nqm files back to native SQA\x01.
-        if rel.lower().endswith(".nqm"):
+        if clean_rel.lower().endswith(".nqm"):
+            p = cache_icity / clean_rel
             with p.open("rb") as fh:
                 if fh.read(4) == b"PK\x03\x04":
                     return True
         return False
 
-    missing = sorted(f for f in needed if _needs_fetch(f))
+    def _priority_key(rel: str) -> tuple[int, str]:
+        low = rel.lower()
+        if re.match(r"^earth_0_(mip|n\d+)", low) or low.startswith(("expand_", "badge_")) or "quest_icon" in low or "foundation_" in low:
+            return (0, rel)
+        if low.startswith("earth_0_"):
+            return (1, rel)
+        if re.match(r"^(mind|tourist|night|winter)_", low):
+            return (2, rel)
+        if low.endswith(".mp3") or low.endswith(".nqm"):
+            return (3, rel)
+        if low.endswith(".sqf"):
+            return (6, rel)
+        if low.endswith((".plist", ".png4")):
+            return (5, rel)
+        return (4, rel)
+
+    missing = sorted((f.lstrip("/") for f in needed if _needs_fetch(f)), key=_priority_key)
     by_ext: dict[str, int] = {}
     for m in missing:
         ext = Path(m).suffix.lower()
@@ -713,8 +915,14 @@ def main() -> None:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return
 
-    print(f"[precache] downloading {len(missing)} missing files to {cache_icity} ...", flush=True)
-    dl_report = download_missing_files(missing, cache_icity, args.cdn, workers=args.workers)
+    print(f"[precache] downloading {len(missing)} missing files to {cache_icity} (workers={args.workers}) ...", flush=True)
+    dl_report = download_missing_files(
+        missing, cache_icity, args.cdn, workers=args.workers, connect_ips=args.connect_ips
+    )
+    failed_all = dl_report.pop("failed_all", [])
+    if args.failed_log and failed_all:
+        args.failed_log.parent.mkdir(parents=True, exist_ok=True)
+        args.failed_log.write_text(json.dumps(failed_all, indent=2, ensure_ascii=False), encoding="utf-8")
     report["download"] = dl_report
     print(json.dumps(report, indent=2, ensure_ascii=False))
 
