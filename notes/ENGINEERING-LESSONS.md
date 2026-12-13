@@ -9,10 +9,14 @@
 
 ## 一、跨版本静态资产与二进制逆向经验
 
-### 1.1 跨 8 年版本兼容：容器格式往往不变，真正致命的是中间枚举键 ID 偏移
-- **现象**：未适配的 rev-83782 `city_items_2.bin`（`abba\x02`）能被 2018 4.07 零崩溃读完，但出现三大诡异症状：① 小木屋可以无限点加人口（冷却变成 `1ms`）；② 水资源 HUD 错显 `0 / lim: 9`；③ 启动日志刷屏 `ERROR read data with id'89'!!!`。
-- **根因**：2018→2026 间 Social Quantum 在顶层属性枚举 ID `70` 与 `78` 之间插入了一个新字段，导致 ID `72..136` 全部 **`+1` 偏移**（`stage_length` 从 `86` 移到 `87`，4.07 读原 `86` 拿到的实际是 `extra_exp=1`，当成了 `1ms` 冷却；`water_produce` 从 `95` 移到 `96`）。
-- **教训**：遇到“旧引擎能加载新版二进制但数值诡异”时，优先用目标版 `libaCity.so` 对应反序列化函数对照字段 ID 与内存偏移，不要误判为网络/存档 bug。采用原位重映射（[`abba_adapter.py`](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py)）可在保持文件字节长度不变的前提下彻底根治。
+### 1.1 跨 8 年版本兼容：容器格式往往不变，真正致命的是中间枚举键 ID 偏移与结构拆分
+- **现象**：未适配的 rev-83782 `city_items_2.bin`（`abba\x02`）能被 2018 4.07 零崩溃读完，但出现多类诡异症状：① 小木屋可以无限点加人口（冷却变成 `1ms`）；② 水资源 HUD 错显 `0 / lim: 9`；③ 启动日志刷屏 `ERROR read data with id'89'!!!`；④ 地图基础设施（桥梁、机场、地铁、采石场、电站等）全部不可见；⑤ 仅恢复 `drawings.yml` 后，新建 1 级城市被瞬间推升至 22 级（人口上限飙至 683K）。
+- **根因**：
+  1. **顶层 + 嵌套容器键位 `+1` 偏移（`72..148`）**：2018→2026 间 Social Quantum 在 ID `70` 与 `72` 之间插入新字段，导致整个连续对象属性段 `72..148` 及 5 处嵌套字典子键（`73→{74}`、`76→{77}`、`94→{93:{91,92}}`、`111→{112}`、`146→{147}`）整体 `+1` 偏移。其中 `75`（`arr_09`）顶撞了 4.07 `sqc_city_buildingplace_info::read_from`（`0x13bdf96`）的 `75→{76:str}` 依赖列表，抛出 C++ 异常导致跳过后续 `x`/`y`/`id`（`65`/`66`/`61`）读取；
+  2. **`drawing:` 段从 `city_hierarchy.yml` 被拆分出为独立 `drawings.yml`**：反汇编 `0x13f0540..0x13f0778` 实证，4.07 的 `sqc_city_drawing_provider` 在 `load_hierarchy` 阶段直接从 `city_hierarchy.yml` 读取 `drawing.auto_build_place`（及 `_room_*`、动画、`complex_objects`），对每个条目调用 `set_flag28(true)` / `set_int36(room_id)`；rev-83782 拆分后 4.07 永不加载 `drawings.yml`，导致 `sqc_city_field::add_extra_objects`（`0x175cf94`）读到 0 个基建项；
+  3. **`key 10436` 移除导致依赖校验退化为 OR 模式**：4.07 `sqc_city_buildingplace_info`（`0x13be056` / `0x175cbe2`）用 `key 10436` 控制解锁逻辑（`0=OR`、`1=AND`），构造函数默认 `0`。rev-83782 移除该键后，296 个带 `key 75`/`626` 解锁前置且 `level=1` 的后期活动 `auto_creatable_building_place`（如 `ancient_tower_chimes`、`ges_cliona`、`biomass_plant`）按 `(level <= 1) || False == True` 绕过前置校验，在 1 级直接自动建出成品建筑并连环触发 21 次升级。
+- **解法**：在 [`abba_adapter.py`](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) 中同步完成 ① `72..148` 全部 51 个顶层键 + 5 处嵌套子键重映射；② 对 `auto_creatable_building_place`（749 条）及带前置依赖的 `building_place`（81 条）共 830 条注入 `key 10436 = 1`（`AND` 模式）；③ 提供 `adapt_city_hierarchy_for_407()` 将 `drawings.yml` 合回 `city_hierarchy_407.yml`，并由 `gateway.py` 与 `scripts/seed_device.ps1` 优先提供 4.07 适配产物。
+- **教训**：遇到“旧引擎能加载新版静态资源但数值/实体诡异”时，优先用目标版 `libaCity.so` 对应反序列化函数对照字段 ID、默认值与调用链，切勿仅凭现象猜测。
 
 ### 1.2 私有压缩纹理 403 时的“声明剥离”解法
 - **现象**：公网 CDN 对旧 `/iCity/sqi/*.sqi` 返回 HTTP 403，但原图 `/iCity/<name>.png` 仍返回 200。

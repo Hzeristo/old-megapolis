@@ -204,6 +204,311 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(r2["applied"][0]["status"], "picked")
         self.assertEqual(r2["city"]["profile"]["population"], 1135)
 
+    def test_abba_adapter_remaps_building_place_and_nested_container_keys(self) -> None:
+        import struct
+        from megapolis_local_service.abba_adapter import adapt_city_items_for_407
+
+        # Build a minimal synthetic abba v2 binary with one object carrying the
+        # shifted container keys that previously broke sqc_city_buildingplace_info::read_from.
+        def pack_str(idx: int) -> bytes:
+            return b"\x08" + struct.pack("<I", idx)
+
+        def pack_dict(entries: list[tuple[int, bytes]]) -> bytes:
+            out = bytearray([0x40, len(entries)])
+            for k, v in entries:
+                out += struct.pack("<H", k) + v
+            return bytes(out)
+
+        obj_bytes = pack_dict([
+            (73, pack_dict([(74, pack_str(0))])),
+            (75, b"\x49\x04\x00\x00\x00\x00"),  # arr_09 len=4
+            (76, pack_dict([(77, pack_str(1))])),
+            (94, pack_dict([(93, pack_dict([(91, pack_str(2)), (92, pack_str(3))]))])),
+            (111, pack_dict([(112, pack_str(4))])),
+            (146, pack_dict([(147, pack_str(5))])),
+            (12350, pack_dict([(75, pack_str(0))])),  # non-remapped subtree must remain untouched
+        ])
+        pool = b"a\x00b\x00c\x00d\x00e\x00f\x00"
+        offs = struct.pack("<6I", 0, 2, 4, 6, 8, 10)
+        str_node = pack_dict([
+            (1, b"\x42" + bytes([len(pool)]) + pool),
+            (2, b"\x44" + bytes([6]) + offs),
+        ])
+        root_bytes = b"abba" + struct.pack("<I", 2) + pack_dict([(1, obj_bytes), (500, str_node)])
+
+        src = self.root / "raw.bin"
+        dst = self.root / "adapted.bin"
+        src.write_bytes(root_bytes)
+        report = adapt_city_items_for_407(src, dst)
+        self.assertEqual(report["size"], len(root_bytes))
+        self.assertEqual(report["objects_scanned"], 1)
+        self.assertEqual(report["keys_remapped"], 6)
+        self.assertEqual(report["nested_keys_remapped"], 7)
+
+        # Decode top-level and nested keys of object 1 to verify exact 4.07 IDs
+        out = dst.read_bytes()
+        # Skip header(8) + root tag/cnt(2) + root_key(2) + obj tag/cnt(2) = 14
+        pos = 14
+        k72 = struct.unpack_from("<H", out, pos)[0]
+        self.assertEqual(k72, 72)
+        ck73 = struct.unpack_from("<H", out, pos + 4)[0]
+        self.assertEqual(ck73, 73)
+        # Verify 12350 subtree key 75 stayed 75
+        idx_12350 = out.index(struct.pack("<H", 12350))
+        self.assertEqual(struct.unpack_from("<H", out, idx_12350 + 4)[0], 75)
+
+    def test_abba_adapter_injects_key_10436_and_merges_hierarchy(self) -> None:
+        import struct
+        from megapolis_local_service.abba_adapter import (
+            BUILDING_PLACE_REQUIRE_MODE_KEY,
+            adapt_city_hierarchy_for_407,
+            adapt_city_items_for_407,
+        )
+
+        def pack_str(idx: int) -> bytes:
+            return b"\x08" + struct.pack("<I", idx)
+
+        def pack_dict(entries: list[tuple[int, bytes]]) -> bytes:
+            out = bytearray([0x40, len(entries)])
+            for k, v in entries:
+                out += struct.pack("<H", k) + v
+            return bytes(out)
+
+        # Strings: 0=auto_creatable_building_place, 1=building_place, 2=unlock_x
+        pool = b"auto_creatable_building_place\x00building_place\x00unlock_x\x00"
+        offs = struct.pack("<3I", 0, 30, 45)
+        str_node = pack_dict([
+            (1, b"\x42" + bytes([len(pool)]) + pool),
+            (2, b"\x44" + bytes([3]) + offs),
+        ])
+        obj_auto = pack_dict([(59, pack_str(0)), (76, pack_dict([(77, pack_str(2))]))])
+        obj_bp_req = pack_dict([(59, pack_str(1)), (76, pack_dict([(77, pack_str(2))]))])
+        obj_bp_free = pack_dict([(59, pack_str(1)), (76, pack_dict([]))])
+        root_bytes = b"abba" + struct.pack("<I", 2) + pack_dict([
+            (1, obj_auto),
+            (2, obj_bp_req),
+            (3, obj_bp_free),
+            (500, str_node),
+        ])
+        src = self.root / "bp_raw.bin"
+        dst = self.root / "bp_407.bin"
+        src.write_bytes(root_bytes)
+
+        report = adapt_city_items_for_407(src, dst)
+        self.assertEqual(report["require_mode_injected"], 2)
+        out = dst.read_bytes()
+        expected_kv = struct.pack("<HBi", BUILDING_PLACE_REQUIRE_MODE_KEY, 0x04, 1)
+        self.assertEqual(out.count(expected_kv), 2)
+
+        # Hierarchy + drawings merge
+        h_yml = self.root / "city_hierarchy.yml"
+        d_yml = self.root / "drawings.yml"
+        m_yml = self.root / "city_hierarchy_407.yml"
+        h_yml.write_text("hierarchy:\n  building_place: []\n", encoding="utf-8")
+        d_yml.write_text("drawing:\n  auto_build_place:\n    - \"bridge_place\"\n", encoding="utf-8")
+        h_report = adapt_city_hierarchy_for_407(h_yml, d_yml, m_yml)
+        self.assertTrue(h_report["appended_drawing_section"])
+        merged_txt = m_yml.read_text(encoding="utf-8")
+        self.assertIn("hierarchy:", merged_txt)
+        self.assertIn("drawing:", merged_txt)
+        self.assertIn("bridge_place", merged_txt)
+
+    def test_buildsite_material_attachment_barn_xml_and_stage_upgrade_persistence(self) -> None:
+        self._ensure_apk_profile()
+        # 1) Add materials to barn and place bridge_buildsite (requires brick:4, rope:6, steel_girder:2 -> bridge)
+        res_setup = self.authority.apply_legacy_batch(
+            "apk_test_player",
+            [
+                {"command": "create_to_barn", "cmd_id": "1", "klass": "brick", "quantity": "4", "uxtime": str(self.clock[0])},
+                {"command": "create_to_barn", "cmd_id": "2", "klass": "rope", "quantity": "2", "uxtime": str(self.clock[0])},
+                {"command": "create", "cmd_id": "3", "klass": "bridge_buildsite", "x": "42", "y": "52", "item_id": "99001", "uxtime": str(self.clock[0])},
+            ],
+        )
+        self.assertFalse(res_setup["needs_resync"])
+        self.assertEqual(res_setup["city"]["inventory"]["brick"], 4)
+        self.assertEqual(res_setup["city"]["inventory"]["rope"], 2)
+
+        # Verify exact 4.07 <barn> XML format: <brick id="..." quantity="4" updated_at="..."/>
+        xml_before = ET.fromstring(city_to_xml(res_setup["city"], self.template))
+        barn_brick = xml_before.find("./barn/brick")
+        self.assertIsNotNone(barn_brick)
+        self.assertEqual(barn_brick.attrib["quantity"], "4")
+        self.assertTrue(barn_brick.attrib["id"].isdigit())
+
+        # 2) Attach 2 bricks from barn (apply_item_from_barn with barn_id & apply_item source=barn) and 1 steel_girder from shop (apply)
+        barn_brick_id = str(next(b["id"] for b in res_setup["city"]["barn"] if b["type_name"] == "brick"))
+        res_attach = self.authority.apply_legacy_batch(
+            "apk_test_player",
+            [
+                {"command": "apply_item_from_barn", "cmd_id": "4", "item_id": "99001", "barn_id": barn_brick_id, "klass": "brick", "uxtime": str(self.clock[0])},
+                {"command": "apply_item", "cmd_id": "5", "item_id": "99001", "klass": "brick", "source": "barn", "uxtime": str(self.clock[0])},
+                {"command": "apply", "cmd_id": "6", "item_id": "99001", "klass": "steel_girder", "uxtime": str(self.clock[0])},
+            ],
+        )
+        self.assertFalse(res_attach["needs_resync"])
+        self.assertEqual(res_attach["city"]["inventory"]["brick"], 2)
+        bridge_bs = next(o for o in res_attach["city"]["objects"] if o["object_id"] == "99001")
+        self.assertEqual(bridge_bs["input_fill"], "brick:2,steel_girder:1")
+
+        # Premature complete_build MUST reject with missing materials and request resync!
+        res_early = self.authority.apply_legacy_batch(
+            "apk_test_player",
+            [{"command": "complete_build", "cmd_id": "7", "item_id": "99001", "uxtime": str(self.clock[0])}],
+        )
+        self.assertTrue(res_early["needs_resync"])
+        self.assertEqual(res_early["applied"][0]["status"], "rejected_missing_materials")
+        self.assertEqual(res_early["applied"][0]["missing"], {"brick": 2, "rope": 6, "steel_girder": 1})
+
+        # Cold restart SQLite -> attached input_fill & barn survive cleanly + XML emits 4.07 type_id:count!
+        self.authority.close()
+        self.authority = self._open_authority()
+        reloaded = self.authority.get_city("apk_test_player")
+        xml_mid = ET.fromstring(
+            city_to_xml(
+                reloaded,
+                self.template,
+                type_id_resolver=self.authority.type_id_for,
+            )
+        )
+        bs_elem = xml_mid.find("./field/bridge_buildsite[@id='99001']")
+        self.assertIsNotNone(bs_elem)
+        brick_tid = self.authority.type_id_for("brick")
+        girder_tid = self.authority.type_id_for("steel_girder")
+        self.assertEqual(bs_elem.attrib["input_fill"], f"{brick_tid}:2,{girder_tid}:1")
+
+        # 3) Buy all remaining materials -> auto-upgrades bridge_buildsite -> bridge (matching live 4.07 APK)
+        self.authority.begin_legacy_session("apk_test_player")
+        res_done = self.authority.apply_legacy_batch(
+            "apk_test_player",
+            [
+                {"command": "buy_all_materials", "cmd_id": "1", "item_id": "99001", "uxtime": str(self.clock[0])},
+            ],
+        )
+        self.assertFalse(res_done["needs_resync"])
+        self.assertEqual(res_done["applied"][0]["status"], "upgraded")
+        self.assertEqual(res_done["applied"][0]["upgrade"]["to_type"], "bridge")
+        bridge = next(o for o in res_done["city"]["objects"] if o["object_id"] == "99001")
+        self.assertEqual(bridge["type_name"], "bridge")
+        self.assertEqual(bridge["level"], 2)
+        self.assertIsNone(bridge["input_fill"])
+        # bridge grants +8500 max_population (2125 -> 10625)
+        self.assertEqual(res_done["city"]["profile"]["max_population"], 10625)
+
+        # Emptying barn clears <barn> completely in XML (no stale template nodes)
+        res_sell = self.authority.apply_legacy_batch(
+            "apk_test_player",
+            [
+                {"command": "sell_barn", "cmd_id": "3", "klass": "brick", "quantity": "2", "uxtime": str(self.clock[0])},
+                {"command": "sell_barn", "cmd_id": "4", "klass": "rope", "quantity": "2", "uxtime": str(self.clock[0])},
+            ],
+        )
+        self.assertEqual(res_sell["city"]["inventory"], {})
+        xml_empty_barn = ET.fromstring(city_to_xml(res_sell["city"], self.template))
+        self.assertEqual(list(xml_empty_barn.find("barn")), [])
+
+    def test_buy_plane_multi_stage_upgrade_and_flight_dispatch_lifecycle(self) -> None:
+        self._ensure_apk_profile()
+        # Give player enough coins to buy a 100k passenger plane + dispatch flights
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards("apk_test_player", coins_delta=200000)
+
+        # 1) Buy passenger_airplane1_buildsite (triggers field_sync_required for real server IDs)
+        #    and dispatch a 2-stop flight (`air_walk1`: cost 3000, 3h, payout 13500/100exp)
+        res1 = self.authority.apply_legacy_batch(
+            "apk_test_player",
+            [
+                {"command": "create", "cmd_id": "1", "klass": "passenger_airplane1_buildsite", "x": "-1", "y": "-44", "uxtime": str(self.clock[0])},
+                {"command": "put_contract", "cmd_id": "2", "item_id": "-1044088", "klass": "air_walk1", "route": "city_a,city_b", "uxtime": str(self.clock[0])},
+            ],
+        )
+        self.assertFalse(res1["needs_resync"])
+        self.assertTrue(res1["field_sync_required"])
+        plane_id = res1["applied"][0]["object_id"]
+        self.assertEqual(res1["applied"][1]["status"], "flight_dispatched")
+        self.assertEqual(res1["applied"][1]["item_id"], plane_id)
+        self.assertEqual(res1["applied"][1]["route_stops"], 2)
+        plane = next(o for o in res1["city"]["objects"] if o["object_id"] == plane_id)
+        self.assertEqual(plane["state"], "3")
+        self.assertEqual(plane["contract_id"], "air_walk1")
+        self.assertEqual(plane["remaining_ms"], 10_800_000)
+
+        # Premature pick while airborne MUST reject and trigger resync
+        self.clock[0] += 600
+        res_early = self.authority.apply_legacy_batch(
+            "apk_test_player",
+            [{"command": "pick", "cmd_id": "3", "item_id": plane_id, "uxtime": str(self.clock[0])}],
+        )
+        self.assertTrue(res_early["needs_resync"])
+        self.assertEqual(res_early["applied"][0]["status"], "rejected_cooldown")
+
+        # Cold restart mid-flight -> remaining flight time persists accurately!
+        self.authority.close()
+        self.clock[0] += 10_200  # total 10,800s = 3h -> landed!
+        self.authority = self._open_authority()
+        landed_city = self.authority.get_city("apk_test_player")
+        plane_landed = next(o for o in landed_city["objects"] if o["object_id"] == plane_id)
+        self.assertEqual(plane_landed["state"], "4")
+        self.assertEqual(plane_landed["remaining_ms"], 0)
+        xml_landed = ET.fromstring(
+            city_to_xml(landed_city, self.template, type_id_resolver=self.authority.type_id_for)
+        )
+        plane_xml = xml_landed.find(f"./field/passenger_airplane1_buildsite[@id='{plane_id}']")
+        self.assertIsNotNone(plane_xml)
+        self.assertEqual(plane_xml.attrib["state"], "4")
+        expected_cid = str(self.authority.type_id_for("air_walk1"))
+        self.assertEqual(plane_xml.attrib["contract_output"], expected_cid)
+        self.assertEqual(plane_xml.attrib["contract_id"], expected_cid)
+        coins_before_pick = landed_city["profile"]["coins"]
+
+        # 2) Collect landed 2-stop flight -> +27000 coins (13500 * 2) & +200 exp, then upgrade plane buildsite -> stage1 -> stage2!
+        self.authority.begin_legacy_session("apk_test_player")
+        res_pick_and_up = self.authority.apply_legacy_batch(
+            "apk_test_player",
+            [
+                {"command": "pick", "cmd_id": "1", "item_id": plane_id, "uxtime": str(self.clock[0])},
+                {"command": "buy_all_items", "cmd_id": "2", "item_id": plane_id, "uxtime": str(self.clock[0])},
+                {"command": "complete_build_without_materials", "cmd_id": "3", "item_id": plane_id, "uxtime": str(self.clock[0])},
+            ],
+        )
+        self.assertFalse(res_pick_and_up["needs_resync"])
+        self.assertEqual(res_pick_and_up["applied"][0]["status"], "flight_picked")
+        self.assertEqual(res_pick_and_up["applied"][0]["coins_gain"], 27000)
+        self.assertEqual(res_pick_and_up["applied"][1]["upgrade"]["to_type"], "passenger_airplane1_stage1")
+        self.assertEqual(res_pick_and_up["applied"][2]["to_type"], "passenger_airplane1_stage2")
+        self.assertEqual(res_pick_and_up["city"]["profile"]["coins"], coins_before_pick + 27000)
+        plane_final = next(o for o in res_pick_and_up["city"]["objects"] if o["object_id"] == plane_id)
+        self.assertEqual(plane_final["type_name"], "passenger_airplane1_stage2")
+        self.assertEqual(plane_final["level"], 3)
+        self.assertEqual(plane_final["state"], "2")
+
+    def test_adapt_object_images_zip_patches_airport_lua_idempotently(self) -> None:
+        import zipfile
+        from megapolis_local_service.abba_adapter import adapt_object_images_zip_for_407
+
+        zp = self.root / "object_images.city@2x.zip"
+        with zipfile.ZipFile(zp, "w") as zf:
+            zf.writestr("scripts2/airport_new_plane.lua", "if get_table_size(t) > 0 then end\n")
+            zf.writestr(
+                "scripts2/craft_helicopter.lua",
+                'local model = get_skins_manager():get_skin_for_item("craft_helicopter")\n',
+            )
+            zf.writestr("other.txt", "hello")
+
+        r1 = adapt_object_images_zip_for_407(zp)
+        self.assertTrue(r1["patched"])
+        self.assertFalse(r1["already_patched"])
+        with zipfile.ZipFile(zp, "r") as zf:
+            patched_lua = zf.read("scripts2/airport_new_plane.lua").decode("utf-8")
+            self.assertIn("local get_table_size", patched_lua)
+            patched_heli = zf.read("scripts2/craft_helicopter.lua").decode("utf-8")
+            self.assertIn("_sm and _sm:get_skin_for_item", patched_heli)
+            self.assertEqual(zf.read("other.txt"), b"hello")
+
+        # Second run is strictly idempotent
+        r2 = adapt_object_images_zip_for_407(zp)
+        self.assertFalse(r2["patched"])
+        self.assertTrue(r2["already_patched"])
+
 
 if __name__ == "__main__":
     unittest.main()

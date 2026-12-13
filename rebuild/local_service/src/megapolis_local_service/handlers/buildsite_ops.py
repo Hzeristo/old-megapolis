@@ -1,0 +1,547 @@
+from __future__ import annotations
+
+from typing import Any
+
+from ..catalog import CatalogRegistry
+from ..clock import ClockAndTimerEngine
+from ..models import (
+    CommandContext,
+    format_complex_fill,
+    parse_bool_flag,
+    parse_complex_fill,
+    safe_int,
+)
+from ..repository import CityRepository
+from .city_ops import insert_legacy_object
+
+
+def _resolve_target_buildsite(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+    *,
+    material_hint: str = "",
+) -> tuple[str, Any | None]:
+    for key in ("item_id", "object_id"):
+        candidate = str(cmd.get(key) or "").strip()
+        if candidate:
+            row = repo.get_object(ctx.profile_id, candidate)
+            if row is not None:
+                return candidate, row
+
+    # Defensive fallback: if client queued `create` + `apply` before receiving
+    # `<field all="true">`, `item_id` can be a client-local negative temp ID
+    # (e.g. "-1044088"). Match the most recently created unfinished buildsite
+    # expecting this material (or having a next stage).
+    fallback_id = str(cmd.get("item_id") or cmd.get("object_id") or "").strip()
+    if fallback_id.startswith("-"):
+        rows = repo.list_objects_newest_first(ctx.profile_id)
+        for row in rows:
+            tname = str(row["type_name"])
+            req = catalog.required_materials(tname)
+            if not req:
+                continue
+            if material_hint and material_hint not in req:
+                continue
+            attached = parse_complex_fill(row["input_fill"])
+            if material_hint:
+                if attached.get(material_hint, 0) < req[material_hint]:
+                    return str(row["object_id"]), row
+            elif any(attached.get(m, 0) < cnt for m, cnt in req.items()):
+                return str(row["object_id"]), row
+    return fallback_id, None
+
+
+def _resolve_barn_item_type(
+    repo: CityRepository, catalog: CatalogRegistry, ctx: CommandContext, cmd: dict[str, Any]
+) -> str:
+    # Try explicit klass / material / type first.
+    for key in ("klass", "material", "type", "item_type"):
+        raw = str(cmd.get(key) or "").strip()
+        if raw:
+            return catalog.resolve_type_name(raw)
+    # Otherwise look up by barn_id / gift_id / item_id in SQLite inventory.
+    for key in ("barn_id", "gift_id", "item_id"):
+        raw = str(cmd.get(key) or "").strip()
+        if raw.isdigit():
+            barn_row = repo.get_barn_item_by_id(ctx.profile_id, int(raw))
+            if barn_row is not None:
+                return str(barn_row["item_type"])
+            resolved = catalog.resolve_type_name(raw)
+            if resolved != raw:
+                return resolved
+    return ""
+
+
+def _attach_materials_to_buildsite(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    ctx: CommandContext,
+    row: Any,
+    additions: dict[str, int],
+) -> tuple[dict[str, int], bool]:
+    """Merge material additions into buildsite `input_fill` (`key:count,...`).
+
+    Returns `(updated_attached_map, all_required_satisfied)`.
+    """
+    item_id = str(row["object_id"])
+    type_name = str(row["type_name"])
+    required = catalog.required_materials(type_name)
+    attached = parse_complex_fill(row["input_fill"])
+
+    for mat, qty in additions.items():
+        if not mat or qty <= 0:
+            continue
+        new_count = attached.get(mat, 0) + qty
+        if mat in required:
+            new_count = min(required[mat], new_count)
+        attached[mat] = new_count
+
+    repo.update_object(ctx.profile_id, item_id, input_fill=format_complex_fill(attached))
+    all_ready = bool(required) and all(attached.get(m, 0) >= cnt for m, cnt in required.items())
+    return attached, all_ready
+
+
+def upgrade_buildsite_stage(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    ctx: CommandContext,
+    row: Any,
+    *,
+    require_materials: bool = True,
+    explicit_next_type: str | None = None,
+) -> dict[str, Any]:
+    """Promote a multi-stage buildsite (or plane) to its `produce` next stage."""
+    item_id = str(row["object_id"])
+    cur_type = str(row["type_name"])
+    next_type = explicit_next_type or catalog.next_stage(cur_type)
+    if not next_type:
+        return {"status": "no_next_stage", "item_id": item_id, "type_name": cur_type}
+
+    required = catalog.required_materials(cur_type)
+    attached = parse_complex_fill(row["input_fill"])
+    if require_materials and required:
+        missing = {
+            mat: req - attached.get(mat, 0)
+            for mat, req in required.items()
+            if attached.get(mat, 0) < req
+        }
+        if missing:
+            return {
+                "status": "rejected_missing_materials",
+                "item_id": item_id,
+                "type_name": cur_type,
+                "missing": missing,
+                "needs_resync": True,
+            }
+
+    cur_info = catalog.get_item(cur_type)
+    next_info = catalog.get_item(next_type)
+    next_build_ms = max(0, int(next_info.get("time_build_length") or 0))
+    exp_gain = max(0, int(next_info.get("build_exp") or 0))
+
+    # Multi-stage landmarks store cumulative max_population_increase per stage
+    # (e.g. big_airport: 1500 -> 7500 -> 20000 -> 38000 -> 60000), so apply delta.
+    cur_max_pop = max(0, int(cur_info.get("max_population_increase") or 0))
+    next_max_pop = max(0, int(next_info.get("max_population_increase") or 0))
+    max_pop_delta = max(0, next_max_pop - cur_max_pop)
+
+    if next_build_ms > 0:
+        new_state = "1"
+        process_end_ms = ctx.cmd_now_ms + next_build_ms
+        max_pop_immediate = 0
+    elif catalog.is_leisure(next_type):
+        new_state = "5"
+        process_end_ms = 0
+        max_pop_immediate = max_pop_delta
+    else:
+        new_state = "2"
+        process_end_ms = 0
+        max_pop_immediate = max_pop_delta
+
+    if exp_gain or max_pop_immediate:
+        repo.add_profile_rewards(
+            ctx.profile_id,
+            exp_delta=exp_gain,
+            max_population_delta=max_pop_immediate,
+        )
+
+    new_level = int(row["level"] or 1) + 1
+    repo.update_object(
+        ctx.profile_id,
+        item_id,
+        type_name=next_type,
+        level=new_level,
+        object_state=new_state,
+        input_fill=None,
+        process_end_ms=process_end_ms,
+    )
+    return {
+        "status": "upgraded",
+        "item_id": item_id,
+        "from_type": cur_type,
+        "to_type": next_type,
+        "level": new_level,
+        "exp_gain": exp_gain,
+        "max_population_delta": max_pop_immediate,
+    }
+
+
+def _attach_and_maybe_upgrade(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    ctx: CommandContext,
+    row: Any,
+    additions: dict[str, int],
+) -> tuple[dict[str, int], bool, dict[str, Any] | None]:
+    """Attach materials and auto-upgrade if all stage materials are satisfied.
+
+    Verified live on Megapolis 4.07 APK: when the final required material of a
+    buildsite stage is attached (`apply` / `apply_barn` / `apply_item` /
+    `buy_all_materials`), the client immediately promotes `cur_type -> produce`
+    locally without sending a separate `complete_build` / `replace` command.
+    """
+    attached, all_ready = _attach_materials_to_buildsite(repo, catalog, ctx, row, additions)
+    upgrade_result: dict[str, Any] | None = None
+    if all_ready and catalog.next_stage(str(row["type_name"])):
+        refreshed = repo.get_object(ctx.profile_id, str(row["object_id"]))
+        if refreshed is not None:
+            upgrade_result = upgrade_buildsite_stage(
+                repo, catalog, ctx, refreshed, require_materials=True
+            )
+    return attached, all_ready, upgrade_result
+
+
+def handle_apply(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`apply` — buy 1 unit of material from shop and attach to buildsite."""
+    material = catalog.resolve_type_name(cmd.get("klass") or cmd.get("material"))
+    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd, material_hint=material)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    if not material:
+        return {"status": "ignored_no_material", "item_id": item_id}
+    coins, gold = catalog.material_cost(material)
+    spent_coins, spent_gold = repo.deduct_currency(ctx.profile_id, coins=coins, gold=gold, clamp=True)
+    attached, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, ctx, row, {material: 1})
+    result: dict[str, Any] = {
+        "status": "upgraded" if upgraded and upgraded.get("status") == "upgraded" else "material_applied",
+        "source": "shop",
+        "item_id": item_id,
+        "material": material,
+        "attached": attached,
+        "ready_to_upgrade": all_ready,
+        "spent_coins": spent_coins,
+        "spent_gold": spent_gold,
+    }
+    if upgraded:
+        result["upgrade"] = upgraded
+    return result
+
+
+def handle_apply_barn(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`apply_barn` — consume 1 material from barn and attach to buildsite."""
+    material = _resolve_barn_item_type(repo, catalog, ctx, cmd)
+    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd, material_hint=material)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    if not material:
+        return {"status": "ignored_no_material", "item_id": item_id}
+    if not repo.consume_barn_item(ctx.profile_id, material, 1, now_sec=ctx.now_sec):
+        return {
+            "status": "rejected_missing_barn_item",
+            "item_id": item_id,
+            "material": material,
+            "needs_resync": True,
+        }
+    attached, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, ctx, row, {material: 1})
+    result: dict[str, Any] = {
+        "status": "upgraded" if upgraded and upgraded.get("status") == "upgraded" else "material_applied",
+        "source": "barn",
+        "item_id": item_id,
+        "material": material,
+        "attached": attached,
+        "ready_to_upgrade": all_ready,
+    }
+    if upgraded:
+        result["upgrade"] = upgraded
+    return result
+
+
+def handle_apply_item(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`apply_item` — unified 4.07 material attach (`source` in shop/barn/gift/request)."""
+    source = str(cmd.get("source") or "shop").strip().lower()
+    if source == "barn":
+        return handle_apply_barn(repo, catalog, clock, ctx, cmd)
+    if source == "shop":
+        return handle_apply(repo, catalog, clock, ctx, cmd)
+    material = catalog.resolve_type_name(cmd.get("klass") or cmd.get("material"))
+    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd, material_hint=material)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    if not material:
+        return {"status": "ignored_no_material", "item_id": item_id}
+    attached, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, ctx, row, {material: 1})
+    result: dict[str, Any] = {
+        "status": "upgraded" if upgraded and upgraded.get("status") == "upgraded" else "material_applied",
+        "source": source,
+        "item_id": item_id,
+        "material": material,
+        "attached": attached,
+        "ready_to_upgrade": all_ready,
+    }
+    if upgraded:
+        result["upgrade"] = upgraded
+    return result
+
+
+def handle_buy_all_materials(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`buy_all_materials` / `buy_all_items` — buy all missing stage materials."""
+    specific = catalog.resolve_type_name(cmd.get("klass"))
+    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd, material_hint=specific)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    required = catalog.required_materials(str(row["type_name"]))
+    attached = parse_complex_fill(row["input_fill"])
+
+    additions: dict[str, int] = {}
+    total_coins = 0
+    total_gold = 0
+
+    if specific and specific in required:
+        targets = {specific: required[specific]}
+    else:
+        targets = required
+
+    for mat, req_cnt in targets.items():
+        missing = max(0, req_cnt - attached.get(mat, 0))
+        if missing > 0:
+            additions[mat] = missing
+            mc, mg = catalog.material_cost(mat)
+            total_coins += mc * missing
+            total_gold += mg * missing
+
+    spent_coins, spent_gold = repo.deduct_currency(
+        ctx.profile_id, coins=total_coins, gold=total_gold, clamp=True
+    )
+    updated, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, ctx, row, additions)
+    result: dict[str, Any] = {
+        "status": "upgraded" if upgraded and upgraded.get("status") == "upgraded" else "bought_all_materials",
+        "item_id": item_id,
+        "added": additions,
+        "attached": updated,
+        "ready_to_upgrade": all_ready,
+        "spent_coins": spent_coins,
+        "spent_gold": spent_gold,
+    }
+    if upgraded:
+        result["upgrade"] = upgraded
+    return result
+
+
+def handle_complete_build(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`complete_build` / `replace` — advance buildsite to its `produce` stage."""
+    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    explicit = catalog.resolve_type_name(cmd.get("klass")) if cmd.get("klass") else None
+    return upgrade_buildsite_stage(
+        repo,
+        catalog,
+        ctx,
+        row,
+        require_materials=True,
+        explicit_next_type=explicit or None,
+    )
+
+
+def handle_complete_build_without_materials(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`complete_build_without_materials` — pay gold/finish stage bypassing materials."""
+    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    required = catalog.required_materials(str(row["type_name"]))
+    attached = parse_complex_fill(row["input_fill"])
+    total_coins = 0
+    total_gold = 0
+    for mat, req_cnt in required.items():
+        missing = max(0, req_cnt - attached.get(mat, 0))
+        if missing > 0:
+            mc, mg = catalog.material_cost(mat)
+            total_coins += mc * missing
+            total_gold += mg * missing
+    if total_coins or total_gold:
+        repo.deduct_currency(ctx.profile_id, coins=total_coins, gold=total_gold, clamp=True)
+    return upgrade_buildsite_stage(repo, catalog, ctx, row, require_materials=False)
+
+
+def handle_create_to_barn(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`create_to_barn` / `create_material` — purchase or store item in barn."""
+    item_type = catalog.resolve_type_name(cmd.get("klass") or cmd.get("material") or cmd.get("type"))
+    if not item_type:
+        return {"status": "ignored_no_type"}
+    qty = max(1, safe_int(cmd.get("quantity") or cmd.get("count"), 1))
+    coins, gold = catalog.material_cost(item_type)
+    spent_coins, spent_gold = repo.deduct_currency(
+        ctx.profile_id, coins=coins * qty, gold=gold * qty, clamp=True
+    )
+    new_qty = repo.add_barn_item(ctx.profile_id, item_type, qty, now_sec=ctx.now_sec)
+    return {
+        "status": "added_to_barn",
+        "item_type": item_type,
+        "added": qty,
+        "quantity": new_qty,
+        "spent_coins": spent_coins,
+        "spent_gold": spent_gold,
+    }
+
+
+def handle_sell_barn(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`sell_barn` — sell items from barn for coins."""
+    item_type = _resolve_barn_item_type(repo, catalog, ctx, cmd)
+    if not item_type:
+        return {"status": "ignored_no_item"}
+    qty = max(1, safe_int(cmd.get("quantity") or cmd.get("count"), 1))
+    if not repo.consume_barn_item(ctx.profile_id, item_type, qty, now_sec=ctx.now_sec):
+        return {
+            "status": "rejected_missing_barn_item",
+            "item_type": item_type,
+            "needs_resync": True,
+        }
+    info = catalog.get_item(item_type)
+    refund = max(0, int(info.get("cost_sell_game") or 0)) * qty
+    if refund:
+        repo.add_profile_rewards(ctx.profile_id, coins_delta=refund)
+    return {"status": "sold_barn", "item_type": item_type, "quantity": qty, "refund_coins": refund}
+
+
+def handle_receive_item_from_barn(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`receive_item_from_barn` / `move_from_barn` — place a barn item on `<field>`."""
+    item_type = _resolve_barn_item_type(repo, catalog, ctx, cmd)
+    if not item_type:
+        return {"status": "ignored_no_item"}
+    if not repo.consume_barn_item(ctx.profile_id, item_type, 1, now_sec=ctx.now_sec):
+        return {
+            "status": "rejected_missing_barn_item",
+            "item_type": item_type,
+            "needs_resync": True,
+        }
+    x = safe_int(cmd.get("x"))
+    y = safe_int(cmd.get("y"))
+    rotation = parse_bool_flag(cmd.get("rotation"))
+    requested_id = str(cmd.get("new_id") or "").strip() or None
+    obj_id = insert_legacy_object(
+        repo,
+        catalog,
+        ctx,
+        item_type,
+        x,
+        y,
+        rotation,
+        requested_id=requested_id,
+        charge_cost=False,
+    )
+    return {
+        "status": "placed_from_barn",
+        "object_id": obj_id,
+        "type_name": item_type,
+        "x": x,
+        "y": y,
+        "field_sync_required": True,
+    }
+
+
+def handle_move_to_shed(
+    repo: CityRepository,
+    _catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`move_to_shed` — store an existing field object into barn/storehouse."""
+    item_id = str(cmd.get("item_id") or "").strip()
+    if not item_id:
+        return {"status": "ignored_no_item_id"}
+    row = repo.get_object(ctx.profile_id, item_id)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    type_name = str(row["type_name"])
+    repo.delete_object(ctx.profile_id, item_id)
+    new_qty = repo.add_barn_item(ctx.profile_id, type_name, 1, now_sec=ctx.now_sec)
+    return {"status": "moved_to_shed", "item_id": item_id, "type_name": type_name, "quantity": new_qty}
+
+
+def register_buildsite_ops(registry: dict[str, Any]) -> None:
+    registry.update(
+        {
+            "apply": handle_apply,
+            "apply_barn": handle_apply_barn,
+            "apply_item_from_barn": handle_apply_barn,
+            "apply_item": handle_apply_item,
+            "buy_all_materials": handle_buy_all_materials,
+            "buy_all_items": handle_buy_all_materials,
+            "complete_build": handle_complete_build,
+            "replace": handle_complete_build,
+            "complete_build_without_materials": handle_complete_build_without_materials,
+            "create_to_barn": handle_create_to_barn,
+            "create_material": handle_create_to_barn,
+            "sell_barn": handle_sell_barn,
+            "receive_item_from_barn": handle_receive_item_from_barn,
+            "move_from_barn": handle_receive_item_from_barn,
+            "move_to_shed": handle_move_to_shed,
+        }
+    )

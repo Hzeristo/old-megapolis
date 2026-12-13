@@ -173,23 +173,33 @@ class GatewayHandler(BaseHTTPRequestHandler):
             if self._serve_static(path):
                 return
             if path in {"/authorize_login", "/find_user_id", "/get_user_id", "/get_user_id_by_device_uid"}:
-                profile_id = self._ensure_profile(query)
-                city = self.authority.get_city(profile_id)
+                profile_id = self._resolve_profile_id(query)
+                city = self.authority.ensure_profile(profile_id)
                 self._write_xml(200, login_to_xml(profile_id, city["profile"]["logical_time"]))
                 return
             if path in {"/country", "/get_user_stat", "/get_info"}:
-                profile_id = self._ensure_profile(query)
+                profile_id = self._resolve_profile_id(query)
                 if path == "/get_user_stat":
-                    self.authority.begin_legacy_session(profile_id)
-                self._write_xml(200, city_to_xml(self.authority.get_city(profile_id), self.default_city_template))
+                    city = self.authority.open_legacy_session(profile_id)
+                else:
+                    city = self.authority.ensure_profile(profile_id)
+                self._write_xml(
+                    200,
+                    city_to_xml(
+                        city,
+                        self.default_city_template,
+                        type_id_resolver=self.authority.type_id_for,
+                    ),
+                )
                 return
             if path == "/sync_friends":
-                profile_id = self._ensure_profile(query)
-                city = self.authority.get_city(profile_id)
+                profile_id = self._resolve_profile_id(query)
+                city = self.authority.ensure_profile(profile_id)
                 self._write_xml(200, empty_social_xml(profile_id, city["profile"]["logical_time"]))
                 return
             if path == "/check_and_perform":
-                profile_id = self._ensure_profile(query)
+                profile_id = self._resolve_profile_id(query)
+                self.authority.ensure_profile(profile_id)
                 commands = parse_cached_commands(query)
                 result = self.authority.apply_legacy_batch(profile_id, commands)
                 self._write_xml(
@@ -199,14 +209,22 @@ class GatewayHandler(BaseHTTPRequestHandler):
                         result["server_time"],
                         city=result["city"],
                         template_xml=self.default_city_template,
-                        include_field=result["needs_resync"],
+                        include_field=bool(result["needs_resync"] or result.get("field_sync_required")),
+                        type_id_resolver=self.authority.type_id_for,
                     ),
                 )
                 return
             if path == "/process":
-                profile_id = self._ensure_profile(query)
-                city = self.authority.get_city(profile_id)
-                self._write_xml(200, city_to_xml(city, self.default_city_template))
+                profile_id = self._resolve_profile_id(query)
+                city = self.authority.ensure_profile(profile_id)
+                self._write_xml(
+                    200,
+                    city_to_xml(
+                        city,
+                        self.default_city_template,
+                        type_id_resolver=self.authority.type_id_for,
+                    ),
+                )
                 return
             if path == "/set_android_push_token":
                 self._write_xml(200, "<?xml version='1.0' encoding='UTF-8'?><response/>")
@@ -244,7 +262,18 @@ class GatewayHandler(BaseHTTPRequestHandler):
             relative = relative[len("mobile_assets/") :]
         if relative.lower().startswith("assets/"):
             relative = relative[len("assets/") :]
-        candidate = (self.static_root / relative).resolve()
+        # Prefer 4.07-adapted static assets when generated alongside raw rev-83782 files.
+        adapted_override: str | None = None
+        if relative.lower() == "city_items_2.bin":
+            adapted_override = "city_items_2_407.bin"
+        elif relative.lower() == "city_hierarchy.yml":
+            adapted_override = "city_hierarchy_407.yml"
+        source_tag = "static_root"
+        if adapted_override is not None and (self.static_root / adapted_override).is_file():
+            candidate = (self.static_root / adapted_override).resolve()
+            source_tag = "static_root_407_adapted"
+        else:
+            candidate = (self.static_root / relative).resolve()
         root = self.static_root.resolve()
         try:
             candidate.relative_to(root)
@@ -265,7 +294,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
             return True
         content_type = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
         payload = candidate.read_bytes()
-        self._record_static_payload(relative, payload, "static_root")
+        self._record_static_payload(relative, payload, source_tag)
         self._write_bytes(200, payload, content_type)
         return True
 
@@ -356,7 +385,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         response = self.authority.handle_command(payload)
         self._write_json(200 if response.get("ok") else 400, response)
 
-    def _ensure_profile(self, query: dict[str, str]) -> str:
+    def _resolve_profile_id(self, query: dict[str, str]) -> str:
         raw_id = (
             query.get("profile_id")
             or query.get("user_id")
@@ -368,18 +397,11 @@ class GatewayHandler(BaseHTTPRequestHandler):
             or "guest"
         )
         profile_id = raw_id if raw_id.startswith("apk_") else f"apk_{raw_id}"
-        profile_id = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in profile_id)[:64]
-        response = self.authority.handle_command(
-            {
-                "command_id": f"gateway-profile-{profile_id}",
-                "profile_id": profile_id,
-                "command": "profile_load",
-                "params": {"display_name": profile_id},
-            }
-        )
-        if not response.get("ok"):
-            error = response.get("error", {})
-            raise ServiceError(error.get("code", "profile_error"), error.get("message", "profile error"))
+        return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in profile_id)[:64]
+
+    def _ensure_profile(self, query: dict[str, str]) -> str:
+        profile_id = self._resolve_profile_id(query)
+        self.authority.ensure_profile(profile_id)
         return profile_id
 
     def _read_body(self) -> str:
@@ -453,6 +475,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
             if cached is None:
                 cached = gzip.compress(encoded, compresslevel=4)
                 with self.gzip_lock:
+                    if len(self.gzip_cache) >= 64:
+                        self.gzip_cache.pop(next(iter(self.gzip_cache)))
                     self.gzip_cache[key] = cached
             body = cached
             content_encoding = "gzip"

@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from ..catalog import CatalogRegistry
+from ..clock import ClockAndTimerEngine
+from ..models import CommandContext, safe_int
+from ..repository import CityRepository
+from .buildsite_ops import register_buildsite_ops
+from .city_ops import handle_pick_house, register_city_ops
+from .contract_flight_ops import handle_pick_contract_or_flight, register_contract_flight_ops
+from .meta_ops import register_meta_ops
+
+
+LegacyHandler = Callable[
+    [CityRepository, CatalogRegistry, ClockAndTimerEngine, CommandContext, dict[str, Any]],
+    dict[str, Any],
+]
+
+
+def _dispatch_pick(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    item_id = str(cmd.get("item_id") or "").strip()
+    if not item_id:
+        return {"status": "ignored_no_item_id"}
+    row = repo.get_object(ctx.profile_id, item_id)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
+    if catalog.is_house(str(row["type_name"])):
+        return handle_pick_house(repo, catalog, clock, ctx, row)
+    return handle_pick_contract_or_flight(repo, catalog, clock, ctx, row)
+
+
+class LegacyCommandRouter:
+    """Registry-based 4.07 `/check_and_perform` batch executor."""
+
+    def __init__(
+        self,
+        repo: CityRepository,
+        catalog: CatalogRegistry,
+        clock: ClockAndTimerEngine,
+    ):
+        self.repo = repo
+        self.catalog = catalog
+        self.clock = clock
+        self._handlers: dict[str, LegacyHandler] = {}
+        register_city_ops(self._handlers, _dispatch_pick)
+        register_buildsite_ops(self._handlers)
+        register_contract_flight_ops(self._handlers)
+        register_meta_ops(self._handlers)
+
+    @property
+    def registered_commands(self) -> tuple[str, ...]:
+        return tuple(sorted(self._handlers))
+
+    def apply_batch(self, profile_id: str, commands: list[dict[str, Any]]) -> dict[str, Any]:
+        """Atomically execute a Megapolis 4.07 `POST /check_and_perform` batch."""
+        with self.repo.transaction():
+            self.repo.require_profile_id(profile_id)
+            self.clock.sync_profile_clock(profile_id)
+            profile = self.repo.require_profile(profile_id)
+            now_sec = int(profile["logical_time"])
+            now_ms = now_sec * 1000
+            session_epoch = int(profile["session_epoch"])
+
+            ordered = sorted(
+                enumerate(commands),
+                key=lambda pair: (safe_int(pair[1].get("cmd_id"), pair[0]), pair[0]),
+            )
+
+            applied: list[dict[str, Any]] = []
+            skipped: list[int] = []
+            needs_resync = False
+            field_sync_required = False
+            max_cmd_id = int(profile["last_cmd_id"])
+
+            for _seq, cmd in ordered:
+                cmd_name = str(cmd.get("command") or "").strip()
+                cmd_id = safe_int(cmd.get("cmd_id"), -1)
+                uxtime = safe_int(cmd.get("uxtime"), now_sec)
+
+                if cmd_id >= 0 and self.repo.has_legacy_cmd(profile_id, session_epoch, cmd_id):
+                    skipped.append(cmd_id)
+                    continue
+
+                # Clamp client uxtime near authoritative wall clock so skewed
+                # client clocks cannot jump ahead to bypass cooldowns.
+                cmd_now_ms = uxtime * 1000
+                if cmd_now_ms > now_ms + 5000 or cmd_now_ms < now_ms - 60000:
+                    cmd_now_ms = now_ms
+
+                ctx = CommandContext(profile_id=profile_id, now_sec=now_sec, cmd_now_ms=cmd_now_ms)
+                handler = self._handlers.get(cmd_name)
+                if handler is not None:
+                    outcome = handler(self.repo, self.catalog, self.clock, ctx, cmd)
+                else:
+                    outcome = {"status": "acked_passthrough"}
+
+                if outcome.get("needs_resync"):
+                    needs_resync = True
+                if outcome.get("field_sync_required"):
+                    field_sync_required = True
+                applied.append({"cmd_id": cmd_id, "command": cmd_name, **outcome})
+
+                if cmd_id >= 0:
+                    self.repo.record_legacy_cmd(
+                        profile_id, session_epoch, cmd_id, cmd_name, uxtime, now_sec, outcome
+                    )
+                    if cmd_id > max_cmd_id:
+                        max_cmd_id = cmd_id
+
+            if applied:
+                self.repo.update_last_cmd_id_and_bump(profile_id, max_cmd_id)
+
+            city = self.repo.build_city_payload(profile_id)
+            return {
+                "ok": True,
+                "server_time": city["profile"]["logical_time"],
+                "applied": applied,
+                "skipped": skipped,
+                "needs_resync": needs_resync,
+                "field_sync_required": field_sync_required,
+                "city": city,
+            }

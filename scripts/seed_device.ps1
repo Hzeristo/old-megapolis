@@ -27,11 +27,11 @@ Write-Output "Force-stopping com.socialquantum.acity before seeding..."
 & $adb shell am force-stop com.socialquantum.acity | Out-Null
 & $adb shell mkdir -p $remoteDir | Out-Null
 
-# Core .108 static objects (using 4.07-adapted city_items_2, PNG-only textures_2, and rev83782 city_earth)
+# Core .108 static objects (using 4.07-adapted city_items_2 & city_hierarchy, PNG-only textures_2, and rev83782 city_earth)
 $coreFiles = @(
     @{ Src = "city_allow_building_map.yml"; Dst = "city_allow_building_map.yml.108" },
     @{ Src = "city_earth.dat"; Dst = "city_earth.dat.108" },
-    @{ Src = "city_hierarchy.yml"; Dst = "city_hierarchy.yml.108" },
+    @{ Src = "city_hierarchy_407.yml"; Dst = "city_hierarchy.yml.108" },
     @{ Src = "city_items_2_407.bin"; Dst = "city_items_2.bin.108" },
     @{ Src = "city_options.yml"; Dst = "city_options.yml.108" },
     @{ Src = "city_quests.yml"; Dst = "city_quests.yml.108" },

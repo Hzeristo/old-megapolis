@@ -1,11 +1,77 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 from xml.etree.ElementTree import Element, SubElement, fromstring, tostring
 
+from .models import parse_complex_fill
 
-def _populate_field_objects(field: Element, objects: list[dict[str, Any]]) -> None:
+
+def _populate_barn_items(barn: Element, city: dict[str, Any]) -> None:
+    """Populate `<barn>` using exact 4.07 XML format (`libaCity.so` 0x1a25488).
+
+    4.07 reads each child element tag as the material/building `type_name` and
+    reads attributes `id`, `quantity`, and `updated_at` (`0x19d4280..0x19d4428`).
+    Always clears existing children first so emptying the barn never leaves
+    stale template items behind.
+    """
+    for child in list(barn):
+        barn.remove(child)
+    barn_items = city.get("barn")
+    if isinstance(barn_items, list):
+        for idx, item in enumerate(barn_items, start=9000001):
+            type_name = str(item.get("type_name") or "").strip()
+            qty = int(item.get("quantity") or 0)
+            if not type_name or qty <= 0:
+                continue
+            attrs = {
+                "id": str(item.get("id") or idx),
+                "quantity": str(qty),
+            }
+            updated_at = int(item.get("updated_at") or 0)
+            if updated_at > 0:
+                attrs["updated_at"] = str(updated_at)
+            SubElement(barn, type_name, attrs)
+        return
+    for idx, (item_type, quantity) in enumerate((city.get("inventory") or {}).items(), start=9000001):
+        qty = int(quantity or 0)
+        if item_type and qty > 0:
+            SubElement(barn, str(item_type), {"id": str(idx), "quantity": str(qty)})
+
+
+def _encode_wire_input_fill(
+    raw_input_fill: str,
+    type_id_resolver: Callable[[str], int | None] | None,
+) -> str:
+    """Encode canonical `input_fill` into 4.07 `<field>` wire format (`type_id:count,...`).
+
+    Verified via `libaCity.so` disassembly (`0x148dbd6..0x148dc28`,
+    `0x14b9c9e..0x14b9cf6`, `0x157bb02..0x157bb10`): 4.07 parses `input_fill`
+    with `parse_complex_fill` (`0x19d23c0`, splitting on `,` then `:`), then
+    calls `atoi(key)` -> `get_info_by_type_id(type_id)`. Passing a string
+    `type_name` yields `atoi(...) == 0` and is silently discarded on reload.
+    """
+    parsed = parse_complex_fill(raw_input_fill)
+    if not parsed:
+        return raw_input_fill
+    parts: list[str] = []
+    for key, qty in sorted(parsed.items()):
+        if qty <= 0:
+            continue
+        wire_key = key
+        if not key.isdigit() and type_id_resolver is not None:
+            resolved_id = type_id_resolver(key)
+            if resolved_id is not None:
+                wire_key = str(resolved_id)
+        parts.append(f"{wire_key}:{qty}")
+    return ",".join(parts)
+
+
+def _populate_field_objects(
+    field: Element,
+    objects: list[dict[str, Any]],
+    type_id_resolver: Callable[[str], int | None] | None = None,
+) -> None:
     for child in list(field):
         field.remove(child)
     for idx, obj in enumerate(objects, start=8645139):
@@ -26,15 +92,30 @@ def _populate_field_objects(field: Element, objects: list[dict[str, Any]]) -> No
             attrs["rotation"] = "true"
         if obj.get("output_fill") is not None:
             attrs["output_fill"] = str(obj["output_fill"])
-        if obj.get("input_fill") is not None:
-            attrs["input_fill"] = str(obj["input_fill"])
+        input_fill = obj.get("input_fill")
+        if input_fill is not None and str(input_fill) != "":
+            attrs["input_fill"] = _encode_wire_input_fill(str(input_fill), type_id_resolver)
         remaining_ms = int(obj.get("remaining_ms") or 0)
         if remaining_ms > 0:
             attrs["process_end"] = str(remaining_ms)
         if obj.get("contract_id"):
-            attrs["contract_id"] = str(obj["contract_id"])
+            raw_cid = str(obj["contract_id"]).strip()
+            wire_cid = raw_cid
+            if raw_cid and not raw_cid.isdigit() and type_id_resolver is not None:
+                resolved_cid = type_id_resolver(raw_cid)
+                if resolved_cid is not None:
+                    wire_cid = str(resolved_cid)
+            # Verified via `libaCity.so` (`0x148b580` get_smart_contract_id,
+            # `0x1492ddc` get_contract_output, `0x1493f50` get_contract_input):
+            # 4.07 reads `contract_input` during `state='3'` (working/in-flight)
+            # and `contract_output` during `state='4'/'5'` (ready/expired).
+            if numeric_state in {"4", "5"}:
+                attrs["contract_output"] = wire_cid
+            else:
+                attrs["contract_input"] = wire_cid
+            attrs["contract_id"] = wire_cid
         for k, v in (obj.get("extra_attrs") or {}).items():
-            if k not in attrs:
+            if k not in attrs and k != "route_stops" and v is not None and str(v) != "":
                 attrs[str(k)] = str(v)
         SubElement(field, str(obj["type_name"]), attrs)
 
@@ -63,6 +144,7 @@ def city_to_xml(
     *,
     is_response_to_command: bool = False,
     field_all: bool = False,
+    type_id_resolver: Callable[[str], int | None] | None = None,
 ) -> str:
     profile = city["profile"]
     if template_xml:
@@ -86,13 +168,11 @@ def city_to_xml(
         if field_all:
             field.set("all", "true")
         if city.get("objects"):
-            _populate_field_objects(field, city["objects"])
+            _populate_field_objects(field, city["objects"], type_id_resolver=type_id_resolver)
         barn = country.find("barn")
-        if barn is not None and city.get("inventory"):
-            for child in list(barn):
-                barn.remove(child)
-            for item_type, quantity in city["inventory"].items():
-                SubElement(barn, "item", {"type": str(item_type), "count": str(quantity)})
+        if barn is None:
+            barn = SubElement(country, "barn")
+        _populate_barn_items(barn, city)
         return "<?xml version='1.0' encoding='UTF-8'?>" + tostring(country, encoding="unicode")
 
     country = Element(
@@ -133,10 +213,9 @@ def city_to_xml(
     )
     if field_all:
         field.set("all", "true")
-    _populate_field_objects(field, city.get("objects", []))
+    _populate_field_objects(field, city.get("objects", []), type_id_resolver=type_id_resolver)
     barn = SubElement(country, "barn")
-    for item_type, quantity in city.get("inventory", {}).items():
-        SubElement(barn, "item", {"type": str(item_type), "count": str(quantity)})
+    _populate_barn_items(barn, city)
     SubElement(country, "quests")
     gifts = SubElement(country, "gifts")
     SubElement(gifts, "received")
@@ -155,6 +234,7 @@ def command_ack_to_xml(
     city: dict[str, Any] | None = None,
     template_xml: bytes | None = None,
     include_field: bool = False,
+    type_id_resolver: Callable[[str], int | None] | None = None,
 ) -> str:
     """Serialize the HTTP 200 XML acknowledgement for `POST /check_and_perform`.
 
@@ -169,7 +249,13 @@ def command_ack_to_xml(
       SQLite state.
     """
     if include_field and city is not None:
-        return city_to_xml(city, template_xml, is_response_to_command=True, field_all=True)
+        return city_to_xml(
+            city,
+            template_xml,
+            is_response_to_command=True,
+            field_all=True,
+            type_id_resolver=type_id_resolver,
+        )
     country = Element(
         "country",
         {

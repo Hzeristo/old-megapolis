@@ -1,6 +1,6 @@
 # APK 接入状态
 
-更新日期：2026-12-12
+更新日期：2026-12-13
 
 > **历史背景（一句话）**：2026-10-05～06 无真实静态资源时期的单字节占位阻塞（`cannot load storage with requested version 2`）及合成探针阶段已全部结束，现由国际服免登录真实静态源（`live-rev83782-sidechannel`）+ 零 native 绕过 4.07 实机链路替代。
 
@@ -16,9 +16,9 @@
 - **最小接入包**：`Megapolis_4.07_native_static_signed.apk`（仅修改配置 host 字符串槽指向 `127.0.0.1:8765/mobile_assets` 并屏蔽 `client_images_bundle_task.available()`，未改动 `libaCity.so` 任何解析或网络逻辑）。
 - **静态加载与 4.07 二进制键位适配**：
   - 本地冷备 `cdn-city-int-2.socialquantum.com` rev-83782 核心静态套件（`52/52` 文件，`48/48` `revision.xml` MD5 校验通过，存于 `.gitignore` 数据目录），并将 `SQA\x01` UI 包转为标准 PKZIP、剥离 `textures_2.plist` 中 `97,984` 条 `processed_format="sqi"` 为 `textures_2_png.plist`；
-  - 通过反汇编 `libaCity.so`（`0x1476824..0x1476f26` 与 `0x1972626..0x1972ec0`）查明 rev-83782 `city_items_2.bin`（`abba\x02`）相对 2018 4.07 在 ID `72..136` 段存在 `+1` 偏移（导致 `stage_length` `87→86` 误读成 `1ms` 触发小木屋无限加人口、`water_consume`/`water_produce` `95/96→94/95` 导致水 HUD 错显 `0/lim:9`、以及 `id=89` 报错）。使用 `megapolis_local_service.abba_adapter` 生成 `city_items_2_407.bin`（原位重映射 `332,731` 处键位并导出 `49,059` 条物品目录）后，4.07 在 ~14s 内零报错通关 `city_framework::load_statics: done`（`ERROR read data with id` 归零）。
+  - 通过反汇编 `libaCity.so`（`0x13bdf64`、`0x13f0540`、`0x1476804`、`0x175c9d8`、`0x1972608`）查明三处跨版本不兼容并全部经 `abba_adapter.py` 根治：① rev-83782 `city_items_2.bin`（`abba\x02`）相对 4.07 在 `72..148` 顶层与 5 组嵌套子键存在 `+1` 偏移；② rev-83782 将原属 `city_hierarchy.yml` 的 `drawing:` 段（含 `auto_build_place`、动画、`complex_objects`）拆分为 4.07 永不加载的 `drawings.yml`；③ rev-83782 移除 `key 10436` 导致 4.07 `building_place` 默认退化为 `OR` 模式。现统一生成 `city_items_2_407.bin`（重映射 `529,524` 顶层键 + `219,478` 嵌套键 + 注入 `830` 条 `10436=1`）与合并版 `city_hierarchy_407.yml`（`8.10 MB`），并由 `gateway.py` 与 `scripts/seed_device.ps1` 自动优先下发。
 - **登录、进城、真实时间逻辑与 SQLite 离线存档验收（纯离线模式）**：
-  - `rebuild/local_service/src/megapolis_local_service/{domain,legacy_xml,gateway,abba_adapter}.py` 已实现并通过 9/9 单元测试：
+  - `rebuild/local_service/src/megapolis_local_service/` 已完成模块化分层重构并通过 14/14 单元测试（`models`/`catalog`/`repository`/`clock`/`handlers/*`/`v1_api`/`domain`/`legacy_xml`/`gateway`/`abba_adapter`）：
     - `apps_ios.yml`、`revision.xml`（含全套 11 国 `<localizations>`）/`REVISION.txt`、`HTTP/1.1 Keep-Alive` + `Range (206/416)` + 按类型条件 `gzip`（修复 Windows `adb reverse` 下 >4 MB 资源报 `curl 18` 截断）；
     - `POST /get_user_id`（按 `libaCity.so` `0x1bb1f7c..0x1bb1f94` 移除根节点 `status` 属性）；
     - `POST /get_user_stat` / `/get_info` / `/country`（首次按 `default_city.xml` 种子化 `apk_*` 存档，后续动态输出 SQLite 权威状态 + 真实墙钟推进与惰性倒计时结算 + 推进 `session_epoch`）；
@@ -27,15 +27,21 @@
   - **水面锯齿修复与全界面简体中文零改 SO 接入（已实机验收）**：
     - 替换错位的 4.07 小地图 `city_earth.dat`（`97×63`）为配套 `rev83782` 解压版 `city_earth.dat`（`312×207`，`1.06 MB`，4.07 原生完整支持），清掉旧错位缓存并预冷备主城周边 392 张海岸/河道 `earth_0_*` 瓦片后，西侧海湾、断崖与金黄沙滩零锯齿无缝衔接（`verify_water2.png`、`verify_offline_zh_water.png`）。
     - 反汇编确认俄区 SQS 包编译期关闭了 `USE_MULTIPLY_LOCALE`（主菜单语言按钮 `0xdfc528` 零调用），但底层 `sqc_language_controller` 完整工作；在 `revision.xml` 下发 `<localizations>`、将 `code.zh.strings` 以 `Code.strings.zh` 合包进高优先级外部字体包 `font_zh.zip`（含 `stxihei.ttf`）、预置 `*.zh.strings.108` 并写入 `language_selected_language=6`（提供 [`scripts/switch_language.ps1`](../scripts/switch_language.ps1) 一键切语），实机验收主城、主菜单、设置、商店与弹窗 100% 简体中文渲染（`verify_zh_full_{city,menu,settings}.png`、`verify_zh_shop_real.png`、`verify_offline_zh_coast.png`，`curl 18 = 0`、`ERROR read data with id = 0`）。
-  - API 28 纯离线实机截图（`verify_initial.png` / `verify_after_taps.png` / `verify_after_restart.png` / `verify_session2.png`）与日志验收：
+  - **地图基础设施恢复与主城全量预缓存（已纯离线实机验收）**：
+    - 合并 `drawings.yml` 至 `city_hierarchy_407.yml`、补全 `72..148` 容器/嵌套键重映射、注入 `key 10436 = 1` 阻断 296 条后期活动/高阶基建在 1 级绕过前置自动建造，并将主地图（Room 0）全部 853 处基础设施的 `1,471` 个 PNG/PNG4/PLIST 贴图与动画（`167.2 MB`，离线缓存总计 `2,339` 文件）全量预冷备至 `data/cdn_rev83782_asset_cache/iCity/`；
+    - 清空模拟器 `cache/` 目录后在**纯离线模式**冷启动实机验收（`verify_offline_infra_{city,airport,east}.png`、`clean_bridge_tap.png`）：初始保持纯净 1 级存档（`level=1, coins=41300, pop=1115/2125, water=9/20, power=36/90`），主城桥梁（点击正常弹出中文「桥梁框架」建造窗口）、采石坑、机场与航站楼、地铁枢纽与轨道列车、建筑动画及机械厂贴图全部高清显现，286 条本地贴图/动画请求零 PNG/PLIST 404。
     - 水电 HUD 准确显示 `9/lim:20`、`36/lim:90`，右下角状态变为绿标 **`ONLINE`**；
     - 连点 4 次小木屋（`8645139`）仅执行 1 次 `pick`（人口 `1115→1125`、经验 `6→7`、`obj->get_process_end(): 300000`），点击汉堡店（`8645154`）收金币 `41,300→41,305` 并进入 5 分钟冷却；
     - `am force-stop` 冷重启 45s 后重载，HUD 状态完整保留，小木屋 `8645139` 精确续算为 `255000ms`（目标时间戳 `1797101878000` 毫秒级一致）；第二次冷启动点击第二间小木屋（`8645140`）正常落库至 `population=1135, exp=9, session_epoch=2`。
+  - **施工升阶、材料挂载、多阶段工地、买飞机与航班派遣全周期（2026-12-13 纯离线实机验收）**：
+    - `abba_adapter.py` 扩展导出 `produce`/`materials`/`contracts` 并为 `object_images.city@2x.zip` 幂等修补 `scripts2/airport_new_plane.lua`（`get_table_size`）与 `scripts2/craft_helicopter.lua`（`get_skins_manager()` 空值保护），实机 `curr_console.log` 零机场/直升机 Lua 报错；
+    - 经 `libaCity.so` ARM 反汇编 + 实机抓包对齐 4 处精确 4.07 协议细节：① `<barn>` 子节点格式 `<{type_name} id quantity updated_at/>`；② 仓库挂载真实命令名 `apply_item_from_barn` 及末件材料触发自动升阶；③ `<field>` `input_fill` 键为材料数字 `type_id`（`10015748:1,10015763:1`）；④ 合同工厂/飞机 `state='4'` 为落地可收款（`state='5'` 为过期报废）、合同数字 `type_id` 分别经 `contract_input`（`state='3'`）与 `contract_output`（`state='4'/'5'`）下发；
+    - 隔离测试库纯离线实机走通完整闭环：买桥梁工地 `bridge_buildsite_v2` → `apply_item_from_barn` 挂 `rebar` 自动升阶为 `bridge`（`max_population +8,500`、`rebar 5→4`）→ 国际大机场买客机 `passenger_airplane4_buildsite`（`<field all="true">` 即时同步正数 ID `8645378`）→ 分 3 批挂满 6 件仓库材料自动升阶至 `passenger_airplane4_stage1`（2 级客机）→ `put` 派遣 3 小时航班 `air_walk2` → 强杀删本地缓存首次冷重启后界面准确显示「`2 级客机 / 工作中 / 剩余：2小时 51分`」→ 继续挂载 2 件二阶段半成品材料并推进航班到期二次冷重启 → 实机自动结算为 `state='4'` 黄色可收款图标，点击 `pick` 零报错入账 `+16,000` 金币 / `+110` 经验，打开升级弹窗准确回显跨重启保留的 `2 / 16`（`机身壁板 1/2`）进度。
 
 ## 下一里程碑
 
 1. **Windows 桌面化 / 原生操作体验**：推进 RTX 5060 硬件加速 + 无头模拟器 + `scrcpy` 桌面化键鼠滚轮壳，并评估基于同一套 SQLite 权威后端的纯 Windows 原生等距渲染前端。
-2. **玩法与内容完善**：实机验证商店购买建造与工厂生产合同闭环，按需清理后期活动以提升 2018 时代纯度。
+2. **玩法广度（Phase A / C 剩余项）**：实现扩地（`expand`）与多房间 `room_id` 持久化、单机扩地去社交化、公交车站/单轨运营指令实机闭环，并按需清理后期活动以提升 2018 时代纯度。
 
 ## 关联规格与经验文档
 

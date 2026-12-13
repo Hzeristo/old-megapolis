@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import struct
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -10,20 +11,42 @@ from typing import Any
 # live-rev83782-sidechannel `city_items_2.bin` (`abba\x02`).
 #
 # Between 2018 and 2026, Social Quantum inserted an enum key between IDs 70 and
-# 78, shifting top-level object property IDs in 72..136 by +1 while leaving
-# IDs 1..70 and 600..755 unchanged.
+# 72, shifting the entire contiguous object property enum range 72..148 (both
+# top-level fields and their nested container sub-keys) by +1 while leaving
+# IDs 1..70 and 600..15000 unchanged.
 #
 # Key gameplay impacts fixed by remapping back to 4.07 IDs:
-#   - 87 -> 86: `stage_length` (ms) on `house_base` (log_hut=300000, bungalow_new=900000).
-#     Without this remap, 4.07 reads rev-83782 id=86 (=1 / =3) as 1ms/3ms cooldown!
-#   - 86 -> 85: `extra_exp` / build metadata integer
+#   - 73->{74} -> 72->{73}: `sqc_city_object_info` kindred/replace type list
+#   - 75 -> 74: `arr_09` on all 49,059 objects. Without remapping 75->74 and
+#     76->{77} -> 75->{76}, `sqc_city_buildingplace_info::read_from` (0x13bdf9a)
+#     attempts to read key 75 (`arr_09`) as a dict, throws 281+ C++ exceptions
+#     (`[storage_read_stl_t::read_from] cannot read value`), and aborts BEFORE
+#     reading x/y/id (keys 65/66/61) — making ALL map infrastructure disappear!
 #   - 82 -> 81: `shop_department` ('houses', 'leisures', ...)
+#   - 86 -> 85: `extra_exp` / build metadata integer
+#   - 87 -> 86: `stage_length` (ms) on `house_base` (log_hut=300000, bungalow_new=900000)
 #   - 90 -> 89: `type_id` (fixes `ERROR read data with id'89'!!!` spam)
-#   - 95 -> 94: `water_consume`
-#   - 96 -> 95: `water_produce` (fixes starter Water HUD showing `0 / lim: 9` -> `9 / lim: 20`)
-#   - 97 -> 96: `width`
+#   - 94->{93:{91,92}} -> 93->{92:{90,91}}: `expand_base` territory bounds
+#   - 95 -> 94: `water_consume`, 96 -> 95: `water_produce`, 97 -> 96: `width`
+#   - 111->{112} -> 110->{111}: `features` list (43,144 items)
+#   - 114..116 -> 113..115, 124 -> 123, 137..148 -> 136..147 (incl. 146->{147} -> 145->{146})
+#   - 10436 = 1 (i32) injected on `auto_creatable_building_place` and
+#     require-gated `building_place` objects: in 4.07 `sqc_city_buildingplace_info`
+#     (`0x13be056` / `0x175cbe2`), `[this+1096]` defaults to 0 (`OR` mode:
+#     `level <= player_level || requires_ok`). Rev-83782 removed key 10436,
+#     causing 296 locked/event/endgame `auto_creatable_building_place` objects
+#     with `level=1` (e.g. `ancient_tower_chimes`, `ges_cliona`, `biomass_plant`)
+#     to ignore their `key 75`/`626` unlock requirements and auto-create at Level 1,
+#     boosting new cities straight to Level 22! Setting `10436 = 1` restores `AND`
+#     mode (`level <= player_level && requires_ok`).
+BUILDING_PLACE_REQUIRE_MODE_KEY = 10436
+BUILDING_PLACE_REQUIRE_MODE_AND = 1
+
 REV83782_TO_407_TOP_KEY_MAP: dict[int, int] = {
     72: 71,
+    73: 72,
+    75: 74,
+    76: 75,
     78: 77,
     80: 79,
     81: 80,
@@ -46,17 +69,41 @@ REV83782_TO_407_TOP_KEY_MAP: dict[int, int] = {
     108: 107,
     109: 108,
     110: 109,
+    111: 110,
     113: 112,
+    114: 113,
+    115: 114,
+    116: 115,
     118: 117,
     119: 118,
     120: 119,
     121: 120,
     122: 121,
+    124: 123,
     127: 126,
     133: 132,
     134: 131,  # icon_name str (avoids collision with 135 -> 134 i32)
     135: 134,
     136: 135,
+    137: 136,
+    138: 137,
+    139: 138,
+    140: 139,
+    141: 140,
+    143: 142,
+    145: 144,
+    146: 145,
+    148: 147,
+}
+
+# Verified nested sub-key remappings keyed by original rev-83782 top-level key.
+# Each entry maps old_child_key -> (new_child_key, optional_grandchild_map).
+REV83782_TO_407_NESTED_KEY_SPEC: dict[int, dict[int, tuple[int, dict[int, int] | None]]] = {
+    73: {74: (73, None)},
+    76: {77: (76, None)},
+    94: {93: (92, {91: 90, 92: 91})},
+    111: {112: (111, None)},
+    146: {147: (146, None)},
 }
 
 _SCALAR_SIZES: dict[int, int] = {
@@ -143,58 +190,206 @@ def _locate_string_table(buf: bytes | bytearray) -> tuple[int, list[int]]:
     return pool_start, offsets
 
 
+def _remap_nested_dict_keys(
+    raw: bytearray,
+    pos: int,
+    spec: dict[int, tuple[int, dict[int, int] | None]],
+    remapped_nested: dict[str, int],
+) -> tuple[int, int]:
+    """Remap known shifted sub-keys inside a dict value in-place, returning (new_pos, count)."""
+    tag = raw[pos]
+    size_bits = tag & 0xC0
+    base_type = tag & 0x3F
+    if base_type != 0x00 or size_bits == 0:
+        return _skip_abba2_value(raw, pos), 0
+    pos += 1
+    cnt, pos = _read_count(raw, pos, size_bits)
+    remapped = 0
+    for _ in range(cnt):
+        ck_off = pos
+        ck = struct.unpack_from("<H", raw, ck_off)[0]
+        pos += 2
+        rule = spec.get(ck)
+        if rule is not None:
+            new_ck, grand_map = rule
+            struct.pack_into("<H", raw, ck_off, new_ck)
+            remapped += 1
+            tag_name = f"{ck}->{new_ck}"
+            remapped_nested[tag_name] = remapped_nested.get(tag_name, 0) + 1
+            if grand_map is not None:
+                grand_spec = {gk: (gnk, None) for gk, gnk in grand_map.items()}
+                pos, sub_remapped = _remap_nested_dict_keys(raw, pos, grand_spec, remapped_nested)
+                remapped += sub_remapped
+                continue
+        pos = _skip_abba2_value(raw, pos)
+    return pos, remapped
+
+
+def _encode_dict_header(count: int) -> bytes:
+    if count <= 0xFF:
+        return struct.pack("<BB", 0x40, count)
+    if count <= 0xFFFF:
+        return struct.pack("<BH", 0x80, count)
+    return struct.pack("<BI", 0xC0, count)
+
+
 def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict[str, Any]:
-    """Rewrite shifted rev-83782 top-level object property IDs in-place for 4.07."""
+    """Rewrite shifted rev-83782 object property IDs (top-level & nested) for 4.07.
+
+    Also injects `key 10436 = 1` (AND-mode requirement/level gate) on
+    `auto_creatable_building_place` and require-gated `building_place` objects
+    so locked post-2018 event/endgame landmarks do not bypass `key 75`/`626`.
+    """
     raw = bytearray(Path(src_path).read_bytes())
     if len(raw) < 12 or raw[:4] != b"abba" or struct.unpack_from("<I", raw, 4)[0] != 2:
         raise ValueError(f"{src_path} is not a valid abba v2 city_items_2.bin file")
+
+    pool_start, offsets = _locate_string_table(raw)
+
+    def get_str(idx: int) -> str:
+        if idx < 0 or idx >= len(offsets):
+            return ""
+        start = pool_start + offsets[idx]
+        end = raw.find(b"\x00", start)
+        if end == -1:
+            end = start
+        return raw[start:end].decode("utf-8", "replace")
 
     pos = 8
     root_tag = raw[pos]
     pos += 1
     root_cnt, pos = _read_count(raw, pos, root_tag & 0xC0)
 
+    out = bytearray(raw[:pos])
     objects_scanned = 0
     keys_remapped = 0
+    nested_keys_remapped = 0
+    require_mode_injected = 0
     remapped_by_id: dict[int, int] = {}
+    remapped_nested: dict[str, int] = {}
+
+    injected_kv = struct.pack("<HBi", BUILDING_PLACE_REQUIRE_MODE_KEY, 0x04, BUILDING_PLACE_REQUIRE_MODE_AND)
 
     for _ in range(root_cnt):
+        entry_start = pos
         root_key = struct.unpack_from("<H", raw, pos)[0]
         pos += 2
         if root_key == 500:
             pos = _skip_abba2_value(raw, pos)
+            out += raw[entry_start:pos]
             continue
         obj_tag = raw[pos]
         pos += 1
         if (obj_tag & 0x3F) != 0x00 or (obj_tag & 0xC0) == 0:
             pos = _skip_abba2_value(raw, pos - 1)
+            out += raw[entry_start:pos]
             continue
         obj_cnt, pos = _read_count(raw, pos, obj_tag & 0xC0)
+        fields_start = pos
         objects_scanned += 1
+
+        superclass = ""
+        has_requires = False
+        has_require_mode = False
+
         for _ in range(obj_cnt):
             k_off = pos
             k = struct.unpack_from("<H", raw, k_off)[0]
             pos += 2
+            vtag = raw[pos]
+            if k == 59 and vtag == 0x08:
+                superclass = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif k in (76, 626) and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
+                sub_cnt, _ = _read_count(raw, pos + 1, vtag & 0xC0)
+                if sub_cnt > 0:
+                    has_requires = True
+            elif k == BUILDING_PLACE_REQUIRE_MODE_KEY:
+                has_require_mode = True
+
             new_k = REV83782_TO_407_TOP_KEY_MAP.get(k)
             if new_k is not None:
                 struct.pack_into("<H", raw, k_off, new_k)
                 keys_remapped += 1
                 remapped_by_id[k] = remapped_by_id.get(k, 0) + 1
-            pos = _skip_abba2_value(raw, pos)
+            nested_spec = REV83782_TO_407_NESTED_KEY_SPEC.get(k)
+            if nested_spec is not None:
+                pos, n_sub = _remap_nested_dict_keys(raw, pos, nested_spec, remapped_nested)
+                nested_keys_remapped += n_sub
+            else:
+                pos = _skip_abba2_value(raw, pos)
+
+        should_inject = (not has_require_mode) and (
+            superclass == "auto_creatable_building_place"
+            or (superclass == "building_place" and has_requires)
+        )
+        if should_inject:
+            out += struct.pack("<H", root_key)
+            out += _encode_dict_header(obj_cnt + 1)
+            out += raw[fields_start:pos]
+            out += injected_kv
+            require_mode_injected += 1
+        else:
+            out += raw[entry_start:pos]
 
     if pos != len(raw):
         raise ValueError(f"Parse ended at {pos} != file length {len(raw)}")
 
     dst = Path(dst_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_bytes(raw)
+    dst.write_bytes(out)
     return {
         "src": str(src_path),
         "dst": str(dst),
-        "size": len(raw),
+        "size": len(out),
         "objects_scanned": objects_scanned,
         "keys_remapped": keys_remapped,
+        "nested_keys_remapped": nested_keys_remapped,
+        "require_mode_injected": require_mode_injected,
         "remapped_counts": {str(k): v for k, v in sorted(remapped_by_id.items())},
+        "remapped_nested_counts": dict(sorted(remapped_nested.items())),
+    }
+
+
+def adapt_city_hierarchy_for_407(
+    hierarchy_path: str | Path,
+    drawings_path: str | Path,
+    dst_path: str | Path,
+) -> dict[str, Any]:
+    """Merge rev-83782 `drawings.yml` (`drawing:` root) back into `city_hierarchy.yml` for 4.07.
+
+    Megapolis 4.07 (`sqc_city_drawing_provider`) parses the `drawing:` section
+    (containing `auto_build_place`, `auto_build_place_room_*`, `complex_objects`,
+    `stage_animations`, `has_animation`, etc.) directly inside `city_hierarchy.yml`,
+    whereas later CDN revisions split it out into a separate `drawings.yml` file.
+    """
+    h_src = Path(hierarchy_path)
+    d_src = Path(drawings_path)
+    h_txt = h_src.read_text(encoding="utf-8")
+    d_txt = d_src.read_text(encoding="utf-8")
+
+    has_drawing_in_h = any(line.startswith("drawing:") for line in h_txt.splitlines())
+    has_drawing_in_d = any(line.startswith("drawing:") for line in d_txt.splitlines())
+    if not has_drawing_in_d:
+        raise ValueError(f"{d_src} does not contain a top-level 'drawing:' section")
+
+    if has_drawing_in_h:
+        merged = h_txt
+        appended = False
+    else:
+        merged = h_txt.rstrip() + "\n\n" + d_txt.lstrip()
+        if not merged.endswith("\n"):
+            merged += "\n"
+        appended = True
+
+    dst = Path(dst_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(merged, encoding="utf-8")
+    return {
+        "hierarchy_src": str(h_src),
+        "drawings_src": str(d_src),
+        "dst": str(dst),
+        "appended_drawing_section": appended,
+        "size": dst.stat().st_size,
     }
 
 
@@ -253,8 +448,65 @@ def extract_catalog_from_abba2(
     wanted_str_keys = {
         58: "type_name",
         59: "superclass",
+        69: "produce",
         k_shop_dept: "shop_department",
     }
+
+    def decode_contracts_container(pos: int) -> tuple[list[str], int]:
+        """Decode key 16 (`{15: contract_name | [contract_names...]}`)."""
+        tag = buf[pos]
+        if (tag & 0x3F) != 0x00 or (tag & 0xC0) == 0:
+            return [], _skip_abba2_value(buf, pos)
+        pos += 1
+        cnt, pos = _read_count(buf, pos, tag & 0xC0)
+        contracts: list[str] = []
+        for _ in range(cnt):
+            ck = struct.unpack_from("<H", buf, pos)[0]
+            pos += 2
+            vtag = buf[pos]
+            if ck == 15 and vtag == 0x08:
+                name = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
+                if name:
+                    contracts.append(name)
+                pos += 5
+            else:
+                pos = _skip_abba2_value(buf, pos)
+        return contracts, pos
+
+    def decode_materials_container(pos: int) -> tuple[dict[str, int], int]:
+        """Decode key 53 (`{52: {50: material_name, 51: count}, ...}`)."""
+        tag = buf[pos]
+        if (tag & 0x3F) != 0x00 or (tag & 0xC0) == 0:
+            return {}, _skip_abba2_value(buf, pos)
+        pos += 1
+        cnt, pos = _read_count(buf, pos, tag & 0xC0)
+        materials: dict[str, int] = {}
+        for _ in range(cnt):
+            ck = struct.unpack_from("<H", buf, pos)[0]
+            pos += 2
+            vtag = buf[pos]
+            if ck == 52 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
+                pos += 1
+                sub_cnt, pos = _read_count(buf, pos, vtag & 0xC0)
+                mat_name = ""
+                mat_qty = 0
+                for _ in range(sub_cnt):
+                    sk = struct.unpack_from("<H", buf, pos)[0]
+                    pos += 2
+                    stag = buf[pos]
+                    if sk == 50 and stag == 0x08:
+                        mat_name = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
+                        pos += 5
+                    elif sk == 51 and stag == 0x04:
+                        mat_qty = struct.unpack_from("<i", buf, pos + 1)[0]
+                        pos += 5
+                    else:
+                        pos = _skip_abba2_value(buf, pos)
+                if mat_name and mat_qty > 0:
+                    materials[mat_name] = materials.get(mat_name, 0) + mat_qty
+            else:
+                pos = _skip_abba2_value(buf, pos)
+        return materials, pos
 
     pos = 8
     root_tag = buf[pos]
@@ -283,14 +535,90 @@ def extract_catalog_from_abba2(
                 entry[wanted_int_keys[k]] = struct.unpack_from("<i", buf, pos + 1)[0]
                 pos += 5
             elif k in wanted_str_keys and vtag == 0x08:
-                entry[wanted_str_keys[k]] = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
+                val_str = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
+                if val_str:
+                    entry[wanted_str_keys[k]] = val_str
                 pos += 5
+            elif k == 16:
+                contracts, pos = decode_contracts_container(pos)
+                if contracts:
+                    entry["contracts"] = contracts
+            elif k == 53:
+                materials, pos = decode_materials_container(pos)
+                if materials:
+                    entry["materials"] = materials
             else:
                 pos = _skip_abba2_value(buf, pos)
         type_name = entry.pop("type_name", None)
         if type_name:
             objects[type_name] = entry
     return objects
+
+
+_AIRPORT_LUA_SHIM_MARKER = "-- [407-compat] get_table_size shim"
+_AIRPORT_LUA_SHIM = (
+    f"{_AIRPORT_LUA_SHIM_MARKER}\n"
+    "local get_table_size = get_table_size or function(t)\n"
+    "    local n = 0\n"
+    "    if type(t) == 'table' then\n"
+    "        for _ in pairs(t) do n = n + 1 end\n"
+    "    end\n"
+    "    return n\n"
+    "end\n\n"
+)
+
+
+_CRAFT_HELICOPTER_OLD = 'local model = get_skins_manager():get_skin_for_item("craft_helicopter")'
+_CRAFT_HELICOPTER_NEW = (
+    'local _sm = get_skins_manager(); '
+    'local model = (_sm and _sm:get_skin_for_item("craft_helicopter")) or "craft_helicopter"'
+)
+
+
+def adapt_object_images_zip_for_407(
+    src_zip: str | Path, dst_zip: str | Path | None = None
+) -> dict[str, Any]:
+    """Patch post-4.07 Lua scripts inside an object_images zip for 4.07 compatibility.
+
+    1. `scripts2/airport_new_plane.lua`: injects local fallback for `get_table_size`
+       (added after 4.07).
+    2. `scripts2/craft_helicopter.lua`: guards `get_skins_manager()` nil dereference
+       when 4.07 lacks `lua_mechanics_manager`.
+    """
+    src = Path(src_zip)
+    dst = Path(dst_zip) if dst_zip is not None else src
+    patched_members: list[str] = []
+    already_patched_members: list[str] = []
+
+    tmp_dst = dst.with_suffix(dst.suffix + ".tmp")
+    with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(tmp_dst, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        for info in zin.infolist():
+            raw = zin.read(info.filename)
+            if info.filename == "scripts2/airport_new_plane.lua":
+                text = raw.decode("utf-8", "replace")
+                if _AIRPORT_LUA_SHIM_MARKER in text:
+                    already_patched_members.append(info.filename)
+                else:
+                    raw = (_AIRPORT_LUA_SHIM + text).encode("utf-8")
+                    patched_members.append(info.filename)
+            elif info.filename == "scripts2/craft_helicopter.lua":
+                text = raw.decode("utf-8", "replace")
+                if _CRAFT_HELICOPTER_NEW in text:
+                    already_patched_members.append(info.filename)
+                elif _CRAFT_HELICOPTER_OLD in text:
+                    raw = text.replace(_CRAFT_HELICOPTER_OLD, _CRAFT_HELICOPTER_NEW, 1).encode("utf-8")
+                    patched_members.append(info.filename)
+            zout.writestr(info, raw)
+    tmp_dst.replace(dst)
+    return {
+        "src": str(src),
+        "dst": str(dst),
+        "patched": bool(patched_members),
+        "already_patched": bool(already_patched_members) and not patched_members,
+        "patched_members": patched_members,
+        "already_patched_members": already_patched_members,
+        "size": dst.stat().st_size,
+    }
 
 
 def main() -> None:
@@ -303,6 +631,20 @@ def main() -> None:
         default=None,
         help="Optional path to export extracted gameplay catalog JSON",
     )
+    parser.add_argument(
+        "--merge-hierarchy",
+        nargs=3,
+        metavar=("HIERARCHY_YML", "DRAWINGS_YML", "DST_YML"),
+        type=Path,
+        default=None,
+        help="Optional: also merge drawings.yml into city_hierarchy.yml for 4.07",
+    )
+    parser.add_argument(
+        "--patch-object-images-zip",
+        type=Path,
+        default=None,
+        help="Optional: patch scripts2/airport_new_plane.lua get_table_size in-place inside an object_images zip",
+    )
     args = parser.parse_args()
     report = adapt_city_items_for_407(args.src, args.dst)
     print(json.dumps(report, indent=2))
@@ -314,6 +656,12 @@ def main() -> None:
             encoding="utf-8",
         )
         print(f"Exported {len(catalog)} objects to {args.export_catalog}")
+    if args.merge_hierarchy:
+        h_report = adapt_city_hierarchy_for_407(*args.merge_hierarchy)
+        print(json.dumps(h_report, indent=2))
+    if args.patch_object_images_zip:
+        z_report = adapt_object_images_zip_for_407(args.patch_object_images_zip)
+        print(json.dumps(z_report, indent=2))
 
 
 if __name__ == "__main__":
