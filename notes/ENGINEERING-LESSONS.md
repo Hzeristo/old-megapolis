@@ -68,6 +68,15 @@
   3. `options_loader::load_quest_hints_templates`（`0x01487c8c`）在 `load_statics`（`0x00c19016`）阶段从 `city_options.yml` 读取 `quest_goals_hints_templates:`（`sqc_quest_goal_helper` `0x01cc9964` 按 `"<type>:<action>"` 或 `"<type>"` 查表，支持 `source`: `field`/`field_craft`/`shop`/`barn`/`social`/`material`/`visit_room`/`require`），而 rev-83782 移除了该节点。
 - **解法与注意事项**：`abba_adapter.py` 仅抽离 `quests_goals_updates:`（跳过 `can_start_events:` 防止后期实时活动弹屏）并注入 `use_new_quest_hints: true` 至 `city_hierarchy_407.yml`，同时通过 `adapt_city_options_for_407()` 生成含全套 `quest_goals_hints_templates:` 的 `city_options_407.yml`。此外需留意：`0x01b9a1de` 打印的 `shop error: unable to fill shop item by type_name: X. no class factory` 是原厂拷贝粘贴报错文案，实际代表 `fill_shop_item()` 返回 `false`（常见于 rev-83782 新增的后期超类如 `infrastructure_buildsite_base`/`craft_mine_base` 在 4.07 类工厂中不存在）。
 
+### 1.10 4.07 商店时代纯净化（双向过滤）与 `city_quests_407.yml` 锚点安全裁剪
+- **单改 `key 82` 藏不住后 4.07 绿布物品，且 rev-83782 悄悄下架了 17 个经典早期建筑**：
+  - 反汇编 `sqc_city_shop::enum_shop_building_by_shop_department`（`0x013a8934` → `0x013f8874` → `0x013a3468`）证实：4.07 先按 `key 81`（`shop_department`）字符串枚举，再校验 `key 82`（`[this+188] bit 2`）与 `key 10069` 可用标志；
+  - 隐藏 18 个后 4.07 不支持引擎类（如 `residential_building_base`/`commercial_building_base`/`craft_mine_base`/`infrastructure_buildsite_base` 等 2,460 项）时，必须**同时**把 `key 81` 指向字符串表空串索引（`""`）并把 `key 82` 置 `0`（注意不可误伤 `airport_plane_city_factory_base` 与 `custom_road`，二者在 Lua 中有效）；
+  - 反向踩坑：rev-83782 在引入 2024 改版建筑时把 `log_hut_new`、`brick_house_new_art`、`school_new2`、`art_gallery_new_art` 等 17 个 2018 经典 Lv.1–Lv.9 住宅/城市建筑的 `key 82` 与 `key 10069` 剥离了，导致点击经典任务《城市正在不断发展！》的 `🔍 商店` 报「无搜索结果」。在 `abba_adapter.py` 中对 `CLASSIC_407_SHOP_RESTORE_ITEMS` 注入 `key 82 = True` + `key 10069 = True` 即可完整复活早期商店与任务直达跳转。
+- **`city_quests.yml` 严禁删除块，只能通过 `require:` 门槛屏蔽**：
+  - `city_quests.yml` 大量使用 YAML 锚点（`&...`）与继承别名（`<<: *...`），直接删除不兼容任务块会破坏下游引用导致 4.07 解析中止；
+  - `adapt_city_quests_for_407()` 仅改写目标块的 `require:` 列表（为 2024 改版 `1020400..1020999`、`goal_rewards:` 崩溃任务 `0x010bf410`、联网促销及不支持超类任务注入 `{type: user, klass: level, count: 99999}`），并将 14 条 2016–2018 经典主线及经典老机场链（`airport_quest` 改继承 `*quest` 并剥离 `event: "airport_event"`）干净复活；同时保持 `len(encoded) % 8192 != 0` 规避 4.07 流读取 bug。
+
 ---
 
 ## 二、4.07 协议与权威状态机踩坑经验
@@ -109,6 +118,13 @@
 - **购车弹窗走两段式 `create(contract)` → `<barn>` + `create_bus(bus_item_id)`**：在公交车站购车弹窗买长途汽车时，客户端先发 `command=create&klass=bus_transport2_contract&x=0&y=0`（服务端必须走 `CatalogRegistry.instant_contract_create_spec()` 扣城市币、加经验并把 `bus_transport2` 放进 `<barn>`，**切不可在 `(0,0)` 生成实体建筑**！），紧接着发 `command=create_bus&item_id=<station>&bus_item_id=26302` 按数字 `type_id` 消耗 `<barn>` 库存并把新巴士停入车站空位。
 - **地铁扩展合同藏在 `key 10012`（`extended_variants`）**：地铁站按站点差异化的合同成本与收益不在顶层普通合同字段里，而在 ABBA2 `key 10012` 的 `extended_variants` 子表中，需由 `abba_adapter.py` 与 `catalog.py` 联合导出与查询。
 
+### 2.10 经典生产建筑合同 XML 分流：`input_fill` / `output_fill` vs `contract_input` / `contract_output`
+- **现象**：家居用品厂（`machine_shop_new`）、百叶窗厂（`blamco_inc_new`）等经典生产建筑合同读条完成后，点击收货气泡无法收取，`curr_console.log` 报 `sqc_factory_local_proc_mixin::local_proc_pick contract_id incorrect ( = 0)`。
+- **根因**：反汇编 `libaCity.so`（`0x0148b1e4`/`0x0148b5ec`/`0x014e960e`/`0x0143e09e`/`0x014cabbc`）证实 4.07 的合同属性读取按虚函数 `vfunc[226]`（`use_contract_attrs()`）分流：
+  - 工地/复杂工厂/客机/交通站（`vfunc[226] == 1`）因 `input_fill` 已被施工材料占用，故从 `contract_input`（`state='3'`）与 `contract_output`（`state='4'/'5'`）读取合同 ID；
+  - 直属 `sqc_factory_base` 的 16 个经典生产建筑超类（`city_factory_base`、`factory_farm_city_factory_base`、`slotable_population_increase_factory_base` 等，`vfunc[226] == 0`）则分别从 `input_fill`（`state='3'`）与 `atoi(output_fill)`（`state='4'/'5'`）读取合同 ID；且 `local_proc_tick`（`0x014cabbc`）严格校验 `state='3'` 时 `output_fill` 必须为空（否则报 `output fill is not empty`）。
+- **解法**：`CatalogRegistry.uses_fill_contract_attrs()` 识别该 16 个超类，经 `legacy_xml.py` 在 `state='3'` 输出 `input_fill="{type_id}"` 并移除 `output_fill`，在 `state='4'/'5'` 输出 `output_fill="{type_id}"` 并移除 `input_fill`，空闲 `state='2'` 清理 `output_fill=None`（省略输出 `output_fill="0"`）。
+
 ---
 
 ## 三、Android 模拟器 / `adb reverse` / Windows 5.1 基础设施避坑
@@ -127,6 +143,7 @@
 - **重置测试存档**：若替换或清空服务端 SQLite DB，必须同步删除模拟器上的客户端离线队列 `/sdcard/Android/data/com.socialquantum.acity/social_quantum_*_requests.xml*`，否则旧会话未发完的指令会污染新库。
 - **AVD 镜像选型**：4.07 原生库仅含 `armeabi-v7a`，应使用 API 28 `x86` Google APIs 镜像（`Megapolis_X86_API28`，带 ARM Native Bridge），而非无 ARM32 翻译层的镜像。
 - **GPU 渲染模式**：`-gpu swiftshader_indirect`（~31 FPS）与 RTX 5060 硬件加速 `-gpu host`（~56 FPS，切换 GPU 模式时需带 `-no-snapshot-load` 冷启动）均已实机通关验证。
+- **QuickBoot `default_boot` 快照回滚 `.108` 静态资产**：若用 `-no-snapshot-save`（或另一 GPU 模式）向模拟器推送了新的 `city_items_2.bin.108` / `city_quests.yml.108`，原有 `-gpu host` 的 `default_boot` 快照仍保留旧文件，且客户端 `/sdcard/Android/data/com.socialquantum.acity/social_quantum_*_state.xml` 会缓存旧任务列表。现已在 [`scripts/start_game.ps1`](../scripts/start_game.ps1)（Step 4.6）加入 7 个核心 `.108` 文件的启动前 MD5 自动增量校验与推送，并在 `city_quests.yml.108` 变更时自动清理旧 `social_quantum_*_state.xml*` 缓存；同时刷新 `-gpu host` 的 `default_boot` 快照以保持秒开一致。
 
 ### 3.4 Windows PowerShell 5.1 与 NDK 工具链坑
 - **PowerShell 5.1 截屏损坏 PNG**：严禁使用 `adb exec-out screencap -p > out.png`（PS 5.1 管道会按文本编码转换并注入 `\r\n` 破坏二进制 PNG）；必须用 `adb shell screencap -p /sdcard/x.png` + `adb pull`。
@@ -139,5 +156,5 @@
 
 ## 四、验收方法论
 
-- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 28 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
+- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 31 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
 - **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。

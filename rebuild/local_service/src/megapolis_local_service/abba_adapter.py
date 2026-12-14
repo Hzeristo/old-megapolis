@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import struct
 import zipfile
 from pathlib import Path
@@ -41,6 +42,67 @@ from typing import Any
 #     mode (`level <= player_level && requires_ok`).
 BUILDING_PLACE_REQUIRE_MODE_KEY = 10436
 BUILDING_PLACE_REQUIRE_MODE_AND = 1
+
+# Post-4.07 (2019–2025) object superclasses present in rev-83782 `city_items_2.bin`
+# that have NO C++ factory in 4.07 `libaCity.so` (`0x013c06cc`) and NO Lua class
+# binding in `object_images.city@2x.zip`. Leaving them `shop_available = true`
+# exposes green-tarp `"Will be available in the next version."` (`no_object_3x3.png`)
+# placeholders (e.g. `apartments_honeycomb_stage1`, `snack_bar_stage1`,
+# `chemical_factory`, `item10_infra_buildsite`). Hiding `key 82` (`shop_available`)
+# keeps 4.07 shop tabs era-pure without touching valid 4.07 classes (such as
+# `airport_plane_city_factory_base` or `custom_road`).
+POST_407_UNSUPPORTED_SHOP_SUPERCLASSES: frozenset[str] = frozenset(
+    {
+        "residential_building_base",
+        "commercial_building_base",
+        "infrastructure_buildsite_base",
+        "craft_mine_base",
+        "craft_shop_base",
+        "project_buildsite_base",
+        "christmas_warehouse_base",
+        "buildsite_terrain_santa_base",
+        "ny2020_factory_base",
+        "boosted_santa_factory_base",
+        "research_prototype_buildsite_base",
+        "truck_station_buildsite_base",
+        "furniture_factory_base",
+        "zeppelin_platform_factory_base",
+        "neighborhood_room_buildsite_base",
+        "neighborhood_room_port_orders_house_base",
+        "ground_decor_object_base",
+        "spruce_buildsite_base",
+    }
+)
+
+# Canonical 2018 classic Lv.1–Lv.9 starter houses & city buildings that Social
+# Quantum delisted in rev-83782 (stripping `key 82` shop_available & `key 10069`)
+# when replacing them with post-4.07 `residential_building_base` /
+# `commercial_building_base` buildings. Restoring `key 82 = True` and
+# `key 10069 = True` makes the classic Lv.1–Lv.9 Shop complete and ensures
+# every revived 2016–2018 quest `🔍 商店` jump link lands directly on its target.
+CLASSIC_407_SHOP_RESTORE_ITEMS: frozenset[str] = frozenset(
+    {
+        "log_hut_new",
+        "brick_house_new_art",
+        "business_class_residential_building",
+        "bungalow_new_art",
+        "hotel_new",
+        "bungalow_siena_new2",
+        "big_family_home_new",
+        "cottage_bosfor_new",
+        "cottage_marika",
+        "burger_joint_new",
+        "qmart_new2",
+        "gas_station_new",
+        "police_station_new_art",
+        "pizzeria_new",
+        "bowling_new",
+        "school_new2",
+        "art_gallery_new_art",
+    }
+)
+SHOP_AVAILABLE_407_KEY = 82
+SHOP_VISIBLE_407_KEY = 10069
 
 REV83782_TO_407_TOP_KEY_MAP: dict[int, int] = {
     72: 71,
@@ -385,6 +447,12 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             end = start
         return raw[start:end].decode("utf-8", "replace")
 
+    empty_str_idx: int | None = None
+    for idx, off in enumerate(offsets):
+        if raw[pool_start + off] == 0:
+            empty_str_idx = idx
+            break
+
     pos = 8
     root_tag = raw[pos]
     pos += 1
@@ -396,11 +464,15 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     nested_keys_remapped = 0
     transport_config_keys_remapped = 0
     require_mode_injected = 0
+    unsupported_shop_hidden = 0
+    classic_shop_restored = 0
     remapped_by_id: dict[int, int] = {}
     remapped_nested: dict[str, int] = {}
     remapped_transport: dict[str, int] = {}
 
     injected_kv = struct.pack("<HBi", BUILDING_PLACE_REQUIRE_MODE_KEY, 0x04, BUILDING_PLACE_REQUIRE_MODE_AND)
+    shop_avail_true_kv = struct.pack("<HBB", SHOP_AVAILABLE_407_KEY, 0x01, 1)
+    shop_vis_true_kv = struct.pack("<HBB", SHOP_VISIBLE_407_KEY, 0x01, 1)
 
     for _ in range(root_cnt):
         entry_start = pos
@@ -425,17 +497,31 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         fields_start = pos
         objects_scanned += 1
 
+        type_name = ""
         superclass = ""
         has_requires = False
         has_require_mode = False
+        shop_avail_val_off: int | None = None
+        shop_vis_val_off: int | None = None
+        shop_dept_val_off: int | None = None
+        shop_dept_str = ""
 
         for _ in range(obj_cnt):
             k_off = pos
             k = struct.unpack_from("<H", raw, k_off)[0]
             pos += 2
             vtag = raw[pos]
-            if k == 59 and vtag == 0x08:
+            if k == 58 and vtag == 0x08:
+                type_name = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif k == 59 and vtag == 0x08:
                 superclass = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif k in (81, 82) and vtag == 0x08:
+                shop_dept_val_off = pos + 1
+                shop_dept_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif k in (82, 83) and vtag == 0x01:
+                shop_avail_val_off = pos + 1
+            elif k == SHOP_VISIBLE_407_KEY and vtag == 0x01:
+                shop_vis_val_off = pos + 1
             elif k in (76, 626) and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 sub_cnt, _ = _read_count(raw, pos + 1, vtag & 0xC0)
                 if sub_cnt > 0:
@@ -455,16 +541,55 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             else:
                 pos = _skip_abba2_value(raw, pos)
 
+        if superclass in POST_407_UNSUPPORTED_SHOP_SUPERCLASSES:
+            hid_any = False
+            if shop_avail_val_off is not None and raw[shop_avail_val_off] != 0:
+                raw[shop_avail_val_off] = 0
+                hid_any = True
+            if (
+                empty_str_idx is not None
+                and shop_dept_val_off is not None
+                and shop_dept_str != ""
+            ):
+                struct.pack_into("<I", raw, shop_dept_val_off, empty_str_idx)
+                hid_any = True
+            if hid_any:
+                unsupported_shop_hidden += 1
+
+        extra_kvs: list[bytes] = []
+        if type_name in CLASSIC_407_SHOP_RESTORE_ITEMS:
+            restored_any = False
+            if shop_avail_val_off is not None:
+                if raw[shop_avail_val_off] == 0:
+                    raw[shop_avail_val_off] = 1
+                    restored_any = True
+            else:
+                extra_kvs.append(shop_avail_true_kv)
+                restored_any = True
+            if shop_vis_val_off is not None:
+                if raw[shop_vis_val_off] == 0:
+                    raw[shop_vis_val_off] = 1
+                    restored_any = True
+            else:
+                extra_kvs.append(shop_vis_true_kv)
+                restored_any = True
+            if restored_any:
+                classic_shop_restored += 1
+
         should_inject = (not has_require_mode) and (
             superclass == "auto_creatable_building_place"
             or (superclass == "building_place" and has_requires)
         )
         if should_inject:
-            out += struct.pack("<H", root_key)
-            out += _encode_dict_header(obj_cnt + 1)
-            out += raw[fields_start:pos]
-            out += injected_kv
+            extra_kvs.append(injected_kv)
             require_mode_injected += 1
+
+        if extra_kvs:
+            out += struct.pack("<H", root_key)
+            out += _encode_dict_header(obj_cnt + len(extra_kvs))
+            out += raw[fields_start:pos]
+            for kv in extra_kvs:
+                out += kv
         else:
             out += raw[entry_start:pos]
 
@@ -483,6 +608,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "nested_keys_remapped": nested_keys_remapped,
         "transport_config_keys_remapped": transport_config_keys_remapped,
         "require_mode_injected": require_mode_injected,
+        "unsupported_shop_hidden": unsupported_shop_hidden,
+        "classic_shop_restored": classic_shop_restored,
         "remapped_counts": {str(k): v for k, v in sorted(remapped_by_id.items())},
         "remapped_nested_counts": dict(sorted(remapped_nested.items())),
         "remapped_transport_config_counts": dict(sorted(remapped_transport.items())),
@@ -1406,6 +1533,313 @@ def adapt_city_earth_for_407(src_dat: str | Path, dst_dat: str | Path) -> dict[s
     }
 
 
+# 2016–2018 classic main questline roots in rev-83782 `city_quests.yml` that
+# Social Quantum sealed behind `level: 99999/999999` or stringless starter parents
+# when introducing the 2024 Megapolis 2.0 `quest10204xx..10209xx` redesign.
+# Every quest in these chains has verified Chinese localization (`:name`,
+# `:description_text`, `:goal_0`), 100% locally cached goal thumbnails, and
+# 100% 4.07-native buildings.
+CLASSIC_407_QUEST_ROOT_LEVELS: dict[str, int] = {
+    "quest20102": 1,     # 城市正在不断发展！(-> 20103 -> 20104 -> 20109, 20110)
+    "quest20202": 1,     # 绿色植物 (-> 20203_fb)
+    "quest20204_fb": 2,  # 基础设施和物流 (-> 20205_fb -> 20206)
+    "quest20208": 2,     # 零售店 (-> 20209 -> 20107 -> 20108, 20210, 20211 -> 20213 -> 22018)
+    "quest20116": 3,     # 为城市提供商品 (-> 20117 -> 20118)
+    "quest20021": 3,     # 城市物流 (停车场 + 白杨)
+    "quest20214": 4,     # 能源之都 (发电厂 + 电力上限 150)
+    "quest20105": 4,     # 生产部门 (装配线)
+    "quest27": 5,        # 现代化房屋
+    "quest20216": 6,     # 新领域 13x13 (-> 20217 -> 58..61)
+    "quest28": 6,        # 豪华小别墅
+    "quest30": 7,        # 教育和文化 (学校 + 艺术画廊)
+    "quest36": 7,        # 欢乐时光 (收税 + 保龄球馆)
+    "quest10076551": 8,  # 航天业的经营并非儿戏 (经典老机场 12 连任务 10076551..10076562)
+}
+
+CLASSIC_407_AIRPORT_CHAIN_FOLLOWUPS: frozenset[str] = frozenset(
+    f"quest{qid}" for qid in range(10076552, 10076563)
+)
+
+# Obsolete online-only / cross-platform promo quests that cannot complete offline.
+OBSOLETE_ONLINE_PROMO_QUESTS: frozenset[str] = frozenset(
+    {
+        "quest21002",   # 正在注册 SQ 网络
+        "quest70108",   # 在 iPad 上连接 Facebook
+        "quest70288",   # 跨平台同步提示
+        "quest71025",   # 在移动设备上进行游戏
+        "quest71026",
+        "quest71027",
+        "quest71028",
+        "quest1076097", # 新手工具箱促销
+    }
+)
+
+_QUEST_BLOCK_HEADER_RE = re.compile(r"^([a-zA-Z0-9_]+):(?:\s*&[^\s]+)?\s*$")
+_QUEST_ID_RE = re.compile(r"^\s+id:\s*(-?\d+)\s*$", re.MULTILINE)
+_QUEST_GOAL_KLASS_RE = re.compile(r"\bklass:\s*([a-zA-Z0-9_]+)\b")
+_QUEST_LEVEL_GATE_LINE = "  - {type: user, klass: level, count: 99999}"
+
+
+def _extract_require_span(block_lines: list[str]) -> tuple[int, int] | None:
+    """Locate `[start, end)` line indices of the `  require:` section inside a quest block."""
+    req_start: int | None = None
+    for idx, line in enumerate(block_lines):
+        if re.match(r"^  require:\s*$", line):
+            req_start = idx
+            break
+    if req_start is None:
+        return None
+    req_end = len(block_lines)
+    for idx in range(req_start + 1, len(block_lines)):
+        line = block_lines[idx]
+        if re.match(r"^  [a-zA-Z0-9_]+:", line):
+            req_end = idx
+            break
+    return req_start, req_end
+
+
+def _gate_quest_block(block_lines: list[str]) -> tuple[list[str], bool]:
+    """Ensure a quest block carries a level-99999 require gate without deleting YAML anchors."""
+    span = _extract_require_span(block_lines)
+    if span is not None:
+        s, e = span
+        req_slice = block_lines[s:e]
+        if any("count: 99999" in line for line in req_slice):
+            return block_lines, False
+        # Insert before trailing blank/comment lines inside the require slice.
+        insert_at = e
+        while insert_at > s + 1 and (
+            not block_lines[insert_at - 1].strip()
+            or block_lines[insert_at - 1].lstrip().startswith("#")
+        ):
+            insert_at -= 1
+        updated = block_lines[:insert_at] + [_QUEST_LEVEL_GATE_LINE] + block_lines[insert_at:]
+        return updated, True
+
+    insert_at = 1
+    for idx, line in enumerate(block_lines[1:], start=1):
+        if re.match(r"^  (?:<<|id):", line):
+            insert_at = idx + 1
+        elif re.match(r"^  (?:goal|reward):", line):
+            break
+    updated = (
+        block_lines[:insert_at]
+        + ["  require:", _QUEST_LEVEL_GATE_LINE]
+        + block_lines[insert_at:]
+    )
+    return updated, True
+
+
+def _replace_quest_require_level(block_lines: list[str], level: int) -> tuple[list[str], bool]:
+    """Replace a quest block's `require:` list with a clean single level threshold."""
+    target_line = f"  - {{type: user, klass: level, count: {int(level)}}}"
+    span = _extract_require_span(block_lines)
+    if span is None:
+        insert_at = 1
+        for idx, line in enumerate(block_lines[1:], start=1):
+            if re.match(r"^  (?:<<|id):", line):
+                insert_at = idx + 1
+            elif re.match(r"^  (?:goal|reward):", line):
+                break
+        return (
+            block_lines[:insert_at]
+            + ["  require:", target_line]
+            + block_lines[insert_at:],
+            True,
+        )
+    s, e = span
+    trailing: list[str] = []
+    trim_end = e
+    while trim_end > s + 1 and (
+        not block_lines[trim_end - 1].strip()
+        or block_lines[trim_end - 1].lstrip().startswith("#")
+    ):
+        trailing.append(block_lines[trim_end - 1])
+        trim_end -= 1
+    trailing.reverse()
+    new_req = ["  require:", target_line] + trailing
+    if block_lines[s:e] == new_req:
+        return block_lines, False
+    return block_lines[:s] + new_req + block_lines[e:], True
+
+
+def _strip_dummy_level_gate(block_lines: list[str]) -> tuple[list[str], bool]:
+    """Remove `count: 999999` / `count: 99999` level gates from a quest block's `require:` list."""
+    span = _extract_require_span(block_lines)
+    if span is None:
+        return block_lines, False
+    s, e = span
+    new_slice = [
+        line
+        for line in block_lines[s:e]
+        if not ("klass: level" in line and ("count: 999999" in line or "count: 99999" in line))
+    ]
+    if len(new_slice) == e - s:
+        return block_lines, False
+    return block_lines[:s] + new_slice + block_lines[e:], True
+
+
+def _block_targets_unsupported_superclass(
+    block_text: str,
+    catalog: dict[str, dict[str, Any]] | None,
+) -> bool:
+    if not catalog:
+        return False
+    in_goal = False
+    for line in block_text.splitlines():
+        if re.match(r"^  goal:\s*$", line):
+            in_goal = True
+            continue
+        if in_goal:
+            if re.match(r"^  [a-zA-Z0-9_]+:", line):
+                break
+            for m in _QUEST_GOAL_KLASS_RE.finditer(line):
+                klass = m.group(1)
+                entry = catalog.get(klass)
+                if entry and str(entry.get("superclass") or "") in POST_407_UNSUPPORTED_SHOP_SUPERCLASSES:
+                    return True
+    return False
+
+
+def adapt_city_quests_for_407(
+    src_path: str | Path,
+    dst_path: str | Path,
+    *,
+    catalog: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Adapt rev-83782 `city_quests.yml` for 2018 Megapolis 4.07 era purity.
+
+    Preserves 100% of YAML anchors (`&...`) by gating incompatible quests via
+    `require: level >= 99999` instead of deleting blocks:
+    - Blocks 2024 Megapolis 2.0 redesign quests (`id` in `1020400..1020999`)
+      whose `:goal_0` strings and thumbnails are absent in 4.07.
+    - Blocks all `goal_rewards:` quests (post-4.07 schema that SEGV-crashes
+      4.07's `city_quest_success_controller::prepare_awards`).
+    - Blocks non-badge quests whose `goal:` references unsupported post-4.07
+      building superclasses (when `catalog` is provided), plus obsolete online
+      registration/cross-platform promo quests.
+    - Revives the intact 2016–2018 classic main questline (Lv.1–Lv.8, including
+      the 12-step classic airport chain `quest10076551..10076562`) with verified
+      Chinese text, locally cached thumbnails, and 4.07-native buildings.
+    """
+    src = Path(src_path)
+    dst = Path(dst_path)
+    lines = src.read_text(encoding="utf-8").splitlines()
+
+    # Partition file into top-level blocks preserving preamble and trailing lines verbatim.
+    spans: list[tuple[str | None, int, int]] = []
+    cur_key: str | None = None
+    cur_start = 0
+    for idx, line in enumerate(lines):
+        if line and not line[0].isspace() and not line.startswith("#"):
+            m = _QUEST_BLOCK_HEADER_RE.match(line)
+            if idx > cur_start:
+                spans.append((cur_key, cur_start, idx))
+            cur_key = m.group(1) if m else None
+            cur_start = idx
+    if cur_start < len(lines):
+        spans.append((cur_key, cur_start, len(lines)))
+
+    gated_redesign = 0
+    gated_goal_rewards = 0
+    gated_unsupported_class = 0
+    gated_obsolete_promo = 0
+    revived_roots = 0
+    revived_airport_followups = 0
+    airport_anchor_adapted = False
+
+    out_lines: list[str] = []
+    for key, start, end in spans:
+        blk = lines[start:end]
+        if key == "airport_quest":
+            new_blk: list[str] = []
+            changed = False
+            for line in blk:
+                if line.strip() == "<<: *quest_event":
+                    new_blk.append("  <<: *quest")
+                    changed = True
+                elif re.match(r'^  event:\s*["\']?airport_event["\']?\s*$', line):
+                    changed = True
+                    continue
+                else:
+                    new_blk.append(line)
+            airport_anchor_adapted = changed
+            out_lines.extend(new_blk)
+            continue
+
+        if key is None or not key.startswith("quest"):
+            out_lines.extend(blk)
+            continue
+
+        if key in CLASSIC_407_QUEST_ROOT_LEVELS:
+            new_blk, changed = _replace_quest_require_level(blk, CLASSIC_407_QUEST_ROOT_LEVELS[key])
+            if changed:
+                revived_roots += 1
+            out_lines.extend(new_blk)
+            continue
+
+        if key in CLASSIC_407_AIRPORT_CHAIN_FOLLOWUPS:
+            new_blk, changed = _strip_dummy_level_gate(blk)
+            if changed:
+                revived_airport_followups += 1
+            out_lines.extend(new_blk)
+            continue
+
+        blk_text = "\n".join(blk)
+        qid_m = _QUEST_ID_RE.search(blk_text)
+        qid = int(qid_m.group(1)) if qid_m else -1
+        is_badge = (
+            "<<: *badge" in blk_text
+            or "badge: true" in blk_text
+            or "quest_type: badge" in blk_text
+        )
+
+        reason: str | None = None
+        if 1020400 <= qid <= 1020999:
+            reason = "redesign"
+        elif "goal_rewards:" in blk_text:
+            reason = "goal_rewards"
+        elif key in OBSOLETE_ONLINE_PROMO_QUESTS:
+            reason = "obsolete_promo"
+        elif not is_badge and _block_targets_unsupported_superclass(blk_text, catalog):
+            reason = "unsupported_class"
+
+        if reason is not None:
+            new_blk, changed = _gate_quest_block(blk)
+            if changed:
+                if reason == "redesign":
+                    gated_redesign += 1
+                elif reason == "goal_rewards":
+                    gated_goal_rewards += 1
+                elif reason == "obsolete_promo":
+                    gated_obsolete_promo += 1
+                elif reason == "unsupported_class":
+                    gated_unsupported_class += 1
+            out_lines.extend(new_blk)
+        else:
+            out_lines.extend(blk)
+
+    encoded = ("\n".join(out_lines) + "\n").encode("utf-8")
+    if len(encoded) % 8192 == 0:
+        encoded += b"\n"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_suffix(dst.suffix + ".tmp")
+    tmp.write_bytes(encoded)
+    tmp.replace(dst)
+    return {
+        "src": str(src),
+        "dst": str(dst),
+        "gated_redesign": gated_redesign,
+        "gated_goal_rewards": gated_goal_rewards,
+        "gated_unsupported_class": gated_unsupported_class,
+        "gated_obsolete_promo": gated_obsolete_promo,
+        "revived_roots": revived_roots,
+        "revived_airport_followups": revived_airport_followups,
+        "airport_anchor_adapted": airport_anchor_adapted,
+        "size": dst.stat().st_size,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Adapt rev-83782 city_items_2.bin key IDs for Megapolis 4.07")
     parser.add_argument("src", type=Path, help="Input rev-83782 city_items_2.bin")
@@ -1452,17 +1886,27 @@ def main() -> None:
         default=None,
         help="Optional: unwrap rev-83782 city_earth.dat overlay variant objects into 4.07 row arrays",
     )
+    parser.add_argument(
+        "--adapt-city-quests",
+        nargs=2,
+        metavar=("SRC_QUESTS_YML", "DST_QUESTS_YML"),
+        type=Path,
+        default=None,
+        help="Optional: adapt rev-83782 city_quests.yml for 4.07 era purity (block 2024 redesign/goal_rewards, revive 2016-2018 classic quests)",
+    )
     args = parser.parse_args()
     report = adapt_city_items_for_407(args.src, args.dst)
     print(json.dumps(report, indent=2))
-    if args.export_catalog:
-        catalog = extract_catalog_from_abba2(args.dst, adapted_407=True)
+    extracted_catalog: dict[str, dict[str, Any]] | None = None
+    if args.export_catalog or args.adapt_city_quests:
+        extracted_catalog = extract_catalog_from_abba2(args.dst, adapted_407=True)
+    if args.export_catalog and extracted_catalog is not None:
         args.export_catalog.parent.mkdir(parents=True, exist_ok=True)
         args.export_catalog.write_text(
-            json.dumps({"version": "abba2-407-adapted", "objects": catalog}, ensure_ascii=False),
+            json.dumps({"version": "abba2-407-adapted", "objects": extracted_catalog}, ensure_ascii=False),
             encoding="utf-8",
         )
-        print(f"Exported {len(catalog)} objects to {args.export_catalog}")
+        print(f"Exported {len(extracted_catalog)} objects to {args.export_catalog}")
     if args.merge_hierarchy:
         h_report = adapt_city_hierarchy_for_407(
             *args.merge_hierarchy,
@@ -1478,6 +1922,12 @@ def main() -> None:
     if args.adapt_city_earth:
         e_report = adapt_city_earth_for_407(*args.adapt_city_earth)
         print(json.dumps(e_report, indent=2))
+    if args.adapt_city_quests:
+        q_report = adapt_city_quests_for_407(
+            *args.adapt_city_quests,
+            catalog=extracted_catalog,
+        )
+        print(json.dumps(q_report, indent=2))
 
 
 if __name__ == "__main__":

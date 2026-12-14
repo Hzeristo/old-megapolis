@@ -122,6 +122,12 @@
       "note": "Dead/uncalled in RU build because USE_MULTIPLY_LOCALE is disabled; underlying sqc_language_controller still works via revision.xml <localizations> + preferences.txt language_selected_language."
     },
     {
+      "addr": "0x010bf410",
+      "name": "city_quest_success_controller::prepare_awards",
+      "category": "quests",
+      "note": "4.07 quest reward builder; crashes if given post-4.07 rev-83782 goal_rewards schema"
+    },
+    {
       "addr": "0x0111cb18",
       "name": "city_bus_station_bus::fill_route_friends",
       "category": "transport",
@@ -152,10 +158,22 @@
       "note": "vfunc[9]: dispatches quest_goals_hints_templates source (field/field_craft/shop/barn/social/material/visit_room/require)"
     },
     {
+      "addr": "0x013a3468",
+      "name": "sqc_city_shop::is_item_available_in_shop",
+      "category": "shop",
+      "note": "vfunc[17]: checks sqc_shop::vfunc[17] (0x01b98be6), key 82 (bit 2 of [this+188]) + key 10069 shop availability flags"
+    },
+    {
       "addr": "0x013a49f0",
       "name": "sqc_city_shop::filter_expand_items",
       "category": "expand",
       "note": "Checks sqc_field_bounds::get(\"size_x\") via *(game+40); silently hides all Shop -> Expand cards if synthetic <country room_information> clobbered field_bounds."
+    },
+    {
+      "addr": "0x013a8934",
+      "name": "sqc_city_shop::enum_shop_building_by_shop_department",
+      "category": "shop",
+      "note": "Enumerates shop items by matching vfunc[33] get_shop_department (key 81) in 0x013f8874 then filtering via 0x013a8dec -> 0x013b0814 -> sqc_city_shop::vfunc[17] (0x013a3468)"
     },
     {
       "addr": "0x013bdf64",
@@ -170,6 +188,12 @@
       "name": "sqc_city_drawing_provider::load_hierarchy",
       "category": "abba2",
       "note": "Reads drawing.auto_build_place, animations, and complex_objects directly from city_hierarchy.yml (4.07 never loads split drawings.yml)."
+    },
+    {
+      "addr": "0x0143e09e",
+      "name": "sqc_buildsite_factory_base::use_contract_attrs",
+      "category": "factory",
+      "note": "vfunc[226]: returns 1 so buildsite/complex/plane/transport factories read contract_input/contract_output while reserving input_fill for construction materials"
     },
     {
       "addr": "0x01476804",
@@ -190,10 +214,22 @@
       "note": "Called from sqc_city_framework::load_statics (0x00c19016); parses quest_goals_hints_templates from city_options.yml"
     },
     {
+      "addr": "0x0148b1e4",
+      "name": "sqc_factory_base::local_proc_get_contract_input",
+      "category": "factory",
+      "note": "vfunc[222]: checks vfunc[226] use_contract_attrs; when 0 (classic city_factory_base) parses contract ID from input_fill instead of contract_input"
+    },
+    {
       "addr": "0x0148b580",
       "name": "sqc_city_object::get_smart_contract_id",
       "category": "contract",
       "note": "Resolves active contract/flight numeric type_id from contract_input (state=3) and contract_output (state=4/5)."
+    },
+    {
+      "addr": "0x0148b5ec",
+      "name": "sqc_factory_base::local_proc_get_contract_output",
+      "category": "factory",
+      "note": "vfunc[224]: checks vfunc[226] use_contract_attrs; when 0 (classic city_factory_base) parses contract ID from output_fill via 0x01cc5b44 (atoi) instead of contract_output"
     },
     {
       "addr": "0x0148dbd6",
@@ -218,6 +254,18 @@
       "name": "sqc_buildsite::apply_complex_fill_entry",
       "category": "buildsite",
       "note": "Applies parsed numeric type_id:count entry into buildsite material progress map."
+    },
+    {
+      "addr": "0x014cabbc",
+      "name": "sqc_factory_local_proc_mixin::local_proc_tick",
+      "category": "factory",
+      "note": "Validates working (state=3) classic factories have empty output_fill ('output fill is not empty') before settling to state=4"
+    },
+    {
+      "addr": "0x014e960e",
+      "name": "sqc_factory_base::use_contract_attrs",
+      "category": "factory",
+      "note": "vfunc[226]: returns 0 on classic non-buildsite sqc_factory_base (city_factory_base, factory_farm_city_factory_base); overridden to 1 on buildsite/complex/plane/transport factories (0x0143e09e)"
     },
     {
       "addr": "0x01546af8",

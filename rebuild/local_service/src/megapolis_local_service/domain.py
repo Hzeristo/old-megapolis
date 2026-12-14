@@ -80,6 +80,9 @@ class LocalAuthority:
     def type_id_for(self, type_name: str) -> int | None:
         return self.catalog_registry.type_id_for(type_name)
 
+    def uses_fill_contract_attrs(self, type_name: str) -> bool:
+        return self.catalog_registry.uses_fill_contract_attrs(type_name)
+
     # Compatibility accessors for tests & callers.
     @property
     def catalog(self) -> dict[str, Any]:

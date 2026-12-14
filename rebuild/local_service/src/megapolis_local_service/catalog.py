@@ -653,6 +653,33 @@ PLANE_SUPERCLASSES = frozenset(
     }
 )
 
+# Classic non-buildsite factories whose 4.07 C++ class inherits directly from
+# `sqc_factory_base` (`vfunc[226]` `use_contract_attrs() == 0`, libaCity.so
+# 0x014e960e / 0x014ea4a4). Unlike buildsite/complex factories (which reserve
+# `input_fill` for construction materials and read `contract_input`/`contract_output`),
+# these classes parse active contract IDs from `input_fill` (state=3) and
+# `output_fill` (state=4/5) via `atoi(...)` (0x0148b1e4, 0x0148b5ec, 0x01cc5b44).
+FILL_CONTRACT_FACTORY_SUPERCLASSES = frozenset(
+    {
+        "city_factory_base",
+        "factory_farm_city_factory_base",
+        "factory_car_center_city_factory_base",
+        "factory_research_center_city_factory_base",
+        "srnu_factory_city_factory_base",
+        "population_increase_factory_base",
+        "slotable_population_increase_factory_base",
+        "chocolate_factory_base",
+        "car_center_factory",
+        "fountain_of_youth_factory_base",
+        "aquapark_aquanture_factory_base",
+        "hotel_heavenly_abode_factory_base",
+        "spa_hotel_sofitel_marrakech_factory_base",
+        "rock_n_roll_association_factory_base",
+        "institute_of_demography_factory_base",
+        "navy_design_bureau_city_factory_base",
+    }
+)
+
 
 class CatalogRegistry:
     """Read-only lookup over both v1 JSON catalog and 4.07 abba2 static catalog."""
@@ -739,6 +766,10 @@ class CatalogRegistry:
 
     def is_plane(self, type_name: str) -> bool:
         return self.superclass(type_name) in PLANE_SUPERCLASSES
+
+    def uses_fill_contract_attrs(self, type_name: str) -> bool:
+        """Return True if 4.07 reads contract IDs from `input_fill`/`output_fill`."""
+        return self.superclass(type_name) in FILL_CONTRACT_FACTORY_SUPERCLASSES
 
     def required_materials(self, type_name: str) -> dict[str, int]:
         raw = self.get_item(type_name).get("materials")

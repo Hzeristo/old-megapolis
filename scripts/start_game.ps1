@@ -155,6 +155,59 @@ if (($ReinstallApk -or ($pmPath -notmatch "package:")) -and (Test-Path $defaultA
     if ($instExit -ne 0) { throw "Failed to install APK (exit=$instExit)" }
 }
 
+# 4.6. Auto-sync adapted .108 core static files if missing or stale (e.g. after QuickBoot snapshot load or repo update)
+$staticRoot = Join-Path $repoRoot "rebuild\local_service\data\rev83782-test-static-root"
+$remoteDataDir = "/sdcard/Android/data/com.socialquantum.acity"
+$syncCoreFiles = @(
+    @{ Src = "city_earth_407.dat"; Dst = "city_earth.dat.108" },
+    @{ Src = "city_hierarchy_407.yml"; Dst = "city_hierarchy.yml.108" },
+    @{ Src = "city_items_2_407.bin"; Dst = "city_items_2.bin.108" },
+    @{ Src = "city_options_407.yml"; Dst = "city_options.yml.108" },
+    @{ Src = "city_quests_407.yml"; Dst = "city_quests.yml.108" },
+    @{ Src = "iCity\textures_2_png.plist"; Dst = "textures_2.plist.108" },
+    @{ Src = "iCity\ui\object_images.city@2x.zip"; Dst = "object_images.city@2x.zip.108" }
+)
+if (Test-Path $staticRoot) {
+    $remotePaths = ($syncCoreFiles | ForEach-Object { "$remoteDataDir/$($_.Dst)" }) -join " "
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $md5Lines = & $adb -s $serial shell "md5sum $remotePaths 2>/dev/null" 2>$null
+    $ErrorActionPreference = $prevEap
+    $remoteHashes = @{}
+    foreach ($line in @($md5Lines)) {
+        if ("$line" -match '^\s*([0-9a-fA-F]{32})\s+(\S+)') {
+            $remoteHashes[$Matches[2].Trim()] = $Matches[1].ToLowerInvariant()
+        }
+    }
+    $toPush = @()
+    foreach ($item in $syncCoreFiles) {
+        $srcPath = Join-Path $staticRoot $item.Src
+        if (-not (Test-Path $srcPath)) { continue }
+        $localHash = (Get-FileHash -Path $srcPath -Algorithm MD5).Hash.ToLowerInvariant()
+        $rPath = "$remoteDataDir/$($item.Dst)"
+        if ($remoteHashes[$rPath] -ne $localHash) {
+            $toPush += @{ SrcPath = $srcPath; Dst = $item.Dst; RemotePath = $rPath }
+        }
+    }
+    if ($toPush.Count -gt 0) {
+        Write-Output "Syncing $($toPush.Count) updated 4.07 static asset(s) to $serial ..."
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & $adb -s $serial shell am force-stop com.socialquantum.acity 2>$null | Out-Null
+        & $adb -s $serial shell mkdir -p $remoteDataDir 2>$null | Out-Null
+        foreach ($p in $toPush) {
+            Write-Output "  -> $($p.Dst)"
+            & $adb -s $serial push $p.SrcPath $p.RemotePath 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Failed to push $($p.Dst) to $serial" }
+            if ($p.Dst -eq "city_quests.yml.108") {
+                # Clear client local cached state XML so old pre-407 quests do not linger across questline updates.
+                & $adb -s $serial shell "rm -f $remoteDataDir/social_quantum_*_state.xml*" 2>$null | Out-Null
+            }
+        }
+        $ErrorActionPreference = $prevEap
+    }
+}
+
 # 5. Launch Megapolis 4.07 APK
 if (-not $SkipLaunchApp) {
     Write-Output "Launching com.socialquantum.acity ..."

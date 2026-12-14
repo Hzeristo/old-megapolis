@@ -162,6 +162,7 @@ def handle_clean(
             ctx.profile_id,
             item_id,
             object_state="2",
+            output_fill=None,
             contract_id=None,
             process_end_ms=0,
             extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),

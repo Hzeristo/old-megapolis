@@ -78,14 +78,17 @@ def _populate_field_objects(
     field: Element,
     objects: list[dict[str, Any]],
     type_id_resolver: Callable[[str], int | None] | None = None,
+    fill_contract_checker: Callable[[str], bool] | None = None,
 ) -> None:
     for child in list(field):
         field.remove(child)
     for idx, obj in enumerate(objects, start=8645139):
+        type_name = str(obj["type_name"])
         raw_id = str(obj["object_id"])
         numeric_id = raw_id if raw_id.isdigit() else str(idx)
         raw_state = str(obj["state"])
         numeric_state = raw_state if raw_state.isdigit() else "2"
+        uses_fill_contract = bool(fill_contract_checker and fill_contract_checker(type_name))
         attrs: dict[str, str] = {
             "id": numeric_id,
             "x": str(obj["x"]),
@@ -98,7 +101,9 @@ def _populate_field_objects(
         if obj.get("rotation"):
             attrs["rotation"] = "true"
         if obj.get("output_fill") is not None:
-            attrs["output_fill"] = str(obj["output_fill"])
+            raw_out = str(obj["output_fill"])
+            if not (uses_fill_contract and not obj.get("contract_id") and raw_out in {"", "0"}):
+                attrs["output_fill"] = raw_out
         input_fill = obj.get("input_fill")
         if input_fill is not None and str(input_fill) != "":
             attrs["input_fill"] = _encode_wire_input_fill(str(input_fill), type_id_resolver)
@@ -114,13 +119,19 @@ def _populate_field_objects(
                     wire_cid = str(resolved_cid)
             if numeric_state in {"4", "5"}:
                 attrs["contract_output"] = wire_cid
+                if uses_fill_contract:
+                    attrs["output_fill"] = wire_cid
+                    attrs.pop("input_fill", None)
             else:
                 attrs["contract_input"] = wire_cid
+                if uses_fill_contract:
+                    attrs["input_fill"] = wire_cid
+                    attrs.pop("output_fill", None)
             attrs["contract_id"] = wire_cid
         for k, v in (obj.get("extra_attrs") or {}).items():
             if k not in attrs and k not in {"route_stops", "contract_tier"} and v is not None and str(v) != "":
                 attrs[str(k)] = str(v)
-        SubElement(field, str(obj["type_name"]), attrs)
+        SubElement(field, type_name, attrs)
 
 
 def _format_room_information(city: dict[str, Any]) -> str:
@@ -314,6 +325,7 @@ def city_to_xml(
     is_response_to_command: bool = False,
     field_all: bool = False,
     type_id_resolver: Callable[[str], int | None] | None = None,
+    fill_contract_checker: Callable[[str], bool] | None = None,
     payments: list[dict[str, str]] | None = None,
 ) -> str:
     profile = city["profile"]
@@ -339,7 +351,12 @@ def city_to_xml(
         if field_all:
             field.set("all", "true")
         if "objects" in city:
-            _populate_field_objects(field, city["objects"], type_id_resolver=type_id_resolver)
+            _populate_field_objects(
+                field,
+                city["objects"],
+                type_id_resolver=type_id_resolver,
+                fill_contract_checker=fill_contract_checker,
+            )
         barn = country.find("barn")
         if barn is None:
             barn = SubElement(country, "barn")
@@ -388,7 +405,12 @@ def city_to_xml(
     _apply_field_bounds(field, city)
     if field_all:
         field.set("all", "true")
-    _populate_field_objects(field, city.get("objects", []), type_id_resolver=type_id_resolver)
+    _populate_field_objects(
+        field,
+        city.get("objects", []),
+        type_id_resolver=type_id_resolver,
+        fill_contract_checker=fill_contract_checker,
+    )
     barn = SubElement(country, "barn")
     _populate_barn_items(barn, city)
     SubElement(country, "quests")
@@ -409,6 +431,7 @@ def command_ack_to_xml(
     template_xml: bytes | None = None,
     include_field: bool = False,
     type_id_resolver: Callable[[str], int | None] | None = None,
+    fill_contract_checker: Callable[[str], bool] | None = None,
     payments: list[dict[str, str]] | None = None,
 ) -> str:
     """Serialize the HTTP 200 XML acknowledgement for `POST /check_and_perform`.
@@ -433,6 +456,7 @@ def command_ack_to_xml(
             is_response_to_command=True,
             field_all=True,
             type_id_resolver=type_id_resolver,
+            fill_contract_checker=fill_contract_checker,
             payments=payments,
         )
     country = Element(

@@ -213,6 +213,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                                 npc_city,
                                 self.default_city_template,
                                 type_id_resolver=self.authority.type_id_for,
+                                fill_contract_checker=self.authority.uses_fill_contract_attrs,
                             ),
                         )
                         return
@@ -227,6 +228,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                         city,
                         self.default_city_template,
                         type_id_resolver=self.authority.type_id_for,
+                        fill_contract_checker=self.authority.uses_fill_contract_attrs,
                     ),
                 )
                 return
@@ -260,6 +262,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                         template_xml=self.default_city_template,
                         include_field=bool(result["needs_resync"] or result.get("field_sync_required")),
                         type_id_resolver=self.authority.type_id_for,
+                        fill_contract_checker=self.authority.uses_fill_contract_attrs,
                         payments=result.get("payments") or None,
                     ),
                 )
@@ -287,6 +290,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                                 result["needs_resync"] or result.get("field_sync_required")
                             ),
                             type_id_resolver=self.authority.type_id_for,
+                            fill_contract_checker=self.authority.uses_fill_contract_attrs,
                             payments=result.get("payments") or None,
                         ),
                     )
@@ -298,6 +302,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                         city,
                         self.default_city_template,
                         type_id_resolver=self.authority.type_id_for,
+                        fill_contract_checker=self.authority.uses_fill_contract_attrs,
                     ),
                 )
                 return
@@ -345,6 +350,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
             adapted_override = "city_hierarchy_407.yml"
         elif relative.lower() == "city_options.yml":
             adapted_override = "city_options_407.yml"
+        elif relative.lower() == "city_quests.yml":
+            adapted_override = "city_quests_407.yml"
         elif relative.lower() == "city_earth.dat":
             adapted_override = "city_earth_407.dat"
         elif relative.lower() in {"icity/textures_2.plist", "textures_2.plist"}:

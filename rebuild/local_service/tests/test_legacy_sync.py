@@ -1778,6 +1778,333 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_classic_factory_fill_contract_xml_serialization_and_pick_lifecycle(self) -> None:
+        pid = "apk_classic_factory_xml"
+        self._ensure_apk_profile(pid)
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards(pid, coins_delta=50_000)
+            fac_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, fac_id, type_name="machine_shop_new", x=52, y=50, object_state="2", output_fill=0
+            )
+            plane_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid,
+                plane_id,
+                type_name="passenger_airplane1_stage1",
+                x=70,
+                y=70,
+                object_state="2",
+                input_fill="paint:2",
+            )
+
+        # Idle classic factory with stale output_fill=0 must NOT emit output_fill="0"
+        idle_root = ET.fromstring(
+            city_to_xml(
+                self.authority.get_city(pid),
+                type_id_resolver=self.authority.type_id_for,
+                fill_contract_checker=self.authority.uses_fill_contract_attrs,
+            )
+        )
+        fac_idle = idle_root.find(f"./field/machine_shop_new[@id='{fac_id}']")
+        self.assertIsNotNone(fac_idle)
+        self.assertNotIn("output_fill", fac_idle.attrib)
+        self.assertNotIn("input_fill", fac_idle.attrib)
+
+        # Start contracts on BOTH classic factory and complex plane
+        self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 1, "command": "put", "item_id": fac_id, "klass": "fresh_vegetables", "uxtime": self.clock[0]},
+                {"cmd_id": 2, "command": "put", "item_id": plane_id, "klass": "air_walk1", "uxtime": self.clock[0]},
+            ],
+        )
+        working_root = ET.fromstring(
+            city_to_xml(
+                self.authority.get_city(pid),
+                type_id_resolver=self.authority.type_id_for,
+                fill_contract_checker=self.authority.uses_fill_contract_attrs,
+            )
+        )
+        fac_work = working_root.find(f"./field/machine_shop_new[@id='{fac_id}']")
+        self.assertIsNotNone(fac_work)
+        self.assertEqual(fac_work.attrib["state"], "3")
+        self.assertEqual(fac_work.attrib["input_fill"], "10501")
+        self.assertEqual(fac_work.attrib["contract_input"], "10501")
+        self.assertNotIn("output_fill", fac_work.attrib)
+
+        # Complex plane keeps material input_fill untouched and uses contract_input only
+        plane_work = working_root.find(f"./field/passenger_airplane1_stage1[@id='{plane_id}']")
+        self.assertIsNotNone(plane_work)
+        self.assertEqual(plane_work.attrib["state"], "3")
+        self.assertEqual(plane_work.attrib["contract_input"], "10015679")
+        self.assertEqual(plane_work.attrib["input_fill"], "paint:2")
+        self.assertNotIn("output_fill", plane_work.attrib)
+
+        # Advance clock past fresh_vegetables (180s) -> state='4' emits output_fill and omits input_fill
+        self.clock[0] += 200
+        ready_root = ET.fromstring(
+            city_to_xml(
+                self.authority.get_city(pid),
+                type_id_resolver=self.authority.type_id_for,
+                fill_contract_checker=self.authority.uses_fill_contract_attrs,
+            )
+        )
+        fac_ready = ready_root.find(f"./field/machine_shop_new[@id='{fac_id}']")
+        self.assertIsNotNone(fac_ready)
+        self.assertEqual(fac_ready.attrib["state"], "4")
+        self.assertEqual(fac_ready.attrib["output_fill"], "10501")
+        self.assertEqual(fac_ready.attrib["contract_output"], "10501")
+        self.assertNotIn("input_fill", fac_ready.attrib)
+
+        # Pick clears state back to '2' and leaves output_fill=None (omitted from XML)
+        coins_pre = self.authority.repo.require_profile(pid)["coins"]
+        picked = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 3, "command": "pick", "item_id": fac_id, "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(picked["applied"][0]["status"], "picked_generic")
+        self.assertEqual(picked["city"]["profile"]["coins"], coins_pre + 2200)
+        done_root = ET.fromstring(
+            city_to_xml(
+                picked["city"],
+                type_id_resolver=self.authority.type_id_for,
+                fill_contract_checker=self.authority.uses_fill_contract_attrs,
+            )
+        )
+        fac_done = done_root.find(f"./field/machine_shop_new[@id='{fac_id}']")
+        self.assertEqual(fac_done.attrib["state"], "2")
+        self.assertNotIn("output_fill", fac_done.attrib)
+        self.assertNotIn("input_fill", fac_done.attrib)
+
+    def test_abba2_adapter_shop_purity_hides_post_407_and_restores_classic_starters(self) -> None:
+        import struct
+
+        from megapolis_local_service.abba_adapter import (
+            adapt_city_items_for_407,
+            extract_catalog_from_abba2,
+        )
+
+        strings = [
+            "",
+            "apartments_honeycomb_stage1",
+            "residential_building_base",
+            "houses",
+            "brick_house_new_art",
+            "house_base",
+            "airport_plane1_buildsite",
+            "airport_plane_city_factory_base",
+            "buildsite",
+        ]
+        pool = bytearray()
+        offsets: list[int] = []
+        for s in strings:
+            offsets.append(len(pool))
+            pool += s.encode("utf-8") + b"\x00"
+
+        def enc_dict(items: list[tuple[int, bytes]]) -> bytes:
+            body = b"".join(struct.pack("<H", k) + v for k, v in items)
+            return struct.pack("<BB", 0x40, len(items)) + body
+
+        def enc_str(idx: int) -> bytes:
+            return struct.pack("<BI", 0x08, idx)
+
+        def enc_bool(val: bool) -> bytes:
+            return struct.pack("<BB", 0x01, 1 if val else 0)
+
+        rk500 = enc_dict(
+            [
+                (1, struct.pack("<BH", 0x89, len(pool)) + bytes(pool)),
+                (2, struct.pack("<BB", 0x44, len(offsets)) + struct.pack(f"<{len(offsets)}I", *offsets)),
+            ]
+        )
+        # 1. Post-4.07 unsupported residential_building_base item (rev-83782: 82=shop_dept, 83=shop_avail)
+        rk_honeycomb = enc_dict(
+            [(58, enc_str(1)), (59, enc_str(2)), (82, enc_str(3)), (83, enc_bool(True))]
+        )
+        # 2. Classic delisted 2018 brick_house_new_art (missing key 83 and 10069)
+        rk_brick = enc_dict([(58, enc_str(4)), (59, enc_str(5)), (82, enc_str(3))])
+        # 3. Valid 4.07 airport_plane_city_factory_base item (must stay shop-available!)
+        rk_plane = enc_dict(
+            [(58, enc_str(6)), (59, enc_str(7)), (82, enc_str(8)), (83, enc_bool(True))]
+        )
+
+        raw_abba = (
+            b"abba"
+            + struct.pack("<I", 2)
+            + enc_dict([(500, rk500), (1, rk_honeycomb), (2, rk_brick), (3, rk_plane)])
+        )
+        src = Path(self.temp_dir.name) / "shop_purity_src.bin"
+        dst1 = Path(self.temp_dir.name) / "shop_purity_407.bin"
+        dst2 = Path(self.temp_dir.name) / "shop_purity_407_pass2.bin"
+        src.write_bytes(raw_abba)
+
+        rep1 = adapt_city_items_for_407(src, dst1)
+        self.assertEqual(rep1["unsupported_shop_hidden"], 1)
+        self.assertEqual(rep1["classic_shop_restored"], 1)
+
+        cat = extract_catalog_from_abba2(dst1, adapted_407=True)
+        self.assertFalse(cat["apartments_honeycomb_stage1"].get("shop_available"))
+        self.assertFalse(cat["apartments_honeycomb_stage1"].get("shop_department"))
+        self.assertTrue(cat["brick_house_new_art"].get("shop_available"))
+        self.assertEqual(cat["brick_house_new_art"].get("shop_department"), "houses")
+        self.assertTrue(cat["airport_plane1_buildsite"].get("shop_available"))
+        self.assertEqual(cat["airport_plane1_buildsite"].get("shop_department"), "buildsite")
+
+        # Deterministic re-run from raw source yields identical bytes, and shop purity
+        # mutations do not double-apply on an already-adapted binary.
+        rep_det = adapt_city_items_for_407(src, dst2)
+        self.assertEqual(rep_det["unsupported_shop_hidden"], 1)
+        self.assertEqual(rep_det["classic_shop_restored"], 1)
+        self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
+
+        dst3 = Path(self.temp_dir.name) / "shop_purity_407_pass2_recheck.bin"
+        rep2 = adapt_city_items_for_407(dst1, dst3)
+        self.assertEqual(rep2["unsupported_shop_hidden"], 0)
+        self.assertEqual(rep2["classic_shop_restored"], 0)
+
+    def test_city_quests_407_adapter_and_gateway_routing(self) -> None:
+        import threading
+        from http.server import ThreadingHTTPServer
+        from urllib.request import urlopen
+
+        from megapolis_local_service.abba_adapter import adapt_city_quests_for_407
+        from megapolis_local_service.gateway import GatewayHandler
+
+        sample_quests = (
+            "quest: &quest\n"
+            "  id: -10000\n"
+            "  super_class: \"city_quest_base\"\n"
+            "quest20102:\n"
+            "  <<: *quest\n"
+            "  id: 20102\n"
+            "  require:\n"
+            "  - {type: parent, klass: id, count: 20101}\n"
+            "  goal:\n"
+            "  - {type: field, klass: brick_house, action: create, count: 1}\n"
+            "quest30:\n"
+            "  <<: *quest\n"
+            "  id: 12030\n"
+            "  require:\n"
+            "  - {type: parent, klass: id, count: 99999}\n"
+            "  goal:\n"
+            "  - {type: field, klass: school, count: 1}\n"
+            "airport_quest: &airport_quest\n"
+            "  <<: *quest_event\n"
+            "  id: -10076562\n"
+            "  event: \"airport_event\"\n"
+            "  person: airman\n"
+            "quest10076551:\n"
+            "  <<: *airport_quest\n"
+            "  id: 10076551\n"
+            "  require:\n"
+            "  - {type: quest, action: running, count: 10076550}\n"
+            "  - {type: user, klass: level, count: 999999}\n"
+            "  goal:\n"
+            "  - {type: field, klass: airport_terminal, count: 1}\n"
+            "quest10076552:\n"
+            "  <<: *airport_quest\n"
+            "  id: 10076552\n"
+            "  require:\n"
+            "  - {type: parent, klass: id, count: 10076551}\n"
+            "  - {type: user, klass: level, count: 999999}\n"
+            "  goal:\n"
+            "  - {type: field, klass: airport_terminal_stage1, count: 1}\n"
+            "quest1020613: &q_anchor_preserved\n"
+            "  <<: *quest\n"
+            "  id: 1020613\n"
+            "  require:\n"
+            "  - {type: user, klass: level, count: 6}\n"
+            "  goal:\n"
+            "  - {type: field, klass: apartments_honeycomb_stage1, count: 1}\n"
+            "quest10200005:\n"
+            "  <<: *quest\n"
+            "  id: 10200005\n"
+            "  require:\n"
+            "  - {type: user, klass: level, count: 5}\n"
+            "  goal:\n"
+            "  - {type: field, klass: bridge, count: 1}\n"
+            "  goal_rewards:\n"
+            "  - [{coins: {min_quantity: 100}}]\n"
+            "quest21002:\n"
+            "  <<: *quest\n"
+            "  id: 21002\n"
+            "  require:\n"
+            "  - {type: user, klass: level, count: 7}\n"
+            "quest999001:\n"
+            "  <<: *quest\n"
+            "  id: 999001\n"
+            "  goal:\n"
+            "  - {type: field, klass: chemical_factory, count: 1}\n"
+        )
+        mini_catalog = {
+            "chemical_factory": {"superclass": "craft_mine_base"},
+            "apartments_honeycomb_stage1": {"superclass": "residential_building_base"},
+        }
+        q_src = self.root / "city_quests.yml"
+        q_dst = self.root / "city_quests_407.yml"
+        q_dst2 = self.root / "city_quests_407_pass2.yml"
+        q_src.write_text(sample_quests, encoding="utf-8")
+
+        rep1 = adapt_city_quests_for_407(q_src, q_dst, catalog=mini_catalog)
+        self.assertEqual(rep1["gated_redesign"], 1)
+        self.assertEqual(rep1["gated_goal_rewards"], 1)
+        self.assertEqual(rep1["gated_obsolete_promo"], 1)
+        self.assertEqual(rep1["gated_unsupported_class"], 1)
+        self.assertEqual(rep1["revived_roots"], 3)
+        self.assertEqual(rep1["revived_airport_followups"], 1)
+        self.assertTrue(rep1["airport_anchor_adapted"])
+
+        out_text = q_dst.read_text(encoding="utf-8")
+        # YAML anchor on blocked quest is preserved intact
+        self.assertIn("quest1020613: &q_anchor_preserved", out_text)
+        # Revived roots & airport anchor/followups cleaned properly
+        self.assertIn("quest20102:\n  <<: *quest\n  id: 20102\n  require:\n  - {type: user, klass: level, count: 1}", out_text)
+        self.assertIn("quest30:\n  <<: *quest\n  id: 12030\n  require:\n  - {type: user, klass: level, count: 7}", out_text)
+        self.assertIn("airport_quest: &airport_quest\n  <<: *quest\n  id: -10076562\n  person: airman", out_text)
+        self.assertNotIn('event: "airport_event"', out_text)
+        self.assertIn("quest10076552:\n  <<: *airport_quest\n  id: 10076552\n  require:\n  - {type: parent, klass: id, count: 10076551}\n  goal:", out_text)
+        # All 4 incompatible quests received level 99999 gate
+        self.assertEqual(out_text.count("count: 99999"), 4)
+
+        # Pass 2 is strictly byte-for-byte idempotent
+        rep2 = adapt_city_quests_for_407(q_dst, q_dst2, catalog=mini_catalog)
+        self.assertEqual(rep2["gated_redesign"], 0)
+        self.assertEqual(rep2["revived_roots"], 0)
+        self.assertEqual(q_dst.read_bytes(), q_dst2.read_bytes())
+
+        # Gateway static router serves `city_quests_407.yml` for `/city_quests.yml`
+        handler_cls = type(
+            "QuestsGatewayHandler",
+            (GatewayHandler,),
+            {
+                "authority": self.authority,
+                "request_log_path": self.root / "gateway-quests-test.jsonl",
+                "static_root": self.root,
+                "revision_payload": None,
+                "server_config_payload": None,
+                "default_city_template": self.template,
+                "cdn_upstream": None,
+                "cdn_cache_dir": None,
+                "cdn_negative_cache": set(),
+                "static_audit_path": None,
+                "static_dump_dir": None,
+            },
+        )
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urlopen(f"http://127.0.0.1:{port}/city_quests.yml") as resp:
+                served = resp.read().decode("utf-8")
+            self.assertIn("count: 99999", served)
+            self.assertNotIn('event: "airport_event"', served)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
