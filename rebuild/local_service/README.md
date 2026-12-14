@@ -68,4 +68,20 @@ python tools/repack_apk.py `
   --endpoint 127.0.0.1:8765/city_server_local
 ```
 
+### 5. 模拟器 UI 自动化与截图核验 (`tools/emu_ui.py`)
+
+实机截图验收统一使用零依赖工具 `tools/emu_ui.py`（自动校验 HUD 避让安全区 `[350..1550]×[240..820]`、前后帧像素 diff% 防 `NO-OP`、`100px/200px` 坐标网格叠加、45° 等距视角 `pan +x/-x/+y/-y` 与 `1920×1080` 实测固定按钮预设）：
+
+```powershell
+# 截屏并自动生成带 100px/200px 坐标网格的伴生图 (*_grid.png)
+python tools/emu_ui.py shot scratch\city.png --grid
+
+# 点按内置固定按钮预设或精准坐标（默认带前后帧 diff% 与 NO-OP 告警）
+python tools/emu_ui.py tap world_map --wait 1.8 --out scratch\map.png --grid
+python tools/emu_ui.py double-tap 865 535 --out scratch\dlg.png
+
+# 按等距地图坐标轴方向平移镜头（自动在 HUD 安全区内反向单指拖拽）
+python tools/emu_ui.py pan +y --steps 2 --out scratch\ne.png --grid
+```
+
 > `content/catalog.json` 仅作 `test_authority.py` 单元测试夹具；真实 4.07 运行期权威物品数据来自 `abba_adapter.py` 导出的 `data/city_items_407_catalog.json`。

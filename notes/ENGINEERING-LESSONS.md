@@ -1,6 +1,6 @@
 # Megapolis 4.07 逆向与单机复刻工程实战经验手册 (`ENGINEERING-LESSONS`)
 
-更新日期：2026-12-13  
+更新日期：2026-12-14  
 适用对象：后续维护、扩展玩法、Windows 桌面化/原生前端迁移与同类旧网游单机化工程
 
 本文只收录经本机反汇编、实机日志与截图**直接实证**的工程经验与避坑结论，不收录未经验证的猜测。
@@ -170,9 +170,24 @@
   - 优先使用常驻工具 [`rebuild/local_service/tools/re_query.py`](../rebuild/local_service/tools/re_query.py)（离线 SQLite 索引 `analysis/runtime/libaCity_407_index.db` + 持久化已验证符号表 [`native_symbols_407.json`](../rebuild/local_service/tools/native_symbols_407.json)），避免重复编写一次性汇编脚本：`re_query.py str/class/sym/xref/func/disasm/annotate`；
   - 若直接手动调 NDK LLVM：`libaCity.so` 已 strip，查导出符号用 `llvm-nm -D -C`（不要 `--defined-only`），demangle 用 `arm-linux-androideabi-c++filt -n`，反汇编代码段（Thumb-2）必须加 `--triple=thumbv7-linux-androideabi`。
 
+### 3.5 Android 模拟器 UI 自动化（点击/拖拽/坐标/截图/定位）避坑铁律
+- **严禁再裸写 `adb shell input swipe/tap` 盲猜坐标**：统一使用常驻零依赖工具 [`rebuild/local_service/tools/emu_ui.py`](../rebuild/local_service/tools/emu_ui.py)（纯 Python 标准库 + Windows `gdiplus.dll` ~23ms 解码加速，自动兜底纯 Python PNG 解码），将下列经验固化为硬守卫：
+- **坐标系与像素对应（1:1 实证）**：在 `Megapolis_X86_API28` 横屏 `1920×1080` 下，`adb exec-out screencap -p` 输出 PNG 与 `adb shell input tap/swipe` 接收的坐标严格 **1:1 物理像素对应**（无 DPI 缩放换算差）；此前反复点偏的根因是肉眼估坐标（常偏 40–60 px）以及误点建筑屋顶/悬浮气泡而非**底座地砖碰撞盒**。凡需精准点击，一律加 `--grid` 生成 `100px/200px` 坐标网格图再读数。
+- **拖拽安全区铁律（消除 90% 的“拖完画面纹丝不动”）**：
+  - `1920×1080` 下顶部 HUD（`y=0..220`）、左侧图标列（`x=0..340`）、右侧图标列（`x=1650..1920`）与底栏（`y=840..1080`）的透明父容器会直接拦截触摸 `DOWN` 事件，导致整条 `swipe` 对底层地图 `milk_scroll_zoom_area` 为 **0 事件**；
+  - 地图拖拽起手点必须落在实证无 HUD 遮挡的中腹安全区 **`x ∈ [350, 1550], y ∈ [240, 820]`**（`emu_ui.py swipe` 默认硬校验该范围，越界直接返回退出码 `3`，仅在滚动弹窗内部列表时显式加 `--allow-unsafe`）。
+- **手指数、滑动时长、等待窗口与等距方向**：
+  - 平移地图仅需**单指**（双指 `sendevent` 只用于 pinch-zoom）；`swipe` 时长控制在 **`350–500 ms`**（`<150 ms` 易被吞或甩飞）；
+  - 截图等待：**普通点击 ≥ `1.0–1.2 s`**、**单指拖拽惯性收停 ≥ `1.2–1.5 s`**、**世界地图/任务放大镜镜头飞跃 ≥ `1.8–2.0 s`**；
+  - 4.07 地图为 45° 等距坐标系：**`+X` 朝屏幕右下（SE）、`-X` 朝左上（NW）、`+Y` 朝右上（NE）、`-Y` 朝左下（SW）**，且**手指滑动方向与镜头移动方向相反**。禁止人脑心算反号，统一调用 `emu_ui.py pan +x/-x/+y/-y/ne/nw/se/sw --steps N`。
+- **选中气泡吞触与前后帧 `NO-OP` 自动告警**：
+  - 地图存在已选中的蓝色建筑气泡时，下一次点击会优先**关闭当前气泡**而不选中新目标；选中并打开工地/建筑弹窗标准节奏为 `emu_ui.py double-tap x y --interval 0.85`；
+  - 每次 `tap`/`double-tap`/`swipe`/`pan` 默认自动比对操作前后帧的全屏与安全视口（`[350..1550]×[240..820]`）像素变化率，变化 `<0.15%` 立刻输出 `status="NO-OP"` 与告警（传 `--fail-on-noop` 返回退出码 `2`），避免撞到地图边界钳制、点中锁定前置工地（如未通车 `railroad_buildsite`/`railroad_post`）或被未清弹窗拦截却浑然不觉。
+- **定位建筑优先级（能跳转绝不盲拖）**：① 任务面板 `🔍 地图上定位 / 建造` 跳转 → ② 世界地图右侧快捷按钮（`world_map` 预设 `(1863, 388)`）→ ③ 关联建筑弹窗的绿色 `显示` 按钮 → ④ 最后才用 `emu_ui.py pan` 短距离微调。常用 `1920×1080` 实测固定按钮已内置为预设（`emu_ui.py presets`：`world_map`、`quests`、`gifts`、`barn`、`shop`、`dialog_close (1566,163)`、`buy_all_mats (957,953)`、`confirm_yes (1118,696)`）。
+
 ---
 
 ## 四、验收方法论
 
-- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 35 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
+- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 42 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + `emu_ui.py` 实机截图目视核验**。
 - **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。
