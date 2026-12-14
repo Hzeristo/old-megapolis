@@ -248,13 +248,15 @@ CLASSIC_407_DECOR_HIDE_REWIRE: dict[str, tuple[str, ...]] = {
     ),
 }
 
-# Post-4.07 Room-0 map places belonging to systems absent in 4.07 (2020 Craft
-# Warehouse & Cargo Truck/Train delivery). Relocate to nonexistent room 99 and
-# raise level gate to 99999 so they never auto-spawn or render broken tarps.
+# Post-4.07 Room-0 map places & companion backgrounds belonging to systems
+# absent in 4.07 (2020 Craft Warehouse & Cargo Truck/Train delivery). Relocate
+# to nonexistent room 99 and raise level gate to 99999 so they never auto-spawn,
+# render broken tarps, or leave orphaned unclickable background art on Room 0.
 POST_407_DISABLED_MAP_PLACES: frozenset[str] = frozenset(
     {
         "craft_materials_shed_place",
         "train_platform_place",
+        "train_platform_back",
         "truck_station_place",
     }
 )
@@ -269,6 +271,13 @@ DISABLED_PLACE_LEVEL = 99999
 HIERARCHY_407_COMPAT_ALIASES: dict[str, tuple[str, ...]] = {
     "house_base": ("residential_building_base",),
     "leisure_base": ("commercial_building_base",),
+    # Rev-83782 lists `craft_line_material_base` (superclass of `trade_center_metall`,
+    # `trade_center_wood`, and all craft-line materials) under `craft_materials:`,
+    # which is NOT registered in 4.07 `sqc_city_class_factory` (only `materials` at
+    # 0x013c1168 is, and 4.07's ClassLoader only resolves 1-hop parent lookups).
+    # Re-parenting `craft_line_material_base` directly under `materials:` lets 4.07
+    # instantiate all rail/monorail/buildsite craft materials natively.
+    "materials": ("craft_line_material_base",),
 }
 
 REV83782_TO_407_TOP_KEY_MAP: dict[int, int] = {
@@ -345,6 +354,27 @@ REV83782_TO_407_TOP_KEY_MAP: dict[int, int] = {
     10550: 10568,
     11072: 11074,
     11076: 11078,
+    # Verified `sqc_railroad_buildsite_base_info::read_from_abba2` (0x0153c57a):
+    #   - 11112 -> 11122 (+10: `railroad_tags` / `beltway_road_tags` / `pipe_tags`
+    #     on 226 railroad/beltway/pipe buildsites; 11122 is unused in rev-83782).
+    11112: 11122,
+    # Verified Uber Telecom (`city_uber_telecom_info::read_from` 0x015947fc),
+    # GSM upgrade (`city_population_picker_up_base_info::read_from` 0x01595c24),
+    # and collection buff (`0x0140449c`) object property key shifts:
+    #   - 11367 -> 11388 (+21: coins_limit on population_picker_base)
+    #   - 11380 -> 11401 (+21: population_to_coins_ratio on population_picker_base)
+    #   - 11381 -> 11402 (+21: gsm resource name on population_picker_base)
+    #   - 11382 -> 11403 (+21: gsm resource count on population_picker_base)
+    #   - 11383 -> 11404 (+21: population_picker_increase_limit on population_picker_up_base)
+    #   - 11384 -> 11405 (+21: population_picker_increase_ratio on population_picker_up_base)
+    #   - 11640 -> 11658 (+18: collection buff block on railway_up_base etc.)
+    11367: 11388,
+    11380: 11401,
+    11381: 11402,
+    11382: 11403,
+    11383: 11404,
+    11384: 11405,
+    11640: 11658,
 }
 
 # Verified nested sub-key remappings keyed by original rev-83782 top-level key.
@@ -358,6 +388,14 @@ REV83782_TO_407_NESTED_KEY_SPEC: dict[int, dict[int, tuple[int, dict[int, int] |
     10539: {10540: (10558, {10541: 10559, 10542: 10560})},
     10543: {10544: (10562, {10545: 10563, 10546: 10564})},
     11076: {11077: (11079, {11078: 11080, 11079: 11081})},
+}
+
+# Verified deep-nested subtree key remappings keyed by original rev-83782
+# top-level object key (rewritten via REV83782_TO_407_TOP_KEY_MAP, keeping
+# repeated passes strictly idempotent).
+REV83782_TO_407_SUBTREE_KEY_SPEC: dict[int, dict[int, int]] = {
+    # Collection buff tree (`0x0140449c`: 11640->11658 root, 11641..11647 -> 11659..11665)
+    11640: {k: k + 18 for k in range(11641, 11648)},
 }
 
 # Verified key-ID shift inside global config (`root_key == 10200`) transport
@@ -381,6 +419,35 @@ GLOBAL_CONFIG_ROOT_KEY = 10200
 GLOBAL_CONFIG_SOCNET_KEY = 10201
 GLOBAL_CONFIG_ENV_KEY = 10203
 TRANSPORT_CONFIG_ROOT_KEY_REV83782 = 10505
+UNIQUE_COLLECTIONS_CONFIG_ROOT_KEY_REV83782 = 11356
+UBER_TELECOM_CONFIG_ROOT_KEY_REV83782 = 11368
+
+# Verified key-ID shifts inside global config (`10200 -> 10201 -> 10203`) for
+# unique collections (`gsm_collection` + `railway_collection`) and Uber Telecom
+# (`population_pick_config` 10-zone cellular signal tower mapping):
+#   - `unique_collections_config::read_from` (0x015a6e70),
+#     `read_gsm_collection_from` (0x015a786c), `read_railway_collection_from`
+#     (0x015a829c), `read_common_collection_section_from` (0x015a8890):
+#       11356..11366 -> 11377..11387 (+21), 11385..11391 -> 11406..11412 (+21),
+#       11539..11540 -> 11557..11558 (+18), 11648..11652 -> 11666..11670 (+18).
+#     Without remapping, 4.07 logs `[ unique_collections_config::read_from ]
+#     can't open collections config section for sqsocial:prod` and leaves both
+#     `gsm_collection` (Lv.39) and `railway_collection` (Lv.24) unconfigured.
+#   - `sqc_uber_telecom_config::read_from` (0x01594f38..0x01595042):
+#       11368..11371 -> 11389..11392 (+21), 11373..11379 -> 11394..11400 (+21).
+#     Without remapping, 4.07 leaves its 10-zone signal-tower mapping empty.
+REV83782_TO_407_UNIQUE_COLLECTIONS_KEY_MAP: dict[int, int] = {
+    **{k: k + 21 for k in range(11356, 11367)},
+    **{k: k + 21 for k in range(11385, 11392)},
+    11539: 11557,
+    11540: 11558,
+    **{k: k + 18 for k in range(11648, 11653)},
+}
+
+REV83782_TO_407_UBER_TELECOM_CONFIG_KEY_MAP: dict[int, int] = {
+    **{k: k + 21 for k in range(11368, 11372)},
+    **{k: k + 21 for k in range(11373, 11380)},
+}
 
 # `city_received_gift_config::read_from` (`libaCity.so` 0x013f696c..0x013f6a3e)
 # reads `key 11114 -> { key 11115: i32(version) }` inside each `10200 -> 10201 -> 10203`
@@ -559,43 +626,89 @@ def _remap_abba2_subtree_keys(
     return pos, remapped
 
 
-def _remap_global_config_transport(
+def _remap_global_config_sections(
     raw: bytearray,
     pos: int,
-    remapped_counts: dict[str, int],
-) -> tuple[int, int]:
-    """Locate rev-83782 transport config blocks (`10505`) inside `rk=10200` and remap to 4.07 IDs.
+    remapped_transport: dict[str, int],
+    remapped_collections: dict[str, int],
+    remapped_uber_telecom: dict[str, int],
+) -> tuple[int, int, int, int]:
+    """Remap shifted rev-83782 global config sections inside `10200 -> 10201 -> 10203`.
 
-    Because traversal only enters subtrees headed by rev-83782 sentinel key
-    `10505` (which gets rewritten to `10523`), re-running on an already-adapted
-    binary is strictly idempotent even where child key ranges overlap.
+    Handles three sentinel-headed sections in-place:
+      - `10505 -> 10523`: `city_transport_config`
+      - `11356 -> 11377`: `unique_collections_config` (`gsm_collection`, `railway_collection`)
+      - `11368 -> 11389`: `sqc_uber_telecom_config` (`population_pick_config`)
+
+    Strictly scoped to direct children of `10200 -> 10201 -> 10203` and keyed
+    by rev-83782 sentinel root IDs that are rewritten on pass 1, keeping
+    repeated runs strictly idempotent.
     """
     tag = raw[pos]
     size_bits = tag & 0xC0
     base_type = tag & 0x3F
     if base_type != 0x00 or size_bits == 0:
-        return _skip_abba2_value(raw, pos), 0
-    pos += 1
-    cnt, pos = _read_count(raw, pos, size_bits)
-    remapped = 0
+        return _skip_abba2_value(raw, pos), 0, 0, 0
+    cnt, p = _read_count(raw, pos + 1, size_bits)
+    n_tc = 0
+    n_uc = 0
+    n_ut = 0
     for _ in range(cnt):
-        ck_off = pos
-        ck = struct.unpack_from("<H", raw, ck_off)[0]
-        pos += 2
-        if ck == TRANSPORT_CONFIG_ROOT_KEY_REV83782:
-            new_ck = REV83782_TO_407_TRANSPORT_CONFIG_KEY_MAP[ck]
-            struct.pack_into("<H", raw, ck_off, new_ck)
-            remapped += 1
-            tag_name = f"{ck}->{new_ck}"
-            remapped_counts[tag_name] = remapped_counts.get(tag_name, 0) + 1
-            pos, sub_remapped = _remap_abba2_subtree_keys(
-                raw, pos, REV83782_TO_407_TRANSPORT_CONFIG_KEY_MAP, remapped_counts
-            )
-            remapped += sub_remapped
-        else:
-            pos, sub_remapped = _remap_global_config_transport(raw, pos, remapped_counts)
-            remapped += sub_remapped
-    return pos, remapped
+        k = struct.unpack_from("<H", raw, p)[0]
+        p += 2
+        if k != GLOBAL_CONFIG_SOCNET_KEY:
+            p = _skip_abba2_value(raw, p)
+            continue
+        stag = raw[p]
+        if (stag & 0x3F) != 0x00 or (stag & 0xC0) == 0:
+            p = _skip_abba2_value(raw, p)
+            continue
+        scnt, p = _read_count(raw, p + 1, stag & 0xC0)
+        for _ in range(scnt):
+            sk = struct.unpack_from("<H", raw, p)[0]
+            p += 2
+            if sk != GLOBAL_CONFIG_ENV_KEY:
+                p = _skip_abba2_value(raw, p)
+                continue
+            etag = raw[p]
+            if (etag & 0x3F) != 0x00 or (etag & 0xC0) == 0:
+                p = _skip_abba2_value(raw, p)
+                continue
+            ecnt, p = _read_count(raw, p + 1, etag & 0xC0)
+            for _ in range(ecnt):
+                ek_off = p
+                ek = struct.unpack_from("<H", raw, ek_off)[0]
+                p += 2
+                if ek == TRANSPORT_CONFIG_ROOT_KEY_REV83782:
+                    new_ek = REV83782_TO_407_TRANSPORT_CONFIG_KEY_MAP[ek]
+                    struct.pack_into("<H", raw, ek_off, new_ek)
+                    tag_name = f"{ek}->{new_ek}"
+                    remapped_transport[tag_name] = remapped_transport.get(tag_name, 0) + 1
+                    p, sub = _remap_abba2_subtree_keys(
+                        raw, p, REV83782_TO_407_TRANSPORT_CONFIG_KEY_MAP, remapped_transport
+                    )
+                    n_tc += 1 + sub
+                elif ek == UNIQUE_COLLECTIONS_CONFIG_ROOT_KEY_REV83782:
+                    new_ek = REV83782_TO_407_UNIQUE_COLLECTIONS_KEY_MAP[ek]
+                    struct.pack_into("<H", raw, ek_off, new_ek)
+                    tag_name = f"{ek}->{new_ek}"
+                    remapped_collections[tag_name] = remapped_collections.get(tag_name, 0) + 1
+                    p, sub = _remap_abba2_subtree_keys(
+                        raw, p, REV83782_TO_407_UNIQUE_COLLECTIONS_KEY_MAP, remapped_collections
+                    )
+                    n_uc += 1 + sub
+                elif ek == UBER_TELECOM_CONFIG_ROOT_KEY_REV83782:
+                    new_ek = REV83782_TO_407_UBER_TELECOM_CONFIG_KEY_MAP[ek]
+                    struct.pack_into("<H", raw, ek_off, new_ek)
+                    tag_name = f"{ek}->{new_ek}"
+                    remapped_uber_telecom[tag_name] = remapped_uber_telecom.get(tag_name, 0) + 1
+                    p, sub = _remap_abba2_subtree_keys(
+                        raw, p, REV83782_TO_407_UBER_TELECOM_CONFIG_KEY_MAP, remapped_uber_telecom
+                    )
+                    n_ut += 1 + sub
+                else:
+                    p = _skip_abba2_value(raw, p)
+    return p, n_tc, n_uc, n_ut
 
 
 def _encode_dict_header(count: int) -> bytes:
@@ -704,7 +817,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         return raw[start:end].decode("utf-8", "replace")
 
     empty_str_idx: int | None = None
-    needed_pool_strs: set[str] = set()
+    needed_pool_strs: set[str] = {"craft_materials"}
     for spec in CLASSIC_407_MAP_PLACE_REWIRE.values():
         needed_pool_strs.add(str(spec["target"]))
         for repl in spec.get("req_replace", {}).values():
@@ -766,6 +879,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     keys_remapped = 0
     nested_keys_remapped = 0
     transport_config_keys_remapped = 0
+    unique_collections_keys_remapped = 0
+    uber_telecom_config_keys_remapped = 0
     received_gift_config_injected = 0
     require_mode_injected = 0
     unsupported_shop_hidden = 0
@@ -777,6 +892,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     remapped_by_id: dict[int, int] = {}
     remapped_nested: dict[str, int] = {}
     remapped_transport: dict[str, int] = {}
+    remapped_collections: dict[str, int] = {}
+    remapped_uber_telecom: dict[str, int] = {}
 
     injected_kv = struct.pack("<HBi", BUILDING_PLACE_REQUIRE_MODE_KEY, 0x04, BUILDING_PLACE_REQUIRE_MODE_AND)
     shop_avail_true_kv = struct.pack("<HBB", SHOP_AVAILABLE_407_KEY, 0x01, 1)
@@ -809,8 +926,12 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             continue
         if root_key == GLOBAL_CONFIG_ROOT_KEY:
             gc_val_start = pos
-            pos, n_tc = _remap_global_config_transport(raw, pos, remapped_transport)
+            pos, n_tc, n_uc, n_ut = _remap_global_config_sections(
+                raw, pos, remapped_transport, remapped_collections, remapped_uber_telecom
+            )
             transport_config_keys_remapped += n_tc
+            unique_collections_keys_remapped += n_uc
+            uber_telecom_config_keys_remapped += n_ut
             gc_bytes, n_gc = _inject_received_gift_config_into_global_config(raw, gc_val_start, pos)
             received_gift_config_injected += n_gc
             out += struct.pack("<H", root_key)
@@ -890,8 +1011,12 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 keys_remapped += 1
                 remapped_by_id[k] = remapped_by_id.get(k, 0) + 1
             nested_spec = REV83782_TO_407_NESTED_KEY_SPEC.get(k)
+            subtree_spec = REV83782_TO_407_SUBTREE_KEY_SPEC.get(k)
             if nested_spec is not None:
                 pos, n_sub = _remap_nested_dict_keys(raw, pos, nested_spec, remapped_nested)
+                nested_keys_remapped += n_sub
+            elif subtree_spec is not None:
+                pos, n_sub = _remap_abba2_subtree_keys(raw, pos, subtree_spec, remapped_nested)
                 nested_keys_remapped += n_sub
             else:
                 pos = _skip_abba2_value(raw, pos)
@@ -952,6 +1077,15 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 disabled_any = True
             if disabled_any:
                 post_407_places_disabled += 1
+
+        if superclass == "craft_line_material_base":
+            # Rev-83782 moved trade-center / craft-line materials to department
+            # `"craft_line_materials"`, whereas 4.07 (`0x0147aa7c`, `0x01479a58`)
+            # only recognizes `"craft_materials"` / `"materials"` for icons,
+            # barn storage, and buildsite material dialogs.
+            cm_idx = str_to_idx.get("craft_materials")
+            if cm_idx is not None and shop_dept_val_off is not None and shop_dept_str == "craft_line_materials":
+                struct.pack_into("<I", raw, shop_dept_val_off, cm_idx)
 
         if superclass in POST_407_UNSUPPORTED_SHOP_SUPERCLASSES:
             hid_any = False
@@ -1042,6 +1176,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "keys_remapped": keys_remapped,
         "nested_keys_remapped": nested_keys_remapped,
         "transport_config_keys_remapped": transport_config_keys_remapped,
+        "unique_collections_keys_remapped": unique_collections_keys_remapped,
+        "uber_telecom_config_keys_remapped": uber_telecom_config_keys_remapped,
         "received_gift_config_injected": received_gift_config_injected,
         "require_mode_injected": require_mode_injected,
         "unsupported_shop_hidden": unsupported_shop_hidden,
@@ -1053,6 +1189,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "remapped_counts": {str(k): v for k, v in sorted(remapped_by_id.items())},
         "remapped_nested_counts": dict(sorted(remapped_nested.items())),
         "remapped_transport_config_counts": dict(sorted(remapped_transport.items())),
+        "remapped_unique_collections_counts": dict(sorted(remapped_collections.items())),
+        "remapped_uber_telecom_config_counts": dict(sorted(remapped_uber_telecom.items())),
     }
 
 
@@ -1296,41 +1434,64 @@ def adapt_city_hierarchy_for_407(
         )
         room2_adapted = True
 
-    # Inject 4.07 hierarchy compatibility aliases under `hierarchy:` so previously
-    # placed post-4.07 residential buildings (e.g. `apartments_honeycomb_stage1`)
-    # and Ring Road Beltway final commercial stages render & operate natively in
-    # 4.07 instead of falling back to `sqc_unknown_object` ("next version").
+    # Inject / re-parent 4.07 hierarchy compatibility aliases directly under
+    # registered 4.07 factory parents inside `hierarchy:` (4.07 ClassLoader resolves
+    # only 1-hop parent lookups, and later entries overwrite earlier ones).
     compat_aliases_injected = 0
+    alias_child_to_parent: dict[str, str] = {
+        child_cls: parent_cls
+        for parent_cls, children in HIERARCHY_407_COMPAT_ALIASES.items()
+        for child_cls in children
+    }
     merged_lines = merged.splitlines(keepends=True)
-    hier_section_lines: list[str] = []
+    parent_existing_children: dict[str, set[str]] = {}
     in_h_scan = False
+    cur_h_parent: str | None = None
     for ln in merged_lines:
         if ln.startswith("hierarchy:"):
             in_h_scan = True
+            cur_h_parent = None
             continue
         if in_h_scan and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
             break
-        if in_h_scan:
-            hier_section_lines.append(ln)
-    existing_hier_text = "".join(hier_section_lines)
+        if not in_h_scan:
+            continue
+        if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+            cur_h_parent = ln.strip().split(":", 1)[0].strip()
+        elif cur_h_parent is not None and ln.lstrip().startswith("- "):
+            item_val = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'")
+            parent_existing_children.setdefault(cur_h_parent, set()).add(item_val)
+
     in_hierarchy_sec = False
+    cur_h_parent = None
     rebuilt_lines: list[str] = []
     for ln in merged_lines:
         stripped = ln.strip()
         if ln.startswith("hierarchy:"):
             in_hierarchy_sec = True
+            cur_h_parent = None
         elif in_hierarchy_sec and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
             in_hierarchy_sec = False
-        rebuilt_lines.append(ln)
+            cur_h_parent = None
         if in_hierarchy_sec:
-            for parent_cls, children in HIERARCHY_407_COMPAT_ALIASES.items():
-                if stripped == f"{parent_cls}:":
-                    eol = "\r\n" if ln.endswith("\r\n") else "\n"
-                    for child_cls in children:
-                        if f'"{child_cls}"' not in existing_hier_text and f"'{child_cls}'" not in existing_hier_text and f"- {child_cls}" not in existing_hier_text:
-                            rebuilt_lines.append(f'    - "{child_cls}"{eol}')
-                            compat_aliases_injected += 1
-    if compat_aliases_injected:
+            if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not stripped.startswith("#"):
+                cur_h_parent = stripped.split(":", 1)[0].strip()
+            elif cur_h_parent is not None and ln.lstrip().startswith("- "):
+                item_val = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'")
+                desired_parent = alias_child_to_parent.get(item_val)
+                if desired_parent is not None and cur_h_parent != desired_parent:
+                    continue
+        rebuilt_lines.append(ln)
+        if in_hierarchy_sec and cur_h_parent is not None and stripped == f"{cur_h_parent}:":
+            children = HIERARCHY_407_COMPAT_ALIASES.get(cur_h_parent)
+            if children:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                existing_here = parent_existing_children.get(cur_h_parent, set())
+                for child_cls in children:
+                    if child_cls not in existing_here:
+                        rebuilt_lines.append(f'    - "{child_cls}"{eol}')
+                        compat_aliases_injected += 1
+    if compat_aliases_injected or len(rebuilt_lines) != len(merged_lines):
         merged = "".join(rebuilt_lines)
 
     encoded = merged.encode("utf-8")
@@ -1904,12 +2065,38 @@ _CRAFT_HELICOPTER_NEW = (
 )
 _CITY_MAP_WARP_OLD = "if framework:is_enable_map_warp_tool() then"
 _CITY_MAP_WARP_NEW = "if framework.is_enable_map_warp_tool and framework:is_enable_map_warp_tool() then"
+_CITY_MAP_NOTIFY_OLD = "framework:country_view():update_hud_buttons()"
+_CITY_MAP_NOTIFY_NEW = (
+    "local _cv = framework:country_view(); "
+    "if _cv then if _cv.update_hud_buttons then _cv:update_hud_buttons() "
+    "elseif _cv.update_map_button then _cv:update_map_button() end end"
+)
+_CITY_MAP_BUTTONS_REQUIRE = "require('city_map_dlg_buttons')"
+_CITY_MAP_FAST_MOVE_MARKER = "-- [407-compat] international fast_move buttons"
+_CITY_MAP_FAST_MOVE_SHIM = (
+    f"{_CITY_MAP_FAST_MOVE_MARKER}\n"
+    "local _407_fast_move_buttons = {\n"
+    '\t{ btn_list = { {name = "military", level = 27, can_notify = false}, '
+    '{name = "uber_telecom", level = 39, can_notify = true}, '
+    '{name = "ringroad", level = 31, can_notify = false}, '
+    '{name = "rapid_collection", level = 27, can_notify = true}, '
+    '{name = "train", level = 24, can_notify = false} } },\n'
+    '\t{ btn_list = { {name = "trolley", level = 45, can_notify = false} } },\n'
+    "\t{ btn_list = {} },\n"
+    "\t{ btn_list = {} },\n"
+    '\t{ btn_list = { {name = "monorail", level = 40, can_notify = false} } },\n'
+    "\t{ btn_list = {} }\n"
+    "}\n"
+    "function get_fast_move_button()\n"
+    "\treturn _407_fast_move_buttons\n"
+    "end\n"
+)
 
 
 def adapt_object_images_zip_for_407(
     src_zip: str | Path, dst_zip: str | Path | None = None
 ) -> dict[str, Any]:
-    """Patch post-4.07 Lua scripts inside an object_images zip for 4.07 compatibility.
+    """Patch post-4.07 Lua scripts inside UI update zips for 4.07 compatibility.
 
     1. `scripts2/airport_new_plane.lua`: injects local fallback for `get_table_size`
        (added after 4.07).
@@ -1917,7 +2104,13 @@ def adapt_object_images_zip_for_407(
        when 4.07 lacks `lua_mechanics_manager`.
     3. `city_map_dlg.lua`: guards 6 unguarded `framework:is_enable_map_warp_tool()`
        calls inside `build_zone()` (method added after 4.07; unguarded calls abort
-       `draw_map()` mid-loop, leaving the World Map half-scaled and missing outer rooms).
+       `draw_map()` mid-loop, leaving the World Map half-scaled and missing outer rooms),
+       and overrides `get_fast_move_button()` with the full 4.07 international button
+       list (`military`, `uber_telecom`, `ringroad`, `rapid_collection`, `train`,
+       `trolley`, `monorail`) so RU-base 4.07 APKs (`is_international == false`) do
+       not hide the GSM cellular tower (`uber_telecom`) and railway (`train`) entries.
+    4. `city_map_dlg_buttons.lua` (present in `client_images_update.*.zip`): applies
+       the same `get_fast_move_button()` override so notification badges also match.
     """
     src = Path(src_zip)
     dst = Path(dst_zip) if dst_zip is not None else src
@@ -1944,10 +2137,35 @@ def adapt_object_images_zip_for_407(
                     patched_members.append(info.filename)
             elif info.filename == "city_map_dlg.lua":
                 text = raw.decode("utf-8", "replace")
+                changed = False
                 if _CITY_MAP_WARP_OLD in text:
-                    raw = text.replace(_CITY_MAP_WARP_OLD, _CITY_MAP_WARP_NEW).encode("utf-8")
+                    text = text.replace(_CITY_MAP_WARP_OLD, _CITY_MAP_WARP_NEW)
+                    changed = True
+                if _CITY_MAP_BUTTONS_REQUIRE in text and _CITY_MAP_FAST_MOVE_MARKER not in text:
+                    text = text.replace(
+                        _CITY_MAP_BUTTONS_REQUIRE,
+                        f"{_CITY_MAP_BUTTONS_REQUIRE}\n{_CITY_MAP_FAST_MOVE_SHIM}",
+                        1,
+                    )
+                    changed = True
+                if changed:
+                    raw = text.encode("utf-8")
                     patched_members.append(info.filename)
-                elif _CITY_MAP_WARP_NEW in text:
+                elif _CITY_MAP_WARP_NEW in text or _CITY_MAP_FAST_MOVE_MARKER in text:
+                    already_patched_members.append(info.filename)
+            elif info.filename == "city_map_dlg_buttons.lua":
+                text = raw.decode("utf-8", "replace")
+                if _CITY_MAP_FAST_MOVE_MARKER in text:
+                    already_patched_members.append(info.filename)
+                else:
+                    raw = (text.rstrip() + "\n\n" + _CITY_MAP_FAST_MOVE_SHIM).encode("utf-8")
+                    patched_members.append(info.filename)
+            elif info.filename == "city_map_dlg_notification_scripting.lua":
+                text = raw.decode("utf-8", "replace")
+                if _CITY_MAP_NOTIFY_OLD in text:
+                    raw = text.replace(_CITY_MAP_NOTIFY_OLD, _CITY_MAP_NOTIFY_NEW).encode("utf-8")
+                    patched_members.append(info.filename)
+                elif _CITY_MAP_NOTIFY_NEW in text:
                     already_patched_members.append(info.filename)
             zout.writestr(info, raw)
     tmp_dst.replace(dst)

@@ -495,7 +495,15 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             )
             zf.writestr(
                 "city_map_dlg.lua",
-                "if zone_btn then\n\tif framework:is_enable_map_warp_tool() then\n\t\tzone_btn.alpha = 0.5\n\tend\nend\n",
+                "require('city_map_dlg_buttons')\nif zone_btn then\n\tif framework:is_enable_map_warp_tool() then\n\t\tzone_btn.alpha = 0.5\n\tend\nend\n",
+            )
+            zf.writestr(
+                "city_map_dlg_buttons.lua",
+                "function get_fast_move_button()\n\treturn fast_move_button_ru\nend\n",
+            )
+            zf.writestr(
+                "city_map_dlg_notification_scripting.lua",
+                "function update_map_button()\n\tframework:country_view():update_hud_buttons()\nend\n",
             )
             zf.writestr("other.txt", "hello")
 
@@ -510,6 +518,14 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             patched_map = zf.read("city_map_dlg.lua").decode("utf-8")
             self.assertIn("framework.is_enable_map_warp_tool and framework:is_enable_map_warp_tool()", patched_map)
             self.assertNotIn("if framework:is_enable_map_warp_tool() then", patched_map)
+            self.assertIn('name = "uber_telecom"', patched_map)
+            self.assertIn('name = "train"', patched_map)
+            patched_btns = zf.read("city_map_dlg_buttons.lua").decode("utf-8")
+            self.assertIn('name = "uber_telecom"', patched_btns)
+            self.assertIn('name = "train"', patched_btns)
+            patched_notify = zf.read("city_map_dlg_notification_scripting.lua").decode("utf-8")
+            self.assertIn("_cv:update_map_button()", patched_notify)
+            self.assertNotIn("framework:country_view():update_hud_buttons()", patched_notify)
             self.assertEqual(zf.read("other.txt"), b"hello")
 
         # Second run is strictly idempotent
@@ -2774,6 +2790,412 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         )
         self.assertEqual(res_send["applied"][0]["status"], "gift_sent_to_npc")
         self.assertEqual(res_send["city"]["inventory"].get("fuselage_panel"), 1)
+
+    def test_abba2_adapter_remaps_unique_collections_uber_telecom_and_hides_train_platform_back(self) -> None:
+        import struct
+        from megapolis_local_service.abba_adapter import (
+            DISABLED_PLACE_LEVEL,
+            DISABLED_PLACE_ROOM_ID,
+            adapt_city_items_for_407,
+            _locate_string_table,
+            _read_count,
+            _skip_abba2_value,
+        )
+
+        strings = [
+            "sqsocial",
+            "prod",
+            "gsm_collection",
+            "gsm_collection_icon",
+            "switching_center_buildsite",
+            "switching_center_group",
+            "sim_card",
+            "population_picker_increase_limit",
+            "coins_limit",
+            "railway_collection",
+            "railway_collection_icon",
+            "railway_supply_center_buildsite",
+            "buildsites",
+            "0",
+            "1",
+            "population_picker1_buildsite",
+            "population_picker1_stage1",
+            "population_picker_base",
+            "gsm_resource1",
+            "switching_center_stage1",
+            "population_picker_up_base",
+            "railway_supply_center_stage1",
+            "railway_up_base",
+            "coins",
+            "productivity_limit",
+            "0.029296875",
+            "train_platform_back",
+            "moutain_decor_base",
+            "railroad_buildsite11",
+            "railroad_buildsite",
+            "railroad_tags",
+            "trade_center_metall",
+            "craft_line_material_base",
+            "craft_line_materials",
+            "craft_materials",
+        ]
+        s_idx = {s: i for i, s in enumerate(strings)}
+
+        def enc_str(name: str) -> bytes:
+            return b"\x08" + struct.pack("<I", s_idx[name])
+
+        def enc_i32(v: int) -> bytes:
+            return b"\x04" + struct.pack("<i", v)
+
+        def enc_bool(v: bool) -> bytes:
+            return b"\x01" + bytes([1 if v else 0])
+
+        def enc_dict(entries: list[tuple[int, bytes]]) -> bytes:
+            out = bytearray([0x40, len(entries)])
+            for k, v in entries:
+                out += struct.pack("<H", k) + v
+            return bytes(out)
+
+        pool = bytearray()
+        offs: list[int] = []
+        for s in strings:
+            offs.append(len(pool))
+            pool += s.encode("utf-8") + b"\x00"
+        rk500 = enc_dict(
+            [
+                (1, b"\x82" + struct.pack("<H", len(pool)) + bytes(pool)),
+                (2, b"\x44" + bytes([len(offs)]) + struct.pack(f"<{len(offs)}I", *offs)),
+            ]
+        )
+
+        # Global config 10200 -> 10201 -> 10203 with rev-83782 11356 (unique_collections) and 11368 (uber_telecom)
+        gsm_entry = enc_dict(
+            [
+                (11358, enc_str("gsm_collection")),
+                (
+                    11359,
+                    enc_dict(
+                        [
+                            (11360, enc_str("gsm_collection_icon")),
+                            (11361, enc_dict([(11362, enc_str("switching_center_buildsite"))])),
+                            (11363, enc_dict([(11364, enc_str("switching_center_group"))])),
+                            (11365, enc_dict([(11366, enc_str("sim_card"))])),
+                            (
+                                11385,
+                                enc_dict(
+                                    [
+                                        (
+                                            11386,
+                                            enc_dict(
+                                                [
+                                                    (11387, enc_str("population_picker_increase_limit")),
+                                                    (11388, enc_str("coins_limit")),
+                                                    (11389, enc_str("coins_limit")),
+                                                    (11390, enc_dict([(11391, enc_str("switching_center_group"))])),
+                                                ]
+                                            ),
+                                        )
+                                    ]
+                                ),
+                            ),
+                        ]
+                    ),
+                ),
+                (11539, enc_i32(4)),
+                (11540, enc_bool(False)),
+                (11649, enc_str("gsm_collection")),
+                (11650, enc_str("gsm_collection_icon")),
+                (11651, enc_str("gsm_collection")),
+                (11652, enc_i32(39)),
+            ]
+        )
+        rail_entry = enc_dict(
+            [
+                (11358, enc_str("railway_collection")),
+                (
+                    11359,
+                    enc_dict(
+                        [
+                            (11360, enc_str("railway_collection_icon")),
+                            (11361, enc_dict([(11362, enc_str("railway_supply_center_buildsite"))])),
+                        ]
+                    ),
+                ),
+                (11539, enc_i32(0)),
+                (11540, enc_bool(False)),
+                (11649, enc_str("railway_collection")),
+                (11650, enc_str("railway_collection_icon")),
+                (11651, enc_str("railway_collection")),
+                (11652, enc_i32(24)),
+            ]
+        )
+        uc_block = enc_dict([(11357, gsm_entry), (11648, rail_entry)])
+        ut_block = enc_dict(
+            [
+                (
+                    11369,
+                    enc_dict(
+                        [
+                            (11371, enc_str("buildsites")),
+                            (
+                                11370,
+                                enc_dict(
+                                    [
+                                        (
+                                            11373,
+                                            enc_dict(
+                                                [
+                                                    (11375, enc_str("0")),
+                                                    (
+                                                        11374,
+                                                        enc_dict(
+                                                            [
+                                                                (
+                                                                    11376,
+                                                                    enc_dict(
+                                                                        [
+                                                                            (
+                                                                                11377,
+                                                                                enc_dict(
+                                                                                    [
+                                                                                        (11378, enc_str("1")),
+                                                                                        (11379, enc_str("population_picker1_buildsite")),
+                                                                                    ]
+                                                                                ),
+                                                                            )
+                                                                        ]
+                                                                    ),
+                                                                )
+                                                            ]
+                                                        ),
+                                                    ),
+                                                ]
+                                            ),
+                                        )
+                                    ]
+                                ),
+                            ),
+                        ]
+                    ),
+                )
+            ]
+        )
+        rk10200 = enc_dict(
+            [
+                (
+                    10201,
+                    enc_dict(
+                        [
+                            (10202, enc_str("sqsocial")),
+                            (10203, enc_dict([(10204, enc_str("prod")), (11356, uc_block), (11368, ut_block)])),
+                        ]
+                    ),
+                )
+            ]
+        )
+
+        # Objects with rev-83782 Uber Telecom, GSM upgrade, railway_up buff, and train_platform_back decor
+        obj_tower = enc_dict(
+            [
+                (58, enc_str("population_picker1_stage1")),
+                (59, enc_str("population_picker_base")),
+                (11367, enc_i32(35000)),
+                (11380, enc_i32(8)),
+                (11381, enc_str("gsm_resource1")),
+                (11382, enc_i32(1)),
+            ]
+        )
+        obj_gsm_up = enc_dict(
+            [
+                (58, enc_str("switching_center_stage1")),
+                (59, enc_str("population_picker_up_base")),
+                (11383, enc_i32(4500)),
+                (11384, enc_i32(1)),
+            ]
+        )
+        obj_rail_up = enc_dict(
+            [
+                (58, enc_str("railway_supply_center_stage1")),
+                (59, enc_str("railway_up_base")),
+                (
+                    11640,
+                    enc_dict(
+                        [
+                            (11647, enc_str("coins")),
+                            (
+                                11641,
+                                enc_dict(
+                                    [
+                                        (11642, enc_str("coins")),
+                                        (
+                                            11643,
+                                            enc_dict(
+                                                [
+                                                    (
+                                                        11644,
+                                                        enc_dict(
+                                                            [
+                                                                (11645, enc_str("productivity_limit")),
+                                                                (11646, enc_str("0.029296875")),
+                                                            ]
+                                                        ),
+                                                    )
+                                                ]
+                                            ),
+                                        ),
+                                    ]
+                                ),
+                            ),
+                        ]
+                    ),
+                ),
+            ]
+        )
+        obj_tp_back = enc_dict(
+            [
+                (58, enc_str("train_platform_back")),
+                (59, enc_str("moutain_decor_base")),
+                (46, enc_i32(4)),
+                (10070, enc_dict([(10071, enc_i32(0))])),
+            ]
+        )
+        obj_rail11 = enc_dict(
+            [
+                (58, enc_str("railroad_buildsite11")),
+                (59, enc_str("railroad_buildsite")),
+                (11112, enc_str("railroad_tags")),
+            ]
+        )
+        raw_bin = (
+            b"abba"
+            + struct.pack("<I", 2)
+            + enc_dict(
+                [
+                    (500, rk500),
+                    (10200, rk10200),
+                    (60, obj_tower),
+                    (60, obj_gsm_up),
+                    (60, obj_rail_up),
+                    (60, obj_tp_back),
+                    (60, obj_rail11),
+                ]
+            )
+        )
+        src = Path(self.temp_dir.name) / "uc_ut_raw.bin"
+        dst1 = Path(self.temp_dir.name) / "uc_ut_407.bin"
+        dst2 = Path(self.temp_dir.name) / "uc_ut_407_pass2.bin"
+        src.write_bytes(raw_bin)
+
+        rep1 = adapt_city_items_for_407(src, dst1)
+        self.assertEqual(rep1["remapped_unique_collections_counts"].get("11356->11377"), 1)
+        self.assertEqual(rep1["remapped_unique_collections_counts"].get("11357->11378"), 1)
+        self.assertEqual(rep1["remapped_unique_collections_counts"].get("11648->11666"), 1)
+        self.assertEqual(rep1["remapped_unique_collections_counts"].get("11385->11406"), 1)
+        self.assertEqual(rep1["remapped_unique_collections_counts"].get("11391->11412"), 1)
+        self.assertEqual(rep1["remapped_unique_collections_counts"].get("11539->11557"), 2)
+        self.assertEqual(rep1["remapped_unique_collections_counts"].get("11652->11670"), 2)
+        self.assertEqual(rep1["remapped_uber_telecom_config_counts"].get("11368->11389"), 1)
+        self.assertEqual(rep1["remapped_uber_telecom_config_counts"].get("11371->11392"), 1)
+        self.assertEqual(rep1["remapped_uber_telecom_config_counts"].get("11379->11400"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("11367"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("11380"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("11381"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("11382"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("11383"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("11384"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("11640"), 1)
+        self.assertEqual(rep1["remapped_nested_counts"].get("11641->11659"), 1)
+        self.assertEqual(rep1["remapped_nested_counts"].get("11646->11664"), 1)
+        self.assertEqual(rep1["remapped_nested_counts"].get("11647->11665"), 1)
+        self.assertEqual(rep1["post_407_places_disabled"], 1)
+
+        # Decode adapted objects to confirm train_platform_back was relocated & gated
+        out = dst1.read_bytes()
+        pool_start, offsets = _locate_string_table(out)
+        def _gs(idx: int) -> str:
+            st = pool_start + offsets[idx]
+            en = out.find(b"\x00", st)
+            return out[st:en].decode("utf-8")
+        def _rd(pos: int):
+            tag = out[pos]
+            if (tag & 0x3F) == 0 and (tag & 0xC0) != 0:
+                cnt, p = _read_count(out, pos + 1, tag & 0xC0)
+                d = {}
+                for _ in range(cnt):
+                    k = struct.unpack_from("<H", out, p)[0]; p += 2
+                    v, p = _rd(p)
+                    d[k] = v
+                return d, p
+            if tag == 0x04: return struct.unpack_from("<i", out, pos + 1)[0], pos + 5
+            if tag == 0x08: return _gs(struct.unpack_from("<I", out, pos + 1)[0]), pos + 5
+            return None, _skip_abba2_value(out, pos)
+        rcnt, p = _read_count(out, 9, out[8] & 0xC0)
+        objs_out = {}
+        for _ in range(rcnt):
+            rk = struct.unpack_from("<H", out, p)[0]; p += 2
+            if rk == 60:
+                d, p = _rd(p)
+                objs_out[d[58]] = d
+            else:
+                p = _skip_abba2_value(out, p)
+        self.assertEqual(objs_out["train_platform_back"][46], DISABLED_PLACE_LEVEL)
+        self.assertEqual(objs_out["train_platform_back"][10070][10071], DISABLED_PLACE_ROOM_ID)
+        self.assertEqual(objs_out["population_picker1_stage1"][11388], 35000)
+        self.assertEqual(objs_out["population_picker1_stage1"][11401], 8)
+        self.assertEqual(objs_out["population_picker1_stage1"][11402], "gsm_resource1")
+        self.assertEqual(objs_out["population_picker1_stage1"][11403], 1)
+        self.assertEqual(objs_out["switching_center_stage1"][11404], 4500)
+        self.assertEqual(objs_out["switching_center_stage1"][11405], 1)
+        self.assertIn(11658, objs_out["railway_supply_center_stage1"])
+        self.assertEqual(objs_out["railway_supply_center_stage1"][11658][11665], "coins")
+        self.assertEqual(objs_out["railroad_buildsite11"][11122], "railroad_tags")
+
+        # Strict idempotency on pass 2 (all 11xxx/116xx keys & global sections)
+        rep2 = adapt_city_items_for_407(dst1, dst2)
+        self.assertEqual(rep2["unique_collections_keys_remapped"], 0)
+        self.assertEqual(rep2["uber_telecom_config_keys_remapped"], 0)
+        self.assertEqual(rep2["keys_remapped"], 0)
+        self.assertEqual(rep2["nested_keys_remapped"], 0)
+        self.assertEqual(rep2["post_407_places_disabled"], 0)
+        self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
+
+        # Verify craft_line_material_base department rewrite ("craft_line_materials" -> "craft_materials")
+        from megapolis_local_service.abba_adapter import extract_catalog_from_abba2
+
+        obj_tc_metall = enc_dict(
+            [
+                (58, enc_str("trade_center_metall")),
+                (59, enc_str("craft_line_material_base")),
+                (82, enc_str("craft_line_materials")),
+            ]
+        )
+        tc_src = Path(self.temp_dir.name) / "tc_raw.bin"
+        tc_dst = Path(self.temp_dir.name) / "tc_407.bin"
+        tc_src.write_bytes(b"abba" + struct.pack("<I", 2) + enc_dict([(500, rk500), (60, obj_tc_metall)]))
+        adapt_city_items_for_407(tc_src, tc_dst)
+        tc_cat = extract_catalog_from_abba2(tc_dst, adapted_407=True)
+        self.assertEqual(tc_cat["trade_center_metall"]["shop_department"], "craft_materials")
+
+        # Hierarchy compat re-parents `craft_line_material_base` from `craft_materials:` directly under `materials:` idempotently
+        from megapolis_local_service.abba_adapter import adapt_city_hierarchy_for_407
+
+        h_src = Path(self.temp_dir.name) / "h_mat.yml"
+        d_src = Path(self.temp_dir.name) / "d_mat.yml"
+        h_dst1 = Path(self.temp_dir.name) / "h_mat_407.yml"
+        h_dst2 = Path(self.temp_dir.name) / "h_mat_407_p2.yml"
+        h_src.write_text(
+            'hierarchy:\n  materials:\n    - "blueprint"\n  craft_materials:\n    - "craft_line_material_base"\n    - "trade_center_metall"\n',
+            encoding="utf-8",
+        )
+        d_src.write_text("drawing:\n  items: {}\n", encoding="utf-8")
+        hr1 = adapt_city_hierarchy_for_407(h_src, d_src, h_dst1)
+        self.assertEqual(hr1["compat_aliases_injected"], 1)
+        h_out = h_dst1.read_text(encoding="utf-8")
+        self.assertEqual(h_out.count('"craft_line_material_base"'), 1)
+        self.assertIn('  materials:\n    - "craft_line_material_base"', h_out)
+        hr2 = adapt_city_hierarchy_for_407(h_dst1, d_src, h_dst2)
+        self.assertEqual(hr2["compat_aliases_injected"], 0)
+        self.assertEqual(h_out, h_dst2.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
