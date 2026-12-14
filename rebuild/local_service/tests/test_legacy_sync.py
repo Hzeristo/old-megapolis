@@ -2036,6 +2036,29 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "  id: 999001\n"
             "  goal:\n"
             "  - {type: field, klass: chemical_factory, count: 1}\n"
+            "quests_editing_field_tutors_tmp: &ed_tmp\n"
+            "  <<: *quest\n"
+            "  id: -10082000\n"
+            "quests_editing_field_tutors_road1:\n"
+            "  <<: *ed_tmp\n"
+            "  id: 10082004\n"
+            "  goal:\n"
+            "  - {type: tutorial, klass: road_category, count: 1}\n"
+            "season_pass_tutorial_quest:\n"
+            "  <<: *quest\n"
+            "  id: 10300209\n"
+            "  require:\n"
+            "  - {type: user, klass: level, count: 7}\n"
+            "city_hall_tutorial_quest:\n"
+            "  <<: *quest\n"
+            "  id: 10300243\n"
+            "  require:\n"
+            "  - {type: user, klass: level, count: 4}\n"
+            "badge_friend_count_1:\n"
+            "  <<: *badge\n"
+            "  id: 10000\n"
+            "  goal:\n"
+            "  - {type: user, klass: friends_count, count: 2}\n"
         )
         mini_catalog = {
             "chemical_factory": {"superclass": "craft_mine_base"},
@@ -2048,6 +2071,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
 
         rep1 = adapt_city_quests_for_407(q_src, q_dst, catalog=mini_catalog)
         self.assertEqual(rep1["gated_redesign"], 1)
+        self.assertEqual(rep1["gated_post_407_tutorials"], 3)
         self.assertEqual(rep1["gated_goal_rewards"], 1)
         self.assertEqual(rep1["gated_obsolete_promo"], 1)
         self.assertEqual(rep1["gated_unsupported_class"], 1)
@@ -2056,20 +2080,23 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertTrue(rep1["airport_anchor_adapted"])
 
         out_text = q_dst.read_text(encoding="utf-8")
-        # YAML anchor on blocked quest is preserved intact
+        # YAML anchors on blocked quest & negative-ID template are preserved untouched
         self.assertIn("quest1020613: &q_anchor_preserved", out_text)
+        self.assertIn("quests_editing_field_tutors_tmp: &ed_tmp\n  <<: *quest\n  id: -10082000\nquests_editing_field_tutors_road1:", out_text)
+        self.assertIn("badge_friend_count_1:\n  <<: *badge\n  id: 10000\n  goal:", out_text)
         # Revived roots & airport anchor/followups cleaned properly
         self.assertIn("quest20102:\n  <<: *quest\n  id: 20102\n  require:\n  - {type: user, klass: level, count: 1}", out_text)
         self.assertIn("quest30:\n  <<: *quest\n  id: 12030\n  require:\n  - {type: user, klass: level, count: 7}", out_text)
         self.assertIn("airport_quest: &airport_quest\n  <<: *quest\n  id: -10076562\n  person: airman", out_text)
         self.assertNotIn('event: "airport_event"', out_text)
         self.assertIn("quest10076552:\n  <<: *airport_quest\n  id: 10076552\n  require:\n  - {type: parent, klass: id, count: 10076551}\n  goal:", out_text)
-        # All 4 incompatible quests received level 99999 gate
-        self.assertEqual(out_text.count("count: 99999"), 4)
+        # All 7 incompatible quests (including non-`quest*` tutorial/pass keys) received level 99999 gate
+        self.assertEqual(out_text.count("count: 99999"), 7)
 
         # Pass 2 is strictly byte-for-byte idempotent
         rep2 = adapt_city_quests_for_407(q_dst, q_dst2, catalog=mini_catalog)
         self.assertEqual(rep2["gated_redesign"], 0)
+        self.assertEqual(rep2["gated_post_407_tutorials"], 0)
         self.assertEqual(rep2["revived_roots"], 0)
         self.assertEqual(q_dst.read_bytes(), q_dst2.read_bytes())
 

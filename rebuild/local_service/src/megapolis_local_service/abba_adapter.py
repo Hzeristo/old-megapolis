@@ -2222,6 +2222,7 @@ def adapt_city_quests_for_407(
         spans.append((cur_key, cur_start, len(lines)))
 
     gated_redesign = 0
+    gated_post_407_tutorials = 0
     gated_goal_rewards = 0
     gated_unsupported_class = 0
     gated_obsolete_promo = 0
@@ -2248,7 +2249,7 @@ def adapt_city_quests_for_407(
             out_lines.extend(new_blk)
             continue
 
-        if key is None or not key.startswith("quest"):
+        if key is None:
             out_lines.extend(blk)
             continue
 
@@ -2269,20 +2270,32 @@ def adapt_city_quests_for_407(
         blk_text = "\n".join(blk)
         qid_m = _QUEST_ID_RE.search(blk_text)
         qid = int(qid_m.group(1)) if qid_m else -1
+        # Skip YAML template anchors and negative-ID abstract base blocks.
+        if qid <= 0:
+            out_lines.extend(blk)
+            continue
+
         is_badge = (
-            "<<: *badge" in blk_text
+            key.startswith("badge_")
+            or "_badge_" in key
+            or "<<: *badge" in blk_text
             or "badge: true" in blk_text
             or "quest_type: badge" in blk_text
         )
+        if is_badge:
+            out_lines.extend(blk)
+            continue
 
         reason: str | None = None
         if 1020400 <= qid <= 1020999:
             reason = "redesign"
+        elif 10300000 <= qid <= 10399999 or key.startswith("quests_editing_field_tutors_"):
+            reason = "post_407_tutorials"
         elif "goal_rewards:" in blk_text:
             reason = "goal_rewards"
         elif key in OBSOLETE_ONLINE_PROMO_QUESTS:
             reason = "obsolete_promo"
-        elif not is_badge and _block_targets_unsupported_superclass(blk_text, catalog):
+        elif _block_targets_unsupported_superclass(blk_text, catalog):
             reason = "unsupported_class"
 
         if reason is not None:
@@ -2290,6 +2303,8 @@ def adapt_city_quests_for_407(
             if changed:
                 if reason == "redesign":
                     gated_redesign += 1
+                elif reason == "post_407_tutorials":
+                    gated_post_407_tutorials += 1
                 elif reason == "goal_rewards":
                     gated_goal_rewards += 1
                 elif reason == "obsolete_promo":
@@ -2311,6 +2326,7 @@ def adapt_city_quests_for_407(
         "src": str(src),
         "dst": str(dst),
         "gated_redesign": gated_redesign,
+        "gated_post_407_tutorials": gated_post_407_tutorials,
         "gated_goal_rewards": gated_goal_rewards,
         "gated_unsupported_class": gated_unsupported_class,
         "gated_obsolete_promo": gated_obsolete_promo,
