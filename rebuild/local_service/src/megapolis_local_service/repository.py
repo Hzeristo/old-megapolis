@@ -715,6 +715,27 @@ class CityRepository:
         "craft_materials_shed_stage",
         "train_platform",
         "truck_station",
+        "airport_new_buildsite",
+    )
+    # Persisted classic Room-0 objects relocated by rev-83782 that must snap back
+    # to their 0-pixel verified 4.07 coordinates (`airport_terminal_stage1` at
+    # `(41, 72)` sits flush with `airport_back (38, 71)` and all 6 curb cutouts
+    # on `airport_road (39, 68)`). Also migrates the intermediate `(37, 72)` coord.
+    _LEGACY_CLASSIC_COORD_MIGRATIONS: tuple[tuple[tuple[str, ...], int, int, int, int], ...] = (
+        (
+            ("airport_terminal_stage1", "airport_terminal_buildsite", "airport_terminal_buildsite_real"),
+            37,
+            78,
+            41,
+            72,
+        ),
+        (
+            ("airport_terminal_stage1", "airport_terminal_buildsite", "airport_terminal_buildsite_real"),
+            37,
+            72,
+            41,
+            72,
+        ),
     )
 
     def migrate_legacy_unsupported_objects(
@@ -727,12 +748,14 @@ class CityRepository:
           duplicates if the classic landmark is already built.
         - Removes dead post-4.07 auto-spawned stubs with no 4.07 equivalent
           (`craft_materials_shed_stage*`, `train_platform`, `truck_station`).
+        - Relocates shifted classic landmarks (e.g. `airport_terminal_stage1` from
+          `(37, 78)` back to `(37, 72)`).
         - Preserves placed `residential_building_base` / `commercial_building_base`
           objects (e.g. `apartments_honeycomb_stage1`), priming `output_fill` on
           idle `state='2'` compat houses so their population bubble works immediately.
         """
         rows = self._conn.execute(
-            "SELECT object_id, type_name, object_state, output_fill, process_end_ms "
+            "SELECT object_id, type_name, x, y, object_state, output_fill, process_end_ms "
             "FROM objects WHERE profile_id = ? AND room_id = 0",
             (profile_id,),
         ).fetchall()
@@ -773,6 +796,17 @@ class CityRepository:
                         existing_types.append(target_type)
                         migrated += 1
                     break
+            if not matched_infra:
+                ox_cur = int(row["x"])
+                oy_cur = int(row["y"])
+                for coord_types, old_x, old_y, new_x, new_y in self._LEGACY_CLASSIC_COORD_MIGRATIONS:
+                    if tname in coord_types and ox_cur == old_x and oy_cur == old_y:
+                        self._conn.execute(
+                            "UPDATE objects SET x = ?, y = ? WHERE profile_id = ? AND object_id = ?",
+                            (new_x, new_y, profile_id, oid),
+                        )
+                        migrated += 1
+                        break
             if (
                 not matched_infra
                 and catalog is not None

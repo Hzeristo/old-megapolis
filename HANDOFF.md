@@ -1,44 +1,59 @@
 # Megapolis old-client handoff
 
-更新日期：2026-12-13
+更新日期：2026-12-14（分支 `codex/native-patch`，基线提交 `1342abd` + 本地待提交 Phase D Scope B Room-0 全量数据驱动收口，44/44 单测与实机截图验收通过）
 
 ## 目标
 
-复原 Social Quantum《Megapolis》2016～2018 老版本（以 4.07 为主线），在隔离环境中打通真实静态资源、本地权威时间与存档服务，最终实现原汁原味的单机离线可玩版本（并为后续 Windows 桌面化 / 原生前端留出统一后端）。
+复原 Social Quantum《Megapolis》2016～2018 老版本（以 4.07.22480 为主线），坚持**零 `libaCity.so` 二进制改写**，通过本地静态资产适配器 + Python/SQLite 权威服务端实现原汁原味的纯离线单机可玩版本（并为后续 Windows 原生前端留出统一后端）。
 
-> **历史路线归档（一句话）**：早期围绕俄区旧域名直连、APKPure 18.0.0 Play PairIP 侧信道及无资源时期的单字节/合成探针三路线（2026-10-05～06）均已淘汰归档，不再干扰当前主线；具体排除记录仅保留于 [`notes/RESOURCE-RECOVERY-RUN.md`](notes/RESOURCE-RECOVERY-RUN.md) 与 [`notes/WEB-ASSET-RECOVERY-AUDIT.md`](notes/WEB-ASSET-RECOVERY-AUDIT.md)。
+> **历史路线归档（一句话）**：早期围绕俄区旧域名直连、APKPure 18.0.0 Play PairIP 侧信道及无资源时期的单字节/合成探针三路线（2026-10-05～06）均已淘汰归档；2026-12-14 再次复核全网 53 个 SQ 子域、Archive.org（确认仅 2012 v1.6 IPA 内置旧 YAML，v2.80+ 全为 CDN 下发）、Wayback 与 4PDA 后确认公网免登录范围内无 2016–2019 `city_items_2.bin`/`drawings.yml` 快照，现役 `live-rev83782-sidechannel` + 4.07 适配层仍为唯一完整底座（详见 [`notes/WEB-ASSET-RECOVERY-AUDIT.md`](notes/WEB-ASSET-RECOVERY-AUDIT.md)）。
 
-## 当前已闭环状态（2026-12-13 纯离线实机验收通过）
+---
 
-- **资产冷备与 4.07 零改 SO 适配**（严格标记 `live-rev83782-sidechannel`，原快照只读存于 `.gitignore` 下的 `rebuild/local_service/data/cdn_rev83782_snapshot/`）：
-  - `52/52` 核心静态文件冷备（`48/48` `revision.xml` 对象 MD5 100% 匹配）+ 主城周边 `392` 张海岸/河道 `earth_0_*` 瓦片与 22 组叠加层 mip 本地冷备；
-  - `SQA\x01→PKZIP` UI 包转封装（严格仅对 `.zip` 生效；`.nqm` 3D 模型与 `.sqf` 动画必须保持原生二进制）、`gateway.py` `decode_request_path()` 正确解码拉丁误解码 UTF-8 / 百分号编码的俄文西里尔路径、`textures_2_png.plist`（剥离 `97,984` 条 `sqi` 直拉 PNG，已由 `gateway.py` 与 `seed_device.ps1` 自动优先下发）、`city_items_2_407.bin`（`abba_adapter.py` 重映射 `72..148` 顶层 `529,833` 处 + 5 组嵌套子键 `219,964` 处 + `rk=10200` 全局交通配置与车辆/研发合同键 `5,948` 处，注入 `970` 条 `key 10436 = 1` 防止锁定活动基建及 `key 753` 隐藏背景（`moutain_decor_base` 等）绕过前置/隐藏校验，重绑 7 处大陆基建 `*_back` 背景的 `753→{754→{755}}` 隐藏列表，清除 `2,460` 个后 4.07 不支持引擎类物品的 `shop_department`/`shop_available` 杜绝绿布占位，并恢复被 rev-83782 下架的 `17` 个 2018 经典 Lv.1–Lv.9 住宅/城市建筑 `key 82`/`key 10069`，导出 `49,059` 条物品目录 `city_items_407_catalog.json`）、合并 `drawings.yml` + `quests_updates.yml :: quests_goals_updates`（765 条）+ 启用 `use_new_quest_hints: true` 且将 Room 2（旅游岛）设为纯离线 33 级解锁的 `city_hierarchy_407.yml`（`8.27 MB`，恢复全部地图基础设施、建筑动画与任务跳转规则）、补回 4.07 `quest_goals_hints_templates:` 跳转模板的 `city_options_407.yml`（`2.10 MB`，恢复任务面板 `🔍 地图上定位` / `🔍 建造` / `🔍 商店` 直达建筑与商店链接）、`city_quests_407.yml`（`8.06 MB`，保留全部 YAML 锚点下屏蔽 707 个 2024 改版 / `10300xxx` 通行证与市政厅教程 / `quests_editing_field_tutors_*` 场地编辑视频教程 / `goal_rewards` 崩溃 / 联网促销 / 不支持超类任务（含非 `quest*` 前缀键名），完整复活 14 条 Lv.1–Lv.8 经典 2016–2018 主线与 12 步经典老机场链，46 个复活任务图标 100% 本地命中）、`object_images.city@2x.zip` 幂等 Lua 兼容补丁（修复 `airport_new_plane` 缺 `get_table_size`、`craft_helicopter` 空指针报错以及 `city_map_dlg.lua` 6 处未保护的 `is_enable_map_warp_tool()` 调用，恢复全屏 HD 世界地图）、适配 4.07 覆盖层结构的 `city_earth_407.dat`（解包全 7 房间 `30` 组地表覆盖层共 `85` 个 `variants.*.map` 数组并规避 4.07 `8192` 字节整倍数流读取 bug，恢复水面零锯齿与国际机场混凝土停机坪 `Earth/overlay/flying_field.png`）、`font_zh.zip`（零改 APK/SO 全简体中文），以及通过 [`tools/precache_assets.py`](rebuild/local_service/tools/precache_assets.py)（`--scopes all-plist`，支持 `--connect-ips` 直连 CloudFront 边缘并保留完整 TLS SNI/证书校验）完成 **`textures.plist` 全量离线贴图与商店资源冷备**：`data/cdn_rev83782_asset_cache/iCity/` 实盘总计 **`217,359` 文件 / `13.90 GB`**（含全部 `647/647` 个原生 `SQA\x01` `.nqm` 模型、全量建筑/商店贴图与 `ui/splash_screen_images.city@2x.zip`；仅 37 条上游 S3/CloudFront 永久 `HTTP 403` 的历史废弃条目记于 `data/precache_all_failed.json`，可直接整包迁移至 `E:` 盘纯离线运行）。
-- **模块化权威后端、施工升阶/仓库/航班、Phase A 单机化与 Phase C 交通协议（详细规格见 [`notes/COMPONENT-SPEC.md`](notes/COMPONENT-SPEC.md)，35/35 单元测试通过）**：
-  - 后端遵循严格无环分层（`models.py` ← `catalog.py` / `repository.py` ← `clock.py` ← `handlers/{city_ops,buildsite_ops,contract_flight_ops,transport_ops,expand_room_ops,payment_ops,social_gift_ops,meta_ops}.py` & `v1_api.py` ← `domain.py` ← `gateway.py` / `server.py`），`CityRepository` 独占 SQLite 连接、锁与可重入事务（`BEGIN` / `SAVEPOINT`）；
-  - 完整实现并经 4.07 二进制反汇编与实机抓包对齐：仓库 `<barn>`、材料挂载与自动升阶、多阶段工地半成品进度 `<field input_fill="{type_id}:{count},..."/>`、`create` 后 `<field all="true">` 服务端真 ID 同步、买飞机/升阶/航班派遣与落地收款；**Phase A 单机化闭环**：扩地（`expand` 保留原版绿钞 `*_real` 与地契 `*_acts` 档位）与多房间持久化（`room_states` + `objects.room_id` + `POST /get_user_stat?change_room=1&view_room_id=<id>`）、银行免费直充（仅靠 `repack_apk.py --offline-iap` 替换 `classes2.dex` 的 Java `PaymentSystemGP_R3`，零 `libaCity.so` 修改，`POST /process?command=check_android_balance` 权威入账 + `payments_log` 幂等落库）、30 位单机 NPC 邻居（`900001..900030`，纯英文国际服网名风格）每日随机赠送 20 份建材/地契与心愿单加权/收礼/出售闭环；以及 **Phase C 全交通运营闭环**：公交车站（`<country bus_region="NorthAmerica" buses2="..." unlocked_items="..."/>`、`transport_sequences`/`transport_vehicles` 持久化、`<friend>` 4 项直属交通站点布尔属性与 8 大区域、`create(bus_transport2_contract)` 直进 `<barn>` + `create_bus(bus_item_id=...)` 购车入库、`bus_route`/`send_bus`/`pick_bus`/`force_bus`/`repair_bus`/`sell_bus`）、汽车制造厂与大巴设计院（生产与研究计时）、单轨列车（Room 0 / Room 4 站点合同与 3D 列车）及地铁站台扩展合同（`extended_variants`）。
-- **纯离线 API 28 实机验收（`Megapolis_X86_API28`，`Megapolis_4.07_native_static_iap_signed.apk`，未开 `--cdn-upstream`）**：
-  - 绿标 **`ONLINE`**、水电 HUD 准确、`ERROR read data with id = 0`、`curl 18 = 0`、`airport_new_plane` / `craft_helicopter` / `city_map_dlg` Lua 零报错；
-  - 桥梁仓库挂载（`apply_item_from_barn`）自动升阶 `bridge_buildsite_v2 → bridge`（`rebar 5→4`、`max_population +8,500`）且跨冷重启留存；
-  - 国际大机场购买 1 级客机（`passenger_airplane4_buildsite`、`create` 实时回写正数 ID `8645378`）、分 3 批仓库挂满 6 件材料自动升阶至 2 级客机（`passenger_airplane4_stage1`）、派遣 3 小时航班 `air_walk2`（`put`）、清掉本地缓存冷重启后实机回显「`2 级客机 / 工作中 / 剩余：2小时 51分`」；
-  - 继续挂载 2 件二阶段半成品材料（`drawing_mining_standard:1,fuselage_panel:1`）并推进航班到期二次冷重启：实机成功以 `state='4'` + `contract_output='10015680'` 弹出黄色收货图标，点击 `pick` 精确结算 `+16,000` 金币 / `+110` 经验且 `curr_console.log` 零 `local_proc_pick` 报错，打开升级面板准确显示跨重启保留的 `2 / 16`（`机身壁板 1/2`）进度；
-  - **完工桥梁、机场 2D/3D 贴图与国际机场停机坪地面闭环（已纯离线实机验收，`-gpu host` RTX 5060 ~56 FPS）**：修复 `gateway.py` 缺失 `/iCity/*` 返回真实 404（不再回落空 `<dict/>` 污染客户端缓存）、HTTP 下发自动优先 `textures_2_png.plist` / `city_earth_407.dat`、保留 `.nqm` 原生 `SQA\x01`（4.07 `0x21a22d4` 3D GPU 贴图上传器仅认 `SQA\x01`）；新增 `adapt_city_earth_for_407()` 解包全 7 房间 `30` 组地表覆盖层 `variants.*.map`（规避 4.07 `0x1f6a324` 8,192 字节整倍数流读取 bug）并预冷备 `308/308` 张 `earth_0_a_*` 停机坪瓦片；实机纯离线验收 `bridge` 成品拱桥、`big_airport_stage1` 航站楼、`big_airport_runway_stage1` 跑道、完整混凝土停机坪与黄色六边形机位标线/滑行道/围栏及 3D 客机（`passenger_airplane4_stage1`、`passenger_airplane1_buildsite`）高清贴图与地面投影，零虚线框，`[archive] invalid signature = 0`、`BOGUS_SQI_REQS = 0`；
-  - **Phase A 四大链路纯离线实机验收（2026-12-13）**：① 银行直充：原版钱币（`50,000`）与城市币（`50`）档位显示 `$0.00`、点击即经 `POST /process?command=check_android_balance` 返回 `status=101` 入账并落库 `payments_log`，跨冷重启留存；② 单机 NPC 与礼盒：30 位邻居显示、`发送礼物 9` / `已获得 20` 正常渲染、`sell_gift` 扣礼入账跨冷重启留存；③ 扩地：`商店 → 扩建` 仅显示原版绿钞与地契（8 页、零好友邀请卡），实机走通绿钞扩地 `city_expand11_real`（`11×11`）与地契扩地 `city_expand13_acts`（`13×13`）且跨冷重启留存；④ 全 5 房间多区持久化：修补 `city_map_dlg.lua` 后全屏 HD 世界地图零报错，实机切入全部 5 个房间（`Room 0 主城` / `Room 1 工业园区` / `Room 2 游客小岛` / `Room 4 特大游乐场` / `Room 5 落基山脉`），在 Room 1 建路 `(115, 8)` 后经「Room 1 → Room 0 → 冷重启 → Room 5 → Room 1」全程保持各房间对象完全隔离且新建道路精确留存。
-  - **全量离线贴图与商店零 404 巡检 + Phase C 交通专项纯离线实机验收（2026-12-13）**：
-    - 清空客户端 `cache/*` 纯离线启动，逐页巡检 Room 0 地图、左侧任务栏（零 `?` 占位）、**全部 8 个商店页签**（`额外 85 页`、`住宅 178 页`、`生产 26 页`、`城市建筑 336 页`、`装饰 218 页`、`资源 15 页`、`资产 253 页`、`扩建 8 页`，全图瞬开零转圈）及 Room 4 拉斯梅加斯；`curr_console.log` `/iCity/` 404 = 0、`HALT marked as error` = 0，网关 `338/338` 条唯一 `/iCity/` 请求 100% 本地命中；
-    - **公交车站 + 汽车厂 + 大巴设计院**：实机验证墙钟自动结算 `bus 1` `state=1→2`（`pick_bus` `+2,000` 金币 / `+14` 人口）、8 大区域国旗与绿色 `选择` 路线按钮完整显示（零"没有公共汽车站"）、`bus_route` + `send_bus`（`-560` 金币、`state 0→1`、`race 1→2`、`1小时59分` 倒计时）跨冷重启留存；购车弹窗 3 页（`摆渡车`/`长途汽车`/`市区公共汽车`）完整填充，实机花费 15 城市币购入 `长途汽车`（`create(bus_transport2_contract)` 入 `<barn>`，`gold 503→488`）并 `create_bus(bus_item_id=26302)` 入库至 5 号车位（`公共汽车 3/10`，3D 客车停靠实景留存）；`motor_works_stage2` 生产弹窗与 `bus_design_department_stage2` 研究项目（`市区公共汽车设计`、`车身 0/4 级`、`1分 0秒`）均实机跑通；
-    - **单轨列车与地铁**：Room 0 `north_station_final` / `traction_substation_final` / `river_station` 高清渲染、高架 3D 单轨列车（`monorail_train_1_train/cart.nqm`）带阴影运行，实机收取到期 `monorail_maintenance`（`pick` `+79,400` 金币 / `+240` 经验）并派遣 `planning_passengers_volume`（`put` `-1,380` 金币，2h 倒计时落库），Room 4 拉斯梅加斯夜间地形无异常；`subway_train_a_stage1 (61, 79)` 实机收取 `subway_weekend2`（`+4,750`）并派遣 `subway_rush_hour2`（`-1,450`）落库持久化。
-- **统一运维启动脚本与 Windows 桌面化一键壳（2026-12-13 实机验证通过）**：
-  - 根目录 [`Play_Megapolis_407.bat`](Play_Megapolis_407.bat) 与 [`scripts/`](scripts/README.md)（`start_game.ps1 -Desktop`、`stop_game.ps1`、`start_gateway.ps1`、`seed_device.ps1`、`switch_language.ps1`）：双击即自动拉起纯离线网关 + RTX 5060 `-gpu host` 无头模拟器 + `scrcpy 5.0.1`（D3D11VA 1920×1080 60 FPS，强制复用 SDK `adb.exe` 避免断开 `adb reverse`）；
-  - `classes2.dex` 新增纯 Java `ACountryView.onGenericMotionEvent` 鼠标滚轮转双指缩放桥、`assets/init.lua` 注入 `get_zoom_data` 缩小下限覆盖（`min_zoom = 0.14` / `minimum_ratio = 0.85`，较默认 `0.228753` 视野进一步拉远且零 `libaCity.so` 改动），支持鼠标左键点击/拖拽平移、**滚轮光标处直接缩放**、`Ctrl+拖拽` 精细缩放、右键返回以及关闭窗口自动存档停机；
-  - **实机游玩反馈修复（2026-12-13～14）**：① 地图最小缩放倍率下调至 `min_zoom = 0.14`（`ratio = 0.85`），实机双指缩至极限可一屏俯瞰全城零边界穿帮；② 恢复任务直达建筑/商店跳转按钮（`city_hierarchy_407.yml` + `city_options_407.yml`）；③ **经典生产建筑合同收取根治**：经 `libaCity.so`（`0x0148b1e4`/`0x0148b5ec`/`0x014e960e`/`0x014cabbc`）证实 `city_factory_base` 等 16 个直属 `sqc_factory_base`（`use_contract_attrs() == 0`）按 `input_fill`（`state=3`）/ `output_fill`（`state=4/5`）解析合同 ID，修复 `legacy_xml.py` + `catalog.py` + `contract_flight_ops.py` 后实机 `machine_shop_new`/`blamco_inc_new` 合同收取零 `contract_id incorrect (= 0)` 报错；④ **2018 时代任务线与商店纯净化**：生成 `city_quests_407.yml`（屏蔽 578 个 2024 改版/`goal_rewards` 崩溃/不支持超类任务，复活 14 条 Lv.1–Lv.8 2016–2018 经典主线及 12 步经典老机场链）并在 `city_items_2_407.bin` 隐藏 2,460 个后 4.07 商店物品、恢复 17 个经典 Lv.1–Lv.9 住宅/城市建筑，并在 `start_game.ps1` 增加 `.108` 启动前 MD5 自动校验同步；⑤ **「该建筑物将在下一版本中可用」全图根治 + `moutain_decor_base` 遮挡修复 + `apply_gift` 礼盒直挂持久化（已纯离线自动截图 + 冷重启实机验收）**：反汇编 `sqc_city_class_factory`（`0x013c06cc`，238 类）与 `ClassLoader` 实证全库 48,940 对象仅 24 个后 4.07 超类缺失工厂类；在 `abba_adapter.py` 中将全部 9 处被 `project_buildsite_base` 劫持的 Room 0 经典基建点位（水坝 `hps_buildsite`、供水系统、污水处理厂、水站、太阳能电厂、潮汐电站、海水淡化厂、海上要塞、失落海湾）重绑回 4.07 原生多阶段链并对齐坐标/前置依赖，同步重绑 7 处大陆基建 `*_back` 背景占位对象（`hydroelectric_power_station_back` 等）的 `753→{754→{755}}` 隐藏列表并对所有带 `key 753` 的对象注入 `key 10436 = 1`（`AND` 模式，修复 `0x0175cbe2` OR 模式导致背景永远盖住经典工地并截走点击的实机缺陷），禁用 3 处无 4.07 对应系统的后期点位（`craft_materials_shed_place`、`train_platform_place`、`truck_station_place` → `room=99, level=99999`），并在 `city_hierarchy_407.yml` / `city_items_2_407.bin` / `catalog.py` 将 `residential_building_base` 映射到 `house_base`、`commercial_building_base` 映射到 `leisure_base`；配合 `repository.py :: migrate_legacy_unsupported_objects()` 幂等迁移旧存档，并修复自动验收中捕获的 `handlers/social_gift_ops.py :: handle_apply_gift()` 缺陷（在工地弹窗点击 `来自礼物` 携带 `gift_id + item_id` 时直接挂入目标工地并自动升阶落库）。⑥ **成就/任务与等级跨重启持久化 + 好友礼物无条件直接入库（零改 SO，已纯离线冷重启截图实机验收）**：针对「每次进游戏反复重领成就」根因（`legacy_xml.py` 未序列化 `<quests>` 与 `<country settings>`、`meta_ops.py` 缺任务奖励/`set_quest_order`/`level_up` 且等级曲线与 4.07 不一致），在 `models.py` 换用 `libaCity.so` 原生 35 级经验表（`0x02b45440`）与升级奖励公式（`level * 1000` 金币 + `1` 绿钞），`catalog.py` 解析 `city_quests_407.yml` 9,843 条任务奖励，`repository.py` 增量迁移 `quests`（`started_at`/`completed_at`/`quest_order`）与 `profiles.rewarded_level` 并确保 `quest_complete`/`level_up` 严格幂等不双升不双发，`legacy_xml.py` 按 4.07 实证协议（`0x019d3ab8..0x019d4194`、`0x019be7cc`）回写 `<quests><quest .../></quests>` 与 `<country settings="...">`；针对「不需要的材料在礼物收件箱变灰无法入库」根因（rev-83782 删去 `10200→10201→10203` 下的 `key 11114→{11115}`，导致 `city_received_gift_config::read_from` `0x013f696c` 返回 `version=0` 并被 `0x00f5940c` 退回旧版强制挂工地模式），在 `abba_adapter.py` 为全部 4 组 `10203` 配置幂等注入 `11114→{11115: i32(1)}` 重新生成 `city_items_2_407.bin` 开启 4.07 原生无条件入库模式（`前往仓库` + `将所有物品移到仓库`），并纠正 `handlers/social_gift_ops.py` 中 `barn_gift`（`sqc_barn_gift_command` `0x01c6aa84`）原误绑到 `handle_send_gift_to_npc` 的路由缺陷，使其与 `all_gifts_to_barn` 一同将全部礼物材料直接入 `<barn>`。经 `-gpu host` 模拟器对真实存档克隆体纯离线截图 + 两次清缓存冷重启实机验收：Boot #1 与 Boot #2 **0 次**重复弹出成就（Boot #2 仅 1 条 `update_in_friends_top`、`0` 条 `quest_complete`/`quest_list_accept`/`level_up`），收件箱全卡亮起绿色 `前往仓库` 与 `将所有物品移到仓库`，单点 `电缆`（`barn_gift`）与一键全部移库（`all_gifts_to_barn`）将全部 40 件材料直入仓库并在冷重启后于仓库弹窗准确持久化留存（已刷新 `-gpu host` `default_boot` 快照，35/35 单测通过）。
+## 当前已闭环里程碑（全部经 API 28 纯离线模拟器 + 实机截图验收）
 
-## 下一阶段工作
+### 1. 静态冷备与全量离线资产（`13.90 GB`，可整包迁移至 `E:` 盘）
+- 原始冷备只读存于 `.gitignore` 下的 `rebuild/local_service/data/cdn_rev83782_snapshot/`（`52/52` 核心静态文件、`48/48` `revision.xml` MD5 校验通过）。
+- [`tools/precache_assets.py`](rebuild/local_service/tools/precache_assets.py)（`--scopes all-plist`）已完成 `textures.plist` 全量可下载贴图与 3D 模型离线冷备：**`217,359` 文件 / `13.90 GB`**（含 `647/647` 原生 `SQA\x01` `.nqm` 模型、全房间地表瓦片与全部 8 个商店页签；仅 37 条上游永久 403 废弃项记于 `data/precache_all_failed.json`）。
+- 全部 4.07 适配产物输出至 `data/rev83782-test-static-root/`（`city_items_2_407.bin`、`city_hierarchy_407.yml`、`city_options_407.yml`、`city_quests_407.yml`、`city_earth_407.dat`、`textures_2_png.plist`、`object_images.city@2x.zip`、`font_zh.zip`），由 `gateway.py` 与 `scripts/start_game.ps1`（MD5 自动增量校验）优先下发。
 
-1. **Phase D：2018 时代纯度与进阶体验（P2）**：
-   - 按需裁剪 rev-83782 后期活动条目以提升 2018 时代纯度；
-   - （可选）若需要游戏内菜单直接点选语言，可通过单条 patch 复活 `city_main_menu_dlg` 中编译期被屏蔽的国旗按钮函数 `0xdfc528`（详见 [`notes/ENGINEERING-LESSONS.md`](notes/ENGINEERING-LESSONS.md) §1.4）；
-   - （可选）整包迁移打包至 `E:` 盘（现已具备 100% 离线 `13.90 GB` 贴图库与零外网依赖）；
-   - （远期）基于现有 SQLite 权威后端 + 全量 PNG / `textures_2_png.plist` / `city_items_407_catalog.json` 资产，评估自研纯 Windows 原生等距渲染前端。
+### 2. 权威单机后端、Phase A 单机化与 Phase B/C 核心玩法
+- **严格无环分层架构**（见 [`notes/COMPONENT-SPEC.md`](notes/COMPONENT-SPEC.md)）：`models.py` ← `catalog.py` / `repository.py`（唯一 SQLite 连接、锁与可重入 `BEGIN`/`SAVEPOINT` 事务）← `clock.py`（墙钟防回拨与惰性结算）← `handlers/{city,buildsite,contract_flight,transport,expand_room,payment,social_gift,meta}_ops.py` & `v1_api.py` ← `domain.py` ← `gateway.py` / `server.py`。
+- **Phase A 单机化**：绿钞/地契原版扩地（隐藏好友邀请卡）、全 5 个常驻房间（Room 0/1/2/4/5）独立持久化与全屏 HD 世界地图、零改 SO 免费银行直充（`classes2.dex` Java `PaymentSystemGP_R3` + `/process?command=check_android_balance`）、30 位国际服英文网名风格单机 NPC（[`content/npc_roster.json`](rebuild/local_service/content/npc_roster.json)）每日赠礼与无条件直接入库（`11114→{11115: 1}` + `barn_gift` / `all_gifts_to_barn`）。
+- **Phase B & C 施工与大交通闭环**：多阶段工地、`<barn>` 材料挂载与自动升阶、`apply_gift` 礼盒直挂、经典生产建筑（`input_fill`/`output_fill`）与复杂工厂/客机（`contract_input`/`contract_output`）合同分流、国际大机场买飞机/升阶/航班派遣/混凝土停机坪、公交车站 8 大区域/购车/派发/汽车厂/大巴设计院、单轨列车与地铁站台 `extended_variants` 合同。
+- **桌面壳与研发工具链**：[`Play_Megapolis_407.bat`](Play_Megapolis_407.bat) + [`scripts/start_game.ps1`](scripts/start_game.ps1)（RTX 5060 `-gpu host` + `scrcpy 5.0.1` + Java 鼠标滚轮缩放桥 + `init.lua` 最小缩放 `0.14` + 零改 SO 全简体中文）；常驻工具 [`tools/re_query.py`](rebuild/local_service/tools/re_query.py)（4.07 `libaCity.so` 离线索引 + `native_symbols_407.json`）与 [`tools/emu_ui.py`](rebuild/local_service/tools/emu_ui.py)（ADB 网格标尺、安全区防吞触、自动 `NO-OP` 帧差检测）。
+
+### 3. 2018 时代纯度与经典基础设施修复（2026-12-13～14，提交 `af1844c`..`1342abd`）
+- **商店与任务线纯净化**：隐藏 2,460 个后 4.07 引擎类商店绿布占位，恢复 17 个经典 Lv.1–Lv.9 建筑；`city_quests_407.yml` 在保留全部 YAML 锚点下屏蔽 707 个 2024 改版/`goal_rewards` 崩溃/教程/促销任务，复活 14 条 Lv.1–Lv.8 经典主线与 12 步经典老机场链；完整持久化 `<quests>`、原生 35 级经验表与任务直达跳转按钮（`quests_goals_updates` + `use_new_quest_hints` + `quest_goals_hints_templates`）。
+- **消除「下一版本可用」与背景遮挡**：9 处被 `project_buildsite_base` 劫持的大陆/海岸基建与 7 处 `*_back` 背景隐藏列表（`key 753` + `key 10436 = 1`）全部重连回 2018 经典链；禁用 `craft_materials_shed` / `train_platform` / `truck_station` / 20 段后 2020 环城路段 / `airport_new_place`。
+- **网络基建（GSM）、铁路/单轨经济与环城高速全链**：
+  - 修复 Uber Telecom / GSM 信号塔与唯一收藏配置键偏移（`11356..11652`），修复世界地图快捷跳转栏（强制国际版全量按钮列表）；
+  - 修复铁路/单轨 `key 11112→11122` 与 `craft_line_material_base → materials` 继承，并把 67 段铁路 + 29 段单轨施工材料还原为 2018 经典 `rails`（铁轨）/ `sleeper`（枕木）与 `carrying_rail` / `monorail_support`；
+  - 将 `road_junction`、`transport_overpass` 与全部 42 座环城高速枢纽/桥梁/隧道重连回 2018 经典链，并重建 `rk=10200` 全局 `"beltway"` 交通配置、枢纽 `11179/11180→11189/11190` 键偏移与 `profit_coef`，环城地图弹窗 10 区域/10 枢纽/10 路线全实机验收通过。
+
+---
+
+### 4. Phase D —— Room 0 2018 经典地标数据驱动化全量收口（Scope B，2026-12-14 已闭环待提交）
+
+已从“手搓坐标字典/覆盖 YAML”重构为**声明式外部配置 + 自动几何派生 + 离线 PNG 锚点合图校验**架构，并完成 Room 0 Scope B 全部兼容经典地标收口（**44/44 单元测试通过 + 纯离线模拟器 5 组实机截图核验通过**）：
+
+1. **数据驱动引擎与离线 0 像素校验器**：
+   - 新增 [`rebuild/local_service/tools/preview_layout.py`](rebuild/local_service/tools/preview_layout.py)：完整解析 `textures_2.plist`（`207,064` 条 `abba\x03` 锚点 `key 19` / 尺寸 `key 20`），按 4.07 `@2x` 等距步长（`+x=(+50,+25)`、`+y=(+50,-25)`）离线合成 PNG，实证与实机渲染 **0.0 px 误差**；
+   - 全部非派生 Room-0 经典声明外置至 [`content/classic_407_room0_overlay.json`](rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json)，[`abba_adapter.py`](rebuild/local_service/src/megapolis_local_service/abba_adapter.py) 删除 222 行冗余硬编码并在 Pass 0 自动从 `targets[0]` 派生全部 48 个合成 `*_place` 的 `x/y/width/height/offset_x/offset_y/image`（实测 48/48 零误差）；
+   - 离线求解并实机验证北部老机场唯一 0 像素精确解：`airport_back (38, 71)` + `airport_terminal_stage1 (41, 72)`（含 `road_links` `road_west: y=-4` 及 `repository.py` `(37,78)/(37,72)->(41,72)` 幂等迁移）+ `airport_road (39, 68)`（6 个路缘缺口与城市动脉 T 字口 0 像素贴合）；
+   - 西部家具厂三栋工坊恢复完整松树林与道路拼接：`first/second_furniture_workshop_place` 使用 `*_place_v1` + `*_buildsite_bg`（规避 `*_place_bg`/`*_stage1_bg` +7 格旧锚点 bug，并以 `local_layer: -1` 确保木屋严格位于背景前方）+ `painting_workshop_place`（`place_v1` + `place_bg` + `painting_workshop_road` 0 像素衔接公路），同时修复 `stage1` 升级后的 `_bg`/`_road` 偏移且避免误激活落入河道的废弃 `sawmill_forest_place (32, 40)`。
+2. **Room 0 Scope B 批量收口与 `skins:` 通用解包**：
+   - 通用 `skins: default: subitems:` 解包器自动解包全量 7 处 `skins:` 块（含 `postal_center`、`distribution_postal_point`、`city_market`，并还原为 2018 经典贴图，Pass-2 严格 0 变更）；
+   - 批量恢复经 4.07 238 工厂 + 本地贴图 + 零重叠校验通过的全部 **24 处新增 Scope B 经典点位**（15 条军工产线 `conveyor_*_place`、8 个水站/太阳能额外模块 `additional_*_module_place1..4`、7 号铁路隧道 `railroad_tunnel7_place (22, 78)`，累计 48 处合成点位 + 2 处合成老机场地坪/道路）；
+   - 激活 5 个 `city_items_2.bin` 现存但漏出 `auto_build_place` 的 Room-0 装饰（`missile_base_road` 与 4 处立交桥构件），并禁用剩余 8 个指向 4.07 不支持超类的后期 Room-0 点位（`business_incubator_place`、`vikings_camp_place`、`tikal_temple_place` 等，合计 33 处 `room=99, lvl=99999`）。
+
+## 后续远期方向
+
+- （可选）整包迁移至 `E:` 盘纯离线运行；
+- （可选）按需复活主菜单国旗切语入口（`0xdfc528`）；
+- （远期）复用现有 SQLite 权威后端 + 全量 PNG/`textures_2_png.plist`/`city_items_407_catalog.json` 评估纯 Windows 原生等距渲染前端。
+
+---
 
 ## 文档地图（单一真值源索引）
 
@@ -48,5 +63,5 @@
 - 实机接入状态与验收证据：[`notes/APK-INTEGRATION-STATUS.md`](notes/APK-INTEGRATION-STATUS.md)
 - 全网冷备审计与 `SQA\x01` 逆向：[`notes/WEB-ASSET-RECOVERY-AUDIT.md`](notes/WEB-ASSET-RECOVERY-AUDIT.md)
 - Named-storage 二进制参考：[`notes/NAMED-STORAGE-RECOVERY.md`](notes/NAMED-STORAGE-RECOVERY.md)
-- 玩法系统修复与单机化计划（公交/机场/扩地/单轨，备忘待排期）：[`notes/GAMEPLAY-RESTORATION-PLAN.md`](notes/GAMEPLAY-RESTORATION-PLAN.md)
+- 玩法系统修复与单机化计划：[`notes/GAMEPLAY-RESTORATION-PLAN.md`](notes/GAMEPLAY-RESTORATION-PLAN.md)
 - 单机替代层长期产品规格：[`notes/SINGLE-PLAYER-SUBSTITUTE-SPEC.md`](notes/SINGLE-PLAYER-SUBSTITUTE-SPEC.md)

@@ -65,7 +65,6 @@ POST_407_UNSUPPORTED_SHOP_SUPERCLASSES: frozenset[str] = frozenset(
         "boosted_santa_factory_base",
         "research_prototype_buildsite_base",
         "truck_station_buildsite_base",
-        "furniture_factory_base",
         "zeppelin_platform_factory_base",
         "neighborhood_room_buildsite_base",
         "neighborhood_room_port_orders_house_base",
@@ -104,6 +103,18 @@ CLASSIC_407_SHOP_RESTORE_ITEMS: frozenset[str] = frozenset(
 SHOP_AVAILABLE_407_KEY = 82
 SHOP_VISIBLE_407_KEY = 10069
 
+_ROOM0_OVERLAY_PATH = Path(__file__).resolve().parent / "content" / "classic_407_room0_overlay.json"
+
+
+def _load_room0_overlay() -> dict[str, Any]:
+    with _ROOM0_OVERLAY_PATH.open("r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+_ROOM0_OVERLAY: dict[str, Any] = _load_room0_overlay()
+_AIRPORT_TERM_X = int(_ROOM0_OVERLAY["airport_terminal_relocation"]["x"])
+_AIRPORT_TERM_Y = int(_ROOM0_OVERLAY["airport_terminal_relocation"]["y"])
+
 # Rev-83782 replaced 9 classic Room-0 map infrastructure sites with post-4.07
 # `project_buildsite_base` clones (which have no C++ factory in 4.07 `libaCity.so`
 # and render as `"该建筑物将在下一版本中可用"`), while leaving all 9 original
@@ -113,6 +124,30 @@ SHOP_VISIBLE_407_KEY = 10069
 # spawn target (`key 6->{8}`), unlock requirement (`key 75`/`626`), and aligned
 # footprint restores the full classic Megapolis infrastructure progression.
 CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
+    # Northern Classic Old Airport default terminal: keep `auto_creatable_building_place`
+    # spawning `airport_terminal_stage1` by default, relocated from rev-83782's shifted
+    # `(37, 78)` to 0-pixel verified `(41, 72)` with its classic image
+    # (`airport_terminal_stage1` -> curved glass terminal + parking lot) flush with
+    # `airport_back (38, 71)` and all 6 curb cutouts on `airport_road (39, 68)`.
+    "airport_terminal_place": {
+        "superclass": "auto_creatable_building_place",
+        "targets": ("airport_terminal_stage1",),
+        "x": _AIRPORT_TERM_X,
+        "y": _AIRPORT_TERM_Y,
+    },
+    "airport_terminal_stage1": {
+        "x": _AIRPORT_TERM_X,
+        "y": _AIRPORT_TERM_Y,
+        "image": "airport_terminal_stage1",
+    },
+    "airport_terminal_buildsite": {
+        "x": _AIRPORT_TERM_X,
+        "y": _AIRPORT_TERM_Y,
+    },
+    "airport_terminal_buildsite_real": {
+        "x": _AIRPORT_TERM_X,
+        "y": _AIRPORT_TERM_Y,
+    },
     "hpc_hydroelectric_place": {
         "target": "hps_buildsite",
         "x": 25,
@@ -679,10 +714,184 @@ POST_407_DISABLED_MAP_PLACES: frozenset[str] = frozenset(
         "beltway_tunnel4_place",
         "beltway_tunnel5_place",
         "beltway_tunnel6_place",
+        # Post-2020 Cargo/Forklift Airport rework at (45,74) 10x8 (`rebalance2`);
+        # overlaps restored classic northern Old Airport runway, Terminal B, and
+        # plane slots 6..10, and uses forklift/container mechanics absent in 4.07.
+        "airport_new_place",
+        # Post-4.07 Room-0 building places targeting unsupported superclasses
+        # (loaded from `content/classic_407_room0_overlay.json`).
+        *(str(nm) for nm in _ROOM0_OVERLAY.get("post_407_disabled_map_places_extra", ())),
     }
 )
 DISABLED_PLACE_ROOM_ID = 99
 DISABLED_PLACE_LEVEL = 99999
+
+# Declarative Room-0 classic 4.07 restoration data loaded from
+# `content/classic_407_room0_overlay.json`:
+# - `CLASSIC_407_SYNTHETIC_MAP_PLACES`: 48 stripped classic `building_place`
+#   entries (14 Old Airport, 10 classic core sites, 15 Military Base conveyors,
+#   8 additional Water/Solar modules, 1 Railroad Tunnel 7). Geometry (`x`, `y`,
+#   `width`, `height`, `offset_x`, `offset_y`, and default `image`) is
+#   auto-derived at adapt-time from `targets[0]` inside `city_items_2.bin`.
+# - `CLASSIC_407_SYNTHETIC_MAP_DECORS`: 2 deleted Old Airport ground/road decors
+#   (`airport_back (38, 71)` and `airport_road (39, 68)`), 0-pixel verified via
+#   `tools/preview_layout.py`.
+# - `CLASSIC_407_ACTIVATE_EXISTING_AUTO_BUILD_PLACES`: 6 unspawned Room-0 decors
+#   already inside `city_items_2.bin` (`sawmill_forest_place`, `missile_base_road`,
+#   overpass/railway crossings & stubs) missing from `drawing.auto_build_place`.
+# - `CLASSIC_407_DRAWINGS_PATCHES`: structural `drawings.yml` layer/anchor/skin
+#   restoration rules.
+CLASSIC_407_SYNTHETIC_MAP_PLACES: tuple[dict[str, Any], ...] = tuple(
+    {
+        **entry,
+        "targets": tuple(str(t) for t in entry["targets"]),
+    }
+    for entry in _ROOM0_OVERLAY["synthetic_map_places"]
+)
+CLASSIC_407_SYNTHETIC_MAP_DECORS: tuple[dict[str, Any], ...] = tuple(
+    dict(entry) for entry in _ROOM0_OVERLAY["synthetic_map_decors"]
+)
+CLASSIC_407_ACTIVATE_EXISTING_AUTO_BUILD_PLACES: tuple[str, ...] = tuple(
+    str(nm) for nm in _ROOM0_OVERLAY.get("activate_existing_auto_build_places", ())
+)
+CLASSIC_407_DRAWINGS_PATCHES: dict[str, Any] = dict(_ROOM0_OVERLAY.get("drawings_patches", {}))
+
+# Repair stripped buildsite progression (`produce`, `is_buildsite`, `materials`,
+# `cost_buy_game`/`cost_buy_real`) on restored classic Old Airport & Block 2
+# objects whose upgrade metadata was cleared when rev-83782 deprecated them.
+# Note: `airport_stage6_level1` (tid=16902, img=airport_runway_stage3, qtag
+# `airport_runway_stage3`) is the native 4.07 Stage 3 Runway required by both
+# `quest10076561` and `airport_plane1..10_stage4/5` (`key 626`).
+CLASSIC_407_ITEM_CHAIN_PATCHES: dict[str, dict[str, Any]] = {
+    "airport_terminal_buildsite": {
+        "cost_buy_game": 5000,
+    },
+    "airport_terminal_buildsite_real": {
+        "cost_buy_real": 5,
+    },
+    "airport_terminal_a_buildsite": {
+        "is_buildsite": True,
+        "produce": "airport_terminal_a_stage1",
+        "materials": (("asphalt", 4), ("concrete_solution", 5), ("glass", 6), ("steel_girder", 6)),
+    },
+    "airport_terminal_a_buildsite_real": {
+        "is_buildsite": True,
+        "produce": "airport_terminal_a_stage1",
+        "materials": (("asphalt", 4), ("concrete_solution", 5), ("glass", 6), ("steel_girder", 6)),
+    },
+    "airport_terminal_b_buildsite": {
+        "is_buildsite": True,
+        "produce": "airport_terminal_b_stage1",
+        "materials": (("asphalt", 5), ("concrete_solution", 6), ("glass", 8), ("steel_girder", 8)),
+    },
+    "airport_terminal_b_buildsite_real": {
+        "is_buildsite": True,
+        "produce": "airport_terminal_b_stage1",
+        "materials": (("asphalt", 5), ("concrete_solution", 6), ("glass", 8), ("steel_girder", 8)),
+    },
+    "airport_runway_buildsite": {
+        "is_buildsite": True,
+        "cost_buy_game": 15000,
+        "produce": "airport_runway_stage1",
+        "materials": (("asphalt", 5), ("concrete_solution", 4), ("signal_lights", 4)),
+    },
+    "airport_runway_buildsite_real": {
+        "is_buildsite": True,
+        "cost_buy_real": 5,
+        "produce": "airport_runway_stage1",
+        "materials": (("asphalt", 5), ("concrete_solution", 4), ("signal_lights", 4)),
+    },
+    "airport_runway_stage1": {
+        "is_buildsite": True,
+        "produce": "airport_runway_stage2",
+        "materials": (("asphalt", 8), ("concrete_solution", 6), ("signal_lights", 6), ("steel_girder", 4)),
+    },
+    "airport_runway_stage2": {
+        "is_buildsite": True,
+        "produce": "airport_stage6_level1",
+        "materials": (("asphalt", 12), ("concrete_solution", 10), ("signal_lights", 8), ("steel_girder", 6)),
+    },
+    "airport_repair_buildsite": {
+        "produce": "airport_repair_stage1",
+    },
+    "airport_repair_buildsite_real": {
+        "produce": "airport_repair_stage1",
+    },
+    "plasma_arc_ec": {
+        "cost_buy_game": 250000,
+    },
+    "air_forces_military_factory_buildsite": {
+        "cost_buy_game": 150000,
+    },
+    "military_and_space_factory_buildsite": {
+        "cost_buy_game": 150000,
+    },
+    "military_navy_factory_buildsite": {
+        "cost_buy_game": 150000,
+    },
+    "missile_military_factory_buildsite": {
+        "cost_buy_game": 150000,
+    },
+    "submarines_factory_buildsite": {
+        "cost_buy_game": 150000,
+    },
+    **{
+        str(entry["targets"][0]): {"cost_buy_game": int(entry["ensure_target_cost_buy_game"])}
+        for entry in CLASSIC_407_SYNTHETIC_MAP_PLACES
+        if entry.get("ensure_target_cost_buy_game") is not None
+    },
+}
+
+# Target buildsites spawned by `CLASSIC_407_SYNTHETIC_MAP_PLACES` (plus rewired
+# `airport_terminal_place`) must carry `shop_department="buildsite"`,
+# `shop_available=True` (`key 82`), and `shop_visible=True` (`key 10069`) so
+# `sqc_city_building_place_dlg` renders their purchase cards without leaking
+# fixed map buildsites into regular Shop tabs.
+CLASSIC_407_PLACE_TARGET_BUILDSITES: frozenset[str] = frozenset(
+    {
+        "airport_terminal_buildsite",
+        "airport_terminal_buildsite_real",
+        *(str(t) for spec in CLASSIC_407_SYNTHETIC_MAP_PLACES for t in spec["targets"]),
+    }
+)
+
+# Block 3: Room-0 scenic landmark early-preview exclusions.
+# Lowering ONLY the `building_place` / `restart_event_building_place` silhouette
+# level (`key 46`) to 1 (while keeping every target `*_buildsite` at its original
+# Lv.15..55 unlock gate) restores the classic dense Megapolis skyline early on.
+# Exclude places with missing textures, Atlantis overlaps, or unsupported 4.07
+# target superclasses.
+CLASSIC_407_EARLY_PREVIEW_EXCLUDE: frozenset[str] = frozenset(
+    {
+        "archons_villa_place",  # overlaps Atlantis auto_creatable places & uncached sprite
+        "protect_dam_place",  # uncached sprite
+        "mega_racers_headquarters_back",  # uncached companion decor sprite
+        "whirlpool_anim",  # uncached companion decor sprite
+        "mysterious_funnel",  # uncached / standalone event decor
+    }
+)
+CLASSIC_407_EARLY_PREVIEW_DECOR_SKIP_PREFIXES: tuple[str, ...] = (
+    "avto_buoy",
+    "railroad_buoy",
+    "petroleum_post",
+    "mining_railroad_post",
+    "milestones_",
+    "free_pipe",
+    "new_year",
+    "road_inlet_",
+)
+CLASSIC_407_UNSUPPORTED_PLACE_TARGET_SUPERCLASSES: frozenset[str] = frozenset(
+    {
+        "vikings_camp_object_base",
+        "business_incubator_factory_base",
+        "center_ancient_languages_leisure_base",
+        "center_pond_studies_leisure_base",
+        "former_galleon_leisure_base",
+        "lifting_system_leisure_base",
+        "ministry_water_bioresources_leisure_base",
+        "tikal_temple_leisure_base",
+    }
+)
 
 # Classic 2018 4.07 railroad & monorail track construction materials.
 # Rev-83782 replaced classic `rails` (铁轨, 1 megabuck) + `sleeper` (枕木, 1 megabuck)
@@ -705,6 +914,8 @@ CLASSIC_407_RAIL_MATERIAL_REWIRE: dict[str, dict[str, str]] = {
 # gating auto-built Ring Road highway & tunnel stretches behind post-2020
 # `*_project_stage*` buildsites, collapsed to the upstream classic 2018 hub.
 CLASSIC_407_OPTIONS_REQUIRE_REWIRE: dict[str, str] = {
+    "road_junction_project_stage3": "road_junction",
+    "transport_overpass_project_stage4": "transport_overpass",
     "beltway_road1_project_stage5": "beltway_cobra_stage1",
     "beltway_road2_project_stage7": "beltway_costalis_stage3",
     "beltway_road4_project_stage8": "beltway_guron_stage1",
@@ -750,6 +961,12 @@ HIERARCHY_407_COMPAT_ALIASES: dict[str, tuple[str, ...]] = {
     # Re-parenting `craft_line_material_base` directly under `materials:` lets 4.07
     # instantiate all rail/monorail/buildsite craft materials natively.
     "materials": ("craft_line_material_base",),
+    # Rev-83782 adds a `:22270` version override moving `airport_plane_city_factory_base`
+    # under `city_small_airport_plane_factory_base`, which is absent in 4.07's 238
+    # registered C++ factories (build 22480 >= 22270 would pick the broken override).
+    # Keeping it strictly under `metro_style_buildsite_factory` preserves all 10
+    # northern Old Airport plane slots natively.
+    "metro_style_buildsite_factory": ("airport_plane_city_factory_base",),
 }
 
 REV83782_TO_407_TOP_KEY_MAP: dict[int, int] = {
@@ -1620,6 +1837,99 @@ def _inject_global_config_additions(
     return bytes(out), gift_injected, beltway_injected
 
 
+def _build_synthetic_building_place_entry(
+    spec: dict[str, Any],
+    *,
+    ensure_str_idx: Any,
+) -> bytes:
+    """Build a native 4.07 `root key=60` `building_place` ABBA2 entry."""
+    type_name = str(spec["type_name"])
+    targets = tuple(str(t) for t in spec["targets"])
+    room_id = int(spec.get("room_id", 0))
+    creates_val = _encode_dict_header(len(targets)) + b"".join(
+        struct.pack("<HBI", 8, 0x08, ensure_str_idx(t)) for t in targets
+    )
+    qtags = (type_name, "building_place")
+    qtags_val = _encode_dict_header(len(qtags)) + b"".join(
+        struct.pack("<HBI", 73, 0x08, ensure_str_idx(tag)) for tag in qtags
+    )
+    rooms_val = _encode_dict_header(1) + struct.pack("<HBi", 10071, 0x04, room_id)
+    empty_dict = _encode_dict_header(0)
+    fields: list[tuple[int, bytes]] = [
+        (6, creates_val),
+        (31, struct.pack("<Bi", 0x04, 1)),  # build_exp
+        (40, struct.pack("<BI", 0x08, ensure_str_idx(str(spec.get("expand_zone", "size_x"))))),
+        (43, struct.pack("<Bi", 0x04, int(spec["height"]))),
+        (44, struct.pack("<BI", 0x08, ensure_str_idx(str(spec["image"])))),
+        (46, struct.pack("<Bi", 0x04, int(spec.get("level", 1)))),
+        (58, struct.pack("<BI", 0x08, ensure_str_idx(type_name))),
+        (59, struct.pack("<BI", 0x08, ensure_str_idx("building_place"))),
+        (61, struct.pack("<Bi", 0x04, int(spec["oid"]))),
+        (62, struct.pack("<BB", 0x01, 1)),  # is_place
+        (65, struct.pack("<Bi", 0x04, int(spec["x"]))),
+        (66, struct.pack("<Bi", 0x04, int(spec["y"]))),
+        (70, struct.pack("<Bi", 0x04, room_id)),
+        (72, qtags_val),
+        (74, b"\x49\x04\x00\x00\x00\x00"),
+        (75, empty_dict),
+        (81, struct.pack("<BI", 0x08, ensure_str_idx("buildsite"))),
+        (87, struct.pack("<BI", 0x08, ensure_str_idx("building_place"))),
+        (89, struct.pack("<Bi", 0x04, int(spec["type_id"]))),
+        (96, struct.pack("<Bi", 0x04, int(spec["width"]))),
+        (605, struct.pack("<BB", 0x01, 1)),
+        (10070, rooms_val),
+        (10577, struct.pack("<BB", 0x01, 1)),
+    ]
+    if "offset_x" in spec and spec["offset_x"] is not None:
+        fields.append((11002, struct.pack("<Bi", 0x04, int(spec["offset_x"]))))
+    if "offset_y" in spec and spec["offset_y"] is not None:
+        fields.append((11003, struct.pack("<Bi", 0x04, int(spec["offset_y"]))))
+    return struct.pack("<H", 60) + _encode_abba2_dict(fields)
+
+
+def _build_synthetic_decor_entry(
+    spec: dict[str, Any],
+    *,
+    ensure_str_idx: Any,
+) -> bytes:
+    """Build a native 4.07 `root key=60` `moutain_decor_base` ABBA2 entry."""
+    type_name = str(spec["type_name"])
+    room_id = int(spec.get("room_id", 0))
+    qtags = ("moutain_decor_base", type_name)
+    qtags_val = _encode_dict_header(len(qtags)) + b"".join(
+        struct.pack("<HBI", 73, 0x08, ensure_str_idx(tag)) for tag in qtags
+    )
+    rooms_val = _encode_dict_header(1) + struct.pack("<HBi", 10071, 0x04, room_id)
+    fields: list[tuple[int, bytes]] = [
+        (31, struct.pack("<Bi", 0x04, 1)),  # build_exp
+        (40, struct.pack("<BI", 0x08, ensure_str_idx(str(spec.get("expand_zone", "size_x"))))),
+        (43, struct.pack("<Bi", 0x04, int(spec.get("height", 1)))),
+        (44, struct.pack("<BI", 0x08, ensure_str_idx(str(spec["image"])))),
+        (46, struct.pack("<Bi", 0x04, int(spec.get("level", 1)))),
+        (58, struct.pack("<BI", 0x08, ensure_str_idx(type_name))),
+        (59, struct.pack("<BI", 0x08, ensure_str_idx("moutain_decor_base"))),
+        (61, struct.pack("<Bi", 0x04, int(spec["oid"]))),
+        (62, struct.pack("<BB", 0x01, 1)),  # is_place
+        (65, struct.pack("<Bi", 0x04, int(spec["x"]))),
+        (66, struct.pack("<Bi", 0x04, int(spec["y"]))),
+        (70, struct.pack("<Bi", 0x04, room_id)),
+        (72, qtags_val),
+        (74, b"\x49\x04\x00\x00\x00\x00"),
+        (81, struct.pack("<BI", 0x08, ensure_str_idx("buildsite"))),
+        (87, struct.pack("<BI", 0x08, ensure_str_idx("moutain_decor_base"))),
+        (89, struct.pack("<Bi", 0x04, int(spec["type_id"]))),
+        (96, struct.pack("<Bi", 0x04, int(spec.get("width", 1)))),
+        (605, struct.pack("<BB", 0x01, 1)),
+        (10070, rooms_val),
+        (10577, struct.pack("<BB", 0x01, 1)),
+    ]
+    if "offset_x" in spec and spec["offset_x"] is not None:
+        fields.append((11002, struct.pack("<Bi", 0x04, int(spec["offset_x"]))))
+    if "offset_y" in spec and spec["offset_y"] is not None:
+        fields.append((11003, struct.pack("<Bi", 0x04, int(spec["offset_y"]))))
+    return struct.pack("<H", 60) + _encode_abba2_dict(fields)
+
+
 def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict[str, Any]:
     """Rewrite shifted rev-83782 object property IDs (top-level & nested) for 4.07.
 
@@ -1643,7 +1953,15 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         return raw[start:end].decode("utf-8", "replace")
 
     empty_str_idx: int | None = None
-    needed_pool_strs: set[str] = {"craft_materials", BELTWAY_TRANSPORT_TYPE}
+    needed_pool_strs: set[str] = {
+        "craft_materials",
+        "building_place",
+        "auto_creatable_building_place",
+        "moutain_decor_base",
+        "buildsite",
+        "size_x",
+        BELTWAY_TRANSPORT_TYPE,
+    }
     for _zid, stag in BELTWAY_ROOM0_ZONE_STATIONS:
         needed_pool_strs.add(stag)
     for _a, _b, rtag in BELTWAY_ROOM0_ROUTE_EDGES:
@@ -1651,10 +1969,28 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     for spec in CLASSIC_407_MAP_PLACE_REWIRE.values():
         if "target" in spec:
             needed_pool_strs.add(str(spec["target"]))
+        for t_nm in spec.get("targets", ()):
+            needed_pool_strs.add(str(t_nm))
+        if "superclass" in spec:
+            needed_pool_strs.add(str(spec["superclass"]))
         if "image" in spec:
             needed_pool_strs.add(str(spec["image"]))
         for repl in spec.get("req_replace", {}).values():
             needed_pool_strs.add(str(repl))
+    for synth in CLASSIC_407_SYNTHETIC_MAP_PLACES:
+        needed_pool_strs.add(str(synth["type_name"]))
+        if synth.get("image"):
+            needed_pool_strs.add(str(synth["image"]))
+        for t_nm in synth["targets"]:
+            needed_pool_strs.add(str(t_nm))
+    for dspec in CLASSIC_407_SYNTHETIC_MAP_DECORS:
+        needed_pool_strs.add(str(dspec["type_name"]))
+        needed_pool_strs.add(str(dspec["image"]))
+    for cpatch in CLASSIC_407_ITEM_CHAIN_PATCHES.values():
+        if "produce" in cpatch:
+            needed_pool_strs.add(str(cpatch["produce"]))
+        for m_name, _m_qty in cpatch.get("materials", ()):
+            needed_pool_strs.add(str(m_name))
     for hide_names in CLASSIC_407_DECOR_HIDE_REWIRE.values():
         needed_pool_strs.update(hide_names)
     for mat_map in CLASSIC_407_RAIL_MATERIAL_REWIRE.values():
@@ -1728,10 +2064,92 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     root_tag = raw[pos]
     pos += 1
     root_cnt, pos = _read_count(raw, pos, root_tag & 0xC0)
+    root_entries_start = pos
 
-    out = bytearray(raw[:pos])
+    # Pass 0: lightweight metadata pre-scan (`type_name -> dict` with level,
+    # superclass, x, y, width, height, offset_x, offset_y, image) so synthetic
+    # `building_place` injection auto-derives exact geometry from surviving
+    # targets in `city_items_2.bin` and Block 3 early-preview checks know every
+    # object before streaming the adapted output.
+    pre_obj_meta: dict[str, dict[str, Any]] = {}
+    scan_pos = root_entries_start
+    for _ in range(root_cnt):
+        rk = struct.unpack_from("<H", raw, scan_pos)[0]
+        scan_pos += 2
+        if rk in (500, GLOBAL_CONFIG_ROOT_KEY):
+            scan_pos = _skip_abba2_value(raw, scan_pos)
+            continue
+        otag = raw[scan_pos]
+        if (otag & 0x3F) != 0x00 or (otag & 0xC0) == 0:
+            scan_pos = _skip_abba2_value(raw, scan_pos)
+            continue
+        ocnt, scan_pos = _read_count(raw, scan_pos + 1, otag & 0xC0)
+        p_tn = ""
+        p_sc = ""
+        p_lv = 1
+        p_x: int | None = None
+        p_y: int | None = None
+        p_w97: int | None = None
+        p_w96: int | None = None
+        p_h: int | None = None
+        p_ox: int | None = None
+        p_oy: int | None = None
+        p_img = ""
+        for _ in range(ocnt):
+            fk = struct.unpack_from("<H", raw, scan_pos)[0]
+            scan_pos += 2
+            ft = raw[scan_pos]
+            if fk == 58 and ft == 0x08:
+                p_tn = get_str(struct.unpack_from("<I", raw, scan_pos + 1)[0])
+                scan_pos += 5
+            elif fk == 59 and ft == 0x08:
+                p_sc = get_str(struct.unpack_from("<I", raw, scan_pos + 1)[0])
+                scan_pos += 5
+            elif fk == 44 and ft == 0x08:
+                p_img = get_str(struct.unpack_from("<I", raw, scan_pos + 1)[0])
+                scan_pos += 5
+            elif fk == 46 and ft == 0x04:
+                p_lv = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 65 and ft == 0x04:
+                p_x = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 66 and ft == 0x04:
+                p_y = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 97 and ft == 0x04:
+                p_w97 = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 96 and ft == 0x04:
+                p_w96 = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 43 and ft == 0x04:
+                p_h = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 11002 and ft == 0x04:
+                p_ox = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 11003 and ft == 0x04:
+                p_oy = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            else:
+                scan_pos = _skip_abba2_value(raw, scan_pos)
+        if p_tn:
+            pre_obj_meta[p_tn] = {
+                "level": p_lv,
+                "superclass": p_sc,
+                "x": p_x,
+                "y": p_y,
+                "width": p_w97 if p_w97 is not None else p_w96,
+                "height": p_h,
+                "offset_x": p_ox,
+                "offset_y": p_oy,
+                "image": p_img,
+            }
+
+    body = bytearray()
     rk500_raw_span: tuple[int, int] | None = None
-    rk500_out_span: tuple[int, int] | None = None
+    rk500_body_span: tuple[int, int] | None = None
     objects_scanned = 0
     keys_remapped = 0
     nested_keys_remapped = 0
@@ -1750,6 +2168,11 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     post_407_places_disabled = 0
     classic_rail_materials_restored = 0
     compat_house_leisure_patched = 0
+    classic_item_chains_patched = 0
+    synthetic_map_places_injected = 0
+    synthetic_map_decors_injected = 0
+    early_preview_places_lowered = 0
+    early_preview_decors_lowered = 0
     remapped_by_id: dict[int, int] = {}
     remapped_nested: dict[str, int] = {}
     remapped_transport: dict[str, int] = {}
@@ -1784,9 +2207,9 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         if root_key == 500:
             pos = _skip_abba2_value(raw, pos)
             rk500_raw_span = (entry_start, pos)
-            rk500_out_start = len(out)
-            out += raw[entry_start:pos]
-            rk500_out_span = (rk500_out_start, len(out))
+            rk500_body_start = len(body)
+            body += raw[entry_start:pos]
+            rk500_body_span = (rk500_body_start, len(body))
             continue
         if root_key == GLOBAL_CONFIG_ROOT_KEY:
             gc_val_start = pos
@@ -1805,14 +2228,14 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             )
             received_gift_config_injected += n_gc
             beltway_transport_config_injected += n_bw
-            out += struct.pack("<H", root_key)
-            out += gc_bytes
+            body += struct.pack("<H", root_key)
+            body += gc_bytes
             continue
         obj_tag = raw[pos]
         pos += 1
         if (obj_tag & 0x3F) != 0x00 or (obj_tag & 0xC0) == 0:
             pos = _skip_abba2_value(raw, pos - 1)
-            out += raw[entry_start:pos]
+            body += raw[entry_start:pos]
             continue
         obj_cnt, pos = _read_count(raw, pos, obj_tag & 0xC0)
         fields_start = pos
@@ -1820,6 +2243,13 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
 
         type_name = ""
         superclass = ""
+        superclass_val_off: int | None = None
+        base_superclass_val_off: int | None = None
+        base_superclass_str = ""
+        expand_zone_str = ""
+        produce_val_off: int | None = None
+        produce_str = ""
+        obj_oid: int | None = None
         has_requires = False
         has_require_mode = False
         is_fixed_on_map = False
@@ -1830,6 +2260,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         img_val_off: int | None = None
         img_str = ""
         i32_val_offs: dict[int, int] = {}
+        creates_val_span: tuple[int, int] | None = None
         spawn_target_offs: list[tuple[int, str]] = []
         req_str_offs: list[tuple[int, str]] = []
         hide_str_offs: list[tuple[int, str]] = []
@@ -1858,7 +2289,18 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if k == 58 and vtag == 0x08:
                 type_name = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
             elif k == 59 and vtag == 0x08:
+                superclass_val_off = pos + 1
                 superclass = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif eff_k == 87 and vtag == 0x08:
+                base_superclass_val_off = pos + 1
+                base_superclass_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif k == 40 and vtag == 0x08:
+                expand_zone_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif k == 61 and vtag == 0x04:
+                obj_oid = struct.unpack_from("<i", raw, pos + 1)[0]
+            elif k == 69 and vtag == 0x08:
+                produce_val_off = pos + 1
+                produce_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
             elif k == 42 and vtag == 0x01 and raw[pos + 1] != 0:
                 is_fixed_on_map = True
             elif k == 44 and vtag == 0x08:
@@ -1871,9 +2313,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 shop_avail_val_off = pos + 1
             elif k == SHOP_VISIBLE_407_KEY and vtag == 0x01:
                 shop_vis_val_off = pos + 1
-            elif eff_k in (43, 46, 65, 66, 96) and vtag == 0x04:
+            elif eff_k in (17, 20, 43, 46, 65, 66, 96) and vtag == 0x04:
                 i32_val_offs[eff_k] = pos + 1
             elif k == 6 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
+                creates_val_span = (pos, _skip_abba2_value(raw, pos))
                 spawn_target_offs.extend(_collect_nested_str_offs(pos, (8,)))
             elif k == 11 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 mat_str_offs.extend(_collect_nested_str_offs(pos, (12,)))
@@ -1915,10 +2358,31 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             else:
                 pos = _skip_abba2_value(raw, pos)
 
+        span_replacements: list[tuple[int, int, bytes]] = []
         rewire_spec = CLASSIC_407_MAP_PLACE_REWIRE.get(type_name)
         if rewire_spec is not None:
             rewired_any = False
-            if "target" in rewire_spec:
+            if "superclass" in rewire_spec:
+                sc_name = str(rewire_spec["superclass"])
+                sc_idx = ensure_str_idx(sc_name)
+                if superclass_val_off is not None and superclass != sc_name:
+                    struct.pack_into("<I", raw, superclass_val_off, sc_idx)
+                    superclass = sc_name
+                    rewired_any = True
+                if base_superclass_val_off is not None and base_superclass_str != sc_name:
+                    struct.pack_into("<I", raw, base_superclass_val_off, sc_idx)
+                    base_superclass_str = sc_name
+                    rewired_any = True
+            if "targets" in rewire_spec and creates_val_span is not None:
+                desired_targets = [str(t) for t in rewire_spec["targets"]]
+                cur_targets = [s for _o, s in spawn_target_offs]
+                if cur_targets != desired_targets:
+                    new_creates_bytes = _encode_dict_header(len(desired_targets)) + b"".join(
+                        struct.pack("<HBI", 8, 0x08, ensure_str_idx(t)) for t in desired_targets
+                    )
+                    span_replacements.append((creates_val_span[0], creates_val_span[1], new_creates_bytes))
+                    rewired_any = True
+            elif "target" in rewire_spec:
                 tgt_name = str(rewire_spec["target"])
                 tgt_idx = str_to_idx.get(tgt_name)
                 if tgt_idx is not None:
@@ -1935,9 +2399,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                         rewired_any = True
             if "image" in rewire_spec and img_val_off is not None:
                 img_name = str(rewire_spec["image"])
-                img_idx = str_to_idx.get(img_name)
-                if img_idx is not None and img_str != img_name:
+                img_idx = ensure_str_idx(img_name)
+                if img_str != img_name:
                     struct.pack_into("<I", raw, img_val_off, img_idx)
+                    img_str = img_name
                     rewired_any = True
             for field_key, spec_key in ((46, "level"), (65, "x"), (66, "y"), (96, "width"), (43, "height")):
                 if spec_key in rewire_spec and field_key in i32_val_offs:
@@ -2010,6 +2475,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 and shop_dept_str != ""
             ):
                 struct.pack_into("<I", raw, shop_dept_val_off, empty_str_idx)
+                shop_dept_str = ""
                 hid_any = True
             if hid_any:
                 unsupported_shop_hidden += 1
@@ -2056,6 +2522,37 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if restored_any:
                 classic_shop_restored += 1
 
+        if type_name in CLASSIC_407_PLACE_TARGET_BUILDSITES:
+            patched_target_shop = False
+            bs_idx = ensure_str_idx("buildsite")
+            if shop_dept_val_off is not None:
+                if shop_dept_str != "buildsite":
+                    struct.pack_into("<I", raw, shop_dept_val_off, bs_idx)
+                    shop_dept_str = "buildsite"
+                    patched_target_shop = True
+            elif 81 not in present_407_keys:
+                extra_kvs.append(struct.pack("<HBI", 81, 0x08, bs_idx))
+                present_407_keys.add(81)
+                patched_target_shop = True
+            if shop_avail_val_off is not None:
+                if raw[shop_avail_val_off] == 0:
+                    raw[shop_avail_val_off] = 1
+                    patched_target_shop = True
+            elif SHOP_AVAILABLE_407_KEY not in present_407_keys:
+                extra_kvs.append(shop_avail_true_kv)
+                present_407_keys.add(SHOP_AVAILABLE_407_KEY)
+                patched_target_shop = True
+            if shop_vis_val_off is not None:
+                if raw[shop_vis_val_off] == 0:
+                    raw[shop_vis_val_off] = 1
+                    patched_target_shop = True
+            elif SHOP_VISIBLE_407_KEY not in present_407_keys:
+                extra_kvs.append(shop_vis_true_kv)
+                present_407_keys.add(SHOP_VISIBLE_407_KEY)
+                patched_target_shop = True
+            if patched_target_shop:
+                classic_item_chains_patched += 1
+
         if superclass == "beltway_transportation_base" and beltway_key_locs:
             # First relocate colliding rev-83782 dict key 11189 (on
             # `beltway_smart_stage1..3`) to unused 11199, then remap scalar
@@ -2085,7 +2582,6 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if bw_changed:
                 beltway_hubs_remapped += 1
 
-        qtags_replacement: tuple[int, int, bytes] | None = None
         bw_station_for_back = BELTWAY_BACK_TO_STATION.get(type_name)
         bw_station_for_place = BELTWAY_PLACE_TO_STATION.get(type_name)
         bw_target_station = bw_station_for_back or bw_station_for_place
@@ -2096,7 +2592,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 new_qtags_bytes = _encode_dict_header(len(new_tags)) + b"".join(
                     struct.pack("<HBI", 73, 0x08, ensure_str_idx(t)) for t in new_tags
                 )
-                qtags_replacement = (qtags_val_span[0], qtags_val_span[1], new_qtags_bytes)
+                span_replacements.append((qtags_val_span[0], qtags_val_span[1], new_qtags_bytes))
                 patched_bw_site = True
             if (
                 bw_station_for_back is not None
@@ -2116,6 +2612,125 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if patched_bw_site:
                 beltway_back_places_patched += 1
 
+        chain_patch = CLASSIC_407_ITEM_CHAIN_PATCHES.get(type_name)
+        if chain_patch is not None:
+            patched_chain = False
+            if "produce" in chain_patch:
+                desired_prod = str(chain_patch["produce"])
+                if produce_val_off is not None:
+                    if produce_str != desired_prod:
+                        struct.pack_into("<I", raw, produce_val_off, ensure_str_idx(desired_prod))
+                        patched_chain = True
+                elif 69 not in present_407_keys:
+                    extra_kvs.append(struct.pack("<HBI", 69, 0x08, ensure_str_idx(desired_prod)))
+                    present_407_keys.add(69)
+                    patched_chain = True
+            if chain_patch.get("is_buildsite") and 7 not in present_407_keys:
+                extra_kvs.append(struct.pack("<HBB", 7, 0x01, 1))
+                present_407_keys.add(7)
+                patched_chain = True
+            if "cost_buy_game" in chain_patch and 17 not in present_407_keys:
+                extra_kvs.append(struct.pack("<HBi", 17, 0x04, int(chain_patch["cost_buy_game"])))
+                present_407_keys.add(17)
+                patched_chain = True
+            if "cost_buy_real" in chain_patch and 20 not in present_407_keys:
+                extra_kvs.append(struct.pack("<HBi", 20, 0x04, int(chain_patch["cost_buy_real"])))
+                present_407_keys.add(20)
+                patched_chain = True
+            mats_spec = chain_patch.get("materials")
+            if mats_spec:
+                if 11 not in present_407_keys:
+                    k11_val = _encode_dict_header(len(mats_spec)) + b"".join(
+                        struct.pack("<HBI", 12, 0x08, ensure_str_idx(str(m_nm)))
+                        for m_nm, _m_q in mats_spec
+                    )
+                    extra_kvs.append(struct.pack("<H", 11) + k11_val)
+                    present_407_keys.add(11)
+                    patched_chain = True
+                if 53 not in present_407_keys:
+                    mat_entries = [
+                        (
+                            52,
+                            _encode_abba2_dict(
+                                [
+                                    (50, struct.pack("<BI", 0x08, ensure_str_idx(str(m_nm)))),
+                                    (51, struct.pack("<Bi", 0x04, int(m_q))),
+                                ]
+                            ),
+                        )
+                        for m_nm, m_q in mats_spec
+                    ]
+                    extra_kvs.append(struct.pack("<H", 53) + _encode_abba2_dict(mat_entries))
+                    present_407_keys.add(53)
+                    patched_chain = True
+            if patched_chain:
+                classic_item_chains_patched += 1
+
+        # Block 3: Lower map-silhouette display level (`key 46`) to 1 on safe,
+        # non-overlapping Room-0 `building_place` & `restart_event_building_place`
+        # landmarks whose target buildsites still enforce `level > 4`, so the
+        # outer mainland is visibly populated early while keeping buildsite
+        # progression gates intact.
+        if (
+            superclass in ("building_place", "restart_event_building_place")
+            and obj_oid is not None
+            and obj_oid < 0
+            and not has_requires
+            and expand_zone_str in ("", "size_x")
+            and type_name not in POST_407_DISABLED_MAP_PLACES
+            and type_name not in CLASSIC_407_MAP_PLACE_REWIRE
+            and type_name not in CLASSIC_407_EARLY_PREVIEW_EXCLUDE
+            and not (
+                type_name.endswith("_action_place")
+                and (type_name[:-13] + "_place") in pre_obj_meta
+            )
+            and 46 in i32_val_offs
+            and spawn_target_offs
+        ):
+            cur_place_lvl = struct.unpack_from("<i", raw, i32_val_offs[46])[0]
+            if cur_place_lvl > 1:
+                obj_rooms = (
+                    [struct.unpack_from("<i", raw, r_off)[0] for r_off in room_id_offs]
+                    if room_id_offs
+                    else [0]
+                )
+                if 0 in obj_rooms:
+                    all_targets_gated = True
+                    for _s_off, t_nm in spawn_target_offs:
+                        t_meta = pre_obj_meta.get(t_nm)
+                        if (
+                            t_meta is None
+                            or t_meta["level"] <= 4
+                            or t_meta["superclass"] in CLASSIC_407_UNSUPPORTED_PLACE_TARGET_SUPERCLASSES
+                        ):
+                            all_targets_gated = False
+                            break
+                    if all_targets_gated:
+                        struct.pack_into("<i", raw, i32_val_offs[46], 1)
+                        early_preview_places_lowered += 1
+        elif (
+            superclass == "moutain_decor_base"
+            and obj_oid is not None
+            and obj_oid < 0
+            and not has_requires
+            and not hide_str_offs
+            and expand_zone_str in ("", "size_x")
+            and type_name not in POST_407_DISABLED_MAP_PLACES
+            and type_name not in CLASSIC_407_EARLY_PREVIEW_EXCLUDE
+            and not type_name.startswith(CLASSIC_407_EARLY_PREVIEW_DECOR_SKIP_PREFIXES)
+            and 46 in i32_val_offs
+        ):
+            cur_decor_lvl = struct.unpack_from("<i", raw, i32_val_offs[46])[0]
+            if 15 <= cur_decor_lvl < DISABLED_PLACE_LEVEL:
+                obj_rooms = (
+                    [struct.unpack_from("<i", raw, r_off)[0] for r_off in room_id_offs]
+                    if room_id_offs
+                    else [0]
+                )
+                if 0 in obj_rooms:
+                    struct.pack_into("<i", raw, i32_val_offs[46], 1)
+                    early_preview_decors_lowered += 1
+
         should_inject = (not has_require_mode) and (
             superclass == "auto_creatable_building_place"
             or (superclass == "building_place" and has_requires)
@@ -2125,31 +2740,98 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             extra_kvs.append(injected_kv)
             require_mode_injected += 1
 
-        if extra_kvs or qtags_replacement is not None:
-            out += struct.pack("<H", root_key)
-            out += _encode_dict_header(obj_cnt + len(extra_kvs))
-            if qtags_replacement is not None:
-                qs, qe, qbytes = qtags_replacement
-                out += raw[fields_start:qs]
-                out += qbytes
-                out += raw[qe:pos]
+        if extra_kvs or span_replacements:
+            body += struct.pack("<H", root_key)
+            body += _encode_dict_header(obj_cnt + len(extra_kvs))
+            if span_replacements:
+                span_replacements.sort(key=lambda item: item[0])
+                cursor = fields_start
+                for rs, re_end, rbytes in span_replacements:
+                    body += raw[cursor:rs]
+                    body += rbytes
+                    cursor = re_end
+                body += raw[cursor:pos]
             else:
-                out += raw[fields_start:pos]
+                body += raw[fields_start:pos]
             for kv in extra_kvs:
-                out += kv
+                body += kv
         else:
-            out += raw[entry_start:pos]
+            body += raw[entry_start:pos]
 
     if pos != len(raw):
         raise ValueError(f"Parse ended at {pos} != file length {len(raw)}")
 
+    synthetic_bytes = bytearray()
+    for synth_spec in CLASSIC_407_SYNTHETIC_MAP_PLACES:
+        s_name = str(synth_spec["type_name"])
+        s_targets = tuple(str(t) for t in synth_spec["targets"])
+        if s_name in pre_obj_meta:
+            continue
+        if not all(t in pre_obj_meta for t in s_targets):
+            continue
+        # Auto-derive `x`, `y`, `width`, `height`, `offset_x`, `offset_y`, and
+        # default `image` directly from `targets[0]` in `city_items_2.bin` so
+        # synthetic places can never drift from their surviving buildsites.
+        t0 = pre_obj_meta[s_targets[0]]
+        derived_x = synth_spec.get("x") if synth_spec.get("x") is not None else t0["x"]
+        derived_y = synth_spec.get("y") if synth_spec.get("y") is not None else t0["y"]
+        if derived_x is None or derived_y is None:
+            continue
+        resolved_spec = dict(synth_spec)
+        resolved_spec["x"] = int(derived_x)
+        resolved_spec["y"] = int(derived_y)
+        resolved_spec["width"] = int(
+            synth_spec.get("width")
+            if synth_spec.get("width") is not None
+            else (t0["width"] if t0["width"] is not None else 1)
+        )
+        resolved_spec["height"] = int(
+            synth_spec.get("height")
+            if synth_spec.get("height") is not None
+            else (t0["height"] if t0["height"] is not None else 1)
+        )
+        resolved_spec["image"] = str(
+            synth_spec.get("image") or t0["image"] or s_targets[0]
+        )
+        if "offset_x" not in resolved_spec and t0["offset_x"] is not None:
+            resolved_spec["offset_x"] = t0["offset_x"]
+        if "offset_y" not in resolved_spec and t0["offset_y"] is not None:
+            resolved_spec["offset_y"] = t0["offset_y"]
+        synthetic_bytes += _build_synthetic_building_place_entry(
+            resolved_spec,
+            ensure_str_idx=ensure_str_idx,
+        )
+        synthetic_map_places_injected += 1
+
+    for dspec in CLASSIC_407_SYNTHETIC_MAP_DECORS:
+        d_name = str(dspec["type_name"])
+        d_req = str(dspec.get("requires_present", ""))
+        if d_name in pre_obj_meta:
+            continue
+        if d_req and d_req not in pre_obj_meta:
+            continue
+        synthetic_bytes += _build_synthetic_decor_entry(
+            dspec,
+            ensure_str_idx=ensure_str_idx,
+        )
+        synthetic_map_decors_injected += 1
+
     if appended_strings:
-        if rk500_raw_span is None or rk500_out_span is None:
+        if rk500_raw_span is None or rk500_body_span is None:
             raise ValueError("Cannot append strings without root key 500")
         new_rk500 = _extend_string_table_entry(
             raw, rk500_raw_span[0], rk500_raw_span[1], appended_strings
         )
-        out[rk500_out_span[0] : rk500_out_span[1]] = new_rk500
+        body[rk500_body_span[0] : rk500_body_span[1]] = new_rk500
+
+    if synthetic_bytes:
+        if rk500_body_span is not None and rk500_body_span[0] > 0:
+            body[rk500_body_span[0] : rk500_body_span[0]] = synthetic_bytes
+        else:
+            body += synthetic_bytes
+
+    final_root_cnt = root_cnt + synthetic_map_places_injected + synthetic_map_decors_injected
+    out = b"abba" + struct.pack("<I", 2) + _encode_dict_header(final_root_cnt) + bytes(body)
 
     dst = Path(dst_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -2177,6 +2859,11 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "post_407_places_disabled": post_407_places_disabled,
         "classic_rail_materials_restored": classic_rail_materials_restored,
         "compat_house_leisure_patched": compat_house_leisure_patched,
+        "classic_item_chains_patched": classic_item_chains_patched,
+        "synthetic_map_places_injected": synthetic_map_places_injected,
+        "synthetic_map_decors_injected": synthetic_map_decors_injected,
+        "early_preview_places_lowered": early_preview_places_lowered,
+        "early_preview_decors_lowered": early_preview_decors_lowered,
         "remapped_counts": {str(k): v for k, v in sorted(remapped_by_id.items())},
         "remapped_nested_counts": dict(sorted(remapped_nested.items())),
         "remapped_transport_config_counts": dict(sorted(remapped_transport.items())),
@@ -2488,7 +3175,15 @@ def adapt_city_hierarchy_for_407(
                 cur_h_parent = stripped.split(":", 1)[0].strip()
             elif cur_h_parent is not None and ln.lstrip().startswith("- "):
                 item_val = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'")
-                desired_parent = alias_child_to_parent.get(item_val)
+                item_val_base = item_val.split(":", 1)[0].strip()
+                # Rev-83782 hijacked classic `airport_terminal_stage1` under
+                # `board_orders_base` (the 2020 Helicopter Craft Orders Board),
+                # overriding its classic `buildsite_terrain_base` class and drawing
+                # a floating helicopter on the highway. Strip that hijack so 4.07
+                # instantiates the classic curved glass terminal natively.
+                if cur_h_parent == "board_orders_base" and item_val_base == "airport_terminal_stage1":
+                    continue
+                desired_parent = alias_child_to_parent.get(item_val) or alias_child_to_parent.get(item_val_base)
                 if desired_parent is not None and cur_h_parent != desired_parent:
                     continue
         rebuilt_lines.append(ln)
@@ -2503,6 +3198,248 @@ def adapt_city_hierarchy_for_407(
                         compat_aliases_injected += 1
     if compat_aliases_injected or len(rebuilt_lines) != len(merged_lines):
         merged = "".join(rebuilt_lines)
+
+    # Restore interactivity, classic unbuilt place textures, pine forests,
+    # Old Airport ground/terminal art, and 4.07-incompatible `skins:` blocks
+    # driven declaratively from `content/classic_407_room0_overlay.json`:
+    # 1. Remove `first_furniture_workshop_place` & `second_furniture_workshop_place`
+    #    from `drawing.passive` so 4.07 hit-testing and bulldozer bubbles work;
+    #    uncomment `- airport_back` in `drawing.passive` & layer offsets for
+    #    `airport_back` (-1), `airport_terminal_stage1` (3), and `airport_repair_*` (1).
+    # 2. Align `airport_terminal_stage1` `road_links` (`road_west: y: -4`) to
+    #    `airport_road (39, 68)` and restore classic multi-layer `complex_objects`
+    #    for Airport & Western Furniture Factory (preserving `- forest:` & `- road:`
+    #    layers and fixing +7-tile anchor bugs on `*_furniture_workshop_stage1_bg`).
+    # 3. Universally unwrap post-4.07 `skins: default: subitems:` blocks inside
+    #    `drawing.complex_objects` (`postal_center`, `distribution_postal_point`,
+    #    `city_market`, etc.) to direct `subitems:` with authentic classic art.
+    # 4. Activate all 48 synthetic places + 2 synthetic decors + 6 existing
+    #    unspawned Room-0 decors in `drawing.auto_build_place`.
+    unpassived_places = 0
+    drawing_blocks_restored = 0
+    skins_blocks_unwrapped = 0
+    dp = CLASSIC_407_DRAWINGS_PATCHES
+    classic_unpassive_set = frozenset(str(x) for x in dp.get("unpassive_places", ()))
+    classic_uncomment_lines: dict[str, str] = {
+        str(k): str(v) for k, v in dp.get("uncomment_lines", {}).items()
+    }
+    road_links_overrides: dict[str, str] = {
+        str(k): str(v) for k, v in dp.get("road_links_overrides", {}).items()
+    }
+    complex_objects_overrides: dict[str, str] = {
+        str(k): str(v) for k, v in dp.get("complex_objects_overrides", {}).items()
+    }
+    complex_objects_texture_swaps: dict[str, dict[str, str]] = {
+        str(k): {str(sk): str(sv) for sk, sv in v.items()}
+        for k, v in dp.get("complex_objects_texture_swaps", {}).items()
+    }
+    complex_objects_inject_if_missing: list[dict[str, str]] = [
+        {
+            "key": str(item["key"]),
+            "before_key": str(item["before_key"]),
+            "block": str(item["block"]),
+        }
+        for item in dp.get("complex_objects_inject_if_missing", ())
+    ]
+    skins_classic_textures: dict[str, str] = {
+        str(k): str(v) for k, v in dp.get("skins_unwrap_classic_textures", {}).items()
+    }
+
+    # Pre-scan `drawing.complex_objects` and `drawing.auto_build_place` so
+    # idempotency checks never collide with same-named keys in other sections.
+    required_auto_build_places: tuple[str, ...] = tuple(
+        dict.fromkeys(
+            [
+                *(str(sp["type_name"]) for sp in CLASSIC_407_SYNTHETIC_MAP_PLACES),
+                *(str(sp["type_name"]) for sp in CLASSIC_407_SYNTHETIC_MAP_DECORS),
+                *CLASSIC_407_ACTIVATE_EXISTING_AUTO_BUILD_PLACES,
+            ]
+        )
+    )
+    active_auto_build_places: set[str] = set()
+    existing_complex_keys: set[str] = set()
+    _scan_in_drawing = False
+    _scan_subsec = ""
+    for _ln in merged.splitlines():
+        if _ln.startswith("drawing:"):
+            _scan_in_drawing = True
+            _scan_subsec = ""
+            continue
+        if _scan_in_drawing and _ln and not _ln[0].isspace() and not _ln.startswith("#") and ":" in _ln:
+            _scan_in_drawing = False
+            _scan_subsec = ""
+            continue
+        if _scan_in_drawing:
+            if _ln.startswith("  ") and not _ln.startswith("    ") and ":" in _ln and not _ln.lstrip().startswith("#") and not _ln.lstrip().startswith("-"):
+                _scan_subsec = _ln.split("#", 1)[0].strip().rstrip(":")
+            elif _scan_subsec == "auto_build_place":
+                _s = _ln.strip()
+                if _s.startswith("- "):
+                    _abp_nm = _s[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0]
+                    if _abp_nm:
+                        active_auto_build_places.add(_abp_nm)
+            elif _scan_subsec == "complex_objects":
+                if _ln.startswith("    ") and not _ln.startswith("      ") and _ln.rstrip().endswith(":"):
+                    existing_complex_keys.add(_ln.strip()[:-1])
+    missing_auto_build_places = [
+        nm for nm in required_auto_build_places if nm not in active_auto_build_places
+    ]
+    inject_by_before: dict[str, list[dict[str, str]]] = {}
+    for item in complex_objects_inject_if_missing:
+        if item["key"] not in existing_complex_keys:
+            inject_by_before.setdefault(item["before_key"], []).append(item)
+
+    auto_build_places_added = 0
+    in_drawing_sec = False
+    cur_drawing_subsec = ""
+    cur_complex_blk_key = ""
+    draw_lines = merged.splitlines(keepends=True)
+    draw_rebuilt: list[str] = []
+    idx = 0
+    n_lines = len(draw_lines)
+    while idx < n_lines:
+        ln = draw_lines[idx]
+        if ln.startswith("drawing:"):
+            in_drawing_sec = True
+            cur_drawing_subsec = ""
+            cur_complex_blk_key = ""
+            draw_rebuilt.append(ln)
+            idx += 1
+            continue
+        if in_drawing_sec and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+            in_drawing_sec = False
+            cur_drawing_subsec = ""
+            cur_complex_blk_key = ""
+        if (
+            in_drawing_sec
+            and ln.startswith("  ")
+            and not ln.startswith("    ")
+            and ":" in ln
+            and not ln.lstrip().startswith("#")
+            and not ln.lstrip().startswith("-")
+        ):
+            cur_drawing_subsec = ln.split("#", 1)[0].strip().rstrip(":")
+            cur_complex_blk_key = ""
+            draw_rebuilt.append(ln)
+            if cur_drawing_subsec == "auto_build_place" and missing_auto_build_places:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                for abp_nm in missing_auto_build_places:
+                    draw_rebuilt.append(f'    - "{abp_nm}"{eol}')
+                    auto_build_places_added += 1
+                missing_auto_build_places = []
+            idx += 1
+            continue
+        if in_drawing_sec and cur_drawing_subsec in ("layer_adjustment", "passive"):
+            stripped_ln = ln.strip()
+            if stripped_ln in classic_uncomment_lines:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                draw_rebuilt.append(classic_uncomment_lines[stripped_ln] + eol)
+                drawing_blocks_restored += 1
+                idx += 1
+                continue
+        if in_drawing_sec and cur_drawing_subsec == "passive":
+            if ln.lstrip().startswith("- "):
+                p_name = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'")
+                if p_name in classic_unpassive_set:
+                    unpassived_places += 1
+                    idx += 1
+                    continue
+        if (
+            in_drawing_sec
+            and cur_drawing_subsec == "road_links"
+            and ln.startswith("    ")
+            and not ln.startswith("      ")
+            and ln.rstrip().endswith(":")
+        ):
+            rl_key = ln.strip()[:-1]
+            if rl_key in road_links_overrides:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                end_i = idx + 1
+                while end_i < n_lines and (draw_lines[end_i].startswith("      ") or draw_lines[end_i].strip() == ""):
+                    end_i += 1
+                existing_blk = "".join(draw_lines[idx:end_i])
+                desired_blk = road_links_overrides[rl_key].replace("\n", eol)
+                if existing_blk.rstrip("\r\n") != desired_blk.rstrip("\r\n"):
+                    draw_rebuilt.append(desired_blk)
+                    drawing_blocks_restored += 1
+                else:
+                    draw_rebuilt.append(existing_blk)
+                idx = end_i
+                continue
+        if (
+            in_drawing_sec
+            and cur_drawing_subsec == "complex_objects"
+            and ln.startswith("    ")
+            and not ln.startswith("      ")
+            and ":" in ln
+            and not ln.lstrip().startswith("#")
+        ):
+            blk_key = ln.strip().split(":", 1)[0].strip()
+            cur_complex_blk_key = blk_key
+            if blk_key in inject_by_before:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                for item in inject_by_before.pop(blk_key):
+                    if item["key"] not in existing_complex_keys:
+                        draw_rebuilt.append(item["block"].replace("\n", eol))
+                        existing_complex_keys.add(item["key"])
+                        drawing_blocks_restored += 1
+            if ln.rstrip().endswith(":") and blk_key in complex_objects_overrides:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                end_i = idx + 1
+                while end_i < n_lines and (draw_lines[end_i].startswith("      ") or draw_lines[end_i].strip() == ""):
+                    end_i += 1
+                existing_blk = "".join(draw_lines[idx:end_i])
+                desired_blk = complex_objects_overrides[blk_key].replace("\n", eol)
+                if existing_blk.rstrip("\r\n") != desired_blk.rstrip("\r\n"):
+                    draw_rebuilt.append(desired_blk)
+                    drawing_blocks_restored += 1
+                else:
+                    draw_rebuilt.append(existing_blk)
+                idx = end_i
+                continue
+            # Universal `skins: default: subitems:` unwrapper for 4.07 compatibility
+            # (`postal_center`, `distribution_postal_point`, `city_market`, etc.).
+            if (
+                ln.rstrip().endswith(":")
+                and idx + 1 < n_lines
+                and draw_lines[idx + 1].rstrip("\r\n") == "      skins:"
+            ):
+                end_i = idx + 1
+                while end_i < n_lines and (draw_lines[end_i].startswith("      ") or draw_lines[end_i].strip() == ""):
+                    end_i += 1
+                blk_slice = draw_lines[idx:end_i]
+                unwrapped_sub: list[str] = []
+                in_default_skin = False
+                for bl in blk_slice[2:]:
+                    if bl.startswith("        ") and not bl.startswith("          ") and bl.rstrip().endswith(":"):
+                        skin_name = bl.strip()[:-1]
+                        in_default_skin = skin_name == "default"
+                        continue
+                    if in_default_skin:
+                        if bl.strip() == "":
+                            unwrapped_sub.append(bl)
+                        elif bl.startswith("          "):
+                            dedented = bl[4:]
+                            for old_tex, new_tex in skins_classic_textures.items():
+                                if f'"{old_tex}"' in dedented:
+                                    dedented = dedented.replace(f'"{old_tex}"', f'"{new_tex}"')
+                            unwrapped_sub.append(dedented)
+                if unwrapped_sub:
+                    draw_rebuilt.append(ln)
+                    draw_rebuilt.extend(unwrapped_sub)
+                    skins_blocks_unwrapped += 1
+                    idx = end_i
+                    continue
+        if in_drawing_sec and cur_drawing_subsec == "complex_objects" and cur_complex_blk_key in complex_objects_texture_swaps:
+            swaps = complex_objects_texture_swaps[cur_complex_blk_key]
+            for old_tex, new_tex in swaps.items():
+                if f'"{old_tex}"' in ln:
+                    ln = ln.replace(f'"{old_tex}"', f'"{new_tex}"')
+                    drawing_blocks_restored += 1
+        draw_rebuilt.append(ln)
+        idx += 1
+    if unpassived_places or drawing_blocks_restored or skins_blocks_unwrapped or auto_build_places_added:
+        merged = "".join(draw_rebuilt)
 
     encoded = merged.encode("utf-8")
     if len(encoded) % 8192 == 0:
@@ -2522,6 +3459,10 @@ def adapt_city_hierarchy_for_407(
         "compat_aliases_injected": compat_aliases_injected,
         "zone_unlocks_rewired": zone_unlocks_rewired,
         "room2_offline_adapted": room2_adapted,
+        "unpassived_places": unpassived_places,
+        "drawing_blocks_restored": drawing_blocks_restored,
+        "skins_blocks_unwrapped": skins_blocks_unwrapped,
+        "auto_build_places_added": auto_build_places_added,
         "size": len(encoded),
     }
 

@@ -1,0 +1,544 @@
+{
+  "version": 1,
+  "description": "Declarative Room-0 classic 4.07 (2018) restoration overlay. Synthetic building_place geometry (x, y, width, height, offset_x, offset_y, default image) is auto-derived at adapt-time from targets[0] inside city_items_2.bin; only non-derivable overrides and deleted decor coordinates (0-pixel verified via tools/preview_layout.py) are stored here.",
+  "airport_terminal_relocation": {
+    "x": 41,
+    "y": 72,
+    "legacy_coords": [
+      [37, 78],
+      [37, 72]
+    ],
+    "types": [
+      "airport_terminal_place",
+      "airport_terminal_stage1",
+      "airport_terminal_buildsite",
+      "airport_terminal_buildsite_real"
+    ]
+  },
+  "synthetic_map_places": [
+    {
+      "group": "old_airport",
+      "type_name": "airport_runway_place",
+      "type_id": 900001,
+      "oid": -900001,
+      "image": "airport_runway_place",
+      "level": 1,
+      "targets": ["airport_runway_buildsite", "airport_runway_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_terminal_a_place",
+      "type_id": 900002,
+      "oid": -900002,
+      "image": "airport_terminal_a_place",
+      "level": 1,
+      "targets": ["airport_terminal_a_buildsite", "airport_terminal_a_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_terminal_b_place",
+      "type_id": 900003,
+      "oid": -900003,
+      "image": "airport_terminal_b_place",
+      "level": 1,
+      "targets": ["airport_terminal_b_buildsite", "airport_terminal_b_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_repair_place",
+      "type_id": 900004,
+      "oid": -900004,
+      "image": "airport_repair_place",
+      "level": 1,
+      "targets": ["airport_repair_buildsite", "airport_repair_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_plane1_place",
+      "type_id": 900005,
+      "oid": -900005,
+      "image": "airport_plane_place_8",
+      "level": 1,
+      "targets": ["airport_plane1_buildsite", "airport_plane1_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_plane2_place",
+      "type_id": 900006,
+      "oid": -900006,
+      "image": "airport_plane_place_8",
+      "level": 1,
+      "targets": ["airport_plane2_buildsite", "airport_plane2_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_plane3_place",
+      "type_id": 900007,
+      "oid": -900007,
+      "image": "airport_plane_place_7",
+      "level": 1,
+      "targets": ["airport_plane3_buildsite", "airport_plane3_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_plane4_place",
+      "type_id": 900008,
+      "oid": -900008,
+      "image": "airport_plane_place_7",
+      "level": 1,
+      "targets": ["airport_plane4_buildsite", "airport_plane4_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_plane5_place",
+      "type_id": 900009,
+      "oid": -900009,
+      "image": "airport_plane_place_1",
+      "level": 1,
+      "targets": ["airport_plane5_buildsite", "airport_plane5_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_plane6_place",
+      "type_id": 900010,
+      "oid": -900010,
+      "image": "airport_plane_place_2",
+      "level": 1,
+      "targets": ["airport_plane6_buildsite", "airport_plane6_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_plane7_place",
+      "type_id": 900011,
+      "oid": -900011,
+      "image": "airport_plane_place_2",
+      "level": 1,
+      "targets": ["airport_plane7_buildsite", "airport_plane7_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_plane8_place",
+      "type_id": 900012,
+      "oid": -900012,
+      "image": "airport_plane_place_4",
+      "level": 1,
+      "targets": ["airport_plane8_buildsite", "airport_plane8_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_plane9_place",
+      "type_id": 900013,
+      "oid": -900013,
+      "image": "airport_plane_place_4",
+      "level": 1,
+      "targets": ["airport_plane9_buildsite", "airport_plane9_buildsite_real"]
+    },
+    {
+      "group": "old_airport",
+      "type_name": "airport_plane10_place",
+      "type_id": 900014,
+      "oid": -900014,
+      "image": "airport_plane_place_11",
+      "level": 1,
+      "targets": ["airport_plane10_buildsite", "airport_plane10_buildsite_real"]
+    },
+    {
+      "group": "furniture_factory",
+      "type_name": "first_furniture_workshop_place",
+      "type_id": 900015,
+      "oid": -900015,
+      "image": "first_furniture_workshop_place",
+      "level": 1,
+      "targets": ["first_furniture_workshop_buildsite"]
+    },
+    {
+      "group": "furniture_factory",
+      "type_name": "second_furniture_workshop_place",
+      "type_id": 900016,
+      "oid": -900016,
+      "image": "second_furniture_workshop_place",
+      "level": 1,
+      "targets": ["second_furniture_workshop_buildsite"]
+    },
+    {
+      "group": "furniture_factory",
+      "type_name": "painting_workshop_place",
+      "type_id": 900017,
+      "oid": -900017,
+      "image": "painting_workshop_place",
+      "level": 1,
+      "targets": ["painting_workshop_buildsite"]
+    },
+    {
+      "group": "classic_core",
+      "type_name": "plasma_arc_ec_place",
+      "type_id": 900018,
+      "oid": -900018,
+      "image": "plasma_arc_ec",
+      "level": 1,
+      "targets": ["plasma_arc_ec"]
+    },
+    {
+      "group": "classic_core",
+      "type_name": "research_equipment_factory_place",
+      "type_id": 900019,
+      "oid": -900019,
+      "image": "research_equipment_factory_place",
+      "level": 1,
+      "targets": ["research_equipment_factory_buildsite", "research_equipment_factory_buildsite_real"]
+    },
+    {
+      "group": "military_factories",
+      "type_name": "air_forces_military_factory_place",
+      "type_id": 900020,
+      "oid": -900020,
+      "image": "air_forces_military_factory_place",
+      "level": 1,
+      "targets": ["air_forces_military_factory_buildsite"]
+    },
+    {
+      "group": "military_factories",
+      "type_name": "military_and_space_factory_place",
+      "type_id": 900021,
+      "oid": -900021,
+      "level": 1,
+      "targets": ["military_and_space_factory_buildsite"]
+    },
+    {
+      "group": "military_factories",
+      "type_name": "military_navy_factory_place",
+      "type_id": 900022,
+      "oid": -900022,
+      "level": 1,
+      "targets": ["military_navy_factory_buildsite"]
+    },
+    {
+      "group": "military_factories",
+      "type_name": "missile_military_factory_place",
+      "type_id": 900023,
+      "oid": -900023,
+      "level": 1,
+      "targets": ["missile_military_factory_buildsite"]
+    },
+    {
+      "group": "military_factories",
+      "type_name": "submarines_factory_place",
+      "type_id": 900024,
+      "oid": -900024,
+      "level": 1,
+      "targets": ["submarines_factory_buildsite"]
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_light_tanks_place",
+      "type_id": 900041,
+      "oid": -900041,
+      "level": 1,
+      "targets": ["conveyor_light_tanks"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_heavy_tanks_place",
+      "type_id": 900042,
+      "oid": -900042,
+      "level": 1,
+      "targets": ["conveyor_heavy_tanks"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_self_propelled_artillery_place",
+      "type_id": 900043,
+      "oid": -900043,
+      "level": 1,
+      "targets": ["conveyor_self_propelled_artillery"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_multiple_rocket_launch_system_place",
+      "type_id": 900044,
+      "oid": -900044,
+      "level": 1,
+      "targets": ["conveyor_multiple_rocket_launch_system"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_armored_cars_line_place",
+      "type_id": 900045,
+      "oid": -900045,
+      "level": 1,
+      "targets": ["conveyor_armored_cars_line"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_infantry_fighting_vehicle_place",
+      "type_id": 900046,
+      "oid": -900046,
+      "level": 1,
+      "targets": ["conveyor_infantry_fighting_vehicle"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_attack_planes_place",
+      "type_id": 900047,
+      "oid": -900047,
+      "level": 1,
+      "targets": ["conveyor_attack_planes"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_transport_helicopters_place",
+      "type_id": 900048,
+      "oid": -900048,
+      "level": 1,
+      "targets": ["conveyor_transport_helicopters"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_ships_of_coastal_zone_place",
+      "type_id": 900049,
+      "oid": -900049,
+      "level": 1,
+      "targets": ["conveyor_ships_of_coastal_zone"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_landing_ships_place",
+      "type_id": 900050,
+      "oid": -900050,
+      "level": 1,
+      "targets": ["conveyor_landing_ships"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_lifesaving_underwater_vehicle_place",
+      "type_id": 900051,
+      "oid": -900051,
+      "level": 1,
+      "targets": ["conveyor_lifesaving_underwater_vehicle"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors_up",
+      "type_name": "conveyor_communications_satellites_place",
+      "type_id": 900052,
+      "oid": -900052,
+      "level": 1,
+      "targets": ["conveyor_communications_satellites"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors_up",
+      "type_name": "conveyor_observation_satellites_place",
+      "type_id": 900053,
+      "oid": -900053,
+      "level": 1,
+      "targets": ["conveyor_observation_satellites"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors_up",
+      "type_name": "conveyor_mobile_missiles_place",
+      "type_id": 900054,
+      "oid": -900054,
+      "level": 1,
+      "targets": ["conveyor_mobile_missiles"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "military_conveyors_up",
+      "type_name": "conveyor_intercontinental_missiles_place",
+      "type_id": 900055,
+      "oid": -900055,
+      "level": 1,
+      "targets": ["conveyor_intercontinental_missiles"],
+      "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "additional_water_modules",
+      "type_name": "additional_water_station_module_place1",
+      "type_id": 900056,
+      "oid": -900056,
+      "image": "additional_water_station_module1_0",
+      "level": 1,
+      "targets": ["additional_water_station_module_buildsite1", "additional_water_station_module_buildsite_real1"]
+    },
+    {
+      "group": "additional_water_modules",
+      "type_name": "additional_water_station_module_place2",
+      "type_id": 900057,
+      "oid": -900057,
+      "image": "additional_water_station_module2_0",
+      "level": 1,
+      "targets": ["additional_water_station_module_buildsite2", "additional_water_station_module_buildsite_real2"]
+    },
+    {
+      "group": "additional_water_modules",
+      "type_name": "additional_water_station_module_place3",
+      "type_id": 900058,
+      "oid": -900058,
+      "image": "additional_water_station_module3_0",
+      "level": 1,
+      "targets": ["additional_water_station_module_buildsite3", "additional_water_station_module_buildsite_real3"]
+    },
+    {
+      "group": "additional_water_modules",
+      "type_name": "additional_water_station_module_place4",
+      "type_id": 900059,
+      "oid": -900059,
+      "image": "additional_water_station_module4_0",
+      "level": 1,
+      "targets": ["additional_water_station_module_buildsite4", "additional_water_station_module_buildsite_real4"]
+    },
+    {
+      "group": "additional_solar_modules",
+      "type_name": "additional_solar_farm_module_place1",
+      "type_id": 900060,
+      "oid": -900060,
+      "image": "additional_solar_farm_module1_null",
+      "level": 1,
+      "targets": ["additional_solar_farm_module_buildsite1", "additional_solar_farm_module_buildsite_real1"]
+    },
+    {
+      "group": "additional_solar_modules",
+      "type_name": "additional_solar_farm_module_place2",
+      "type_id": 900061,
+      "oid": -900061,
+      "image": "additional_solar_farm_module2_null",
+      "level": 1,
+      "targets": ["additional_solar_farm_module_buildsite2", "additional_solar_farm_module_buildsite_real2"]
+    },
+    {
+      "group": "additional_solar_modules",
+      "type_name": "additional_solar_farm_module_place3",
+      "type_id": 900062,
+      "oid": -900062,
+      "image": "additional_solar_farm_module3_null",
+      "level": 1,
+      "targets": ["additional_solar_farm_module_buildsite3", "additional_solar_farm_module_buildsite_real3"]
+    },
+    {
+      "group": "additional_solar_modules",
+      "type_name": "additional_solar_farm_module_place4",
+      "type_id": 900063,
+      "oid": -900063,
+      "image": "additional_solar_farm_module4_null",
+      "level": 1,
+      "targets": ["additional_solar_farm_module_buildsite4", "additional_solar_farm_module_buildsite_real4"]
+    },
+    {
+      "group": "railroad_tunnels",
+      "type_name": "railroad_tunnel7_place",
+      "type_id": 900064,
+      "oid": -900064,
+      "level": 1,
+      "targets": ["railroad_tunnel7_buildsite"]
+    }
+  ],
+  "synthetic_map_decors": [
+    {
+      "type_name": "airport_back",
+      "type_id": 900031,
+      "oid": -900031,
+      "x": 38,
+      "y": 71,
+      "width": 1,
+      "height": 1,
+      "image": "airport_back",
+      "level": 1,
+      "requires_present": "airport_stage6_level1"
+    },
+    {
+      "type_name": "airport_road",
+      "type_id": 900032,
+      "oid": -900032,
+      "x": 39,
+      "y": 68,
+      "width": 1,
+      "height": 1,
+      "image": "airport_road",
+      "level": 1,
+      "requires_present": "airport_stage6_level1"
+    }
+  ],
+  "activate_existing_auto_build_places": [
+    "missile_base_road",
+    "overpass_crossing3_place",
+    "railway_crossing3_place",
+    "transport_overpass_stub",
+    "transport_overpass_stub2"
+  ],
+  "post_407_disabled_map_places_extra": [
+    "business_incubator_place",
+    "center_ancient_languages_place",
+    "center_pond_studies_place",
+    "former_galleon_place",
+    "lifting_system_place",
+    "ministry_water_bioresources_place",
+    "tikal_temple_place",
+    "vikings_camp_place"
+  ],
+  "drawings_patches": {
+    "unpassive_places": [
+      "first_furniture_workshop_place",
+      "second_furniture_workshop_place"
+    ],
+    "uncomment_lines": {
+      "#    airport_back: -1": "    airport_back: -1",
+      "#    airport_terminal_stage1: 3": "    airport_terminal_stage1: 3",
+      "#    airport_repair_buildsite: 1": "    airport_repair_buildsite: 1",
+      "#    airport_repair_buildsite_real: 1": "    airport_repair_buildsite_real: 1",
+      "#    airport_repair_stage1: 1": "    airport_repair_stage1: 1",
+      "#    airport_repair_stage2: 1": "    airport_repair_stage2: 1",
+      "#    airport_repair_stage3: 1": "    airport_repair_stage3: 1",
+      "# - airport_back": "    - airport_back"
+    },
+    "road_links_overrides": {
+      "airport_terminal_stage1": "    airport_terminal_stage1:\n      road_west:\n        x: -2\n        y: -4\n        flag: 1\n      road_east:\n        x: 10\n        y: -4\n        flag: 1\n"
+    },
+    "complex_objects_overrides": {
+      "first_furniture_workshop_place": "    first_furniture_workshop_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"first_furniture_workshop_place_v1\"\n        - forest:\n            stage_textures:\n              - \"first_furniture_workshop_buildsite_bg\"\n            not_selectable: true\n            local_layer: -1\n",
+      "second_furniture_workshop_place": "    second_furniture_workshop_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"second_furniture_workshop_place_v1\"\n        - forest:\n            stage_textures:\n              - \"second_furniture_workshop_buildsite_bg\"\n            not_selectable: true\n            local_layer: -1\n",
+      "airport_terminal_stage1": "    airport_terminal_stage1:\n      subitems:\n        - left:\n            popup_offset_correction:\n              x: -4\n              y: -1\n            factory_object: true\n            stage_textures:\n              - \"airport_terminal_stage1_v1\"\n        - right:\n            stage_textures:\n              - \"airport_parking_v1\"\n"
+    },
+    "complex_objects_texture_swaps": {
+      "first_furniture_workshop_stage1": {
+        "first_furniture_workshop_stage1_bg": "first_furniture_workshop_stage2_bg"
+      },
+      "second_furniture_workshop_stage1": {
+        "second_furniture_workshop_stage1_bg": "second_furniture_workshop_stage2_bg",
+        "second_furniture_workshop_stage1_road": "second_furniture_workshop_stage2_road"
+      },
+      "plasma_arc_ec_place": {
+        "plasma_arc_ec_place_v1": "plasma_arc_ec_v1"
+      }
+    },
+    "complex_objects_inject_if_missing": [
+      {
+        "key": "airport_back",
+        "before_key": "airport_stage6_level1",
+        "block": "    airport_back:\n      subitems:\n        - left:\n            stage_textures:\n              - \"airport_back_left_v1\"\n            not_selectable: true\n        - right:\n            stage_textures:\n              - \"airport_back_right_v1\"\n            not_selectable: true\n"
+      },
+      {
+        "key": "painting_workshop_place",
+        "before_key": "furniture_center_place",
+        "block": "    painting_workshop_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"painting_workshop_place_v1\"\n        - forest:\n            stage_textures:\n              - \"painting_workshop_place_bg\"\n            not_selectable: true\n            local_layer: -1\n        - road:\n            stage_textures:\n              - \"painting_workshop_road\"\n            not_selectable: true\n            local_layer: -3\n"
+      }
+    ],
+    "skins_unwrap_classic_textures": {
+      "postal_center_sp4_retrofuture_skin": "postal_center",
+      "postal_center_sp4_retrofuture_skin_bg": "postal_center_bg",
+      "city_market_sp4_retrofuture_skin": "city_market",
+      "city_market_sp4_retrofuture_skin_top": "city_market_top"
+    }
+  }
+}

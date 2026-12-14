@@ -3921,6 +3921,430 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(ir2["strings_appended"], 0)
         self.assertEqual(idem_d1.read_bytes(), idem_d2.read_bytes())
 
+    def test_old_airport_restored_places_and_early_wild_landmark_preview(self) -> None:
+        import struct
+
+        from megapolis_local_service.abba_adapter import (
+            DISABLED_PLACE_LEVEL,
+            DISABLED_PLACE_ROOM_ID,
+            adapt_city_hierarchy_for_407,
+            adapt_city_items_for_407,
+            extract_catalog_from_abba2,
+        )
+
+        pool_strs: list[str] = [""]
+
+        def sidx(s: str) -> int:
+            if s not in pool_strs:
+                pool_strs.append(s)
+            return pool_strs.index(s)
+
+        def enc_hdr(count: int) -> bytes:
+            if count < 0x100:
+                return struct.pack("<BB", 0x40, count)
+            return struct.pack("<BH", 0x80, count)
+
+        def enc_dict(items: list[tuple[int, bytes]]) -> bytes:
+            return enc_hdr(len(items)) + b"".join(struct.pack("<H", k) + v for k, v in items)
+
+        def enc_str(s: str) -> bytes:
+            return struct.pack("<BI", 0x08, sidx(s))
+
+        def enc_i32(v: int) -> bytes:
+            return struct.pack("<Bi", 0x04, v)
+
+        def enc_bool(v: bool) -> bytes:
+            return struct.pack("<BB", 0x01, 1 if v else 0)
+
+        def mk_obj(
+            name: str,
+            sc: str,
+            *,
+            lv: int = 1,
+            oid: int | None = None,
+            x: int | None = None,
+            y: int | None = None,
+            creates: tuple[str, ...] = (),
+            produce: str | None = None,
+            zone: str | None = None,
+            req: tuple[str, ...] = (),
+            room_id: int = 0,
+            image: str | None = None,
+        ) -> bytes:
+            fields: list[tuple[int, bytes]] = [
+                (58, enc_str(name)),
+                (59, enc_str(sc)),
+                (88, enc_str(sc)),  # rev-83782 key 88 -> 4.07 key 87
+                (46, enc_i32(lv)),
+                (10070, enc_dict([(10071, enc_i32(room_id))])),
+            ]
+            if image is not None:
+                fields.append((44, enc_str(image)))
+            if oid is not None:
+                fields.append((61, enc_i32(oid)))
+            if x is not None and y is not None:
+                fields.extend([(65, enc_i32(x)), (66, enc_i32(y)), (97, enc_i32(2)), (43, enc_i32(2))])
+            if creates:
+                fields.append((6, enc_dict([(8, enc_str(c)) for c in creates])))
+            if produce is not None:
+                fields.append((69, enc_str(produce)))
+            if zone is not None:
+                fields.append((40, enc_str(zone)))
+            if req:
+                fields.append((76, enc_dict([(77, enc_str(r)) for r in req])))
+            return enc_dict(fields)
+
+        objs: list[tuple[int, bytes]] = [
+            # Block 1: Old Airport existing objects + post-2020 airport_new_place
+            (60, mk_obj("airport_new_place", "auto_creatable_building_place", lv=1, oid=-16803, x=45, y=74, creates=("airport_new_buildsite",), zone="size_x")),
+            (60, mk_obj("airport_new_buildsite", "buildsite_terrain_base", lv=1, x=45, y=74)),
+            (60, mk_obj("airport_terminal_place", "auto_creatable_building_place", lv=1, oid=-16889, x=37, y=78, creates=("airport_terminal_stage1",), zone="size_x")),
+            (60, mk_obj("airport_terminal_buildsite", "buildsite_terrain_base", lv=1, x=37, y=78, produce="airport_terminal_stage1")),
+            (60, mk_obj("airport_terminal_buildsite_real", "buildsite_terrain_base", lv=1, x=37, y=78, produce="airport_terminal_stage1")),
+            (60, mk_obj("airport_terminal_stage1", "buildsite_terrain_base", lv=1, x=37, y=78, image="airport_terminal_stage1_new")),
+            (60, mk_obj("airport_runway_buildsite", "buildsite_terrain_base", lv=1, x=53, y=72)),
+            (60, mk_obj("airport_runway_buildsite_real", "buildsite_terrain_base", lv=1, x=53, y=72)),
+            (60, mk_obj("airport_runway_stage1", "buildsite_terrain_base", lv=1, x=53, y=72)),
+            (60, mk_obj("airport_runway_stage2", "buildsite_terrain_base", lv=1, x=53, y=72)),
+            (60, mk_obj("airport_stage6_level1", "buildsite_terrain_base", lv=1, x=53, y=72)),
+            (60, mk_obj("airport_repair_buildsite", "buildsite_terrain_base", lv=12, x=38, y=81, produce="airport_repair_stage3")),
+            (60, mk_obj("airport_repair_buildsite_real", "buildsite_terrain_base", lv=3, x=38, y=81, produce="airport_repair_stage3")),
+            (60, mk_obj("airport_repair_stage1", "buildsite_terrain_base", lv=12, x=38, y=81, produce="airport_repair_stage2")),
+            (60, mk_obj("airport_plane1_buildsite", "airport_plane_city_factory_base", lv=3, x=39, y=75, produce="airport_plane1_stage1")),
+            (60, mk_obj("airport_plane1_buildsite_real", "airport_plane_city_factory_base", lv=3, x=39, y=75, produce="airport_plane1_stage1")),
+            # Block 2: Restored western furniture workshop + plasma arc
+            (60, mk_obj("first_furniture_workshop_buildsite", "furniture_factory_base", lv=8, x=29, y=34, produce="first_furniture_workshop_stage1")),
+            (60, mk_obj("plasma_arc_ec", "buildsite_terrain_base", lv=15, x=79, y=91)),
+            # Scope B: Auto-derived military conveyor, water/solar module, and railroad tunnel 7
+            (60, mk_obj("conveyor_light_tanks", "factory_with_queue_base", lv=10, x=-108, y=130, image="conveyor_light_tanks")),
+            (60, mk_obj("additional_water_station_module_buildsite1", "additional_water_station_module_base", lv=12, x=93, y=22, image="additional_water_station_module1_1")),
+            (60, mk_obj("additional_water_station_module_buildsite_real1", "additional_water_station_module_base", lv=15, x=93, y=22, image="additional_water_station_module1_1")),
+            (60, mk_obj("railroad_tunnel7_buildsite", "railroad_tunnel_object_base", lv=16, x=22, y=78, image="railroad_tunnel7_buildsite")),
+            # Block 3: Early-preview eligible & excluded landmarks + companion decors
+            (60, mk_obj("big_airport_place", "building_place", lv=15, oid=-10060053, x=-5, y=-44, creates=("big_airport_buildsite",), zone="size_x")),
+            (60, mk_obj("big_airport_buildsite", "buildsite_terrain_base", lv=37, x=-5, y=-44)),
+            (60, mk_obj("ancient_monastery_place", "restart_event_building_place", lv=15, oid=-19060, x=104, y=67, creates=("ancient_monastery_buildsite",), zone="size_x")),
+            (60, mk_obj("ancient_monastery_buildsite", "buildsite_leisure_base", lv=15, x=104, y=67)),
+            (60, mk_obj("telecom_company_roads", "moutain_decor_base", lv=30, oid=-10052967, x=-194, y=103, zone="size_x", image="telecom_company_roads")),
+            (60, mk_obj("avto_buoy1", "moutain_decor_base", lv=41, oid=-10052968, x=3, y=-70, zone="size_x", image="avto_buoy")),
+            (60, mk_obj("mega_racers_headquarters_back", "moutain_decor_base", lv=30, oid=-10052969, x=86, y=142, zone="size_x", image="mega_racers_headquarters_back")),
+            # Excluded: _action_place duplicate when sibling _place exists
+            (60, mk_obj("coast_hotel_action_place", "restart_event_building_place", lv=15, oid=-19101, x=94, y=-13, creates=("coast_hotel_buildsite",), zone="size_x")),
+            (60, mk_obj("coast_hotel_place", "restart_event_building_place", lv=15, oid=-19102, x=94, y=-13, creates=("coast_hotel_buildsite",), zone="size_x")),
+            (60, mk_obj("coast_hotel_buildsite", "coast_hotel_city_factory_base", lv=15, x=94, y=-13)),
+            # Excluded: unsupported target superclass
+            (60, mk_obj("tikal_temple_place", "restart_event_building_place", lv=15, oid=-19103, x=120, y=50, creates=("tikal_temple_buildsite",), zone="size_x")),
+            (60, mk_obj("tikal_temple_buildsite", "tikal_temple_leisure_base", lv=15, x=120, y=50)),
+            # Excluded: target buildsite level <= 4 (rail tunnel)
+            (60, mk_obj("railroad_tunnel1_place", "building_place", lv=16, oid=-19104, x=93, y=2, creates=("railroad_tunnel1_buildsite",), zone="size_x")),
+            (60, mk_obj("railroad_tunnel1_buildsite", "railroad_tunnel_object_base", lv=1, x=93, y=2)),
+            # Excluded: explicit uncached/overlapping exclude list
+            (60, mk_obj("archons_villa_place", "restart_event_building_place", lv=30, oid=-19105, x=354, y=-102, creates=("archons_villa_buildsite",), zone="size_x")),
+            (60, mk_obj("archons_villa_buildsite", "buildsite_leisure_base", lv=30, x=354, y=-102)),
+            # Excluded: require-gated
+            (60, mk_obj("bavarian_inn_place", "building_place", lv=15, oid=-19106, x=74, y=118, creates=("bavarian_inn_buildsite",), zone="size_x", req=("administration_of_festival_stage1",))),
+            (60, mk_obj("bavarian_inn_buildsite", "buildsite_leisure_base", lv=15, x=74, y=118)),
+        ]
+
+        # Build string table (root key 500 at end, matching real city_items_2.bin)
+        pool_blob = bytearray()
+        pool_offs: list[int] = []
+        for s in pool_strs:
+            pool_offs.append(len(pool_blob))
+            pool_blob += s.encode("utf-8") + b"\x00"
+        k1 = struct.pack("<B", 0x89) + struct.pack("<H", len(pool_blob)) + bytes(pool_blob)
+        k2 = struct.pack("<B", 0x45) + struct.pack("<B", len(pool_offs)) + b"".join(struct.pack("<I", o) for o in pool_offs)
+        rk500 = enc_dict([(1, k1), (2, k2)])
+
+        src = Path(self.temp_dir.name) / "old_airport_wild_src.bin"
+        dst1 = Path(self.temp_dir.name) / "old_airport_wild_407_1.bin"
+        dst2 = Path(self.temp_dir.name) / "old_airport_wild_407_2.bin"
+        dst3 = Path(self.temp_dir.name) / "old_airport_wild_407_pass2.bin"
+        src.write_bytes(b"abba" + struct.pack("<I", 2) + enc_dict(objs + [(500, rk500)]))
+
+        rep1 = adapt_city_items_for_407(src, dst1)
+        # 2 disabled post-4.07 places in fixture: airport_new_place + tikal_temple_place
+        self.assertEqual(rep1["post_407_places_disabled"], 2)
+        # 4 rewired airport_terminal_* objects (place, stage1, buildsite, buildsite_real -> (41, 72))
+        self.assertEqual(rep1["classic_map_places_rewired"], 4)
+        # 3 Old Airport places + 2 Block 2 + 3 Scope B (conveyor_light_tanks, water_module1, railroad_tunnel7)
+        self.assertEqual(rep1["synthetic_map_places_injected"], 8)
+        # 2 synthetic ground/road decors: airport_back (38, 71), airport_road (39, 68)
+        self.assertEqual(rep1["synthetic_map_decors_injected"], 2)
+        self.assertGreaterEqual(rep1["classic_item_chains_patched"], 12)
+        # 3 eligible early preview places: big_airport_place, ancient_monastery_place, coast_hotel_place
+        self.assertEqual(rep1["early_preview_places_lowered"], 3)
+        # 1 eligible companion decor: telecom_company_roads (buoy & excluded skipped)
+        self.assertEqual(rep1["early_preview_decors_lowered"], 1)
+
+        cat = extract_catalog_from_abba2(dst1, adapted_407=True)
+        # Block 1 assertions: default classic terminal at (41, 72) + concrete tarmac (38, 71) & road (39, 68)
+        self.assertEqual(cat["airport_new_place"]["level"], DISABLED_PLACE_LEVEL)
+        self.assertEqual(cat["airport_new_place"]["room_ids"], [DISABLED_PLACE_ROOM_ID])
+        self.assertEqual(cat["airport_terminal_place"]["superclass"], "auto_creatable_building_place")
+        self.assertEqual(cat["airport_terminal_buildsite"]["cost_buy_game"], 5000)
+        self.assertTrue(cat["airport_terminal_buildsite"]["shop_available"])
+        self.assertEqual(cat["airport_terminal_buildsite"]["shop_department"], "buildsite")
+        self.assertEqual(cat["airport_terminal_buildsite_real"]["cost_buy_real"], 5)
+        self.assertEqual(cat["airport_back"]["superclass"], "moutain_decor_base")
+        self.assertEqual(cat["airport_back"]["level"], 1)
+        self.assertEqual(cat["airport_road"]["superclass"], "moutain_decor_base")
+        self.assertEqual(cat["airport_road"]["level"], 1)
+        self.assertEqual(cat["airport_runway_place"]["superclass"], "building_place")
+        self.assertEqual(cat["airport_runway_place"]["level"], 1)
+        self.assertEqual(cat["airport_runway_buildsite"]["produce"], "airport_runway_stage1")
+        self.assertEqual(cat["airport_runway_buildsite"]["cost_buy_game"], 15000)
+        self.assertTrue(cat["airport_runway_buildsite"]["shop_available"])
+        self.assertEqual(cat["airport_runway_buildsite"]["shop_department"], "buildsite")
+        self.assertEqual(cat["airport_runway_stage1"]["produce"], "airport_runway_stage2")
+        self.assertEqual(cat["airport_runway_stage2"]["produce"], "airport_stage6_level1")
+        self.assertEqual(cat["airport_repair_buildsite"]["produce"], "airport_repair_stage1")
+        self.assertTrue(cat["airport_repair_buildsite"]["shop_available"])
+        self.assertEqual(cat["airport_repair_place"]["superclass"], "building_place")
+        self.assertEqual(cat["airport_plane1_place"]["superclass"], "building_place")
+        self.assertNotIn("airport_plane2_place", cat)  # target absent -> not injected
+        # Block 2 + Scope B auto-derived assertions
+        self.assertEqual(cat["first_furniture_workshop_place"]["superclass"], "building_place")
+        self.assertTrue(cat["first_furniture_workshop_buildsite"]["shop_available"])
+        self.assertEqual(cat["first_furniture_workshop_buildsite"]["shop_department"], "buildsite")
+        self.assertEqual(cat["plasma_arc_ec_place"]["superclass"], "building_place")
+        self.assertEqual(cat["plasma_arc_ec"]["cost_buy_game"], 250000)
+        self.assertTrue(cat["plasma_arc_ec"]["shop_available"])
+        self.assertEqual(cat["conveyor_light_tanks_place"]["superclass"], "building_place")
+        self.assertEqual(cat["conveyor_light_tanks"]["cost_buy_game"], 25000)
+        self.assertTrue(cat["conveyor_light_tanks"]["shop_available"])
+        self.assertEqual(cat["additional_water_station_module_place1"]["superclass"], "building_place")
+        self.assertEqual(cat["railroad_tunnel7_place"]["superclass"], "building_place")
+        # Block 3 assertions (places + companion decors + disabled post-4.07 places)
+        self.assertEqual(cat["big_airport_place"]["level"], 1)
+        self.assertEqual(cat["big_airport_buildsite"]["level"], 37)  # buildsite unlock gate preserved!
+        self.assertEqual(cat["ancient_monastery_place"]["level"], 1)
+        self.assertEqual(cat["ancient_monastery_buildsite"]["level"], 15)
+        self.assertEqual(cat["coast_hotel_place"]["level"], 1)
+        self.assertEqual(cat["coast_hotel_action_place"]["level"], 15)  # duplicate kept hidden
+        self.assertEqual(cat["tikal_temple_place"]["level"], DISABLED_PLACE_LEVEL)
+        self.assertEqual(cat["tikal_temple_place"]["room_ids"], [DISABLED_PLACE_ROOM_ID])
+        self.assertEqual(cat["railroad_tunnel1_place"]["level"], 16)  # lv<=4 target kept hidden
+        self.assertEqual(cat["archons_villa_place"]["level"], 30)  # excluded kept hidden
+        self.assertEqual(cat["bavarian_inn_place"]["level"], 15)  # require-gated kept hidden
+        self.assertEqual(cat["telecom_company_roads"]["level"], 1)  # companion decor lowered
+        self.assertEqual(cat["avto_buoy1"]["level"], 41)  # buoy skipped
+        self.assertEqual(cat["mega_racers_headquarters_back"]["level"], 30)  # uncached excluded skipped
+
+        # Determinism & pass-2 idempotency
+        adapt_city_items_for_407(src, dst2)
+        self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
+        rep2 = adapt_city_items_for_407(dst1, dst3)
+        self.assertEqual(rep2["synthetic_map_places_injected"], 0)
+        self.assertEqual(rep2["synthetic_map_decors_injected"], 0)
+        self.assertEqual(rep2["classic_item_chains_patched"], 0)
+        self.assertEqual(rep2["early_preview_places_lowered"], 0)
+        self.assertEqual(rep2["early_preview_decors_lowered"], 0)
+        self.assertEqual(rep2["classic_map_places_rewired"], 0)
+        self.assertEqual(rep2["post_407_places_disabled"], 0)
+
+        # Hierarchy `:22270` override stripping + classic Old Airport tarmac/terminal & furniture drawing restoration
+        h_src = Path(self.temp_dir.name) / "hier_airport_src.yml"
+        d_src = Path(self.temp_dir.name) / "draw_airport_src.yml"
+        h_dst = Path(self.temp_dir.name) / "hier_airport_407.yml"
+        h_src.write_text(
+            "hierarchy:\n"
+            "  board_orders_base:\n"
+            '    - "airport_terminal_stage1"\n'
+            "  metro_style_buildsite_factory:\n"
+            '    - "airport_plane_city_factory_base"\n'
+            "  city_small_airport_plane_factory_base:\n"
+            '    - "airport_plane_city_factory_base:22270" #airport_collection\n',
+            encoding="utf-8",
+        )
+        d_src.write_text(
+            "drawing:\n"
+            "  auto_build_place: #main\n"
+            '    - "airport_road"\n'
+            '    # - "airport_back"\n'
+            "  popup_offset_correction:\n"
+            "    airport_terminal_stage1:\n"
+            "      x: -2\n"
+            "      y: 2\n"
+            "  layer_adjustment:\n"
+            "#    airport_terminal_stage1: 3\n"
+            "#    airport_back: -1\n"
+            "  road_links:\n"
+            "    airport_terminal_stage1:\n"
+            "      road_west:\n"
+            "        x: -2\n"
+            "        y: -8\n"
+            "    furniture_center_place: &painting_workshop\n"
+            "      point:\n"
+            "        x: 2\n"
+            "  passive:\n"
+            "    - first_furniture_workshop_place\n"
+            "    - second_furniture_workshop_place\n"
+            "    # - airport_back\n"
+            "    - keep_me_passive\n"
+            "  complex_objects:\n"
+            "    first_furniture_workshop_place:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            '              - "first_furniture_workshop_stage3_v1"\n'
+            "    first_furniture_workshop_stage1:\n"
+            "      subitems:\n"
+            "        - forest:\n"
+            "            stage_textures:\n"
+            '              - "first_furniture_workshop_stage1_bg"\n'
+            "    furniture_center_place:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            '              - "furniture_center_place_v1"\n'
+            "    plasma_arc_ec_place:\n"
+            "      subitems:\n"
+            "        - plasma_arc_ec:\n"
+            "            stage_textures:\n"
+            '              - "plasma_arc_ec_place_v1"\n'
+            "    airport_stage6_level1:\n"
+            "      subitems:\n"
+            "        - left:\n"
+            "            stage_textures:\n"
+            '              - "airport_runway_stage3_left_v1"\n'
+            "    airport_terminal_stage1:\n"
+            "      skins:\n"
+            "        default:\n"
+            "          subitems:\n"
+            "            - helicopter_pad:\n"
+            "                stage_textures:\n"
+            '                  - "airport_terminal_stage1_sp4_retrofuture_skin"\n'
+            "    postal_center:\n"
+            "      skins:\n"
+            "        default:\n"
+            "          subitems:\n"
+            "            - select:\n"
+            "                stage_textures:\n"
+            '                  - "postal_center_sp4_retrofuture_skin"\n'
+            "            - bg:\n"
+            "                stage_textures:\n"
+            '                  - "postal_center_sp4_retrofuture_skin_bg"\n'
+            "        postal_center_sp7_halloween_skin:\n"
+            "          subitems:\n"
+            "            - select:\n"
+            "                stage_textures:\n"
+            '                  - "postal_center_sp7_halloween_skin"\n'
+            "    city_market:\n"
+            "      skins:\n"
+            "        default:\n"
+            "          subitems:\n"
+            "            - main:\n"
+            "                stage_textures:\n"
+            '                  - "city_market_sp4_retrofuture_skin"\n'
+            "            - top:\n"
+            "                stage_textures:\n"
+            '                  - "city_market_sp4_retrofuture_skin_top"\n',
+            encoding="utf-8",
+        )
+        h_rep = adapt_city_hierarchy_for_407(h_src, d_src, h_dst)
+        h_out = h_dst.read_text(encoding="utf-8")
+        self.assertIn('- "airport_plane_city_factory_base"', h_out)
+        self.assertNotIn("airport_plane_city_factory_base:22270", h_out)
+        # board_orders_base hijack of airport_terminal_stage1 stripped!
+        self.assertNotIn('  board_orders_base:\n    - "airport_terminal_stage1"', h_out)
+        # Missing/commented synthetic places, decors & Scope B existing decors injected into auto_build_place
+        self.assertGreaterEqual(h_rep["auto_build_places_added"], 54)
+        self.assertIn('    - "airport_back"\n', h_out)
+        self.assertIn('    - "painting_workshop_place"\n', h_out)
+        self.assertIn('    - "plasma_arc_ec_place"\n', h_out)
+        self.assertNotIn('    - "sawmill_forest_place"\n', h_out)
+        self.assertIn('    - "missile_base_road"\n', h_out)
+        self.assertIn('    - "conveyor_light_tanks_place"\n', h_out)
+        self.assertIn('    - "railroad_tunnel7_place"\n', h_out)
+        self.assertEqual(h_rep["unpassived_places"], 2)
+        self.assertNotIn("- first_furniture_workshop_place", h_out)
+        self.assertNotIn("- second_furniture_workshop_place", h_out)
+        self.assertIn("    - airport_back\n", h_out)
+        self.assertIn("    airport_back: -1\n", h_out)
+        self.assertIn("    airport_terminal_stage1: 3\n", h_out)
+        self.assertIn('"airport_back_left_v1"', h_out)
+        self.assertIn('"airport_back_right_v1"', h_out)
+        # Classic airport_terminal_stage1 uses direct subitems: (no 2020 skins: wrapper)
+        self.assertIn("    airport_terminal_stage1:\n      subitems:\n", h_out)
+        self.assertIn('"airport_terminal_stage1_v1"', h_out)
+        self.assertIn('"airport_parking_v1"', h_out)
+        self.assertNotIn('"airport_terminal_stage1_sp4_retrofuture_skin"', h_out)
+        # popup_offset_correction preserved AND road_links y:-8 -> y:-4 aligned to airport_road (39, 68)
+        self.assertIn("      x: -2\n      y: 2\n", h_out)
+        self.assertIn("      road_west:\n        x: -2\n        y: -4\n", h_out)
+        self.assertIn("- keep_me_passive", h_out)
+        # Furniture Factory preserves pine forest layers & fixes +7-tile stage1 anchor bug
+        self.assertIn('"first_furniture_workshop_place_v1"', h_out)
+        self.assertIn('"first_furniture_workshop_buildsite_bg"', h_out)
+        self.assertNotIn('"first_furniture_workshop_stage3_v1"', h_out)
+        self.assertIn('"first_furniture_workshop_stage2_bg"', h_out)
+        self.assertNotIn('"first_furniture_workshop_stage1_bg"', h_out)
+        self.assertIn("    painting_workshop_place:", h_out)
+        self.assertIn('"painting_workshop_place_v1"', h_out)
+        self.assertIn('"painting_workshop_place_bg"', h_out)
+        self.assertIn('"painting_workshop_road"', h_out)
+        self.assertIn('"plasma_arc_ec_v1"', h_out)
+        self.assertNotIn('"plasma_arc_ec_place_v1"', h_out)
+        # Universal skins: unwrapper converts postal_center & city_market to classic direct subitems
+        self.assertEqual(h_rep["skins_blocks_unwrapped"], 2)
+        self.assertIn("    postal_center:\n      subitems:\n", h_out)
+        self.assertIn('"postal_center"', h_out)
+        self.assertIn('"postal_center_bg"', h_out)
+        self.assertNotIn("postal_center_sp7_halloween_skin", h_out)
+        self.assertIn("    city_market:\n      subitems:\n", h_out)
+        self.assertIn('"city_market"', h_out)
+        self.assertIn('"city_market_top"', h_out)
+        # Pass-2 idempotency on city_hierarchy adaptation!
+        h_dst2 = Path(self.temp_dir.name) / "hier_airport_407_pass2.yml"
+        h_rep2 = adapt_city_hierarchy_for_407(h_dst, h_dst, h_dst2)
+        self.assertEqual(h_rep2["unpassived_places"], 0)
+        self.assertEqual(h_rep2["drawing_blocks_restored"], 0)
+        self.assertEqual(h_rep2["skins_blocks_unwrapped"], 0)
+        self.assertEqual(h_rep2["auto_build_places_added"], 0)
+
+        # Legacy save migration removes dead `airport_new_buildsite` AND relocates
+        # shifted `airport_terminal_stage1` from (37, 78) or (37, 72) -> 0-pixel verified (41, 72) idempotently.
+        profile_id = "legacy_airport_mig_profile"
+        self.authority.ensure_profile(profile_id)
+        with self.authority.repo.transaction():
+            self.authority.repo.upsert_object(
+                profile_id,
+                "9999001",
+                type_name="airport_new_buildsite",
+                x=45,
+                y=74,
+                room_id=0,
+            )
+            self.authority.repo.upsert_object(
+                profile_id,
+                "9999002",
+                type_name="airport_terminal_stage1",
+                x=37,
+                y=78,
+                room_id=0,
+            )
+            self.authority.repo.upsert_object(
+                profile_id,
+                "9999003",
+                type_name="airport_terminal_buildsite",
+                x=37,
+                y=72,
+                room_id=0,
+            )
+            mig = self.authority.repo.migrate_legacy_unsupported_objects(profile_id)
+            mig2 = self.authority.repo.migrate_legacy_unsupported_objects(profile_id)
+        self.assertGreaterEqual(mig["removed"], 1)
+        self.assertGreaterEqual(mig["migrated"], 2)
+        self.assertEqual(mig2["migrated"], 0)
+        self.assertIsNone(self.authority.repo.get_object(profile_id, "9999001"))
+        relocated = self.authority.repo.get_object(profile_id, "9999002")
+        assert relocated is not None
+        self.assertEqual((relocated["x"], relocated["y"]), (41, 72))
+        relocated2 = self.authority.repo.get_object(profile_id, "9999003")
+        assert relocated2 is not None
+        self.assertEqual((relocated2["x"], relocated2["y"]), (41, 72))
+
 
 if __name__ == "__main__":
     unittest.main()

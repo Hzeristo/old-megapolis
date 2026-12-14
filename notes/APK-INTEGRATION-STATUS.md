@@ -1,6 +1,6 @@
 # APK 接入状态
 
-更新日期：2026-12-13
+更新日期：2026-12-14
 
 > **历史背景（一句话）**：2026-10-05～06 无真实静态资源时期的单字节占位阻塞（`cannot load storage with requested version 2`）及合成探针阶段已全部结束，现由国际服免登录真实静态源（`live-rev83782-sidechannel`）+ 零 native 绕过 4.07 实机链路替代。
 
@@ -65,12 +65,17 @@
   - **经典生产建筑合同收取与 2018 4.07 商店/任务线纯净化（2026-12-13 纯离线实机验收）**：
     - **经典工厂合同收取修复**：反汇编 `libaCity.so`（`0x0148b1e4`/`0x0148b5ec`/`0x014e960e`/`0x0143e09e`/`0x014cabbc`）证实：与工地/客机工厂（`use_contract_attrs() == 1`）不同，`city_factory_base` 等 16 个直属 `sqc_factory_base`（`use_contract_attrs() == 0`）在 `state=3` 读 `input_fill`、在 `state=4/5` 经 `atoi(output_fill)` 读合同 ID，缺失 `output_fill` 会导致 `local_proc_pick` 报 `contract_id incorrect (= 0)`；补齐 `catalog.py` `FILL_CONTRACT_FACTORY_SUPERCLASSES`、`legacy_xml.py` 分流序列化及 `contract_flight_ops.py` 清除空闲 `output_fill=None` 后，实机 `machine_shop_new (8645157)` 与 `blamco_inc_new (8645158)` 双双一次收取成功（零 `contract_id incorrect` 报错、金币/经验正常入账并自动完成《为城市提供商品》），新开 `fresh_vegetables` 后在 `state=3` 冷重启亦零 `local_proc_tick` 报错；
     - **商店 4.07 纯净化与经典早期建筑恢复**：反汇编 `sqc_city_shop::enum_shop_building_by_shop_department`（`0x013a8934` → `0x013f8874` → `0x013a3468`）证实商店既按 `key 81`（`shop_department`）枚举又按 `key 82` + `key 10069` 过滤可用性；在 `abba_adapter.py` 中对 18 个后 4.07 不支持引擎类（`2,460` 项）清空 `shop_department` 与 `shop_available`，同时恢复被 rev-83782 下架的 `17` 个 2018 经典 Lv.1–Lv.9 住宅/城市建筑（`log_hut_new`、`brick_house_new_art`、`business_class_residential_building`、`school_new2`、`art_gallery_new_art` 等）；实机验证住宅商店首页直接展示 `木屋`/`砖房`/`商务房屋`，零绿布 `"Will be available in the next version."` 占位，且点击任务《城市正在不断发展！》的 `🔍 商店` 直达 `住宅 → 砖房` 购买页；
-    - **2016–2018 经典任务线复活 (`city_quests_407.yml`)**：新增 `adapt_city_quests_for_407()`（`gateway.py` 与 `seed_device.ps1` 自动优先下发），在完整保留全部 YAML `&` 锚点前提下屏蔽 `578` 个后 4.07 2024 改版（`1020400..1020999`）/`goal_rewards:` 崩溃（`0x010bf410`）/联网促销/不支持超类任务，复活 14 条 Lv.1–Lv.8 2016–2018 经典主线及 12 步经典老机场链（46 个任务全中文标题/剧情/目标、图标 100% 本地命中）；实机验证《城市正在不断发展！》《为城市提供商品》《重要物品》《新领域》《能源之都》及 Lv.8 经典机场链《祝你飞行愉快》全部正常显示、推进并领奖。
+    - **2016–2018 经典任务线复活 (`city_quests_407.yml`)**：新增 `adapt_city_quests_for_407()`（`gateway.py` 与 `seed_device.ps1` 自动优先下发），在完整保留全部 YAML `&` 锚点前提下屏蔽 `707` 个后 4.07 2024 改版（`1020400..1020999`）/`10300xxx` 教程/`goal_rewards:` 崩溃（`0x010bf410`）/联网促销/不支持超类任务，复活 14 条 Lv.1–Lv.8 2016–2018 经典主线及 12 步经典老机场链（46 个任务全中文标题/剧情/目标、图标 100% 本地命中）；实机验证《城市正在不断发展！》《为城市提供商品》《重要物品》《新领域》《能源之都》及 Lv.8 经典机场链《祝你飞行愉快》全部正常显示、推进并领奖。
+  - **经典基建去绿布、成就持久化、礼物无条件入库、GSM/铁路/环城高速全链闭环（2026-12-13～14，提交 `00cdb5c`..`1342abd`，纯离线实机截图验收）**：
+    - 9 处被 `project_buildsite_base` 劫持的大陆/海岸基建与 7 处 `*_back` 隐藏列表重连回 2018 经典链，`apply_gift` 礼盒直挂工地升阶落库；
+    - 完整实现 `<quests>` 与 `<country settings>` 持久化 + 4.07 原生 35 级经验表（冷重启 0 次重复弹窗成就），注入 `11114→{11115: 1}` 并拆分 `barn_gift` / `all_gifts_to_barn` 恢复收件箱全量材料无条件直入 `<barn>`；
+    - 修复 GSM/Uber Telecom 与唯一收藏键偏移、恢复世界地图国际版全量快捷入口、将 67 段铁路 + 29 段单轨还原为 2018 经典铁轨/枕木/支撑轨材料、重连 `road_junction` / `transport_overpass` + 42 座环城高速枢纽，并重建 `"beltway"` 全局交通配置与 `11179/11180→11189/11190` 枢纽键，环城地图弹窗全量实机截图通过；
+    - 沉淀常驻 ADB 视觉自动化工具 [`tools/emu_ui.py`](../rebuild/local_service/tools/emu_ui.py)（1:1 坐标网格、安全区防吞触、帧差 `NO-OP` 告警）。
 
 ## 下一里程碑
 
-1. **玩法纯度与打包迁移（Phase D）**：按需裁剪 rev-83782 后期活动条目以提升 2018 时代纯度，以及利用已完备的 `13.90 GB` 纯离线资产库按需打包迁移至 `E:` 盘。
-2. **远期 PC 原生前端评估**：基于现有 SQLite 权威后端 + 全量 PNG / `textures_2_png.plist` / `city_items_407_catalog.json` 资产，按需评估纯 Windows 原生等距渲染前端。
+1. **Phase D Room 0 经典地标数据驱动化全量收口（Scope B — 进行中）**：将 `*_place` 派生、`skins:` 解包、`drawings.yml` 原结构保层修补与离线 `textures_2.plist` PNG 像素合图校验落地，一次性收口北部老机场对齐、西部家具厂完整森林/道路、3 个 `skins:` 地标、4 个立交桥构件、`missile_base_road` 与 166 条被注释经典区块的自动兼容恢复。
+2. **可选打包迁移与远期 PC 原生前端评估**：利用已完备的 `13.90 GB` 纯离线资产库按需打包迁移至 `E:` 盘，远期评估复用同一 SQLite 后端的纯 Windows 原生等距渲染前端。
 
 ## 关联规格与经验文档
 

@@ -73,6 +73,14 @@ https://cdn-city-int-2.socialquantum.com
 | **GitHub Public API** | `socialquantum`、`megapolis city_items`、`megapolis sqi`、`megapolis private server`、`acityint` | 0 个私服/模拟器/解包项目（仅有少量招聘笔试题与相机文章示例仓库） | **无现成开源逆向或私服可复用** |
 | **Flashpoint Archive** | 网页/Flash 版 Megapolis | Megapolis 并非 Flashpoint 核心归档收录项 | 排除 |
 
+### 2.1 2026-12-14 二轮深度复核补充（确认无 2016–2019 公网静态目录快照）
+
+- **全量子域名与分平台 CDN 探测**：通过 HackerTarget、urlscan 与 `2.80`/`2.85`/`3.40`/`4.07` 二进制串枚举并探测 `socialquantum.com/.ru` 共 53 个子域及 15 组 `mobile_assets_*` 路径（RU / Kakao / CN / WStore / Amazon / Dev / Stage），确认 Megapolis 仅 `cdn-city-int-2.socialquantum.com` 存活（已滚至 `rev 83805`），无冻结老区 CDN。
+- **Archive.org 软件包 ZIP 中央目录直查（HTTP Range）**：
+  - 发现 `Megapolis_1.6_ios_3.0.ipa`（298 MB，2012 iOS v1.6）内置完整明文静态表（`city_items.yml` 1.93 MB、`city_hierarchy.yml` 165 KB 等），但年代早于 2015–2018 模块化老机场与家具厂工坊；
+  - 直查 `Megapolis_7.2.45412_LeTi.ipa`（197 MB，内含 117 MB PKZIP `assets.dat`）、`megapolis-6.40` APK 及本地 `2.80–4.07` APK，确认 **v2.80（2014）起全部移动端包不再内置 `city_items_2.bin` / `drawings.yml`**，均由 CDN 动态下发。
+- **Wayback / 4PDA 复核**：Wayback 仅存 2012 年 12 月的 `mobile.socialquantum.com/mobile_assets/apps_ios.yml` 与 `146.255.196.2/mobile_assets/revision.xml`（rev 1442），无 2015–2019 静态文件；4PDA 游戏区帖子（`352528` / `352932` / `310325` / `311226`）对未登录游客统一隐藏返回 404。由此正式定论：`rev83782` 冷备 + 数据驱动化 4.07 适配器为唯一完整静态底座。
+
 ---
 
 ## 三、新增高价值可用 Baseline 线索

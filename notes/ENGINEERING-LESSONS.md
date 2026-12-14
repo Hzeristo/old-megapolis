@@ -77,6 +77,19 @@
   - `city_quests.yml` 大量使用 YAML 锚点（`&...`）与继承别名（`<<: *...`），直接删除不兼容任务块会破坏下游引用导致 4.07 解析中止；
   - `adapt_city_quests_for_407()` 仅改写目标块的 `require:` 列表（为 2024 改版 `1020400..1020999`、`goal_rewards:` 崩溃任务 `0x010bf410`、联网促销及不支持超类任务注入 `{type: user, klass: level, count: 99999}`），并将 14 条 2016–2018 经典主线及经典老机场链（`airport_quest` 改继承 `*quest` 并剥离 `event: "airport_event"`）干净复活；同时保持 `len(encoded) % 8192 != 0` 规避 4.07 流读取 bug。
 
+### 1.11 GSM 通信、铁路/单轨与环城高速（Beltway）跨版本键偏移及全局配置重建
+- **GSM / 唯一收藏配置偏移**：`unique_collections_config::read_from`（`0x015a6e70`）与 `sqc_uber_telecom_config::read_from`（`0x01594f38`）在 `rk=10200` 下分别偏移 `+21`/`+18`（`11356..11391`、`11539..11540`、`11648..11652`），对应对象属性键 `11367/11380..11384`（`+21`）与 `11640` 增益子树（`+18`）；未重映射时 4.07 的 10 区 GSM 信号塔与铁路/通信收藏全部失效。同时俄区 4.07 APK 编译期 `is_international == false` 会隐藏世界地图右侧的 GSM 与铁路快捷按钮，在 `city_map_dlg.lua` 与 `city_map_dlg_buttons.lua` 覆盖 `get_fast_move_button()` 即可零改 SO 恢复全部国际版快捷入口。
+- **铁路/单轨建材与 `ClassLoader` 1 跳父类限制**：`sqc_railroad_buildsite_base_info::read_from_abba2`（`0x0153c57a`）读取的 `railroad_tags` 为 `key 11122`（rev-83782 为 `11112`，`+10`）；且 4.07 的 `ClassLoader` 仅做 **1 跳父类查找**，rev-83782 将工艺建材放在 `craft_materials:` 下导致 4.07 无法实例化，需把 `craft_line_material_base` 直接挂到 `materials:` 下，并将 67 段铁路与 29 段单轨的施工材料由后 2020 `trade_center_metall/wood` 还原为 2018 经典 `rails/sleeper` 与 `carrying_rail/monorail_support`。
+- **环城高速地图弹窗全白根因（`city_beltways_controller` `0x01166486`）**：① rev-83782 删除了 `rk=10200 -> 10523` 中 `type == "beltway"` 的整条交通配置，导致 10 区标签、10 枢纽胶囊和总进度全部空白；② 50 个 `beltway_transportation_base` 对象的 `coins_limit`/`station_tag` 键从 `11189/11190` 偏移至 `11179/11180`（`beltway_smart_stage1..3` 上旧字典键 `11189` 需先腾挪至 `11199` 防碰撞）；③ 未建枢纽 `beltway_*_back` 缺少 `key 108`（`profit_coef`）会导致最大收益统计失真；④ 扩地收益系数浮点需加 `+1e-4` 偏置防止 IEEE-754 float32 在 `vcvt.s32.f32`（`0x011669dc`）处向下截断 1%。
+
+### 1.12 Room 0 地标恢复铁律：`auto_build_place`、`skins:` 包装、YAML 子段隔离与离线 PNG 锚点合图
+- **`drawing.auto_build_place` 是 4.07 自动生成固定地标的唯一入口**：仅向 `city_items_2.bin` 写入固定坐标的 `building_place` 或 `moutain_decor_base` 不会出现在地图上，对象名必须同时处于 `city_hierarchy.yml` 的 `drawing.auto_build_place` 活跃列表中。
+- **4.07 不识别后 2019 `skins: default: subitems:` 包装**：`sqc_city_drawing_provider` 仅读取 `<obj>: subitems:`，对 `skins:` 包装块（如 `airport_terminal_stage1`、`postal_center`、`distribution_postal_point`、`city_market`）必须自动解包；且修改 `drawings.yml` 时必须严格跟踪当前子段名（`cur_drawing_subsec`），严禁跨段误改 `popup_offset_correction` 或 `road_links`。
+- **严禁人肉拍脑袋填坐标或整块覆盖 `complex_objects`（2026-12-14 血泪教训）**：
+  1. 凡 `*_buildsite` 仍存于 `city_items_2.bin` 的被删 `*_place`，其 `x/y/width/height/offset_x/offset_y` 必须直接由代码自动派生，严禁手抄 Python 字典；
+  2. 修改 `complex_objects` 纹理时严禁手写简化块整段覆盖（此前手写 `first/second_furniture_workshop_place` 4 行覆盖块直接把原生的 `- forest:` 松树林子层删没了）；且背景子层（`- forest:` / `- road:`）必须使用 **`local_layer: -1` / `-3`**（而非与 `- main:` 相同的 `layer: -2`），否则后出现的 `- forest:` 会在同层画家顺序中反向盖住木屋主体；
+  3. 对极少数原坐标被改写或删除的对象（如 `airport_terminal_stage1`、`airport_back`、`airport_road`），**严禁肉眼估坐标直接上模拟器**——必须先读取 `textures_2.plist` 的精确像素锚点（`key 19`）与尺寸（`key 20`），使用常驻离线工具 [`rebuild/local_service/tools/preview_layout.py`](../rebuild/local_service/tools/preview_layout.py) 按 4.07 `@2x` 等距步长（`+x=(+50,+25)`、`+y=(+50,-25)`，`top_left = origin(x,y) - anchor`）验证 **0 像素缝隙**，再进模拟器复验；同时须注意：旧版废弃装饰（如 `sawmill_forest_place (32,40)`）在纯绿底离线预览下看不出地形水体，实机落图会直接站进河道，务必结合 `city_earth.dat` 实机验收（其贴图 `sawmill_forest_place_v1` 本就是 `sawmill_place (32,37)` 的子层，不可单独激活）。
+
 ---
 
 ## 二、4.07 协议与权威状态机踩坑经验
@@ -189,5 +202,5 @@
 
 ## 四、验收方法论
 
-- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 42 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + `emu_ui.py` 实机截图目视核验**。
+- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 44 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + `emu_ui.py` 实机截图目视核验**。
 - **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。

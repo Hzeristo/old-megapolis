@@ -21,8 +21,11 @@
 ## 快速启动（纯离线）
 
 ```powershell
-# 一键拉起纯离线网关 + Megapolis_X86_API28 模拟器 + adb reverse + 4.07 APK
-powershell -ExecutionPolicy Bypass -File .\scripts\start_game.ps1
+# 推荐：双击根目录桌面化一键壳（纯离线网关 + RTX 无头模拟器 + scrcpy 60 FPS + 鼠标滚轮缩放 + 关窗自动停服）
+.\Play_Megapolis_407.bat
+
+# 或命令行拉起纯离线网关 + Megapolis_X86_API28 模拟器 + adb reverse + 4.07 APK
+powershell -ExecutionPolicy Bypass -File .\scripts\start_game.ps1 -Desktop
 
 # 切换界面语言（zh / en / ru / ...）
 powershell -ExecutionPolicy Bypass -File .\scripts\switch_language.ps1 -Lang zh
@@ -31,9 +34,14 @@ powershell -ExecutionPolicy Bypass -File .\scripts\switch_language.ps1 -Lang zh
 powershell -ExecutionPolicy Bypass -File .\scripts\stop_game.ps1
 ```
 
-## 当前主线结论（2026-12-12 已纯离线实机验收）
+## 当前主线结论（2026-12-14 持续纯离线实机验收）
 
-4.07 零 native 逻辑绕过实机全链路已全面闭环：本地已冷备国际服公开 CDN（`live-rev83782-sidechannel`）52/52 核心静态文件及主城周边 392 张海岸瓦片；经 `abba_adapter.py` 修复 `city_items_2.bin` `+1` 键偏移、`textures_2_png.plist` 直拉 PNG、配套 `city_earth.dat` 修复水面 128×128 阶梯锯齿、`HTTP/1.1 Keep-Alive` 修复 `adb reverse` 大文件截断、高优先级 `font_zh.zip`（含 `stxihei.ttf` + `Code.strings.zh`）实现零改 SO 100% 简体中文，以及 `domain.py` + `POST /check_and_perform` 实现真实墙钟倒计时防刷与跨冷重启 SQLite 存档（9/9 单元测试通过）。下一阶段聚焦 **Windows 桌面化/原生操作体验** 与更多建造/生产玩法实机覆盖。
+4.07 零 `libaCity.so` 改写全链路已全面闭环，详细进度见 [`HANDOFF.md`](HANDOFF.md)：
+
+- **100% 离线资产冷备**：本地冷备国际服公开 CDN（`live-rev83782-sidechannel`）52/52 核心静态文件及 `textures.plist` 全量 **`217,359` 文件 / `13.90 GB`**（含全部 `647/647` 原生 `SQA\x01` `.nqm` 3D 模型、全房间地表覆盖层与 8 大商店页签，零外网零 404）；
+- **单机权威后端与全玩法闭环**：Python 标准库 + SQLite 严格分层架构（44+ 项单元测试），完整覆盖真实墙钟倒计时、多阶段工地与材料仓库、经典工厂与航班合同、全 5 房间扩地持久化、免费银行直充、30 单机 NPC 每日赠礼与无条件入库、公交/单轨/地铁/大机场交通体系、GSM 通信与 42 枢纽环城高速（含环城地图弹窗）、2018 经典商店/任务线与成就跨重启持久化；
+- **桌面壳与自动化工具**：RTX `-gpu host` + `scrcpy 5.0.1` + 鼠标滚轮缩放 + 零改 SO 全简体中文；配备离线符号索引 [`re_query.py`](rebuild/local_service/tools/re_query.py) 与 ADB 视觉验收工具 [`emu_ui.py`](rebuild/local_service/tools/emu_ui.py)；
+- **当前推进中**：Phase D Room 0 经典 2018 地标数据驱动化全量收口（Scope B，去手搓化派生 + 离线 `textures_2.plist` 像素级合图校验）。
 
 ## 验收规则
 

@@ -1,8 +1,8 @@
 # Megapolis 4.07 玩法系统修复与单机化计划
 
-更新日期：2026-12-13  
-当前状态：**Phase A（扩地 + 全 5 房间持久化 + 单机免费银行直充 + 30 单机 NPC 每日赠礼）、Phase B（基建多阶段施工/材料仓库/升阶持久化）及 Phase C（全量 `13.90 GB` 离线贴图与商店资源 + 机场 + 公交车站/汽车厂/大巴设计院 + 单轨列车 + 地铁站台）均已纯离线实机闭环验收；仅剩 Phase D 后续体验项**  
-依赖基线：[`APK-INTEGRATION-STATUS.md`](APK-INTEGRATION-STATUS.md)（已完成纯离线 1 级启动、真实时间/SQLite 存档、水面无锯齿、全中文、全量离线贴图与商店零 404、地图基础设施恢复、全 5 房间、银行/NPC 单机化及全部交通系统闭环）
+更新日期：2026-12-14  
+当前状态：**Phase A（单机化）、Phase B（施工/仓库）、Phase C（全量离线贴图 + 公交/单轨/地铁/大机场）及 Phase D（2018 核心基建修复 + Room 0 Scope B 数据驱动全量经典地标收口与 0 像素对齐）均已纯离线实机闭环验收（44/44 单测通过，待用户确认提交）**  
+依赖基线：[`APK-INTEGRATION-STATUS.md`](APK-INTEGRATION-STATUS.md)（纯离线全量闭环基线）
 
 ---
 
@@ -11,7 +11,7 @@
 | 系统 | 4.07 客户端引擎 (`libaCity.so`) | rev-83782 适配静态表 (`city_items_2_407.bin` / `city_hierarchy_407.yml`) | 本地后端 (`domain.py` / `legacy_xml.py`) |
 |---|---|---|---|
 | **公交车站** | **完整原生支持**（`bus_station_terrain_base`、`bus_design_department_city_factory_base`、`bus_transport_base`、`city_bus_station_buy_bus_page.yaml`） | **已适配完成**：`abba_adapter.py` 重映射 `rk=10200` 全局交通配置（`10505..10508→10523..10526` 等 `5,948` 处）及巴士/研究合同键（`10509..11079`），完整恢复 8 大区域距离表、购车 3 页、10 种巴士与研究计时 | **已纯离线实机闭环（Phase C）**：`handlers/transport_ops.py` + `transport_vehicles`/`transport_sequences` + `<country buses2>`（秒制）+ `<friend>` 4 项交通站布尔属性，走通 `bus_route`/`send_bus`/`pick_bus`、15 绿钞买长途汽车进 `<barn>` 并 `create_bus` 入库、汽车厂生产与设计院研究、跨冷重启持久化 |
-| **老机场 / 新机场** | **完整原生支持**：`buildsite_terrain_base`、`big_airport` / `big_airport_terminal`、`sqc_airport_transport_factory_base`、旅游岛/拉斯梅加斯机场均在（注：`airport_new_buildsite` 依赖的 `lua_mechanics_manager` 在 4.07 不存在） | **国际大机场 + 老经典机场均在**：`big_airport_place` `(-5, -44)`、`big_airport_runway_place` `(3, -56)`、`passenger_airplane1..10_place` 与航线合同均完整；`airport_new_plane` 的 `get_table_size` 与 `craft_helicopter` 空指针报错均已由 `abba_adapter.py` 幂等修补 | **已纯离线实机闭环**：买客机、分批仓库挂载材料多阶段升阶、航班派遣（`put`）、冷重启倒计时续算、到期落地结算（`state='4'` + `contract_output`）与 `pick` 收款全通过 |
+| **老机场 / 新机场** | **完整原生支持**：北部经典模块化老机场（`airport_terminal_stage1` + 跑道/A·B 航站楼/维修库/10 机位 `airport_plane_city_factory_base`）与南部国际大机场（`big_airport` / `sqc_airport_transport_factory_base`）均受 4.07 原生支持；后 2020 货运叉车重做版 `airport_new_place` 不兼容 4.07 | **已适配并实机 0 像素验收完成**：禁用 `airport_new_place`，经 `tools/preview_layout.py` 离线求解并实机验证北部老机场 `airport_back (38, 71)` + `airport_terminal_stage1 (41, 72)` + `airport_road (39, 68)`（6 路缘缺口与城市动脉 0 像素贴合）；国际大机场 + `airport_new_plane`/`craft_helicopter` Lua 补丁已完成 | **已纯离线实机闭环**：买客机、分批仓库挂载材料多阶段升阶、航班派遣（`put`）、冷重启倒计时续算、到期落地结算（`state='4'` + `contract_output`）与 `pick` 收款全通过 |
 | **地块与多区解锁** | **完整原生支持** `expand_base` 及 5 个常驻房间（Room 0 主城 / Room 1 采矿工业 28 级 / Room 2 旅游岛 33 级 / Room 4 拉斯梅加斯 38 级 / Room 5 雪城 25 级） | **已适配完成**：585 个 `expand_base` 边界嵌套键已修对、隐藏 10 块好友邀请 `*_invites`、保留原版地契 `*_acts` 与绿钞 `*_real` 档位；`city_hierarchy_407.yml` 将 Room 2 设为纯离线 33 级解锁；`object_images.city@2x.zip` 修补 `city_map_dlg.lua` 6 处 `is_enable_map_warp_tool` 恢复全屏 HD 世界地图；全量 `all-plist` 离线资产已预冷备 | **已纯离线实机闭环（Phase A）**：`room_states` + `objects.room_id` + `POST /get_user_stat?change_room=1&view_room_id=<id>`，绿钞/地契扩地与全 5 房间切换、独立建路及跨冷重启留存全通过 |
 | **单轨列车** | **完整原生支持**（`monorail_object_base`、`monorail_buildsite`、`monorail_object_free_base`、`is_megas_monorail_map_btn_available`） | **完整保留且全量冷备**：主城（Room 0，10 级）4 个核心站 + 跨河/环线轨道 + 维护合同 + 3D `monorail_train_1_train/cart.nqm` 列车动画；拉斯梅加斯（Room 4，40 级）`gambling_monorail*` 全套均在 | **已纯离线实机闭环（Phase C）**：Room 0 北站/牵引变电站/河岸站高清显示、3D 单轨列车运行、到期 `monorail_maintenance` 收款（`+79,400`）与 `planning_passengers_volume` 派遣（2h 倒计时）持久化、Room 4 拉斯梅加斯实机切入验证通过 |
 
@@ -46,9 +46,15 @@
 3. **补齐全量纯离线贴图与商店资源 [已完成并零 404 实机验收]**：
    - 通过 [`tools/precache_assets.py`](../rebuild/local_service/tools/precache_assets.py) `--scopes all-plist` 完成 `textures.plist` 全部可下载资源 + `ui/splash_screen_images.city@2x.zip` 离线冷备（**`217,359` 文件 / `13.90 GB`**，含全部 `647/647` `.nqm` 模型、全房间地表瓦片及全商店 8 大页签贴图；仅 37 条上游永久 `HTTP 403` 废弃项记录于 `data/precache_all_failed.json`）；纯离线实机清缓存巡检 Room 0/4 地图与全部 8 个商店页签，零 `/iCity/` 404、零转圈加载，可直接整包迁移至 `E:` 盘。
 
-### Phase D：2018 时代纯度与后续体验（P2）
-- 评估裁剪或隐藏 rev-83782 中 2019～2026 后期活动/弹窗入口（保持 2018 白月光味）；
-- 结合 RTX 5060 `-gpu host` / `scrcpy` 桌面壳或纯 Windows 原生前端，复用同一套 SQLite 权威后端。
+### Phase D：2018 时代纯度、Room 0 全量经典地标收口与后续体验（P1/P2 — Scope B 已完成并实机验收）
+1. **已于 2026-12-13～14 实机验收完成**：
+   - 商店 2018 纯净化（隐藏 2,460 后期绿布物品 + 恢复 17 个经典早期建筑）与 `city_quests_407.yml` 经典主线/老机场 12 连任务复活 + 成就/等级持久化 + 礼物无条件直入库；
+   - 9 处大陆/海岸经典基建 + 7 处 `*_back` 背景重连、GSM/Uber Telecom 与唯一收藏键修复、世界地图国际版快捷按钮恢复、铁路/单轨还原 2018 经典建材（铁轨/枕木）、42 座环城高速枢纽与环城地图弹窗（`beltway` 全局配置 + 收益系数）全链路实机验收。
+2. **Scope B 数据驱动化 Room 0 全量收口 [2026-12-14 已完成并纯离线实机截图验收]**：
+   - 落地 4 条通用适配机制：外置声明式配置 [`content/classic_407_room0_overlay.json`](../rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json)、48 处合成 `*_place` 全自动从 `targets[0]` 派生几何、通用 `skins: default: subitems:` 解包（7/7 解包且还原 `postal_center` / `city_market` 经典贴图，Pass-2 零差异）、以及常驻离线等距合图校验工具 [`tools/preview_layout.py`](../rebuild/local_service/tools/preview_layout.py)；
+   - 实机截图验收通过：北部老机场（`airport_back (38, 71)` + `airport_terminal_stage1 (41, 72)` + `airport_road (39, 68)` 0 像素贴合）、西部家具厂（三栋工坊松树林 `local_layer: -1` 深度正确、`painting_workshop_road` 0 像素接路、未误激活落河的 `sawmill_forest_place (32, 40)`、点击建造气泡正常）、邮局/市场解包、`railroad_tunnel7_place (22, 78)`、东海岸水/光扩展模块（8 处）及 15 条军工产线；另激活 5 处现存未注册装饰并禁用 8 处后期不支持超类 `*_place`（矿区 3 处 `mining_*_project_*` 核实均为 `buildsite_terrain_base` 原生兼容，无需改写）。
+3. **远期可选**：
+   - 整包打包迁移至 `E:` 盘；评估基于同一 SQLite 权威后端的纯 Windows 原生等距渲染前端。
 
 ---
 
@@ -58,6 +64,6 @@
    - 保留原版全部钱币/城市币银行充值档位，单机化为点击免费到账（`$0.00`）；
    - 扩地保留原版绿钞（`*_real`）+ 地契（`*_acts`）门槛，隐藏好友邀请（`*_invites`）卡片；外围 4 个常驻房间保留原生等级解锁（Room 2 旅游岛纯离线设为 Lv.33）。
 2. **基建建材单机获取方式 [已拍板并落地 Phase A]**：
-   - 投放 30 位单机 NPC 每日随机赠送 20 份建材与地契（支持心愿单加权），不足时按原版入口使用城市币直接补足。
-3. **机场形态取舍 [待 Phase D 视需要决定]**：
-   - 当前保留 4.07 + rev-83782 的“主城新机场 + 国际大机场”双体系，均已纯离线跑通。
+   - 投放 30 位单机 NPC 每日随机赠送 20 份建材与地契（支持心愿单加权），不足时按原版入口使用城市币直接补足；全部礼物支持无条件直接移入仓库。
+3. **机场与 2018 地标取舍 [已拍板进入 Phase D Scope B]**：
+   - 禁用后 2020 货运重做版 `airport_new_place`，完整恢复北部 2018 经典模块化老机场（与南部国际大机场并存，均原生兼容 4.07），并对整个 Room 0 的经典被删/被注释/被 `skins:` 破坏地标走数据驱动通用规则批量收口。
