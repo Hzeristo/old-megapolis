@@ -19,6 +19,18 @@
       "note": "vfunc[128]: parses /country/friends/friend and reads direct boolean XML attributes (have_bus_station, have_train_station, have_international_port, have_big_airport) via 0x019c2614 into friend+148 map"
     },
     {
+      "addr": "0x00c96280",
+      "name": "sqc_city_require::check_exclude_objects",
+      "category": "infra",
+      "note": "Evaluates ABBA2 key 753->{754->{755}} ([info+896], vfunc[59] 0x00cd54aa) via 0x00c95980: returns empty (allowed) if no listed object exists on field, or non-empty (hidden) once any listed stage exists."
+    },
+    {
+      "addr": "0x00cd54aa",
+      "name": "sqc_city_object_info::get_exclude_objects",
+      "category": "infra",
+      "note": "vfunc[59] (+236): returns [this+896] (ABBA2 key 753->{754->{755}} hide-if-exists groups populated by sqc_city_object_info::read_from at 0x01476d52..0x01476d7c)."
+    },
+    {
       "addr": "0x00cdf720",
       "name": "sqc_put_bus_command::get_cmd_name",
       "category": "transport_cmd",
@@ -183,6 +195,24 @@
       "note": "Deserializes building_place from city_items_2.bin (abba\\x02). Key 75->{76:str} is unlock dependency list; key 10436 controls 0=OR / 1=AND dependency mode (default 0). Rev-83782 shifted keys 72..148 by +1 and dropped 10436."
     },
     {
+      "addr": "0x013c06cc",
+      "name": "sqc_city_class_factory_ctor_register_238_classes",
+      "category": "class_factory",
+      "note": "Registers all 238 C++ object/info classes supported by Megapolis 4.07 (incl. not_implemented, hps_buildsite_terrain_base, new_texture_hps_buildsite_terrain_base)"
+    },
+    {
+      "addr": "0x013e004c",
+      "name": "sqc_city_class_factory_get_default_not_implemented",
+      "category": "class_factory",
+      "note": "vfunc[2] fallback returning not_implemented entry when class/superclass is absent from 4.07 factory"
+    },
+    {
+      "addr": "0x013e1b90",
+      "name": "sqc_city_unknown_object_info_ctor",
+      "category": "class_factory",
+      "note": "Constructs unknown/not_implemented placeholder info rendering brown tarp + *CommonWillBeAvailable next-version banner"
+    },
+    {
       "addr": "0x013f0540",
       "end": "0x013f0778",
       "name": "sqc_city_drawing_provider::load_hierarchy",
@@ -339,7 +369,7 @@
       "end": "0x0175d050",
       "name": "sqc_city_field::add_extra_objects",
       "category": "infra",
-      "note": "Spawns map infrastructure auto_build_place items for the current room; enforces key 10436 AND/OR unlock logic at 0x175cbe2."
+      "note": "Spawns map infrastructure auto_build_place & moutain_decor_base items for the current room; checks key 75/753 at 0x175cb02..0x175cb78 and enforces key 10436 AND/OR unlock logic at 0x175cbe2 (objects with key 753 MUST have key 10436=1 so level=1 OR-mode does not bypass hiding)."
     },
     {
       "addr": "0x01972608",

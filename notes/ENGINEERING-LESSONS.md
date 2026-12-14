@@ -125,6 +125,17 @@
   - 直属 `sqc_factory_base` 的 16 个经典生产建筑超类（`city_factory_base`、`factory_farm_city_factory_base`、`slotable_population_increase_factory_base` 等，`vfunc[226] == 0`）则分别从 `input_fill`（`state='3'`）与 `atoi(output_fill)`（`state='4'/'5'`）读取合同 ID；且 `local_proc_tick`（`0x014cabbc`）严格校验 `state='3'` 时 `output_fill` 必须为空（否则报 `output fill is not empty`）。
 - **解法**：`CatalogRegistry.uses_fill_contract_attrs()` 识别该 16 个超类，经 `legacy_xml.py` 在 `state='3'` 输出 `input_fill="{type_id}"` 并移除 `output_fill`，在 `state='4'/'5'` 输出 `output_fill="{type_id}"` 并移除 `input_fill`，空闲 `state='2'` 清理 `output_fill=None`（省略输出 `output_fill="0"`）。
 
+### 2.11 「该建筑物将在下一版本中可用」全图根治（`sqc_city_class_factory` 238 类 vs 24 个后 4.07 超类）
+- **现象**：部分地图基础设施（如水坝 `hpc_hydroelectric_buildsite`、工艺仓库 `craft_materials_shed_stage1`）及按旧任务建造的蜂窝住宅（`apartments_honeycomb_stage1`）显示为大块棕色帆布，点击提示「该建筑物将在下一版本中可用」（`*CommonWillBeAvailable`）。
+- **根因**：反汇编 `sqc::info::sqc_city_class_factory`（`0x013c06cc`，共注册 238 个 C++ 类）与 `vfunc[2]`（`0x013e004c` 回退 `"not_implemented"` → `sqc_city_unknown_object_info` `0x013e1b90`）并核对 4.07 实机 `[ClassLoader]` 告警，证实全库 48,940 对象仅 24 个后 4.07 超类缺失工厂类；映射到全图 2,087 个 `building_place` 上恰好只有 22 处受影响：
+  1. **9 处经典基建被 `project_buildsite_base` 劫持**：水坝、供水系统、污水处理厂、水站、太阳能电厂、潮汐电站、海水淡化厂、海上要塞、失落海湾在 rev-83782 中被改指向后 4.07 `project_buildsite_base`，但它们原版 2018 4.07 多阶段链（`hps_buildsite→hps_hydroelectric5→hps_hydroelectric6`、`water_system_buildsite→water_system_stage4`、`wwtp_buildsite→wwtp_stage4` 等）及贴图、经典建材、经典任务引用仍完整保留在 `city_items_2.bin` 中；
+  2. **3 处纯后 4.07 地图点位**：`craft_materials_shed_place`、`train_platform_place`、`truck_station_place` 对应 4.07 不存在的工艺仓库/货运站台系统；
+  3. **`residential_building_base`（蜂窝住宅等）与 `commercial_building_base`（10 座环城高速商业终点 `beltway_*_project_stage4`）**：仅缺 `city_hierarchy.yml` 父类映射及基础冷却/收益键，其高清贴图已全部本地冷备。
+- **解法**：`abba_adapter.py` 重绑全部 9 处经典基建点位与前置依赖、重绑 7 处 `*_back` 背景占位的 `key 753` 隐藏列表并对全部含 `key 753` 的对象注入 `key 10436 = 1`、将 3 处后期点位移出常驻房间（`room=99, level=99999`），并在 `city_hierarchy_407.yml` + `city_items_2_407.bin` + `catalog.py` 将 `residential_building_base→house_base`、`commercial_building_base→leisure_base`（商店仍保持隐藏）；`repository.py :: migrate_legacy_unsupported_objects()` 在会话载入时自动幂等迁移既有旧存档对象。
+- **自动截图实机验收额外捕获的两处关键隐蔽缺陷**：
+  1. **`moutain_decor_base` 背景占位遮挡工地且截走点击（`0x01476d52` / `0x00cd54aa` / `0x0175cbe2`）**：rev-83782 为 7 处大陆基建配了同坐标的 `moutain_decor_base` 背景（如 `hydroelectric_power_station_back` `(24,48)`、`water_system_back` `(35,49)`），其 ABBA2 `753→{754→{755}}` 隐藏列表由 4.07 `sqc_city_object_info::read_from`（`0x01476d52`）原生读入 `[info+896]`（`vfunc[59]` `0x00cd54aa`）并在 `0x0175cb0e..0x0175cb78` → `0x00c96280` 校验；但该列表原仅填了后期 `hpc_hydroelectric_*` 名称，且 `moutain_decor_base` 继承 `building_place` 默认 `key 10436 = 0`（OR 模式：`level(1) <= player_level || key753_ok(0)` 恒为真），导致背景永不隐藏、盖死 `hps_buildsite` 并把点击截成空蓝气泡。在 `abba_adapter.py` 同步重绑 `CLASSIC_407_DECOR_HIDE_REWIRE` 并对所有 `bool(hide_str_offs)` 对象注入 `key 10436 = 1` 后，未解锁时正常显示地形背景、一旦经典工地出现即自动隐去；
+  2. **工地 `来自礼物` 走 `apply_gift(gift_id + item_id + klass)` 而非 `apply_item`**：实机点击水坝施工弹窗中的 `来自礼物` 按钮时，4.07 客户端发送 `command=apply_gift&item_id=8645307&gift_id=7000022&klass=blueprint`；此前 `handle_apply_gift()` 仅把礼物塞进 `<barn>` 而忽略 `item_id`，导致客户端本地升阶但 SQLite 仍停留 `hps_buildsite`。修复 `handlers/social_gift_ops.py :: handle_apply_gift()` 识别 `explicit_gid + target item_id` 并复用 `buildsite_ops._attach_and_maybe_upgrade()` 后，3 次点选 `来自礼物` 即精确落库升阶至 `hps_hydroelectric5` 并通过冷重启视觉验收。
+
 ---
 
 ## 三、Android 模拟器 / `adb reverse` / Windows 5.1 基础设施避坑
@@ -156,5 +167,5 @@
 
 ## 四、验收方法论
 
-- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 31 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
+- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 33 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
 - **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。

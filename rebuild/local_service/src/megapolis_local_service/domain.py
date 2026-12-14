@@ -129,6 +129,7 @@ class LocalAuthority:
                 self.repo.update_display_name(profile_id, display_name)
             now_sec = self.clock.sync_profile_clock(profile_id)
             if profile_id.startswith("apk_"):
+                self.repo.migrate_legacy_unsupported_objects(profile_id, catalog=self.catalog_registry)
                 self.repo.ensure_solo_npcs(profile_id)
                 ensure_daily_npc_gifts(self.repo, self.catalog_registry, profile_id, now_sec)
             profile = self.repo.require_profile(profile_id)

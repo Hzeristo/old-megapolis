@@ -16,6 +16,7 @@ from ..models import (
     safe_int,
 )
 from ..repository import CityRepository
+from .buildsite_ops import _attach_and_maybe_upgrade, _resolve_target_buildsite
 
 
 MAX_UNCLAIMED_GIFTS = 100
@@ -134,13 +135,21 @@ def ensure_daily_npc_gifts(
 
 def handle_apply_gift(
     repo: CityRepository,
-    _catalog: CatalogRegistry,
+    catalog: CatalogRegistry,
     _clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
-    """Claim a single gift from the inbox into `<barn>`."""
-    raw_gid = str(cmd.get("gift_id") or cmd.get("item_id") or cmd.get("id") or "").strip()
+    """Claim a gift into `<barn>` OR attach it directly to a target buildsite (`来自礼物`).
+
+    Megapolis 4.07 sends two shapes for `apply_gift`:
+    - Gift inbox claim: `gift_id=<id>` (no buildsite `item_id`) -> move to `<barn>`.
+    - Buildsite `来自礼物` button: `gift_id=<id>&item_id=<buildsite_obj_id>&klass=<mat>`
+      -> consume gift and attach material directly to the buildsite, auto-upgrading
+      when all required materials for the stage are satisfied.
+    """
+    explicit_gid = str(cmd.get("gift_id") or "").strip()
+    raw_gid = explicit_gid or str(cmd.get("item_id") or cmd.get("id") or "").strip()
     if not raw_gid.isdigit():
         return {"status": "ignored_no_gift_id"}
     qty = max(1, safe_int(cmd.get("quantity") or cmd.get("count"), 1))
@@ -149,6 +158,35 @@ def handle_apply_gift(
         return {"status": "gift_not_found", "gift_id": raw_gid, "needs_resync": True}
     actual_qty = min(qty, int(row["quantity"]))
     item_type = str(row["item_type"])
+    material = catalog.resolve_type_name(cmd.get("klass") or item_type)
+
+    # If both `gift_id` and a distinct buildsite `item_id`/`object_id` are supplied,
+    # attach the consumed gift directly to the target buildsite instead of `<barn>`.
+    target_candidate = str(cmd.get("item_id") or cmd.get("object_id") or "").strip()
+    if explicit_gid and target_candidate and target_candidate != explicit_gid:
+        target_id, target_row = _resolve_target_buildsite(
+            repo, catalog, ctx, cmd, material_hint=material
+        )
+        if target_row is not None:
+            attached, all_ready, upgraded = _attach_and_maybe_upgrade(
+                repo, catalog, ctx, target_row, {material: actual_qty}
+            )
+            result: dict[str, Any] = {
+                "status": "upgraded"
+                if upgraded and upgraded.get("status") == "upgraded"
+                else "material_applied",
+                "source": "gift",
+                "gift_id": int(raw_gid),
+                "item_id": target_id,
+                "material": material,
+                "quantity": actual_qty,
+                "attached": attached,
+                "ready_to_upgrade": all_ready,
+            }
+            if upgraded:
+                result["upgrade"] = upgraded
+            return result
+
     new_barn_qty = repo.add_barn_item(ctx.profile_id, item_type, actual_qty, now_sec=ctx.now_sec)
     return {
         "status": "gift_applied",

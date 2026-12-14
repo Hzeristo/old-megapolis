@@ -612,6 +612,101 @@ class CityRepository:
             (profile_id,),
         ).fetchall()
 
+    # Post-4.07 `project_buildsite_base` infrastructure objects that older saves
+    # may have persisted on Room 0 before `city_items_2_407.bin` rewired their
+    # `auto_creatable_building_place` entries to classic 4.07 counterparts.
+    # Each rule: (legacy_prefixes, target_type, target_x, target_y, classic_prefixes)
+    _LEGACY_CLASSIC_INFRA_MIGRATIONS: tuple[tuple[tuple[str, ...], str, int, int, tuple[str, ...]], ...] = (
+        (("hpc_hydroelectric_buildsite", "hpc_hydroelectric_stage"), "hps_buildsite", 25, 48, ("hps_buildsite", "hps_hydroelectric", "hps_stage")),
+        (("water_sys_buildsite", "water_sys_stage"), "water_system_buildsite", 36, 47, ("water_system_buildsite", "water_system_stage")),
+        (("wwtp_new_buildsite", "wwtp_new_stage"), "wwtp_buildsite", 32, 49, ("wwtp_buildsite", "wwtp_stage")),
+        (("water_stat_buildsite", "water_stat_stage"), "water_station_buildsite", 88, 24, ("water_station_buildsite", "water_station_stage")),
+        (("solar_farm_new_buildsite", "solar_farm_new_stage"), "solar_farm_buildsite", 90, 32, ("solar_farm_buildsite", "solar_farm_stage")),
+        (("tidal_power_stat_buildsite", "tidal_power_stat_stage"), "tidal_power_station_buildsite", 83, 12, ("tidal_power_station_buildsite", "tidal_power_station_stage")),
+        (("desalination_plant_new_buildsite", "desalination_plant_new_stage"), "desalination_plant_buildsite", 78, 12, ("desalination_plant_buildsite", "desalination_plant_stage")),
+        (("new_marine_fort_buildsite", "new_marine_fort_stage"), "marine_fort_buildsite", 132, -35, ("marine_fort_buildsite", "marine_fort_stage")),
+        (("new_lost_cove_buildsite", "new_lost_cove_stage"), "lost_cove_buildsite", 109, -35, ("lost_cove_buildsite", "lost_cove_stage")),
+    )
+    _LEGACY_DEAD_OBJECT_PREFIXES: tuple[str, ...] = (
+        "craft_materials_shed_stage",
+        "train_platform",
+        "truck_station",
+    )
+
+    def migrate_legacy_unsupported_objects(
+        self, profile_id: str, *, catalog: Any | None = None
+    ) -> dict[str, int]:
+        """Idempotently replace saved post-4.07 map stubs with classic 4.07 equivalents.
+
+        - Migrates persisted `project_buildsite_base` infrastructure (e.g.
+          `hpc_hydroelectric_buildsite` -> `hps_buildsite`) on Room 0, deleting
+          duplicates if the classic landmark is already built.
+        - Removes dead post-4.07 auto-spawned stubs with no 4.07 equivalent
+          (`craft_materials_shed_stage*`, `train_platform`, `truck_station`).
+        - Preserves placed `residential_building_base` / `commercial_building_base`
+          objects (e.g. `apartments_honeycomb_stage1`), priming `output_fill` on
+          idle `state='2'` compat houses so their population bubble works immediately.
+        """
+        rows = self._conn.execute(
+            "SELECT object_id, type_name, object_state, output_fill, process_end_ms "
+            "FROM objects WHERE profile_id = ? AND room_id = 0",
+            (profile_id,),
+        ).fetchall()
+        existing_types = [str(r["type_name"]) for r in rows]
+        migrated = 0
+        removed = 0
+        for row in rows:
+            oid = str(row["object_id"])
+            tname = str(row["type_name"])
+            if any(tname == p or tname.startswith(p) for p in self._LEGACY_DEAD_OBJECT_PREFIXES):
+                self._conn.execute(
+                    "DELETE FROM objects WHERE profile_id = ? AND object_id = ?",
+                    (profile_id, oid),
+                )
+                removed += 1
+                continue
+            matched_infra = False
+            for legacy_prefixes, target_type, tx, ty, classic_prefixes in self._LEGACY_CLASSIC_INFRA_MIGRATIONS:
+                if any(tname == p or tname.startswith(p) for p in legacy_prefixes):
+                    matched_infra = True
+                    already_has_classic = any(
+                        any(et == cp or et.startswith(cp) for cp in classic_prefixes)
+                        for et in existing_types
+                    )
+                    if already_has_classic:
+                        self._conn.execute(
+                            "DELETE FROM objects WHERE profile_id = ? AND object_id = ?",
+                            (profile_id, oid),
+                        )
+                        removed += 1
+                    else:
+                        self._conn.execute(
+                            "UPDATE objects SET type_name = ?, x = ?, y = ?, object_state = '2', "
+                            "input_fill = NULL, output_fill = NULL, contract_id = NULL, process_end_ms = 0 "
+                            "WHERE profile_id = ? AND object_id = ?",
+                            (target_type, tx, ty, profile_id, oid),
+                        )
+                        existing_types.append(target_type)
+                        migrated += 1
+                    break
+            if (
+                not matched_infra
+                and catalog is not None
+                and catalog.superclass(tname) == "residential_building_base"
+                and str(row["object_state"]) == "2"
+                and int(row["output_fill"] or 0) <= 0
+                and int(row["process_end_ms"] or 0) <= 0
+            ):
+                pop_inc = max(1, int(catalog.get_item(tname).get("population_increase") or 150))
+                self._conn.execute(
+                    "UPDATE objects SET output_fill = ? WHERE profile_id = ? AND object_id = ?",
+                    (pop_inc, profile_id, oid),
+                )
+                migrated += 1
+        if migrated or removed:
+            self.bump_version(profile_id)
+        return {"migrated": migrated, "removed": removed}
+
     def upsert_object(
         self,
         profile_id: str,
