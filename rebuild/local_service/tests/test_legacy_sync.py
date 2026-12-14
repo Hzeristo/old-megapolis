@@ -3632,6 +3632,295 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(hz2["zone_unlocks_rewired"], 0)
         self.assertEqual(hz_out, hz_dst2.read_text(encoding="utf-8"))
 
+    def test_beltway_map_dialog_abba2_config_hub_keys_and_unbuilt_back_tags(self) -> None:
+        import struct
+
+        from megapolis_local_service.abba_adapter import (
+            BELTWAY_COLLIDING_DICT_407_KEY,
+            BELTWAY_COINS_LIMIT_407_KEY,
+            BELTWAY_HUB_MAX_PROFIT_COEF,
+            BELTWAY_PROFIT_COEF_407_KEY,
+            BELTWAY_ROOM0_ROUTE_EDGES,
+            BELTWAY_ROOM0_ZONE_STATIONS,
+            BELTWAY_STATION_TAG_407_KEY,
+            _locate_string_table,
+            _read_count,
+            _skip_abba2_value,
+            adapt_city_items_for_407,
+        )
+
+        # Minimal rev-83782 string pool intentionally missing all 10 route tags
+        # (`beltway_novum_ring`, etc.) and `"beltway"` to exercise rk=500 extension.
+        strings = [
+            "bus",
+            "beltway_ring_stage1",
+            "beltway_transportation_base",
+            "beltway_ring",
+            "beltway_smart_stage3",
+            "beltway_smart",
+            "traffic_management",
+            "beltway_novum_back",
+            "moutain_decor_base",
+            "beltway_novum_place",
+            "auto_creatable_building_place",
+            "ring_road1",
+            "beltway_novum",
+        ]
+        pool = bytearray()
+        offsets: list[int] = []
+        for s in strings:
+            offsets.append(len(pool))
+            pool += s.encode("utf-8") + b"\x00"
+        sidx = {s: i for i, s in enumerate(strings)}
+
+        def enc_dict(items: list[tuple[int, bytes]]) -> bytes:
+            body = b"".join(struct.pack("<H", k) + v for k, v in items)
+            return struct.pack("<BB", 0x40, len(items)) + body
+
+        def enc_str(name: str) -> bytes:
+            return struct.pack("<BI", 0x08, sidx[name])
+
+        def enc_i32(val: int) -> bytes:
+            return struct.pack("<Bi", 0x04, val)
+
+        def enc_f32_arr(val: float) -> bytes:
+            return struct.pack("<BBf", 0x49, 4, val)
+
+        # Real city_items_2.bin uses 0x09 byte array for both sk=1 and sk=2
+        offsets_bytes = struct.pack(f"<{len(offsets)}I", *offsets)
+        rk500 = enc_dict(
+            [
+                (1, struct.pack("<BH", 0x89, len(pool)) + bytes(pool)),
+                (2, struct.pack("<BB", 0x49, len(offsets_bytes)) + offsets_bytes),
+            ]
+        )
+        tc_block = enc_dict(
+            [
+                (10506, enc_dict([(10507, enc_str("bus")), (10508, enc_dict([]))])),
+            ]
+        )
+        rk10200 = enc_dict([(10201, enc_dict([(10203, enc_dict([(10505, tc_block)]))]))])
+
+        obj_ring_s1 = enc_dict(
+            [
+                (58, enc_str("beltway_ring_stage1")),
+                (59, enc_str("beltway_transportation_base")),
+                (109, enc_f32_arr(0.14)),
+                (11179, enc_i32(150_000)),
+                (11180, enc_str("beltway_ring")),
+            ]
+        )
+        obj_smart_s3 = enc_dict(
+            [
+                (58, enc_str("beltway_smart_stage3")),
+                (59, enc_str("beltway_transportation_base")),
+                (11189, enc_dict([(11190, enc_str("traffic_management"))])),
+                (11179, enc_i32(250_000)),
+                (11180, enc_str("beltway_smart")),
+            ]
+        )
+        obj_novum_back = enc_dict(
+            [
+                (58, enc_str("beltway_novum_back")),
+                (59, enc_str("moutain_decor_base")),
+                (73, enc_dict([(74, enc_str("moutain_decor_base")), (74, enc_str("beltway_novum_back"))])),
+            ]
+        )
+        obj_novum_place = enc_dict(
+            [
+                (58, enc_str("beltway_novum_place")),
+                (59, enc_str("auto_creatable_building_place")),
+                (
+                    73,
+                    enc_dict(
+                        [
+                            (74, enc_str("ring_road1")),
+                            (74, enc_str("beltway_novum")),
+                            (74, enc_str("beltway_novum_place")),
+                        ]
+                    ),
+                ),
+            ]
+        )
+
+        raw_abba = (
+            b"abba"
+            + struct.pack("<I", 2)
+            + enc_dict(
+                [
+                    (500, rk500),
+                    (10200, rk10200),
+                    (60, obj_ring_s1),
+                    (60, obj_smart_s3),
+                    (60, obj_novum_back),
+                    (60, obj_novum_place),
+                ]
+            )
+        )
+
+        src = Path(self.temp_dir.name) / "beltway_map_src.bin"
+        dst1 = Path(self.temp_dir.name) / "beltway_map_407.bin"
+        dst2 = Path(self.temp_dir.name) / "beltway_map_407_p2.bin"
+        src.write_bytes(raw_abba)
+
+        rep1 = adapt_city_items_for_407(src, dst1)
+        self.assertEqual(rep1["beltway_transport_config_injected"], 1)
+        self.assertEqual(rep1["beltway_hubs_remapped"], 2)
+        self.assertEqual(rep1["beltway_back_places_patched"], 2)
+        # 1 ("beltway") + 7 missing station tags + 10 missing route tags = 18 strings appended
+        self.assertEqual(rep1["strings_appended"], 18)
+
+        buf = dst1.read_bytes()
+        pool_start, new_offsets = _locate_string_table(buf)
+
+        def get_str(idx: int) -> str:
+            st = pool_start + new_offsets[idx]
+            en = buf.find(b"\x00", st)
+            return buf[st:en].decode("utf-8", "replace")
+
+        def decode_val(p: int) -> tuple[object, int]:
+            tag = buf[p]
+            sb = tag & 0xC0
+            bt = tag & 0x3F
+            if sb == 0:
+                if bt == 0x04:
+                    return struct.unpack_from("<i", buf, p + 1)[0], p + 5
+                if bt == 0x08:
+                    return get_str(struct.unpack_from("<I", buf, p + 1)[0]), p + 5
+                if bt == 0x01:
+                    return bool(buf[p + 1]), p + 2
+                return f"scalar(0x{tag:02x})", _skip_abba2_value(buf, p)
+            cnt, np = _read_count(buf, p + 1, sb)
+            if bt == 0x00:
+                items = []
+                for _ in range(cnt):
+                    ck = struct.unpack_from("<H", buf, np)[0]
+                    np += 2
+                    cv, np = decode_val(np)
+                    items.append((ck, cv))
+                return items, np
+            if bt == 0x09 and cnt == 4:
+                return ("f32_arr", struct.unpack_from("<f", buf, np)[0]), np + 4
+            return f"arr(0x{tag:02x},{cnt})", _skip_abba2_value(buf, p)
+
+        # Decode top-level entries
+        pos = 8
+        rt = buf[pos]
+        pos += 1
+        rc, pos = _read_count(buf, pos, rt & 0xC0)
+        objs_by_name: dict[str, list[tuple[int, object]]] = {}
+        gc_decoded: list[tuple[int, object]] | None = None
+        for _ in range(rc):
+            rk = struct.unpack_from("<H", buf, pos)[0]
+            pos += 2
+            if rk == 500:
+                pos = _skip_abba2_value(buf, pos)
+                continue
+            val, pos = decode_val(pos)
+            if rk == 10200:
+                gc_decoded = val  # type: ignore[assignment]
+            else:
+                fields = val  # type: ignore[assignment]
+                name = dict(fields).get(58)
+                if isinstance(name, str):
+                    objs_by_name[name] = fields
+
+        # 1. Verify global transport config `"beltway"` section
+        assert gc_decoded is not None
+        env_dict = dict(dict(dict(gc_decoded)[10201])[10203])  # type: ignore[arg-type]
+        tc_entries = env_dict[10523]  # type: ignore[index]
+        beltway_bodies = [
+            dict(entry)[10526]
+            for ek, entry in tc_entries  # type: ignore[union-attr]
+            if ek == 10524 and dict(entry).get(10525) == "beltway"
+        ]
+        self.assertEqual(len(beltway_bodies), 1)
+        bw_cfg = dict(beltway_bodies[0])
+
+        # 1a. rooms_locations (11177)
+        rl_dict = dict(bw_cfg[11177])
+        self.assertEqual(rl_dict[11178], 0)
+        loc_pairs = [(dict(e)[11181], dict(e)[11182]) for ek, e in rl_dict[11179] if ek == 11180]
+        self.assertEqual(loc_pairs, list(BELTWAY_ROOM0_ZONE_STATIONS))
+
+        # 1b. zone_profit_coefs (11191) with 0x49 4-byte float arrays
+        zpc_items = bw_cfg[11191]
+        self.assertEqual(zpc_items[0], (11192, 0))
+        zone_entries = [e for ek, e in zpc_items if ek == 11193]
+        self.assertEqual(len(zone_entries), 10)
+        z1_sizes = [
+            (dict(se)[11197], dict(se)[11198])
+            for sek, se in dict(zone_entries[0])[11195]
+            if sek == 11196
+        ]
+        self.assertEqual(len(z1_sizes), 17)
+        self.assertEqual(z1_sizes[0][0], 9)
+        self.assertEqual(z1_sizes[-1][0], 41)
+        self.assertEqual(z1_sizes[0][1][0], "f32_arr")
+        self.assertEqual([int(v[1] * 100.0) for _, v in z1_sizes], list(range(1, 18)))
+
+        # 1c. routes (11034) bidirectional graph
+        routes_items = bw_cfg[11034]
+        self.assertEqual(routes_items[0], (11035, 0))
+        edges_found: set[tuple[str, str, str]] = set()
+        for fk, fe in routes_items:
+            if fk == 11036:
+                fd = dict(fe)
+                src_tag = fd[11037]
+                for tk, te in fd[11038]:
+                    if tk == 11039:
+                        td = dict(te)
+                        edges_found.add((src_tag, td[11040], td[11041]))
+        self.assertEqual(len(edges_found), 2 * len(BELTWAY_ROOM0_ROUTE_EDGES))
+        for a, b, rtag in BELTWAY_ROOM0_ROUTE_EDGES:
+            self.assertIn((a, b, rtag), edges_found)
+            self.assertIn((b, a, rtag), edges_found)
+
+        # 2. Verify hub 11179/11180 -> 11189/11190 remap and beltway_smart_stage3 collision avoidance
+        ring_d = dict(objs_by_name["beltway_ring_stage1"])
+        self.assertEqual(ring_d[BELTWAY_COINS_LIMIT_407_KEY], 150_000)
+        self.assertEqual(ring_d[BELTWAY_STATION_TAG_407_KEY], "beltway_ring")
+        self.assertAlmostEqual(ring_d[BELTWAY_PROFIT_COEF_407_KEY][1], 0.14, places=5)
+
+        smart_keys = [k for k, _ in objs_by_name["beltway_smart_stage3"]]
+        self.assertEqual(smart_keys.count(BELTWAY_COINS_LIMIT_407_KEY), 1)
+        smart_d = dict(objs_by_name["beltway_smart_stage3"])
+        self.assertEqual(smart_d[BELTWAY_COINS_LIMIT_407_KEY], 250_000)
+        self.assertEqual(smart_d[BELTWAY_STATION_TAG_407_KEY], "beltway_smart")
+        self.assertEqual(smart_d[BELTWAY_COLLIDING_DICT_407_KEY], [(11190, "traffic_management")])
+
+        # 3. Verify beltway_novum_back & beltway_novum_place have station_tag at quest_tags[0]
+        back_d = dict(objs_by_name["beltway_novum_back"])
+        back_tags = [v for k, v in back_d[72] if k == 73]
+        self.assertEqual(back_tags, ["beltway_novum", "moutain_decor_base", "beltway_novum_back"])
+        self.assertAlmostEqual(
+            back_d[BELTWAY_PROFIT_COEF_407_KEY][1],
+            BELTWAY_HUB_MAX_PROFIT_COEF["beltway_novum"],
+            places=5,
+        )
+
+        place_d = dict(objs_by_name["beltway_novum_place"])
+        place_tags = [v for k, v in place_d[72] if k == 73]
+        self.assertEqual(place_tags[0], "beltway_novum")
+        self.assertEqual(set(place_tags), {"beltway_novum", "ring_road1", "beltway_novum_place"})
+
+        # 4. Pass 2 on global config + hub objects (without single-pass 72..148 keys) is byte-identical
+        idem_src = Path(self.temp_dir.name) / "beltway_idem.bin"
+        idem_d1 = Path(self.temp_dir.name) / "beltway_idem_1.bin"
+        idem_d2 = Path(self.temp_dir.name) / "beltway_idem_2.bin"
+        idem_src.write_bytes(
+            b"abba"
+            + struct.pack("<I", 2)
+            + enc_dict([(500, rk500), (10200, rk10200), (60, obj_smart_s3)])
+        )
+        ir1 = adapt_city_items_for_407(idem_src, idem_d1)
+        ir2 = adapt_city_items_for_407(idem_d1, idem_d2)
+        self.assertEqual(ir1["beltway_transport_config_injected"], 1)
+        self.assertEqual(ir2["beltway_transport_config_injected"], 0)
+        self.assertEqual(ir2["beltway_hubs_remapped"], 0)
+        self.assertEqual(ir2["strings_appended"], 0)
+        self.assertEqual(idem_d1.read_bytes(), idem_d2.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()

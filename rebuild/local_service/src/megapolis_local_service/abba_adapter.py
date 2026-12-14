@@ -933,6 +933,118 @@ RECEIVED_GIFT_CONFIG_KEY = 11114
 RECEIVED_GIFT_CONFIG_VERSION_KEY = 11115
 RECEIVED_GIFT_CONFIG_407_VERSION = 1
 
+# Authentic 2018 4.07 Ring Road (Beltway) global transport config (`rk=10200 ->
+# 10201 -> 10203 -> 10523 -> 10524 -> {10525: "beltway", 10526: {...}}`).
+# Rev-83782 removed the `"beltway"` entry from `city_transport_config` (leaving
+# only `bus`, `train`, `gambling_train`, `mining_trains`), causing 4.07's
+# `city_beltways_controller` (`0x01166486`) to abort immediately and render all
+# 10 Ring Road hub pills, zone labels, and progress totals blank.
+TRANSPORT_CONFIG_ROOT_KEY_407 = 10523
+TRANSPORT_CONFIG_ENTRY_KEY_407 = 10524
+TRANSPORT_CONFIG_TYPE_KEY_407 = 10525
+TRANSPORT_CONFIG_BODY_KEY_407 = 10526
+BELTWAY_TRANSPORT_TYPE = "beltway"
+
+BELTWAY_ROOMS_LOCATIONS_KEY = 11177
+BELTWAY_ROOM_ID_KEY = 11178
+BELTWAY_LOCATIONS_LIST_KEY = 11179
+BELTWAY_LOCATION_ENTRY_KEY = 11180
+BELTWAY_ZONE_ID_KEY = 11181
+BELTWAY_STATION_TAG_KEY = 11182
+
+BELTWAY_PROFIT_COEFS_KEY = 11191
+BELTWAY_PROFIT_ROOM_ID_KEY = 11192
+BELTWAY_PROFIT_ZONE_ENTRY_KEY = 11193
+BELTWAY_PROFIT_ZONE_ID_KEY = 11194
+BELTWAY_PROFIT_SIZES_LIST_KEY = 11195
+BELTWAY_PROFIT_SIZE_ENTRY_KEY = 11196
+BELTWAY_PROFIT_BOUND_SIZE_KEY = 11197
+BELTWAY_PROFIT_COEF_VALUE_KEY = 11198  # wire tag 0x49 (4-byte LE float array)
+
+BELTWAY_ROUTES_ROOM_KEY = 11034
+BELTWAY_ROUTES_ROOM_ID_KEY = 11035
+BELTWAY_ROUTES_FROM_ENTRY_KEY = 11036
+BELTWAY_ROUTES_FROM_TAG_KEY = 11037
+BELTWAY_ROUTES_TO_LIST_KEY = 11038
+BELTWAY_ROUTES_TO_ENTRY_KEY = 11039
+BELTWAY_ROUTES_TO_TAG_KEY = 11040
+BELTWAY_ROUTES_ROAD_TAG_KEY = 11041
+
+# 10 Room-0 Ring Road zones (`zone_id` 1..10 -> `station_tag`), cross-verified
+# against `beltway_map_dlg.lua :: scheme_zone_association`,
+# `beltway_map_dlg_tablet.json`, and `city_hierarchy_407.yml :: room_0`.
+BELTWAY_ROOM0_ZONE_STATIONS: tuple[tuple[int, str], ...] = (
+    (1, "beltway_ring"),
+    (2, "beltway_ying_yang"),
+    (3, "beltway_solar"),
+    (4, "beltway_aquamarine"),
+    (5, "beltway_gelicon"),
+    (6, "beltway_smart"),
+    (7, "beltway_novum"),
+    (8, "beltway_costalis"),
+    (9, "beltway_arena"),
+    (10, "beltway_geo_quantum"),
+)
+
+# Max stage (`stage3`) hub `profit_coef` (`key 109->108`, `[info+648]`) per
+# station, injected onto unbuilt `beltway_<hub>_back` decors so
+# `maximum_profit_coef` in `city_beltways_controller` reflects all 10 hubs
+# accurately before unlock.
+BELTWAY_HUB_MAX_PROFIT_COEF: dict[str, float] = {
+    "beltway_ring": 0.24,
+    "beltway_ying_yang": 0.24,
+    "beltway_solar": 0.34,
+    "beltway_aquamarine": 0.36,
+    "beltway_gelicon": 0.24,
+    "beltway_smart": 0.34,
+    "beltway_novum": 0.25,
+    "beltway_costalis": 0.34,
+    "beltway_arena": 0.34,
+    "beltway_geo_quantum": 0.34,
+}
+
+# Room-0 zone expansion profit bonuses (`bound_size` 9..41 step 2 -> +1%..+17%).
+# Small +1e-4 bias prevents IEEE-754 float32 * 100.0f from truncating down by 1%
+# in `vcvt.s32.f32` (`city_beltways_controller` 0x011669dc).
+BELTWAY_ROOM0_ZONE_PROFIT_COEFS: tuple[tuple[int, float], ...] = tuple(
+    (size, round((idx + 1) * 0.01 + 0.0001, 4))
+    for idx, size in enumerate(range(9, 43, 2))
+)
+
+# All 10 bidirectional Ring Road highway segments verified from `city_options.yml`.
+BELTWAY_ROOM0_ROUTE_EDGES: tuple[tuple[str, str, str], ...] = (
+    ("beltway_solar", "beltway_costalis", "beltway_solar_costalis"),
+    ("beltway_costalis", "beltway_ying_yang", "beltway_costalis_ying_yang"),
+    ("beltway_ying_yang", "beltway_novum", "beltway_ying_yang_novum"),
+    ("beltway_novum", "beltway_ring", "beltway_novum_ring"),
+    ("beltway_ring", "beltway_gelicon", "beltway_ring_gelicon"),
+    ("beltway_gelicon", "beltway_smart", "beltway_gelicon_smart"),
+    ("beltway_smart", "beltway_aquamarine", "beltway_smart_aquamarine"),
+    ("beltway_aquamarine", "beltway_arena", "beltway_aquamarine_arena"),
+    ("beltway_arena", "beltway_solar", "beltway_arena_solar"),
+    ("beltway_ring", "beltway_geo_quantum", "beltway_ring_geo_quantum"),
+)
+
+# `sqc::info::city_beltway_info::read_from` (`0x0154f45c`) reads `coins_limit`
+# from key 11189 (`i32`) and `station_tag` from key 11190 (`str`), shifted +10
+# from rev-83782's 11179 / 11180 on all 50 `beltway_transportation_base`
+# objects. On `beltway_smart_stage1..3`, rev-83782 already uses dict key 11189
+# (`[(11190, 'traffic_management')]`); relocate that dict key to unused 11199
+# before remapping scalar 11179->11189 and 11180->11190.
+BELTWAY_COINS_LIMIT_REV83782_KEY = 11179
+BELTWAY_COINS_LIMIT_407_KEY = 11189
+BELTWAY_STATION_TAG_REV83782_KEY = 11180
+BELTWAY_STATION_TAG_407_KEY = 11190
+BELTWAY_COLLIDING_DICT_407_KEY = 11199
+BELTWAY_PROFIT_COEF_407_KEY = 108
+
+BELTWAY_BACK_TO_STATION: dict[str, str] = {
+    f"{tag}_back": tag for _zid, tag in BELTWAY_ROOM0_ZONE_STATIONS
+}
+BELTWAY_PLACE_TO_STATION: dict[str, str] = {
+    f"{tag}_place": tag for _zid, tag in BELTWAY_ROOM0_ZONE_STATIONS
+}
+
 REV83782_TO_407_TRANSPORT_CONFIG_KEY_MAP: dict[int, int] = {
     10505: 10523,
     10506: 10524,
@@ -1191,22 +1303,240 @@ def _encode_dict_header(count: int) -> bytes:
     return struct.pack("<BI", 0xC0, count)
 
 
-def _inject_received_gift_config_into_global_config(
+def _encode_array_header(base_type: int, count: int) -> bytes:
+    bt = base_type & 0x3F
+    if count <= 0xFF:
+        return struct.pack("<BB", 0x40 | bt, count)
+    if count <= 0xFFFF:
+        return struct.pack("<BH", 0x80 | bt, count)
+    return struct.pack("<BI", 0xC0 | bt, count)
+
+
+def _encode_abba2_dict(items: list[tuple[int, bytes]]) -> bytes:
+    body = b"".join(struct.pack("<H", k) + v for k, v in items)
+    return _encode_dict_header(len(items)) + body
+
+
+def _extend_string_table_entry(
+    raw: bytes | bytearray,
+    entry_start: int,
+    entry_end: int,
+    extra_strings: list[str],
+) -> bytes:
+    """Append new UTF-8 strings to root key 500 while preserving all existing indices."""
+    if not extra_strings:
+        return bytes(raw[entry_start:entry_end])
+    pos = entry_start
+    root_key = struct.unpack_from("<H", raw, pos)[0]
+    pos += 2
+    if root_key != 500:
+        raise ValueError(f"Expected root key 500 at {entry_start}, got {root_key}")
+    sub_tag = raw[pos]
+    pos += 1
+    sub_cnt, pos = _read_count(raw, pos, sub_tag & 0xC0)
+
+    pool_bytes: bytearray | None = None
+    pool_bt = 0x09
+    offsets_raw: bytearray | None = None
+    offsets_bt = 0x09
+    other_children: list[tuple[int, bytes]] = []
+
+    for _ in range(sub_cnt):
+        sk = struct.unpack_from("<H", raw, pos)[0]
+        pos += 2
+        v_start = pos
+        vtag = raw[pos]
+        pos += 1
+        vcnt, pos = _read_count(raw, pos, vtag & 0xC0)
+        bt = vtag & 0x3F
+        if sk == 1:
+            pool_bt = bt
+            pool_bytes = bytearray(raw[pos : pos + vcnt])
+            pos += vcnt
+        elif sk == 2:
+            offsets_bt = bt
+            elem_sz = _SCALAR_SIZES[bt]
+            total_bytes = vcnt * elem_sz
+            offsets_raw = bytearray(raw[pos : pos + total_bytes])
+            pos += total_bytes
+        else:
+            v_end = _skip_abba2_value(raw, v_start)
+            other_children.append((sk, bytes(raw[v_start:v_end])))
+            pos = v_end
+
+    if pool_bytes is None or offsets_raw is None:
+        raise ValueError("Malformed root key 500 string table")
+
+    for s in extra_strings:
+        new_off = len(pool_bytes)
+        pool_bytes += s.encode("utf-8") + b"\x00"
+        offsets_raw += struct.pack("<I", new_off)
+
+    offsets_elem_sz = _SCALAR_SIZES[offsets_bt]
+    rebuilt_children: list[tuple[int, bytes]] = [
+        (1, _encode_array_header(pool_bt, len(pool_bytes)) + bytes(pool_bytes)),
+        (2, _encode_array_header(offsets_bt, len(offsets_raw) // offsets_elem_sz) + bytes(offsets_raw)),
+    ]
+    rebuilt_children.extend(other_children)
+    return struct.pack("<H", 500) + _encode_abba2_dict(rebuilt_children)
+
+
+def _build_beltway_transport_config_entry(ensure_str_idx: Any) -> bytes:
+    """Encode the 4.07 `"beltway"` entry (`10524 -> {10525, 10526}`) for `city_transport_config`."""
+    enc_i32 = lambda v: struct.pack("<Bi", 0x04, int(v))
+    enc_str = lambda s: struct.pack("<BI", 0x08, int(ensure_str_idx(s)))
+    enc_f32_arr = lambda f: struct.pack("<BBf", 0x49, 4, float(f))
+
+    # 1. `11177` rooms_locations (`0x015c2a0c` -> `0x014756fc`): room 0 -> 10 zones
+    loc_entries = [
+        (
+            BELTWAY_LOCATION_ENTRY_KEY,
+            _encode_abba2_dict(
+                [
+                    (BELTWAY_ZONE_ID_KEY, enc_i32(zone_id)),
+                    (BELTWAY_STATION_TAG_KEY, enc_str(station_tag)),
+                ]
+            ),
+        )
+        for zone_id, station_tag in BELTWAY_ROOM0_ZONE_STATIONS
+    ]
+    rooms_locations_val = _encode_abba2_dict(
+        [
+            (BELTWAY_ROOM_ID_KEY, enc_i32(0)),
+            (BELTWAY_LOCATIONS_LIST_KEY, _encode_abba2_dict(loc_entries)),
+        ]
+    )
+
+    # 2. `11191` zone_profit_coefs (`0x015c2cb4` -> `0x015c54cc`): room 0 -> 10 zones x sizes 9..41
+    sizes_dict_bytes = _encode_abba2_dict(
+        [
+            (
+                BELTWAY_PROFIT_SIZE_ENTRY_KEY,
+                _encode_abba2_dict(
+                    [
+                        (BELTWAY_PROFIT_BOUND_SIZE_KEY, enc_i32(sz)),
+                        (BELTWAY_PROFIT_COEF_VALUE_KEY, enc_f32_arr(coef)),
+                    ]
+                ),
+            )
+            for sz, coef in BELTWAY_ROOM0_ZONE_PROFIT_COEFS
+        ]
+    )
+    profit_room_items: list[tuple[int, bytes]] = [(BELTWAY_PROFIT_ROOM_ID_KEY, enc_i32(0))]
+    for zone_id, _station_tag in BELTWAY_ROOM0_ZONE_STATIONS:
+        profit_room_items.append(
+            (
+                BELTWAY_PROFIT_ZONE_ENTRY_KEY,
+                _encode_abba2_dict(
+                    [
+                        (BELTWAY_PROFIT_ZONE_ID_KEY, enc_i32(zone_id)),
+                        (BELTWAY_PROFIT_SIZES_LIST_KEY, sizes_dict_bytes),
+                    ]
+                ),
+            )
+        )
+    zone_profit_coefs_val = _encode_abba2_dict(profit_room_items)
+
+    # 3. `11034` routes (`0x015c346c`): room 0 bidirectional Ring Road adjacency graph
+    adj: dict[str, list[tuple[str, str]]] = {tag: [] for _zid, tag in BELTWAY_ROOM0_ZONE_STATIONS}
+    for a, b, road_tag in BELTWAY_ROOM0_ROUTE_EDGES:
+        adj[a].append((b, road_tag))
+        adj[b].append((a, road_tag))
+    routes_room_items: list[tuple[int, bytes]] = [(BELTWAY_ROUTES_ROOM_ID_KEY, enc_i32(0))]
+    for _zid, from_tag in BELTWAY_ROOM0_ZONE_STATIONS:
+        to_entries = [
+            (
+                BELTWAY_ROUTES_TO_ENTRY_KEY,
+                _encode_abba2_dict(
+                    [
+                        (BELTWAY_ROUTES_TO_TAG_KEY, enc_str(to_tag)),
+                        (BELTWAY_ROUTES_ROAD_TAG_KEY, enc_str(road_tag)),
+                    ]
+                ),
+            )
+            for to_tag, road_tag in adj[from_tag]
+        ]
+        routes_room_items.append(
+            (
+                BELTWAY_ROUTES_FROM_ENTRY_KEY,
+                _encode_abba2_dict(
+                    [
+                        (BELTWAY_ROUTES_FROM_TAG_KEY, enc_str(from_tag)),
+                        (BELTWAY_ROUTES_TO_LIST_KEY, _encode_abba2_dict(to_entries)),
+                    ]
+                ),
+            )
+        )
+    routes_val = _encode_abba2_dict(routes_room_items)
+
+    beltway_body = _encode_abba2_dict(
+        [
+            (BELTWAY_ROOMS_LOCATIONS_KEY, rooms_locations_val),
+            (BELTWAY_PROFIT_COEFS_KEY, zone_profit_coefs_val),
+            (BELTWAY_ROUTES_ROOM_KEY, routes_val),
+        ]
+    )
+    return struct.pack("<H", TRANSPORT_CONFIG_ENTRY_KEY_407) + _encode_abba2_dict(
+        [
+            (TRANSPORT_CONFIG_TYPE_KEY_407, enc_str(BELTWAY_TRANSPORT_TYPE)),
+            (TRANSPORT_CONFIG_BODY_KEY_407, beltway_body),
+        ]
+    )
+
+
+def _transport_config_has_type(
+    raw: bytearray,
+    tc_val_start: int,
+    get_str: Any,
+    target_type: str,
+) -> bool:
+    tag = raw[tc_val_start]
+    if (tag & 0x3F) != 0x00 or (tag & 0xC0) == 0:
+        return False
+    cnt, pos = _read_count(raw, tc_val_start + 1, tag & 0xC0)
+    for _ in range(cnt):
+        k = struct.unpack_from("<H", raw, pos)[0]
+        pos += 2
+        v_end = _skip_abba2_value(raw, pos)
+        if k == TRANSPORT_CONFIG_ENTRY_KEY_407:
+            etag = raw[pos]
+            if (etag & 0x3F) == 0x00 and (etag & 0xC0) != 0:
+                ecnt, epos = _read_count(raw, pos + 1, etag & 0xC0)
+                for _ in range(ecnt):
+                    sk = struct.unpack_from("<H", raw, epos)[0]
+                    epos += 2
+                    if sk == TRANSPORT_CONFIG_TYPE_KEY_407 and raw[epos] == 0x08:
+                        s_idx = struct.unpack_from("<I", raw, epos + 1)[0]
+                        if get_str(s_idx) == target_type:
+                            return True
+                    epos = _skip_abba2_value(raw, epos)
+        pos = v_end
+    return False
+
+
+def _inject_global_config_additions(
     raw: bytearray,
     gc_val_start: int,
     gc_val_end: int,
-) -> tuple[bytes, int]:
-    """Ensure every `10200 -> 10201 -> 10203` dict contains `11114 -> {11115: i32(1)}`.
+    *,
+    get_str: Any,
+    ensure_str_idx: Any,
+) -> tuple[bytes, int, int]:
+    """Ensure every `10200 -> 10201 -> 10203` dict contains:
 
-    Strictly idempotent: if `11114` is already present in a `10203` dict, that
-    dict is emitted verbatim without modification.
+    1. `11114 -> {11115: i32(1)}` (`city_received_gift_config` move-to-barn).
+    2. `"beltway"` entry inside `10523` (`city_transport_config`) when `10523`
+       is present and lacks `"beltway"`.
+
+    Strictly idempotent on repeated passes.
     """
     tag = raw[gc_val_start]
     if (tag & 0x3F) != 0x00 or (tag & 0xC0) == 0:
-        return bytes(raw[gc_val_start:gc_val_end]), 0
+        return bytes(raw[gc_val_start:gc_val_end]), 0, 0
     cnt, pos = _read_count(raw, gc_val_start + 1, tag & 0xC0)
     out = bytearray(raw[gc_val_start:pos])
-    injected = 0
+    gift_injected = 0
+    beltway_injected = 0
     gift_cfg_kv = struct.pack(
         "<HBBHBi",
         RECEIVED_GIFT_CONFIG_KEY,
@@ -1216,6 +1546,7 @@ def _inject_received_gift_config_into_global_config(
         0x04,
         RECEIVED_GIFT_CONFIG_407_VERSION,
     )
+    beltway_entry_kv: bytes | None = None
 
     for _ in range(cnt):
         k = struct.unpack_from("<H", raw, pos)[0]
@@ -1248,22 +1579,45 @@ def _inject_received_gift_config_into_global_config(
                 out += raw[sval_start:sval_end]
                 continue
             ecnt, epos = _read_count(raw, sval_start + 1, etag & 0xC0)
-            efields_start = epos
             has_gift_cfg = False
+            env_modified = False
+            env_body = bytearray()
             for _ in range(ecnt):
                 ek = struct.unpack_from("<H", raw, epos)[0]
                 epos += 2
+                ev_start = epos
+                ev_end = _skip_abba2_value(raw, ev_start)
+                epos = ev_end
                 if ek == RECEIVED_GIFT_CONFIG_KEY:
                     has_gift_cfg = True
-                epos = _skip_abba2_value(raw, epos)
-            if has_gift_cfg:
+                if (
+                    ek == TRANSPORT_CONFIG_ROOT_KEY_407
+                    and (raw[ev_start] & 0x3F) == 0x00
+                    and (raw[ev_start] & 0xC0) != 0
+                    and not _transport_config_has_type(raw, ev_start, get_str, BELTWAY_TRANSPORT_TYPE)
+                ):
+                    tcnt, tfields_start = _read_count(raw, ev_start + 1, raw[ev_start] & 0xC0)
+                    if beltway_entry_kv is None:
+                        beltway_entry_kv = _build_beltway_transport_config_entry(ensure_str_idx)
+                    env_body += struct.pack("<H", ek)
+                    env_body += _encode_dict_header(tcnt + 1)
+                    env_body += raw[tfields_start:ev_end]
+                    env_body += beltway_entry_kv
+                    beltway_injected += 1
+                    env_modified = True
+                else:
+                    env_body += struct.pack("<H", ek)
+                    env_body += raw[ev_start:ev_end]
+            if has_gift_cfg and not env_modified:
                 out += raw[sval_start:sval_end]
             else:
-                out += _encode_dict_header(ecnt + 1)
-                out += raw[efields_start:sval_end]
-                out += gift_cfg_kv
-                injected += 1
-    return bytes(out), injected
+                new_ecnt = ecnt + (0 if has_gift_cfg else 1)
+                out += _encode_dict_header(new_ecnt)
+                out += env_body
+                if not has_gift_cfg:
+                    out += gift_cfg_kv
+                    gift_injected += 1
+    return bytes(out), gift_injected, beltway_injected
 
 
 def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict[str, Any]:
@@ -1289,7 +1643,11 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         return raw[start:end].decode("utf-8", "replace")
 
     empty_str_idx: int | None = None
-    needed_pool_strs: set[str] = {"craft_materials"}
+    needed_pool_strs: set[str] = {"craft_materials", BELTWAY_TRANSPORT_TYPE}
+    for _zid, stag in BELTWAY_ROOM0_ZONE_STATIONS:
+        needed_pool_strs.add(stag)
+    for _a, _b, rtag in BELTWAY_ROOM0_ROUTE_EDGES:
+        needed_pool_strs.add(rtag)
     for spec in CLASSIC_407_MAP_PLACE_REWIRE.values():
         if "target" in spec:
             needed_pool_strs.add(str(spec["target"]))
@@ -1312,6 +1670,26 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             s_val = get_str(idx)
             if s_val in needed_pool_strs and s_val not in str_to_idx:
                 str_to_idx[s_val] = idx
+
+    next_str_idx = len(offsets)
+    appended_strings: list[str] = []
+
+    def ensure_str_idx(s_val: str) -> int:
+        nonlocal next_str_idx
+        existing = str_to_idx.get(s_val)
+        if existing is not None:
+            return existing
+        # Fall back to scanning the full pool once before appending, in case a
+        # dynamically requested string (e.g. a quest tag) was not pre-listed.
+        for pool_idx, off in enumerate(offsets):
+            if get_str(pool_idx) == s_val:
+                str_to_idx[s_val] = pool_idx
+                return pool_idx
+        new_idx = next_str_idx
+        next_str_idx += 1
+        str_to_idx[s_val] = new_idx
+        appended_strings.append(s_val)
+        return new_idx
 
     def _collect_nested_str_offs(
         dict_pos: int, target_keys: tuple[int, ...], *, nested_child_key: int | None = None
@@ -1352,6 +1730,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     root_cnt, pos = _read_count(raw, pos, root_tag & 0xC0)
 
     out = bytearray(raw[:pos])
+    rk500_raw_span: tuple[int, int] | None = None
+    rk500_out_span: tuple[int, int] | None = None
     objects_scanned = 0
     keys_remapped = 0
     nested_keys_remapped = 0
@@ -1359,6 +1739,9 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     unique_collections_keys_remapped = 0
     uber_telecom_config_keys_remapped = 0
     received_gift_config_injected = 0
+    beltway_transport_config_injected = 0
+    beltway_hubs_remapped = 0
+    beltway_back_places_patched = 0
     require_mode_injected = 0
     unsupported_shop_hidden = 0
     classic_shop_restored = 0
@@ -1400,7 +1783,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         pos += 2
         if root_key == 500:
             pos = _skip_abba2_value(raw, pos)
+            rk500_raw_span = (entry_start, pos)
+            rk500_out_start = len(out)
             out += raw[entry_start:pos]
+            rk500_out_span = (rk500_out_start, len(out))
             continue
         if root_key == GLOBAL_CONFIG_ROOT_KEY:
             gc_val_start = pos
@@ -1410,8 +1796,15 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             transport_config_keys_remapped += n_tc
             unique_collections_keys_remapped += n_uc
             uber_telecom_config_keys_remapped += n_ut
-            gc_bytes, n_gc = _inject_received_gift_config_into_global_config(raw, gc_val_start, pos)
+            gc_bytes, n_gc, n_bw = _inject_global_config_additions(
+                raw,
+                gc_val_start,
+                pos,
+                get_str=get_str,
+                ensure_str_idx=ensure_str_idx,
+            )
             received_gift_config_injected += n_gc
+            beltway_transport_config_injected += n_bw
             out += struct.pack("<H", root_key)
             out += gc_bytes
             continue
@@ -1442,6 +1835,9 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         hide_str_offs: list[tuple[int, str]] = []
         mat_str_offs: list[tuple[int, str]] = []
         room_id_offs: list[int] = []
+        beltway_key_locs: list[tuple[int, int, int]] = []
+        qtags_val_span: tuple[int, int] | None = None
+        qtags_strs: list[str] = []
         present_407_keys: set[int] = set()
 
         for _ in range(obj_cnt):
@@ -1452,6 +1848,12 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             new_k = REV83782_TO_407_TOP_KEY_MAP.get(k)
             eff_k = new_k if new_k is not None else k
             present_407_keys.add(eff_k)
+            if k in (
+                BELTWAY_COINS_LIMIT_REV83782_KEY,
+                BELTWAY_STATION_TAG_REV83782_KEY,
+                BELTWAY_COINS_LIMIT_407_KEY,
+            ):
+                beltway_key_locs.append((k_off, k, vtag))
 
             if k == 58 and vtag == 0x08:
                 type_name = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
@@ -1491,6 +1893,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 hide_str_offs.extend(_collect_nested_str_offs(pos, (755,), nested_child_key=754))
             elif k == 10070 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 room_id_offs.extend(_collect_nested_i32_offs(pos, 10071))
+            elif (eff_k == 72 or (k == 72 and qtags_val_span is None)) and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
+                qtags_val_start = pos
+                qtags_strs = [s for _o, s in _collect_nested_str_offs(pos, (73, 74))]
+                qtags_val_span = (qtags_val_start, _skip_abba2_value(raw, pos))
             elif k == BUILDING_PLACE_REQUIRE_MODE_KEY:
                 has_require_mode = True
 
@@ -1650,6 +2056,66 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if restored_any:
                 classic_shop_restored += 1
 
+        if superclass == "beltway_transportation_base" and beltway_key_locs:
+            # First relocate colliding rev-83782 dict key 11189 (on
+            # `beltway_smart_stage1..3`) to unused 11199, then remap scalar
+            # 11179 (coins_limit i32) -> 11189 and 11180 (station_tag str) -> 11190.
+            bw_changed = False
+            for bk_off, bk, bvtag in beltway_key_locs:
+                if (
+                    bk == BELTWAY_COINS_LIMIT_407_KEY
+                    and (bvtag & 0x3F) == 0x00
+                    and (bvtag & 0xC0) != 0
+                ):
+                    struct.pack_into("<H", raw, bk_off, BELTWAY_COLLIDING_DICT_407_KEY)
+                    keys_remapped += 1
+                    remapped_by_id[bk] = remapped_by_id.get(bk, 0) + 1
+                    bw_changed = True
+            for bk_off, bk, bvtag in beltway_key_locs:
+                if bk == BELTWAY_COINS_LIMIT_REV83782_KEY and bvtag == 0x04:
+                    struct.pack_into("<H", raw, bk_off, BELTWAY_COINS_LIMIT_407_KEY)
+                    keys_remapped += 1
+                    remapped_by_id[bk] = remapped_by_id.get(bk, 0) + 1
+                    bw_changed = True
+                elif bk == BELTWAY_STATION_TAG_REV83782_KEY and bvtag == 0x08:
+                    struct.pack_into("<H", raw, bk_off, BELTWAY_STATION_TAG_407_KEY)
+                    keys_remapped += 1
+                    remapped_by_id[bk] = remapped_by_id.get(bk, 0) + 1
+                    bw_changed = True
+            if bw_changed:
+                beltway_hubs_remapped += 1
+
+        qtags_replacement: tuple[int, int, bytes] | None = None
+        bw_station_for_back = BELTWAY_BACK_TO_STATION.get(type_name)
+        bw_station_for_place = BELTWAY_PLACE_TO_STATION.get(type_name)
+        bw_target_station = bw_station_for_back or bw_station_for_place
+        if bw_target_station is not None:
+            patched_bw_site = False
+            if qtags_val_span is not None and (not qtags_strs or qtags_strs[0] != bw_target_station):
+                new_tags = [bw_target_station] + [t for t in qtags_strs if t != bw_target_station]
+                new_qtags_bytes = _encode_dict_header(len(new_tags)) + b"".join(
+                    struct.pack("<HBI", 73, 0x08, ensure_str_idx(t)) for t in new_tags
+                )
+                qtags_replacement = (qtags_val_span[0], qtags_val_span[1], new_qtags_bytes)
+                patched_bw_site = True
+            if (
+                bw_station_for_back is not None
+                and BELTWAY_PROFIT_COEF_407_KEY not in present_407_keys
+                and bw_station_for_back in BELTWAY_HUB_MAX_PROFIT_COEF
+            ):
+                extra_kvs.append(
+                    struct.pack(
+                        "<HBBf",
+                        BELTWAY_PROFIT_COEF_407_KEY,
+                        0x49,
+                        4,
+                        BELTWAY_HUB_MAX_PROFIT_COEF[bw_station_for_back],
+                    )
+                )
+                patched_bw_site = True
+            if patched_bw_site:
+                beltway_back_places_patched += 1
+
         should_inject = (not has_require_mode) and (
             superclass == "auto_creatable_building_place"
             or (superclass == "building_place" and has_requires)
@@ -1659,10 +2125,16 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             extra_kvs.append(injected_kv)
             require_mode_injected += 1
 
-        if extra_kvs:
+        if extra_kvs or qtags_replacement is not None:
             out += struct.pack("<H", root_key)
             out += _encode_dict_header(obj_cnt + len(extra_kvs))
-            out += raw[fields_start:pos]
+            if qtags_replacement is not None:
+                qs, qe, qbytes = qtags_replacement
+                out += raw[fields_start:qs]
+                out += qbytes
+                out += raw[qe:pos]
+            else:
+                out += raw[fields_start:pos]
             for kv in extra_kvs:
                 out += kv
         else:
@@ -1670,6 +2142,14 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
 
     if pos != len(raw):
         raise ValueError(f"Parse ended at {pos} != file length {len(raw)}")
+
+    if appended_strings:
+        if rk500_raw_span is None or rk500_out_span is None:
+            raise ValueError("Cannot append strings without root key 500")
+        new_rk500 = _extend_string_table_entry(
+            raw, rk500_raw_span[0], rk500_raw_span[1], appended_strings
+        )
+        out[rk500_out_span[0] : rk500_out_span[1]] = new_rk500
 
     dst = Path(dst_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -1685,6 +2165,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "unique_collections_keys_remapped": unique_collections_keys_remapped,
         "uber_telecom_config_keys_remapped": uber_telecom_config_keys_remapped,
         "received_gift_config_injected": received_gift_config_injected,
+        "beltway_transport_config_injected": beltway_transport_config_injected,
+        "beltway_hubs_remapped": beltway_hubs_remapped,
+        "beltway_back_places_patched": beltway_back_places_patched,
+        "strings_appended": len(appended_strings),
         "require_mode_injected": require_mode_injected,
         "unsupported_shop_hidden": unsupported_shop_hidden,
         "classic_shop_restored": classic_shop_restored,
