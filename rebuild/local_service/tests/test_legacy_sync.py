@@ -3197,6 +3197,441 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(hr2["compat_aliases_injected"], 0)
         self.assertEqual(h_out, h_dst2.read_text(encoding="utf-8"))
 
+    def test_classic_rail_materials_and_ring_road_rewire(self) -> None:
+        import struct
+
+        from megapolis_local_service.abba_adapter import (
+            DISABLED_PLACE_LEVEL,
+            DISABLED_PLACE_ROOM_ID,
+            _locate_string_table,
+            _read_count,
+            _skip_abba2_value,
+            adapt_city_items_for_407,
+            adapt_city_options_for_407,
+        )
+
+        strings = [
+            "",
+            "railroad_buildsite11",
+            "railroad_buildsite",
+            "monorail_bridge_buildsite",
+            "monorail_buildsite",
+            "trade_center_metall",
+            "trade_center_wood",
+            "rails",
+            "sleeper",
+            "carrying_rail",
+            "monorail_support",
+            "auto_creatable_building_place",
+            "moutain_decor_base",
+            "buildsite_terrain_base",
+            "road_junction_place",
+            "road_junction_project_buildsite",
+            "road_junction_project_place",
+            "road_junction_project_stage3",
+            "road_junction_buildsite",
+            "road_junction_buildsite_real",
+            "road_junction",
+            "road_junction_new_11",
+            "road_junction_back",
+            "transport_overpass_place",
+            "transport_overpass_project_buildsite",
+            "transport_overpass_project_place",
+            "transport_overpass_project_stage4",
+            "transport_overpass_buildsite",
+            "transport_overpass",
+            "transport_overpass_place3",
+            "transport_overpass_long",
+            "overpass_long_base",
+            "beltway_ring_place",
+            "beltway_ring_project_buildsite",
+            "beltway_ring_buildsite",
+            "beltway_ring_stage3",
+            "beltway_hoover_bridge_place",
+            "beltway_hoover_bridge_project_buildsite",
+            "beltway_hoover_bridge_buildsite",
+            "beltway_road6_place",
+            "beltway_road6_project_buildsite",
+            "beltway_road6_project_stage8",
+            "beltway_greip_bridge_place",
+            "beltway_greip_bridge_project_buildsite",
+            "beltway_greip_bridge_buildsite",
+            "beltway_road12_project_stage7",
+            "beltway_smart_stage3",
+            "beltway_suspension_bridge_entry_buildsite",
+            "beltway_suspension_bridge_stage1",
+            "beltway_boomslang_stage1",
+            "beltway_spiderboat_harbor_project_back",
+            "beltway_spiderboat_harbor_buildsite",
+            "beltway_spiderboat_harbor_stage1",
+            "beltway_spiderboat_harbor_project_stage1",
+            "beltway_spiderboat_harbor_project_stage2",
+        ]
+        s_idx = {s: i for i, s in enumerate(strings)}
+
+        def enc_dict(items: list[tuple[int, bytes]]) -> bytes:
+            out = bytearray([0x40, len(items)])
+            for k, v in items:
+                out += struct.pack("<H", k) + v
+            return bytes(out)
+
+        def enc_i32(val: int) -> bytes:
+            return struct.pack("<Bi", 0x04, val)
+
+        def enc_str(val: str) -> bytes:
+            return struct.pack("<BI", 0x08, s_idx[val])
+
+        pool = bytearray()
+        offs: list[int] = []
+        for s in strings:
+            offs.append(len(pool))
+            pool += s.encode("utf-8") + b"\x00"
+        rk500 = enc_dict(
+            [
+                (1, b"\x82" + struct.pack("<H", len(pool)) + bytes(pool)),
+                (2, b"\x44" + bytes([len(offs)]) + struct.pack(f"<{len(offs)}I", *offs)),
+            ]
+        )
+
+        obj_rr = enc_dict(
+            [
+                (58, enc_str("railroad_buildsite11")),
+                (59, enc_str("railroad_buildsite")),
+                (11, enc_dict([(12, enc_str("trade_center_wood")), (12, enc_str("trade_center_metall"))])),
+                (
+                    53,
+                    enc_dict(
+                        [
+                            (52, enc_dict([(50, enc_str("trade_center_metall")), (51, enc_i32(1))])),
+                            (52, enc_dict([(50, enc_str("trade_center_wood")), (51, enc_i32(1))])),
+                        ]
+                    ),
+                ),
+            ]
+        )
+        obj_mono = enc_dict(
+            [
+                (58, enc_str("monorail_bridge_buildsite")),
+                (59, enc_str("monorail_buildsite")),
+                (11, enc_dict([(12, enc_str("trade_center_metall")), (12, enc_str("trade_center_wood"))])),
+                (
+                    53,
+                    enc_dict(
+                        [
+                            (52, enc_dict([(50, enc_str("trade_center_metall")), (51, enc_i32(1))])),
+                            (52, enc_dict([(50, enc_str("trade_center_wood")), (51, enc_i32(1))])),
+                        ]
+                    ),
+                ),
+            ]
+        )
+        obj_rj_place = enc_dict(
+            [
+                (58, enc_str("road_junction_place")),
+                (59, enc_str("auto_creatable_building_place")),
+                (44, enc_str("road_junction_project_place")),
+                (46, enc_i32(9)),
+                (6, enc_dict([(8, enc_str("road_junction_project_buildsite"))])),
+            ]
+        )
+        obj_ov_place = enc_dict(
+            [
+                (58, enc_str("transport_overpass_place")),
+                (59, enc_str("auto_creatable_building_place")),
+                (44, enc_str("transport_overpass_project_place")),
+                (46, enc_i32(9)),
+                (6, enc_dict([(8, enc_str("transport_overpass_project_buildsite"))])),
+                (76, enc_dict([(77, enc_str("road_junction_project_stage3"))])),
+            ]
+        )
+        obj_ov_long = enc_dict(
+            [
+                (58, enc_str("transport_overpass_long")),
+                (59, enc_str("overpass_long_base")),
+                (626, enc_dict([(627, enc_dict([(629, enc_str("transport_overpass_project_stage4"))]))])),
+            ]
+        )
+        obj_ring_place = enc_dict(
+            [
+                (58, enc_str("beltway_ring_place")),
+                (59, enc_str("auto_creatable_building_place")),
+                (46, enc_i32(9)),
+                (6, enc_dict([(8, enc_str("beltway_ring_project_buildsite"))])),
+                (76, enc_dict([(77, enc_str("transport_overpass_project_stage4"))])),
+            ]
+        )
+        obj_hoover_place = enc_dict(
+            [
+                (58, enc_str("beltway_hoover_bridge_place")),
+                (59, enc_str("auto_creatable_building_place")),
+                (46, enc_i32(9)),
+                (6, enc_dict([(8, enc_str("beltway_hoover_bridge_project_buildsite"))])),
+                (626, enc_dict([(627, enc_dict([(629, enc_str("beltway_road6_project_stage8"))]))])),
+            ]
+        )
+        obj_greip_place = enc_dict(
+            [
+                (58, enc_str("beltway_greip_bridge_place")),
+                (59, enc_str("auto_creatable_building_place")),
+                (43, enc_i32(24)),
+                (6, enc_dict([(8, enc_str("beltway_greip_bridge_project_buildsite"))])),
+                (76, enc_dict([(77, enc_str("beltway_road12_project_stage7"))])),
+            ]
+        )
+        obj_susp_entry_bs = enc_dict(
+            [
+                (58, enc_str("beltway_suspension_bridge_entry_buildsite")),
+                (59, enc_str("buildsite_terrain_base")),
+                (626, enc_dict([(627, enc_dict([(629, enc_str("beltway_suspension_bridge_stage1"))]))])),
+            ]
+        )
+        obj_road6_place = enc_dict(
+            [
+                (58, enc_str("beltway_road6_place")),
+                (59, enc_str("auto_creatable_building_place")),
+                (46, enc_i32(9)),
+                (10070, enc_dict([(10071, enc_i32(0))])),
+            ]
+        )
+        obj_rj_back = enc_dict(
+            [
+                (58, enc_str("road_junction_back")),
+                (59, enc_str("moutain_decor_base")),
+                (
+                    753,
+                    enc_dict(
+                        [
+                            (754, enc_dict([(755, enc_str("road_junction_project_buildsite"))])),
+                            (754, enc_dict([(755, enc_str("road_junction_project_stage3"))])),
+                            (754, enc_dict([(755, enc_str("road_junction_project_buildsite"))])),
+                            (754, enc_dict([(755, enc_str("road_junction_project_stage3"))])),
+                        ]
+                    ),
+                ),
+            ]
+        )
+        obj_spider_back = enc_dict(
+            [
+                (58, enc_str("beltway_spiderboat_harbor_project_back")),
+                (59, enc_str("moutain_decor_base")),
+                (
+                    753,
+                    enc_dict(
+                        [
+                            (754, enc_dict([(755, enc_str("beltway_spiderboat_harbor_project_stage1"))])),
+                            (754, enc_dict([(755, enc_str("beltway_spiderboat_harbor_project_stage2"))])),
+                        ]
+                    ),
+                ),
+            ]
+        )
+        raw_bin = (
+            b"abba"
+            + struct.pack("<I", 2)
+            + enc_dict(
+                [
+                    (500, rk500),
+                    (60, obj_rr),
+                    (60, obj_mono),
+                    (60, obj_rj_place),
+                    (60, obj_ov_place),
+                    (60, obj_ov_long),
+                    (60, obj_ring_place),
+                    (60, obj_hoover_place),
+                    (60, obj_greip_place),
+                    (60, obj_susp_entry_bs),
+                    (60, obj_road6_place),
+                    (60, obj_rj_back),
+                    (60, obj_spider_back),
+                ]
+            )
+        )
+
+        src = Path(self.temp_dir.name) / "rr_beltway_raw.bin"
+        dst1 = Path(self.temp_dir.name) / "rr_beltway_407.bin"
+        dst2 = Path(self.temp_dir.name) / "rr_beltway_407_p2.bin"
+        src.write_bytes(raw_bin)
+
+        rep1 = adapt_city_items_for_407(src, dst1)
+        self.assertEqual(rep1["classic_rail_materials_restored"], 2)
+        self.assertEqual(rep1["classic_map_places_rewired"], 7)
+        self.assertEqual(rep1["classic_decor_hides_rewired"], 2)
+        self.assertEqual(rep1["post_407_places_disabled"], 1)
+
+        out = dst1.read_bytes()
+        pool_start, offsets = _locate_string_table(out)
+
+        def _gs(idx: int) -> str:
+            st = pool_start + offsets[idx]
+            return out[st : out.find(b"\x00", st)].decode("utf-8")
+
+        def _rd_list(pos: int):
+            tag = out[pos]
+            if (tag & 0x3F) == 0 and (tag & 0xC0) != 0:
+                cnt, p = _read_count(out, pos + 1, tag & 0xC0)
+                items = []
+                for _ in range(cnt):
+                    k = struct.unpack_from("<H", out, p)[0]
+                    p += 2
+                    v, p = _rd_list(p)
+                    items.append((k, v))
+                return items, p
+            if tag == 0x04:
+                return struct.unpack_from("<i", out, pos + 1)[0], pos + 5
+            if tag == 0x08:
+                return _gs(struct.unpack_from("<I", out, pos + 1)[0]), pos + 5
+            return None, _skip_abba2_value(out, pos)
+
+        rcnt, p = _read_count(out, 9, out[8] & 0xC0)
+        objs_out: dict[str, list[tuple[int, object]]] = {}
+        for _ in range(rcnt):
+            rk = struct.unpack_from("<H", out, p)[0]
+            p += 2
+            if rk == 60:
+                items, p = _rd_list(p)
+                tn = dict(items)[58]
+                objs_out[str(tn)] = items
+            else:
+                p = _skip_abba2_value(out, p)
+
+        def _field(name: str, key: int):
+            return dict(objs_out[name])[key]
+
+        # Railroad & monorail materials restored in both key 11 & key 53
+        self.assertEqual([v for _, v in _field("railroad_buildsite11", 11)], ["sleeper", "rails"])
+        self.assertEqual([dict(entry)[50] for _, entry in _field("railroad_buildsite11", 53)], ["rails", "sleeper"])
+        self.assertEqual([v for _, v in _field("monorail_bridge_buildsite", 11)], ["carrying_rail", "monorail_support"])
+        self.assertEqual(
+            [dict(entry)[50] for _, entry in _field("monorail_bridge_buildsite", 53)],
+            ["carrying_rail", "monorail_support"],
+        )
+
+        # Ring Road places rewired with levels, images, collapsed reqs, and aligned footprint
+        self.assertEqual(_field("road_junction_place", 6), [(8, "road_junction_buildsite")])
+        self.assertEqual(_field("road_junction_place", 44), "road_junction_new_11")
+        self.assertEqual(_field("transport_overpass_place", 6), [(8, "transport_overpass_buildsite")])
+        self.assertEqual(_field("transport_overpass_place", 44), "transport_overpass_place3")
+        self.assertEqual(_field("transport_overpass_place", 46), 11)
+        self.assertEqual(_field("transport_overpass_place", 75), [(76, "road_junction")])
+        self.assertEqual(_field("transport_overpass_long", 626), [(627, [(629, "transport_overpass")])])
+        self.assertEqual(_field("beltway_ring_place", 6), [(8, "beltway_ring_buildsite")])
+        self.assertEqual(_field("beltway_ring_place", 46), 31)
+        self.assertEqual(_field("beltway_ring_place", 75), [(76, "transport_overpass")])
+        self.assertEqual(_field("beltway_hoover_bridge_place", 6), [(8, "beltway_hoover_bridge_buildsite")])
+        self.assertEqual(_field("beltway_hoover_bridge_place", 626), [(627, [(629, "beltway_ring_stage3")])])
+        self.assertEqual(_field("beltway_greip_bridge_place", 43), 53)
+        self.assertEqual(_field("beltway_greip_bridge_place", 75), [(76, "beltway_smart_stage3")])
+        self.assertEqual(
+            _field("beltway_suspension_bridge_entry_buildsite", 626),
+            [(627, [(629, "beltway_boomslang_stage1")])],
+        )
+        self.assertEqual(_field("beltway_road6_place", 46), DISABLED_PLACE_LEVEL)
+        self.assertEqual(_field("beltway_road6_place", 10070), [(10071, DISABLED_PLACE_ROOM_ID)])
+        self.assertEqual(
+            [dict(entry)[755] for _, entry in _field("road_junction_back", 753)],
+            ["road_junction_buildsite", "road_junction_buildsite_real", "road_junction", "road_junction_buildsite"],
+        )
+        self.assertEqual(
+            [dict(entry)[755] for _, entry in _field("beltway_spiderboat_harbor_project_back", 753)],
+            ["beltway_spiderboat_harbor_buildsite", "beltway_spiderboat_harbor_stage1"],
+        )
+
+        # Pass 2 must be strictly idempotent for all rewire/material/hide/disable passes
+        rep2 = adapt_city_items_for_407(dst1, dst2)
+        self.assertEqual(rep2["classic_rail_materials_restored"], 0)
+        self.assertEqual(rep2["classic_map_places_rewired"], 0)
+        self.assertEqual(rep2["classic_decor_hides_rewired"], 0)
+        self.assertEqual(rep2["post_407_places_disabled"], 0)
+        # Objects without single-pass 72..148 key shifts are byte-for-byte identical on pass 2
+        idem_src = Path(self.temp_dir.name) / "rr_beltway_idem.bin"
+        idem_dst1 = Path(self.temp_dir.name) / "rr_beltway_idem_1.bin"
+        idem_dst2 = Path(self.temp_dir.name) / "rr_beltway_idem_2.bin"
+        idem_src.write_bytes(
+            b"abba"
+            + struct.pack("<I", 2)
+            + enc_dict(
+                [
+                    (500, rk500),
+                    (60, obj_rr),
+                    (60, obj_mono),
+                    (60, obj_rj_place),
+                    (60, obj_hoover_place),
+                    (60, obj_susp_entry_bs),
+                    (60, obj_road6_place),
+                    (60, obj_rj_back),
+                    (60, obj_spider_back),
+                ]
+            )
+        )
+        adapt_city_items_for_407(idem_src, idem_dst1)
+        adapt_city_items_for_407(idem_dst1, idem_dst2)
+        self.assertEqual(idem_dst1.read_bytes(), idem_dst2.read_bytes())
+
+        # `adapt_city_options_for_407` rewires active Ring Road `require:` lines idempotently
+        opt_src = Path(self.temp_dir.name) / "beltway_opts.yml"
+        opt_dst1 = Path(self.temp_dir.name) / "beltway_opts_407.yml"
+        opt_dst2 = Path(self.temp_dir.name) / "beltway_opts_407_p2.yml"
+        opt_src.write_text(
+            'railroad:\n'
+            '  "0":\n'
+            '    map:\n'
+            '      - class: "beltway_road94_free"\n'
+            '        require: "beltway_road6_project_stage8"\n'
+            '      # - class: "commented_old"\n'
+            '      #   require: "beltway_road6_project_stage8"\n'
+            '      - class: "beltway_vert_tunnel4"\n'
+            '        require: "beltway_tunnel6_project_stage8"\n'
+            '      - class: "bridge_tile"\n'
+            '        require: "bridge_leviathan_project_stage4"\n',
+            encoding="utf-8",
+        )
+        or1 = adapt_city_options_for_407(opt_src, opt_dst1)
+        self.assertEqual(or1["beltway_requires_rewired"], 3)
+        opt_out = opt_dst1.read_text(encoding="utf-8")
+        self.assertIn('        require: "beltway_ring_stage3"\n', opt_out)
+        self.assertIn('      #   require: "beltway_road6_project_stage8"\n', opt_out)
+        self.assertIn('        require: "beltway_tunnel_exit1_stage1"\n', opt_out)
+        self.assertIn('        require: "bridge_leviathan_stage1"\n', opt_out)
+        or2 = adapt_city_options_for_407(opt_dst1, opt_dst2)
+        self.assertEqual(or2["beltway_requires_rewired"], 0)
+        self.assertEqual(opt_out, opt_dst2.read_text(encoding="utf-8"))
+
+        # `adapt_city_hierarchy_for_407` rewires Room-0 Ring Road zone unlock build_place_class idempotently
+        from megapolis_local_service.abba_adapter import adapt_city_hierarchy_for_407
+
+        hz_src = Path(self.temp_dir.name) / "hz_raw.yml"
+        dz_src = Path(self.temp_dir.name) / "dz_raw.yml"
+        hz_dst1 = Path(self.temp_dir.name) / "hz_407.yml"
+        hz_dst2 = Path(self.temp_dir.name) / "hz_407_p2.yml"
+        hz_src.write_text(
+            "zones:\n"
+            "  room_0:\n"
+            "    zone_1:\n"
+            "      unlock:\n"
+            "        build_place_class: road_junction_project_buildsite\n"
+            "    zone_4:\n"
+            "      unlock:\n"
+            "        build_place_class: transport_overpass_project_buildsite\n"
+            "    zone_8:\n"
+            "      unlock:\n"
+            "        build_place_class: tunnel_inlet_out_project_buildsite\n"
+            "    zone_9:\n"
+            "      unlock:\n"
+            "        build_place_class: bridge_leviathan_project_buildsite\n",
+            encoding="utf-8",
+        )
+        dz_src.write_text("drawing:\n  items: {}\n", encoding="utf-8")
+        hz1 = adapt_city_hierarchy_for_407(hz_src, dz_src, hz_dst1)
+        self.assertEqual(hz1["zone_unlocks_rewired"], 4)
+        hz_out = hz_dst1.read_text(encoding="utf-8")
+        self.assertIn("build_place_class: road_junction_place", hz_out)
+        self.assertIn("build_place_class: transport_overpass_buildsite", hz_out)
+        self.assertIn("build_place_class: tunnel_inlet_out_buildsite", hz_out)
+        self.assertIn("build_place_class: bridge_leviathan_buildsite", hz_out)
+        hz2 = adapt_city_hierarchy_for_407(hz_dst1, dz_src, hz_dst2)
+        self.assertEqual(hz2["zone_unlocks_rewired"], 0)
+        self.assertEqual(hz_out, hz_dst2.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

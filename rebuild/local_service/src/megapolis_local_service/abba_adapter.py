@@ -183,6 +183,210 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
         "width": 10,
         "height": 7,
     },
+    # Classic 2018 Road Junction -> Transport Overpass -> Ring Road (42 hubs,
+    # bridges & tunnel exits). Rev-83782 replaced all 42 with token-gated
+    # `*_project_buildsite` chains plus 20 intermediate `beltway_road1..14` /
+    # `beltway_tunnel1..6` project places while keeping every 2018 classic
+    # multi-stage buildsite chain intact. Rewiring each place's target and
+    # collapsing requirements through the 20 disabled project stretches restores
+    # the entire authentic 2018 Ring Road progression.
+    "road_junction_place": {
+        "target": "road_junction_buildsite",
+        "image": "road_junction_new_11",
+    },
+    "transport_overpass_place": {
+        "target": "transport_overpass_buildsite",
+        "req_replace": {"road_junction_project_stage3": "road_junction"},
+        "image": "transport_overpass_place3",
+        "level": 11,
+    },
+    # 6 elevated overpass deck/crossing segments connecting `transport_overpass`
+    # to `beltway_ring` once `transport_overpass` completes.
+    "overpass_crossing3_place": {
+        "req_replace": {"transport_overpass_project_stage4": "transport_overpass"},
+    },
+    "railway_crossing3_place": {
+        "req_replace": {"transport_overpass_project_stage4": "transport_overpass"},
+    },
+    "transport_overpass_connect1": {
+        "req_replace": {"transport_overpass_project_stage4": "transport_overpass"},
+    },
+    "transport_overpass_long": {
+        "req_replace": {"transport_overpass_project_stage4": "transport_overpass"},
+    },
+    "transport_overpass_stub": {
+        "req_replace": {"transport_overpass_project_stage4": "transport_overpass"},
+    },
+    "transport_overpass_stub2": {
+        "req_replace": {"transport_overpass_project_stage4": "transport_overpass"},
+    },
+    "beltway_ring_place": {
+        "target": "beltway_ring_buildsite",
+        "req_replace": {"transport_overpass_project_stage4": "transport_overpass"},
+        "level": 31,
+    },
+    "beltway_hoover_bridge_place": {
+        "target": "beltway_hoover_bridge_buildsite",
+        "req_replace": {"beltway_road6_project_stage8": "beltway_ring_stage3"},
+    },
+    "beltway_novum_place": {
+        "target": "beltway_novum_buildsite",
+        "req_replace": {"beltway_road5_project_stage8": "beltway_hoover_bridge_stage1"},
+    },
+    "beltway_guron_place": {
+        "target": "beltway_guron_buildsite",
+        "req_replace": {"beltway_novum_project_stage4": "beltway_novum_stage3"},
+        "image": "beltway_guron_buildsite",
+    },
+    "beltway_krite_place": {
+        "target": "beltway_krite_buildsite",
+        "req_replace": {"beltway_road4_project_stage8": "beltway_guron_stage1"},
+    },
+    "beltway_ying_yang_place": {
+        "target": "beltway_ying_yang_buildsite",
+        "req_replace": {"beltway_krite_project_stage4": "beltway_krite_stage1"},
+    },
+    "beltway_costalis_place": {
+        "target": "beltway_costalis_buildsite",
+        "req_replace": {"beltway_road3_project_stage7": "beltway_ying_yang_stage3"},
+        "image": "beltway_costalis_buildsite_new2",
+    },
+    "beltway_cobra_place": {
+        "target": "beltway_cobra_buildsite",
+        "req_replace": {"beltway_road2_project_stage7": "beltway_costalis_stage3"},
+    },
+    "beltway_solar_place": {
+        "target": "beltway_solar_buildsite",
+        "req_replace": {"beltway_road1_project_stage5": "beltway_cobra_stage1"},
+    },
+    "beltway_poloz_place": {
+        "target": "beltway_poloz_buildsite",
+        "req_replace": {"beltway_solar_project_stage4": "beltway_solar_stage3"},
+    },
+    "beltway_tunnel_exit1_place": {
+        "target": "beltway_tunnel_exit1_buildsite",
+        "req_replace": {"beltway_road14_project_stage8": "beltway_poloz_stage1"},
+    },
+    "beltway_entry_harbor_place": {
+        "target": "beltway_entry_harbor_buildsite",
+        "req_replace": {"beltway_tunnel6_project_stage8": "beltway_tunnel_exit1_stage1"},
+    },
+    "beltway_spiderboat_harbor_place": {
+        "target": "beltway_spiderboat_harbor_buildsite",
+        "req_replace": {"beltway_entry_harbor_project_stage4": "beltway_entry_harbor_stage1"},
+    },
+    "beltway_exit_harbor_place": {
+        "target": "beltway_exit_harbor_buildsite",
+        "req_replace": {"beltway_spiderboat_harbor_project_stage4": "beltway_spiderboat_harbor_stage1"},
+    },
+    "beltway_tunnel_exit2_place": {
+        "target": "beltway_tunnel_exit2_buildsite",
+        "req_replace": {"beltway_tunnel5_project_stage14": "beltway_exit_harbor_stage1"},
+    },
+    "beltway_arena_place": {
+        "target": "beltway_arena_buildsite",
+        "req_replace": {"beltway_tunnel_exit2_project_stage4": "beltway_tunnel_exit2_stage1"},
+    },
+    "tunnel_inlet_out_place": {
+        "target": "tunnel_inlet_out_buildsite",
+        "req_replace": {"beltway_arena_project_stage4": "beltway_arena_stage3"},
+    },
+    "tunnel_inlet_in_place": {
+        "target": "tunnel_inlet_in_buildsite",
+        "req_replace": {"beltway_tunnel4_project_stage7": "tunnel_inlet_out"},
+    },
+    "beltway_aquamarine_place": {
+        "target": "beltway_aquamarine_buildsite",
+        "req_replace": {"tunnel_inlet_in_project_stage4": "tunnel_inlet_in"},
+    },
+    "beltway_tunnel_exit5_place": {
+        "target": "beltway_tunnel_exit5_buildsite",
+        "req_replace": {"beltway_aquamarine_project_stage4": "beltway_aquamarine_stage3"},
+    },
+    "beltway_entry_aquapolis_place": {
+        "target": "beltway_entry_aquapolis_buildsite",
+        "req_replace": {"beltway_tunnel3_project_stage4": "beltway_tunnel_exit5_stage1"},
+    },
+    "beltway_aquapolis_place": {
+        "target": "beltway_aquapolis_buildsite",
+        "req_replace": {"beltway_entry_aquapolis_project_stage4": "beltway_entry_aquapolis_stage1"},
+    },
+    "beltway_exit_aquapolis_place": {
+        "target": "beltway_exit_aquapolis_buildsite",
+        "req_replace": {"beltway_aquapolis_project_stage4": "beltway_aquapolis_stage2"},
+    },
+    "coral_island_left_exit_place": {
+        "target": "coral_island_left_exit_buildsite",
+        "req_replace": {"beltway_tunnel2_project_stage4": "beltway_exit_aquapolis_stage1"},
+    },
+    "bridge_leviathan_place": {
+        "target": "bridge_leviathan_buildsite",
+        "req_replace": {"beltway_ring_project_stage4": "beltway_ring_stage3"},
+    },
+    "beltway_geo_quantum_place": {
+        "target": "beltway_geo_quantum_buildsite",
+        "req_replace": {"beltway_road7_project_stage8": "bridge_leviathan_stage1"},
+    },
+    "beltway_gelicon_place": {
+        "target": "beltway_gelicon_buildsite",
+        "req_replace": {"beltway_road8_project_stage5": "beltway_geo_quantum_stage3"},
+    },
+    "beltway_tiflops_place": {
+        "target": "beltway_tiflops_buildsite",
+        "req_replace": {"beltway_gelicon_project_stage4": "beltway_gelicon_stage3"},
+    },
+    "beltway_stone_tunnel_exit_place": {
+        "target": "beltway_stone_tunnel_exit_buildsite",
+        "req_replace": {"beltway_tiflops_project_stage4": "beltway_tiflops_stage1"},
+    },
+    "beltway_stone_tunnel_entry_place": {
+        "target": "beltway_stone_tunnel_entry_buildsite",
+        "req_replace": {"beltway_stone_tunnel_exit_project_stage4": "beltway_stone_tunnel_exit_stage1"},
+    },
+    "beltway_rinofis_place": {
+        "target": "beltway_rinofis_buildsite",
+        "req_replace": {"beltway_road9_project_stage5": "beltway_stone_tunnel_entry_stage1"},
+    },
+    "beltway_boomslang_place": {
+        "target": "beltway_boomslang_buildsite",
+        "req_replace": {"beltway_road10_project_stage7": "beltway_rinofis_stage1"},
+    },
+    "beltway_suspension_bridge_entry_place": {
+        "target": "beltway_suspension_bridge_entry_buildsite",
+        "req_replace": {"beltway_boomslang_project_stage4": "beltway_boomslang_stage1"},
+    },
+    "beltway_suspension_bridge_entry_buildsite": {
+        "req_replace": {"beltway_suspension_bridge_stage1": "beltway_boomslang_stage1"},
+    },
+    "beltway_suspension_bridge_place": {
+        "target": "beltway_suspension_bridge_buildsite",
+        "req_replace": {"beltway_suspension_bridge_entry_project_stage4": "beltway_suspension_bridge_entry_stage1"},
+    },
+    "beltway_suspension_bridge_exit_place": {
+        "target": "beltway_suspension_bridge_exit_buildsite",
+        "req_replace": {"beltway_suspension_bridge_project_stage4": "beltway_suspension_bridge_stage1"},
+    },
+    "beltway_smart_place": {
+        "target": "beltway_smart_buildsite",
+        "req_replace": {"beltway_road11_project_stage4": "beltway_suspension_bridge_exit_stage1"},
+    },
+    "beltway_greip_bridge_place": {
+        "target": "beltway_greip_bridge_buildsite",
+        "req_replace": {"beltway_road12_project_stage7": "beltway_smart_stage3"},
+        "height": 53,
+    },
+    "beltway_tunnel_exit4_place": {
+        "target": "beltway_tunnel_exit4_buildsite",
+        "req_replace": {"beltway_road13_project_stage8": "beltway_greip_bridge_stage2"},
+    },
+    "coral_island_right_exit_place": {
+        "target": "coral_island_right_exit_buildsite",
+        "req_replace": {"beltway_tunnel1_project_stage8": "beltway_tunnel_exit4_stage1"},
+    },
+    "beltway_coral_island_place": {
+        "target": "beltway_coral_island_buildsite",
+        "req_replace": {"coral_island_right_exit_project_stage4": "coral_island_right_exit_stage1"},
+    },
 }
 
 # Rev-83782 pairs the 7 classic mainland infrastructure places with
@@ -246,11 +450,208 @@ CLASSIC_407_DECOR_HIDE_REWIRE: dict[str, tuple[str, ...]] = {
         "desalination_plant_stage3",
         "desalination_plant_stage4",
     ),
+    # 42 Road Junction / Transport Overpass / Ring Road companion `*_back` decors
+    "road_junction_back": (
+        "road_junction_buildsite",
+        "road_junction_buildsite_real",
+        "road_junction",
+    ),
+    "transport_overpass_back": (
+        "transport_overpass_buildsite",
+        "transport_overpass",
+    ),
+    "beltway_ring_back": (
+        "beltway_ring_buildsite",
+        "beltway_ring_stage1",
+        "beltway_ring_stage2",
+        "beltway_ring_stage3",
+    ),
+    "beltway_hoover_bridge_back": (
+        "beltway_hoover_bridge_buildsite",
+        "beltway_hoover_bridge_stage1",
+    ),
+    "beltway_novum_back": (
+        "beltway_novum_buildsite",
+        "beltway_novum_stage1",
+        "beltway_novum_stage2",
+        "beltway_novum_stage3",
+    ),
+    "beltway_guron_back": (
+        "beltway_guron_buildsite",
+        "beltway_guron_stage1",
+    ),
+    "beltway_krite_back": (
+        "beltway_krite_buildsite",
+        "beltway_krite_stage1",
+    ),
+    "beltway_ying_yang_back": (
+        "beltway_ying_yang_buildsite",
+        "beltway_ying_yang_stage1",
+        "beltway_ying_yang_stage2",
+        "beltway_ying_yang_stage3",
+    ),
+    "beltway_costalis_back": (
+        "beltway_costalis_buildsite",
+        "beltway_costalis_stage1",
+        "beltway_costalis_stage2",
+        "beltway_costalis_stage3",
+    ),
+    "beltway_cobra_back": (
+        "beltway_cobra_buildsite",
+        "beltway_cobra_stage1",
+    ),
+    "beltway_solar_back": (
+        "beltway_solar_buildsite",
+        "beltway_solar_stage1",
+        "beltway_solar_stage2",
+        "beltway_solar_stage3",
+    ),
+    "beltway_poloz_back": (
+        "beltway_poloz_buildsite",
+        "beltway_poloz_stage1",
+    ),
+    "beltway_tunnel_exit1_back": (
+        "beltway_tunnel_exit1_buildsite",
+        "beltway_tunnel_exit1_stage1",
+    ),
+    "beltway_entry_harbor_back": (
+        "beltway_entry_harbor_buildsite",
+        "beltway_entry_harbor_stage1",
+    ),
+    "beltway_spiderboat_harbor_project_back": (
+        "beltway_spiderboat_harbor_buildsite",
+        "beltway_spiderboat_harbor_stage1",
+    ),
+    "beltway_exit_harbor_back": (
+        "beltway_exit_harbor_buildsite",
+        "beltway_exit_harbor_stage1",
+    ),
+    "beltway_tunnel_exit2_back": (
+        "beltway_tunnel_exit2_buildsite",
+        "beltway_tunnel_exit2_stage1",
+    ),
+    "beltway_arena_back": (
+        "beltway_arena_buildsite",
+        "beltway_arena_stage1",
+        "beltway_arena_stage2",
+        "beltway_arena_stage3",
+    ),
+    "tunnel_inlet_out_back": (
+        "tunnel_inlet_out_buildsite",
+        "tunnel_inlet_out_buildsite_real",
+        "tunnel_inlet_out",
+    ),
+    "tunnel_inlet_in_back": (
+        "tunnel_inlet_in_buildsite",
+        "tunnel_inlet_in_buildsite_real",
+        "tunnel_inlet_in",
+    ),
+    "beltway_aquamarine_back": (
+        "beltway_aquamarine_buildsite",
+        "beltway_aquamarine_stage1",
+        "beltway_aquamarine_stage2",
+        "beltway_aquamarine_stage3",
+    ),
+    "beltway_tunnel_exit5_back": (
+        "beltway_tunnel_exit5_buildsite",
+        "beltway_tunnel_exit5_stage1",
+    ),
+    "beltway_entry_aquapolis_back": (
+        "beltway_entry_aquapolis_buildsite",
+        "beltway_entry_aquapolis_stage1",
+    ),
+    "beltway_aquapolis_back": (
+        "beltway_aquapolis_buildsite",
+        "beltway_aquapolis_stage1",
+        "beltway_aquapolis_stage2",
+    ),
+    "beltway_exit_aquapolis_back": (
+        "beltway_exit_aquapolis_buildsite",
+        "beltway_exit_aquapolis_stage1",
+    ),
+    "coral_island_left_exit_back": (
+        "coral_island_left_exit_buildsite",
+        "coral_island_left_exit_stage1",
+    ),
+    "bridge_leviathan_back": (
+        "bridge_leviathan_buildsite",
+        "bridge_leviathan_stage1",
+    ),
+    "beltway_geo_quantum_back": (
+        "beltway_geo_quantum_buildsite",
+        "beltway_geo_quantum_stage1",
+        "beltway_geo_quantum_stage2",
+        "beltway_geo_quantum_stage3",
+    ),
+    "beltway_gelicon_back": (
+        "beltway_gelicon_buildsite",
+        "beltway_gelicon_stage1",
+        "beltway_gelicon_stage2",
+        "beltway_gelicon_stage3",
+    ),
+    "beltway_tiflops_back": (
+        "beltway_tiflops_buildsite",
+        "beltway_tiflops_stage1",
+    ),
+    "beltway_stone_tunnel_exit_back": (
+        "beltway_stone_tunnel_exit_buildsite",
+        "beltway_stone_tunnel_exit_stage1",
+    ),
+    "beltway_stone_tunnel_entry_back": (
+        "beltway_stone_tunnel_entry_buildsite",
+        "beltway_stone_tunnel_entry_stage1",
+    ),
+    "beltway_rinofis_back": (
+        "beltway_rinofis_buildsite",
+        "beltway_rinofis_stage1",
+    ),
+    "beltway_boomslang_back": (
+        "beltway_boomslang_buildsite",
+        "beltway_boomslang_stage1",
+    ),
+    "beltway_suspension_bridge_entry_back": (
+        "beltway_suspension_bridge_entry_buildsite",
+        "beltway_suspension_bridge_entry_stage1",
+    ),
+    "beltway_suspension_bridge_back": (
+        "beltway_suspension_bridge_buildsite",
+        "beltway_suspension_bridge_stage1",
+    ),
+    "beltway_suspension_bridge_exit_back": (
+        "beltway_suspension_bridge_exit_buildsite",
+        "beltway_suspension_bridge_exit_stage1",
+    ),
+    "beltway_smart_back": (
+        "beltway_smart_buildsite",
+        "beltway_smart_stage1",
+        "beltway_smart_stage2",
+        "beltway_smart_stage3",
+    ),
+    "beltway_greip_bridge_back": (
+        "beltway_greip_bridge_buildsite",
+        "beltway_greip_bridge_stage2",
+    ),
+    "beltway_tunnel_exit4_back": (
+        "beltway_tunnel_exit4_buildsite",
+        "beltway_tunnel_exit4_stage1",
+    ),
+    "coral_island_right_exit_back": (
+        "coral_island_right_exit_buildsite",
+        "coral_island_right_exit_stage1",
+    ),
+    "beltway_coral_island_back": (
+        "beltway_coral_island_buildsite",
+        "beltway_coral_island_stage1",
+        "beltway_coral_island_stage2",
+    ),
 }
 
 # Post-4.07 Room-0 map places & companion backgrounds belonging to systems
-# absent in 4.07 (2020 Craft Warehouse & Cargo Truck/Train delivery). Relocate
-# to nonexistent room 99 and raise level gate to 99999 so they never auto-spawn,
+# absent in 4.07 (2020 Craft Warehouse, Cargo Truck/Train delivery, and the 20
+# post-2020 token-gated `beltway_road1..14` / `beltway_tunnel1..6` Ring Road
+# stretches whose connecting highway tiles in `city_options.yml` are rewired
+# directly to the upstream classic Ring Road hub stages). Relocate to
+# nonexistent room 99 and raise level gate to 99999 so they never auto-spawn,
 # render broken tarps, or leave orphaned unclickable background art on Room 0.
 POST_407_DISABLED_MAP_PLACES: frozenset[str] = frozenset(
     {
@@ -258,10 +659,81 @@ POST_407_DISABLED_MAP_PLACES: frozenset[str] = frozenset(
         "train_platform_place",
         "train_platform_back",
         "truck_station_place",
+        "beltway_road1_place",
+        "beltway_road2_place",
+        "beltway_road3_place",
+        "beltway_road4_place",
+        "beltway_road5_place",
+        "beltway_road6_place",
+        "beltway_road7_place",
+        "beltway_road8_place",
+        "beltway_road9_place",
+        "beltway_road10_place",
+        "beltway_road11_place",
+        "beltway_road12_place",
+        "beltway_road13_place",
+        "beltway_road14_place",
+        "beltway_tunnel1_place",
+        "beltway_tunnel2_place",
+        "beltway_tunnel3_place",
+        "beltway_tunnel4_place",
+        "beltway_tunnel5_place",
+        "beltway_tunnel6_place",
     }
 )
 DISABLED_PLACE_ROOM_ID = 99
 DISABLED_PLACE_LEVEL = 99999
+
+# Classic 2018 4.07 railroad & monorail track construction materials.
+# Rev-83782 replaced classic `rails` (铁轨, 1 megabuck) + `sleeper` (枕木, 1 megabuck)
+# on 67 `railroad_buildsite` segments and `carrying_rail` + `monorail_support`
+# on 29 `monorail_buildsite` segments with post-2020 Craft Trade Center materials
+# (`trade_center_metall` + `trade_center_wood`). Rewriting keys 11 & 53 back
+# in-place restores the authentic 2018 railway/monorail construction economy.
+CLASSIC_407_RAIL_MATERIAL_REWIRE: dict[str, dict[str, str]] = {
+    "railroad_buildsite": {
+        "trade_center_metall": "rails",
+        "trade_center_wood": "sleeper",
+    },
+    "monorail_buildsite": {
+        "trade_center_metall": "carrying_rail",
+        "trade_center_wood": "monorail_support",
+    },
+}
+
+# Active `require:` entries in `city_options.yml` (`railroad -> "0" -> map`)
+# gating auto-built Ring Road highway & tunnel stretches behind post-2020
+# `*_project_stage*` buildsites, collapsed to the upstream classic 2018 hub.
+CLASSIC_407_OPTIONS_REQUIRE_REWIRE: dict[str, str] = {
+    "beltway_road1_project_stage5": "beltway_cobra_stage1",
+    "beltway_road2_project_stage7": "beltway_costalis_stage3",
+    "beltway_road4_project_stage8": "beltway_guron_stage1",
+    "beltway_road5_project_stage8": "beltway_hoover_bridge_stage1",
+    "beltway_road6_project_stage8": "beltway_ring_stage3",
+    "beltway_road7_project_stage8": "bridge_leviathan_stage1",
+    "beltway_road8_project_stage5": "beltway_geo_quantum_stage3",
+    "beltway_road9_project_stage5": "beltway_stone_tunnel_entry_stage1",
+    "beltway_road10_project_stage7": "beltway_rinofis_stage1",
+    "beltway_road12_project_stage7": "beltway_smart_stage3",
+    "beltway_road13_project_stage8": "beltway_greip_bridge_stage2",
+    "beltway_road14_project_stage8": "beltway_poloz_stage1",
+    "beltway_tunnel2_project_stage4": "beltway_exit_aquapolis_stage1",
+    "beltway_tunnel3_project_stage4": "beltway_tunnel_exit5_stage1",
+    "beltway_tunnel4_project_stage7": "tunnel_inlet_out",
+    "beltway_tunnel5_project_stage14": "beltway_exit_harbor_stage1",
+    "beltway_tunnel6_project_stage8": "beltway_tunnel_exit1_stage1",
+    "bridge_leviathan_project_stage4": "bridge_leviathan_stage1",
+}
+
+# Room-0 territory zone unlock `build_place_class:` entries in `city_hierarchy.yml`
+# (`zone_1`, `zone_4`, `zone_8`, `zone_9`) updated from rev-83782 `*_project_buildsite`
+# back to their classic 2018 unlock objects.
+CLASSIC_407_HIERARCHY_ZONE_UNLOCK_REWIRE: dict[str, str] = {
+    "road_junction_project_buildsite": "road_junction_place",
+    "transport_overpass_project_buildsite": "transport_overpass_buildsite",
+    "tunnel_inlet_out_project_buildsite": "tunnel_inlet_out_buildsite",
+    "bridge_leviathan_project_buildsite": "bridge_leviathan_buildsite",
+}
 
 # Hierarchy aliases merged into `city_hierarchy_407.yml` so previously placed
 # `residential_building_base` houses (e.g. `apartments_honeycomb_stage1`) and
@@ -819,11 +1291,16 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     empty_str_idx: int | None = None
     needed_pool_strs: set[str] = {"craft_materials"}
     for spec in CLASSIC_407_MAP_PLACE_REWIRE.values():
-        needed_pool_strs.add(str(spec["target"]))
+        if "target" in spec:
+            needed_pool_strs.add(str(spec["target"]))
+        if "image" in spec:
+            needed_pool_strs.add(str(spec["image"]))
         for repl in spec.get("req_replace", {}).values():
             needed_pool_strs.add(str(repl))
     for hide_names in CLASSIC_407_DECOR_HIDE_REWIRE.values():
         needed_pool_strs.update(hide_names)
+    for mat_map in CLASSIC_407_RAIL_MATERIAL_REWIRE.values():
+        needed_pool_strs.update(mat_map.values())
     str_to_idx: dict[str, int] = {}
     for idx, off in enumerate(offsets):
         b0 = raw[pool_start + off]
@@ -888,6 +1365,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     classic_map_places_rewired = 0
     classic_decor_hides_rewired = 0
     post_407_places_disabled = 0
+    classic_rail_materials_restored = 0
     compat_house_leisure_patched = 0
     remapped_by_id: dict[int, int] = {}
     remapped_nested: dict[str, int] = {}
@@ -956,10 +1434,13 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         shop_vis_val_off: int | None = None
         shop_dept_val_off: int | None = None
         shop_dept_str = ""
+        img_val_off: int | None = None
+        img_str = ""
         i32_val_offs: dict[int, int] = {}
         spawn_target_offs: list[tuple[int, str]] = []
         req_str_offs: list[tuple[int, str]] = []
         hide_str_offs: list[tuple[int, str]] = []
+        mat_str_offs: list[tuple[int, str]] = []
         room_id_offs: list[int] = []
         present_407_keys: set[int] = set()
 
@@ -978,6 +1459,9 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 superclass = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
             elif k == 42 and vtag == 0x01 and raw[pos + 1] != 0:
                 is_fixed_on_map = True
+            elif k == 44 and vtag == 0x08:
+                img_val_off = pos + 1
+                img_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
             elif k in (81, 82) and vtag == 0x08:
                 shop_dept_val_off = pos + 1
                 shop_dept_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
@@ -989,6 +1473,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 i32_val_offs[eff_k] = pos + 1
             elif k == 6 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 spawn_target_offs.extend(_collect_nested_str_offs(pos, (8,)))
+            elif k == 11 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
+                mat_str_offs.extend(_collect_nested_str_offs(pos, (12,)))
+            elif k == 53 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
+                mat_str_offs.extend(_collect_nested_str_offs(pos, (50,), nested_child_key=52))
             elif k in (75, 76) and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 sub_cnt, _ = _read_count(raw, pos + 1, vtag & 0xC0)
                 if sub_cnt > 0:
@@ -1024,13 +1512,14 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         rewire_spec = CLASSIC_407_MAP_PLACE_REWIRE.get(type_name)
         if rewire_spec is not None:
             rewired_any = False
-            tgt_name = str(rewire_spec["target"])
-            tgt_idx = str_to_idx.get(tgt_name)
-            if tgt_idx is not None:
-                for s_off, cur_s in spawn_target_offs:
-                    if cur_s != tgt_name:
-                        struct.pack_into("<I", raw, s_off, tgt_idx)
-                        rewired_any = True
+            if "target" in rewire_spec:
+                tgt_name = str(rewire_spec["target"])
+                tgt_idx = str_to_idx.get(tgt_name)
+                if tgt_idx is not None:
+                    for s_off, cur_s in spawn_target_offs:
+                        if cur_s != tgt_name:
+                            struct.pack_into("<I", raw, s_off, tgt_idx)
+                            rewired_any = True
             req_replace = rewire_spec.get("req_replace") or {}
             if req_replace:
                 for s_off, cur_s in req_str_offs:
@@ -1038,7 +1527,13 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     if repl_s and repl_s in str_to_idx:
                         struct.pack_into("<I", raw, s_off, str_to_idx[repl_s])
                         rewired_any = True
-            for field_key, spec_key in ((65, "x"), (66, "y"), (96, "width"), (43, "height")):
+            if "image" in rewire_spec and img_val_off is not None:
+                img_name = str(rewire_spec["image"])
+                img_idx = str_to_idx.get(img_name)
+                if img_idx is not None and img_str != img_name:
+                    struct.pack_into("<I", raw, img_val_off, img_idx)
+                    rewired_any = True
+            for field_key, spec_key in ((46, "level"), (65, "x"), (66, "y"), (96, "width"), (43, "height")):
                 if spec_key in rewire_spec and field_key in i32_val_offs:
                     v_off = i32_val_offs[field_key]
                     desired = int(rewire_spec[spec_key])
@@ -1047,6 +1542,17 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                         rewired_any = True
             if rewired_any:
                 classic_map_places_rewired += 1
+
+        rail_mat_map = CLASSIC_407_RAIL_MATERIAL_REWIRE.get(superclass)
+        if rail_mat_map and mat_str_offs:
+            restored_rail_mats = False
+            for s_off, cur_s in mat_str_offs:
+                repl_s = rail_mat_map.get(cur_s)
+                if repl_s and repl_s in str_to_idx:
+                    struct.pack_into("<I", raw, s_off, str_to_idx[repl_s])
+                    restored_rail_mats = True
+            if restored_rail_mats:
+                classic_rail_materials_restored += 1
 
         hide_targets = CLASSIC_407_DECOR_HIDE_REWIRE.get(type_name)
         if hide_targets and hide_str_offs:
@@ -1185,6 +1691,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "classic_map_places_rewired": classic_map_places_rewired,
         "classic_decor_hides_rewired": classic_decor_hides_rewired,
         "post_407_places_disabled": post_407_places_disabled,
+        "classic_rail_materials_restored": classic_rail_materials_restored,
         "compat_house_leisure_patched": compat_house_leisure_patched,
         "remapped_counts": {str(k): v for k, v in sorted(remapped_by_id.items())},
         "remapped_nested_counts": dict(sorted(remapped_nested.items())),
@@ -1434,6 +1941,25 @@ def adapt_city_hierarchy_for_407(
         )
         room2_adapted = True
 
+    # Rewrite Room-0 territory zone unlock `build_place_class:` lines referencing
+    # post-2020 Ring Road `*_project_buildsite` objects back to classic 4.07 objects.
+    zone_unlocks_rewired = 0
+    zone_re = re.compile(r'^(\s*build_place_class:\s*)(["\']?)([A-Za-z0-9_]+)(\2)(.*)$')
+    zone_rebuilt: list[str] = []
+    for ln in merged.splitlines(keepends=True):
+        if "build_place_class:" in ln and not ln.lstrip().startswith("#"):
+            eol = "\r\n" if ln.endswith("\r\n") else ("\n" if ln.endswith("\n") else "")
+            body = ln[: len(ln) - len(eol)] if eol else ln
+            m = zone_re.match(body)
+            if m:
+                repl = CLASSIC_407_HIERARCHY_ZONE_UNLOCK_REWIRE.get(m.group(3))
+                if repl is not None:
+                    ln = f"{m.group(1)}{m.group(2)}{repl}{m.group(4)}{m.group(5)}{eol}"
+                    zone_unlocks_rewired += 1
+        zone_rebuilt.append(ln)
+    if zone_unlocks_rewired:
+        merged = "".join(zone_rebuilt)
+
     # Inject / re-parent 4.07 hierarchy compatibility aliases directly under
     # registered 4.07 factory parents inside `hierarchy:` (4.07 ClassLoader resolves
     # only 1-hop parent lookups, and later entries overwrite earlier ones).
@@ -1510,6 +2036,7 @@ def adapt_city_hierarchy_for_407(
         "quests_goals_updates_entries": goals_updates_entries,
         "injected_use_new_quest_hints": injected_new_quest_hints,
         "compat_aliases_injected": compat_aliases_injected,
+        "zone_unlocks_rewired": zone_unlocks_rewired,
         "room2_offline_adapted": room2_adapted,
         "size": len(encoded),
     }
@@ -1519,23 +2046,41 @@ def adapt_city_options_for_407(
     src_path: str | Path,
     dst_path: str | Path,
 ) -> dict[str, Any]:
-    """Restore `quest_goals_hints_templates:` in rev-83782 `city_options.yml` for 4.07.
+    """Adapt rev-83782 `city_options.yml` for Megapolis 4.07.
 
-    Megapolis 4.07 (`options_loader::load_quest_hints_templates`, `0x01487c8c`,
-    called during `sqc_city_framework::load_statics` at `0x00c19016`) loads
-    `quest_goals_hints_templates` from `city_options.yml` into `city_quest_goal_helper`
-    so every quest goal gets a working jump-to-building / open-in-shop / barn button.
-    Later CDN revisions removed this node from `city_options.yml`.
+    1. Restores `quest_goals_hints_templates:` (`options_loader::load_quest_hints_templates`,
+       `0x01487c8c`) so every quest goal gets a working jump-to-building / shop / barn button.
+    2. Rewires active Ring Road `require:` lines referencing post-2020
+       `beltway_road*_project_stage*` / `beltway_tunnel*_project_stage*` /
+       `bridge_leviathan_project_stage4` stages back to the upstream classic 2018
+       Ring Road hub stages.
     """
     src = Path(src_path)
     dst = Path(dst_path)
     text = src.read_text(encoding="utf-8")
-    has_templates = any(line.startswith("quest_goals_hints_templates:") for line in text.splitlines())
+
+    req_re = re.compile(r'^(\s*require:\s*)(["\']?)([A-Za-z0-9_]+)(\2)(.*)$')
+    beltway_requires_rewired = 0
+    rebuilt_lines: list[str] = []
+    for line in text.splitlines(keepends=True):
+        stripped = line.lstrip()
+        if not stripped.startswith("#") and "require:" in stripped:
+            eol = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
+            body = line[: len(line) - len(eol)] if eol else line
+            m = req_re.match(body)
+            if m:
+                repl = CLASSIC_407_OPTIONS_REQUIRE_REWIRE.get(m.group(3))
+                if repl is not None:
+                    line = f"{m.group(1)}{m.group(2)}{repl}{m.group(4)}{m.group(5)}{eol}"
+                    beltway_requires_rewired += 1
+        rebuilt_lines.append(line)
+    out = "".join(rebuilt_lines)
+
+    has_templates = any(line.startswith("quest_goals_hints_templates:") for line in out.splitlines())
     if has_templates:
-        out = text
         injected = False
     else:
-        out = text.rstrip() + "\n" + DEFAULT_QUEST_GOALS_HINTS_TEMPLATES_YAML.lstrip("\n")
+        out = out.rstrip() + "\n" + DEFAULT_QUEST_GOALS_HINTS_TEMPLATES_YAML.lstrip("\n")
         if not out.endswith("\n"):
             out += "\n"
         injected = True
@@ -1545,6 +2090,7 @@ def adapt_city_options_for_407(
         "src": str(src),
         "dst": str(dst),
         "injected_quest_goals_hints_templates": injected,
+        "beltway_requires_rewired": beltway_requires_rewired,
         "size": dst.stat().st_size,
     }
 
