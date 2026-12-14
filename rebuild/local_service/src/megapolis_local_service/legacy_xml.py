@@ -169,6 +169,66 @@ def _apply_field_bounds(field: Element, city: dict[str, Any]) -> None:
         field.set("bounds", json.dumps(bounds, ensure_ascii=False, separators=(",", ":")))
 
 
+def _format_quest_counters(counters: Any) -> str:
+    """Serialize quest goal counters into 4.07 comma-separated integer list (`0x019c95ec`)."""
+    if not isinstance(counters, dict) or not counters:
+        return ""
+    indexed: dict[int, int] = {}
+    for raw_k, raw_v in counters.items():
+        k_str = str(raw_k).strip()
+        if not k_str.isdigit():
+            continue
+        try:
+            indexed[int(k_str)] = int(raw_v)
+        except (TypeError, ValueError):
+            continue
+    if not indexed:
+        return ""
+    max_idx = max(indexed)
+    return ",".join(str(indexed.get(i, 0)) for i in range(max_idx + 1))
+
+
+def _populate_quests(country: Element, city: dict[str, Any]) -> None:
+    """Populate `<quests><quest .../></quests>` using exact 4.07 XML schema.
+
+    Verified from `libaCity.so` (`0x019ca0f8`, `0x019d3ab8..0x019d4194`,
+    `0x01b3d644..0x01b3dc88`, `0x019c95ec`):
+    - Container: `/country/quests` with `<quest .../>` child nodes.
+    - Attributes: `id`, `started_at`, `completed="1"` (omitted while active),
+      `completed_at` (when completed), `counters="c0,c1,..."`, and `order`.
+    """
+    quests_elem = country.find("quests")
+    if quests_elem is None:
+        quests_elem = SubElement(country, "quests")
+    for child in list(quests_elem):
+        quests_elem.remove(child)
+    for q in city.get("quests") or []:
+        qid = str(q.get("quest_id") or "").strip()
+        if not qid:
+            continue
+        attrs: dict[str, str] = {"id": qid}
+        started_at = int(q.get("started_at") or q.get("updated_at") or 0)
+        if started_at > 0:
+            attrs["started_at"] = str(started_at)
+        if str(q.get("status") or "") == "completed":
+            attrs["completed"] = "1"
+            completed_at = int(q.get("completed_at") or q.get("updated_at") or 0)
+            if completed_at > 0:
+                attrs["completed_at"] = str(completed_at)
+        counters_str = _format_quest_counters(q.get("counters"))
+        if counters_str:
+            attrs["counters"] = counters_str
+        raw_order = q.get("order")
+        if raw_order is not None:
+            try:
+                order_val = int(raw_order)
+            except (TypeError, ValueError):
+                order_val = -1
+            if order_val >= 0:
+                attrs["order"] = str(order_val)
+        SubElement(quests_elem, "quest", attrs)
+
+
 def _populate_gifts(country: Element, city: dict[str, Any]) -> None:
     gifts_elem = country.find("gifts")
     if gifts_elem is None:
@@ -297,6 +357,12 @@ def _apply_profile_attrs(country: Element, profile: dict[str, Any], city: dict[s
     bus_region = str(profile.get("bus_region") or "").strip()
     if bus_region:
         country.set("bus_region", bus_region)
+    settings = profile.get("settings")
+    if isinstance(settings, dict) and settings:
+        country.set(
+            "settings",
+            json.dumps(settings, ensure_ascii=False, separators=(",", ":"), sort_keys=True),
+        )
     transport_fleets = (city or {}).get("transport_fleets")
     if isinstance(transport_fleets, dict):
         for xml_node, fleet in transport_fleets.items():
@@ -361,6 +427,7 @@ def city_to_xml(
         if barn is None:
             barn = SubElement(country, "barn")
         _populate_barn_items(barn, city)
+        _populate_quests(country, city)
         _populate_gifts(country, city)
         _populate_friends(country, city.get("friends") or [])
         _populate_payments(country, payments)
@@ -413,7 +480,7 @@ def city_to_xml(
     )
     barn = SubElement(country, "barn")
     _populate_barn_items(barn, city)
-    SubElement(country, "quests")
+    _populate_quests(country, city)
     _populate_gifts(country, city)
     _populate_friends(country, city.get("friends") or [])
     neighbors = SubElement(country, "neighbors", {"max_neighbors": "30", "last_suggest_neighbors_date": "0"})

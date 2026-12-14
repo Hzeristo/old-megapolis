@@ -378,7 +378,21 @@ REV83782_TO_407_NESTED_KEY_SPEC: dict[int, dict[int, tuple[int, dict[int, int] |
 # `city_transport_station_route_dlg::create_route_select_cell` (0x0113d590) to
 # abort before creating the green `选择` route button on unselected friends.
 GLOBAL_CONFIG_ROOT_KEY = 10200
+GLOBAL_CONFIG_SOCNET_KEY = 10201
+GLOBAL_CONFIG_ENV_KEY = 10203
 TRANSPORT_CONFIG_ROOT_KEY_REV83782 = 10505
+
+# `city_received_gift_config::read_from` (`libaCity.so` 0x013f696c..0x013f6a3e)
+# reads `key 11114 -> { key 11115: i32(version) }` inside each `10200 -> 10201 -> 10203`
+# global config dict. `city_abstract_page_dlg::on_init_dialog` (0x00f593fc..0x00f5941c)
+# enables unconditional move-to-barn mode in `新礼物` (`city_received_dlg`, button
+# type 15 `city_cell_button_move_to_barn` -> `barn_gift`, plus bottom `Move all to
+# barn` -> `all_gifts_to_barn`) iff `1 <= version <= 22480` (4.07 APK build number).
+# Rev-83782 removed key 11114, causing version to default to 0 and greying out
+# materials not needed by an active buildsite (`*CityNoBuildsiteToApplyToErr`).
+RECEIVED_GIFT_CONFIG_KEY = 11114
+RECEIVED_GIFT_CONFIG_VERSION_KEY = 11115
+RECEIVED_GIFT_CONFIG_407_VERSION = 1
 
 REV83782_TO_407_TRANSPORT_CONFIG_KEY_MAP: dict[int, int] = {
     10505: 10523,
@@ -592,6 +606,81 @@ def _encode_dict_header(count: int) -> bytes:
     return struct.pack("<BI", 0xC0, count)
 
 
+def _inject_received_gift_config_into_global_config(
+    raw: bytearray,
+    gc_val_start: int,
+    gc_val_end: int,
+) -> tuple[bytes, int]:
+    """Ensure every `10200 -> 10201 -> 10203` dict contains `11114 -> {11115: i32(1)}`.
+
+    Strictly idempotent: if `11114` is already present in a `10203` dict, that
+    dict is emitted verbatim without modification.
+    """
+    tag = raw[gc_val_start]
+    if (tag & 0x3F) != 0x00 or (tag & 0xC0) == 0:
+        return bytes(raw[gc_val_start:gc_val_end]), 0
+    cnt, pos = _read_count(raw, gc_val_start + 1, tag & 0xC0)
+    out = bytearray(raw[gc_val_start:pos])
+    injected = 0
+    gift_cfg_kv = struct.pack(
+        "<HBBHBi",
+        RECEIVED_GIFT_CONFIG_KEY,
+        0x40,
+        1,
+        RECEIVED_GIFT_CONFIG_VERSION_KEY,
+        0x04,
+        RECEIVED_GIFT_CONFIG_407_VERSION,
+    )
+
+    for _ in range(cnt):
+        k = struct.unpack_from("<H", raw, pos)[0]
+        pos += 2
+        val_start = pos
+        val_end = _skip_abba2_value(raw, val_start)
+        pos = val_end
+        out += struct.pack("<H", k)
+        if k != GLOBAL_CONFIG_SOCNET_KEY:
+            out += raw[val_start:val_end]
+            continue
+        stag = raw[val_start]
+        if (stag & 0x3F) != 0x00 or (stag & 0xC0) == 0:
+            out += raw[val_start:val_end]
+            continue
+        scnt, spos = _read_count(raw, val_start + 1, stag & 0xC0)
+        out += raw[val_start:spos]
+        for _ in range(scnt):
+            sk = struct.unpack_from("<H", raw, spos)[0]
+            spos += 2
+            sval_start = spos
+            sval_end = _skip_abba2_value(raw, sval_start)
+            spos = sval_end
+            out += struct.pack("<H", sk)
+            if sk != GLOBAL_CONFIG_ENV_KEY:
+                out += raw[sval_start:sval_end]
+                continue
+            etag = raw[sval_start]
+            if (etag & 0x3F) != 0x00 or (etag & 0xC0) == 0:
+                out += raw[sval_start:sval_end]
+                continue
+            ecnt, epos = _read_count(raw, sval_start + 1, etag & 0xC0)
+            efields_start = epos
+            has_gift_cfg = False
+            for _ in range(ecnt):
+                ek = struct.unpack_from("<H", raw, epos)[0]
+                epos += 2
+                if ek == RECEIVED_GIFT_CONFIG_KEY:
+                    has_gift_cfg = True
+                epos = _skip_abba2_value(raw, epos)
+            if has_gift_cfg:
+                out += raw[sval_start:sval_end]
+            else:
+                out += _encode_dict_header(ecnt + 1)
+                out += raw[efields_start:sval_end]
+                out += gift_cfg_kv
+                injected += 1
+    return bytes(out), injected
+
+
 def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict[str, Any]:
     """Rewrite shifted rev-83782 object property IDs (top-level & nested) for 4.07.
 
@@ -677,6 +766,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     keys_remapped = 0
     nested_keys_remapped = 0
     transport_config_keys_remapped = 0
+    received_gift_config_injected = 0
     require_mode_injected = 0
     unsupported_shop_hidden = 0
     classic_shop_restored = 0
@@ -718,9 +808,13 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             out += raw[entry_start:pos]
             continue
         if root_key == GLOBAL_CONFIG_ROOT_KEY:
+            gc_val_start = pos
             pos, n_tc = _remap_global_config_transport(raw, pos, remapped_transport)
             transport_config_keys_remapped += n_tc
-            out += raw[entry_start:pos]
+            gc_bytes, n_gc = _inject_received_gift_config_into_global_config(raw, gc_val_start, pos)
+            received_gift_config_injected += n_gc
+            out += struct.pack("<H", root_key)
+            out += gc_bytes
             continue
         obj_tag = raw[pos]
         pos += 1
@@ -948,6 +1042,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "keys_remapped": keys_remapped,
         "nested_keys_remapped": nested_keys_remapped,
         "transport_config_keys_remapped": transport_config_keys_remapped,
+        "received_gift_config_injected": received_gift_config_injected,
         "require_mode_injected": require_mode_injected,
         "unsupported_shop_hidden": unsupported_shop_hidden,
         "classic_shop_restored": classic_shop_restored,

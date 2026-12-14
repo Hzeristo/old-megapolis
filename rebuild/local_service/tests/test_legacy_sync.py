@@ -772,9 +772,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(len(room0_city["objects"]), 54)
         self.assertTrue(all(o["room_id"] == 0 for o in room0_city["objects"]))
 
-        # Leveling up to Lv.28 automatically unlocks Room 5 (Lv.25) and Room 1 (Lv.28).
+        # Leveling up to Lv.28 (65,000 EXP in native 4.07 curve) automatically unlocks Room 5 (Lv.25) and Room 1 (Lv.28).
         with self.authority.repo.transaction():
-            self.authority.repo.add_profile_rewards(pid, exp_delta=25000)
+            self.authority.repo.add_profile_rewards(pid, exp_delta=65000)
         c_lv = self.authority.get_city(pid, room_id=0)
         self.assertGreaterEqual(c_lv["profile"]["level"], 28)
         self.assertTrue(c_lv["room_states"][1]["unlocked"])
@@ -2473,6 +2473,280 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         assert dam_after is not None
         self.assertEqual(dam_after["type_name"], "hps_hydroelectric5")
         self.assertIsNone(dam_after["input_fill"])
+
+    def test_quest_persistence_xml_serialization_rewards_order_settings_and_level_up(self) -> None:
+        from megapolis_local_service.domain import LocalAuthority
+
+        quests_yml = self.root / "mini_city_quests_407.yml"
+        quests_yml.write_text(
+            "badge_friend_count_4:\n"
+            "  id: 10004\n"
+            "  reward:\n"
+            "    complete:\n"
+            "    - roll: 0\n"
+            "      items:\n"
+            "      - exp: {min_quantity: 1200}\n"
+            "      - population: {min_quantity: 170}\n"
+            "      - tube: {min_quantity: 3}\n"
+            "quest20998:\n"
+            "  id: 20998\n"
+            "  reward:\n"
+            "    complete:\n"
+            "    - roll: 0\n"
+            "      items:\n"
+            "      - unlock_for_badge_tour_isl_exp: {min_quantity: 1}\n"
+            "quest20216:\n"
+            "  id: 20216\n"
+            "  reward:\n"
+            "    complete:\n"
+            "    - roll: 0\n"
+            "      items:\n"
+            "      - exp: {min_quantity: 150}\n"
+            "      - coins: {min_quantity: 2500}\n",
+            encoding="utf-8",
+        )
+        auth = LocalAuthority(
+            self.root / "quest_persist.db",
+            self.root / "quest_profiles",
+            clock_source=lambda: self.clock[0],
+            default_city_template=self.authority.default_city_template,
+            city_quests_path=quests_yml,
+        )
+        try:
+            pid = "apk_quest_persist_test"
+            start = auth.open_legacy_session(pid)
+            start_coins = int(start["profile"]["coins"])
+            start_gold = int(start["profile"]["gold"])
+            start_exp = int(start["profile"]["exp"])
+            start_pop = int(start["profile"]["population"])
+
+            # Accept, track counters, complete 10004 (+1200 exp -> Lv.5 at 930, next Lv.6 at 1370)
+            # and 20998 (unlock), set sidebar order, level up, and save settings.
+            res = auth.apply_legacy_batch(
+                pid,
+                [
+                    {"cmd_id": 1, "command": "quest_list_accept", "ids": "10004,20998,20216", "uxtime": self.clock[0]},
+                    {"cmd_id": 2, "command": "quest_inc_counter", "quest_id": "20216", "counter": "1", "count": "3", "uxtime": self.clock[0]},
+                    {"cmd_id": 3, "command": "quest_complete", "quest_id": "10004", "expired": "0", "uxtime": self.clock[0]},
+                    {"cmd_id": 4, "command": "quest_complete", "quest_id": "20998", "expired": "0", "uxtime": self.clock[0]},
+                    # Native client sends 4 level_up commands for Lv.1 -> Lv.2 -> Lv.3 -> Lv.4 -> Lv.5
+                    {"cmd_id": 5, "command": "level_up", "uxtime": self.clock[0]},
+                    {"cmd_id": 6, "command": "level_up", "uxtime": self.clock[0]},
+                    {"cmd_id": 7, "command": "level_up", "uxtime": self.clock[0]},
+                    {"cmd_id": 8, "command": "level_up", "uxtime": self.clock[0]},
+                    {"cmd_id": 9, "command": "set_quest_order", "order": "20216:4,10004:1", "uxtime": self.clock[0]},
+                    {
+                        "cmd_id": 10,
+                        "command": "save_settings",
+                        "settings": '{"m_next_level_checker_@_last_level_test":5}',
+                        "uxtime": self.clock[0],
+                    },
+                ],
+            )
+            self.assertEqual(res["applied"][2]["status"], "quest_completed")
+            self.assertEqual(res["applied"][8]["status"], "quest_order_saved")
+            city = res["city"]
+            prof = city["profile"]
+            self.assertEqual(prof["exp"], start_exp + 1200)
+            # Must land cleanly on Lv.5 (NOT double-leveled to Lv.9!)
+            self.assertEqual(prof["level"], 5)
+            self.assertEqual(prof["current_level_exp"], 930)
+            self.assertEqual(prof["next_level_exp"], 1370)
+            # Level-up rewards for Lv.2+Lv.3+Lv.4+Lv.5 = (2+3+4+5)*1000 = 14000 coins & +4 gold
+            self.assertEqual(prof["coins"], start_coins + 14000)
+            self.assertEqual(prof["gold"], start_gold + 4)
+            self.assertEqual(prof["population"], start_pop + 170)
+            self.assertEqual(city["inventory"].get("tube"), 3)
+            self.assertIn("unlock_for_badge_tour_isl_exp", prof["unlocked_items"])
+
+            # Re-sending quest_list_accept and quest_complete on a new session MUST be strictly idempotent!
+            auth.open_legacy_session(pid)
+            dup = auth.apply_legacy_batch(
+                pid,
+                [
+                    {"cmd_id": 1, "command": "quest_list_accept", "ids": "10004,20998", "uxtime": self.clock[0]},
+                    {"cmd_id": 2, "command": "quest_complete", "quest_id": "10004", "expired": "0", "uxtime": self.clock[0]},
+                ],
+            )
+            self.assertEqual(dup["applied"][1]["status"], "quest_already_completed")
+            self.assertEqual(dup["city"]["profile"]["exp"], start_exp + 1200)
+            self.assertEqual(dup["city"]["inventory"].get("tube"), 3)
+
+            # Verify `<quests><quest .../></quests>` AND `<country settings="...">` in BOTH XML paths!
+            reloaded = auth.open_legacy_session(pid)
+            for tpl in (self.authority.default_city_template, None):
+                xml_str = city_to_xml(reloaded, tpl)
+                root = ET.fromstring(xml_str)
+                self.assertEqual(root.attrib.get("level"), "5")
+                self.assertEqual(root.attrib.get("exp"), str(start_exp + 1200))
+                self.assertIn('"m_next_level_checker_@_last_level_test":5', root.attrib.get("settings") or "")
+                quests_node = root.find("quests")
+                self.assertIsNotNone(quests_node)
+                q_by_id = {elem.attrib["id"]: elem.attrib for elem in quests_node.findall("quest")}
+                self.assertEqual(q_by_id["10004"].get("completed"), "1")
+                self.assertTrue(int(q_by_id["10004"].get("completed_at") or "0") > 0)
+                self.assertEqual(q_by_id["10004"].get("order"), "1")
+                self.assertEqual(q_by_id["20998"].get("completed"), "1")
+                self.assertNotIn("completed", q_by_id["20216"])
+                self.assertEqual(q_by_id["20216"].get("counters"), "0,3")
+                self.assertEqual(q_by_id["20216"].get("order"), "4")
+        finally:
+            auth.close()
+
+    def test_unconditional_gift_to_barn_abba_config_and_barn_gift_handler(self) -> None:
+        import struct
+        from megapolis_local_service.abba_adapter import (
+            GLOBAL_CONFIG_ENV_KEY,
+            GLOBAL_CONFIG_ROOT_KEY,
+            GLOBAL_CONFIG_SOCNET_KEY,
+            RECEIVED_GIFT_CONFIG_KEY,
+            RECEIVED_GIFT_CONFIG_VERSION_KEY,
+            _encode_dict_header,
+            _read_count,
+            _skip_abba2_value,
+            adapt_city_items_for_407,
+        )
+
+        # 1. Build a minimal abba v2 file with string table (rk=500) + global config (rk=10200 -> 10201 -> 10203x2)
+        strings = [b"", b"sqsocial", b"prod", b"dev"]
+        pool = b""
+        offs = []
+        for s in strings:
+            offs.append(len(pool))
+            pool += s + b"\x00"
+        rk500_val = (
+            _encode_dict_header(2)
+            + struct.pack("<H", 1)
+            + struct.pack("<BI", 0xC9, len(pool))
+            + pool
+            + struct.pack("<H", 2)
+            + struct.pack("<BI", 0xC4, len(offs))
+            + struct.pack(f"<{len(offs)}I", *offs)
+        )
+        env_prod = _encode_dict_header(1) + struct.pack("<HBI", 10204, 0x08, 2)
+        env_dev = _encode_dict_header(1) + struct.pack("<HBI", 10204, 0x08, 3)
+        soc_dict = (
+            _encode_dict_header(3)
+            + struct.pack("<HBI", 10202, 0x08, 1)
+            + struct.pack("<H", GLOBAL_CONFIG_ENV_KEY) + env_prod
+            + struct.pack("<H", GLOBAL_CONFIG_ENV_KEY) + env_dev
+        )
+        rk10200_val = _encode_dict_header(1) + struct.pack("<H", GLOBAL_CONFIG_SOCNET_KEY) + soc_dict
+        mini_abba = (
+            b"abba"
+            + struct.pack("<I", 2)
+            + _encode_dict_header(2)
+            + struct.pack("<H", 500) + rk500_val
+            + struct.pack("<H", GLOBAL_CONFIG_ROOT_KEY) + rk10200_val
+        )
+        src_bin = self.root / "mini_gift_cfg.bin"
+        dst_bin = self.root / "mini_gift_cfg_407.bin"
+        dst_bin2 = self.root / "mini_gift_cfg_407_pass2.bin"
+        src_bin.write_bytes(mini_abba)
+
+        rep1 = adapt_city_items_for_407(src_bin, dst_bin)
+        self.assertEqual(rep1["received_gift_config_injected"], 2)
+
+        # Verify both 10203 dicts now contain 11114 -> {11115: i32(1)}
+        out_raw = dst_bin.read_bytes()
+        pos = 8
+        rtag = out_raw[pos]
+        rcnt, pos = _read_count(out_raw, pos + 1, rtag & 0xC0)
+        versions = []
+        for _ in range(rcnt):
+            rk = struct.unpack_from("<H", out_raw, pos)[0]
+            pos += 2
+            if rk == GLOBAL_CONFIG_ROOT_KEY:
+                gtag = out_raw[pos]
+                gcnt, gp = _read_count(out_raw, pos + 1, gtag & 0xC0)
+                for _ in range(gcnt):
+                    gk = struct.unpack_from("<H", out_raw, gp)[0]
+                    gp += 2
+                    stag = out_raw[gp]
+                    scnt, sp = _read_count(out_raw, gp + 1, stag & 0xC0)
+                    for _ in range(scnt):
+                        sk = struct.unpack_from("<H", out_raw, sp)[0]
+                        sp += 2
+                        if sk == GLOBAL_CONFIG_ENV_KEY:
+                            etag = out_raw[sp]
+                            ecnt, ep = _read_count(out_raw, sp + 1, etag & 0xC0)
+                            for _ in range(ecnt):
+                                ek = struct.unpack_from("<H", out_raw, ep)[0]
+                                ep += 2
+                                if ek == RECEIVED_GIFT_CONFIG_KEY:
+                                    subcnt, subp = _read_count(out_raw, ep + 1, out_raw[ep] & 0xC0)
+                                    self.assertEqual(subcnt, 1)
+                                    self.assertEqual(struct.unpack_from("<H", out_raw, subp)[0], RECEIVED_GIFT_CONFIG_VERSION_KEY)
+                                    self.assertEqual(out_raw[subp + 2], 0x04)
+                                    versions.append(struct.unpack_from("<i", out_raw, subp + 3)[0])
+                                ep = _skip_abba2_value(out_raw, ep)
+                        sp = _skip_abba2_value(out_raw, sp)
+                    gp = _skip_abba2_value(out_raw, gp)
+                pos = gp
+            else:
+                pos = _skip_abba2_value(out_raw, pos)
+        self.assertEqual(pos, len(out_raw))
+        self.assertEqual(versions, [1, 1])
+
+        # Strictly idempotent on pass 2
+        rep2 = adapt_city_items_for_407(dst_bin, dst_bin2)
+        self.assertEqual(rep2["received_gift_config_injected"], 0)
+        self.assertEqual(dst_bin.read_bytes(), dst_bin2.read_bytes())
+
+        # 2. Verify `barn_gift` moves single unneeded material into `<barn>` (NOT sending away!)
+        #    and `all_gifts_to_barn` moves all remaining gifts into `<barn>`, while `gift_from_barn`
+        #    still sends from `<barn>` to an NPC.
+        pid = "apk_gift_barn_test"
+        self.authority.open_legacy_session(pid)
+        # Clear any seeded daily gifts so counts are deterministic
+        with self.authority.repo.transaction():
+            for existing in self.authority.repo.list_gifts(pid):
+                self.authority.repo.consume_gift(pid, existing["gift_id"], existing["quantity"])
+            g1 = self.authority.repo.add_gift(pid, "900001", "aviation_aluminum", 1, created_at=self.clock[0])
+            g2 = self.authority.repo.add_gift(pid, "900002", "fuselage_panel", 2, created_at=self.clock[0])
+            g3 = self.authority.repo.add_gift(pid, "900003", "wired_glass", 1, created_at=self.clock[0])
+
+        res_single = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 1,
+                    "command": "barn_gift",
+                    "item_id": str(g1),
+                    "sender_user_id": "900001",
+                    "klass": "aviation_aluminum",
+                    "uxtime": self.clock[0],
+                }
+            ],
+        )
+        self.assertEqual(res_single["applied"][0]["status"], "gift_moved_to_barn")
+        self.assertEqual(res_single["city"]["inventory"].get("aviation_aluminum"), 1)
+        self.assertEqual(len(res_single["city"]["gifts"]), 2)
+
+        res_all = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 2, "command": "all_gifts_to_barn", "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(res_all["applied"][0]["status"], "all_gifts_claimed")
+        self.assertEqual(res_all["city"]["inventory"].get("fuselage_panel"), 2)
+        self.assertEqual(res_all["city"]["inventory"].get("wired_glass"), 1)
+        self.assertEqual(res_all["city"]["gifts"], [])
+
+        # `gift_from_barn` still consumes 1 from barn to send to NPC
+        res_send = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 3,
+                    "command": "gift_from_barn",
+                    "second_user_id": "900001",
+                    "klass": "fuselage_panel",
+                    "uxtime": self.clock[0],
+                }
+            ],
+        )
+        self.assertEqual(res_send["applied"][0]["status"], "gift_sent_to_npc")
+        self.assertEqual(res_send["city"]["inventory"].get("fuselage_panel"), 1)
 
 
 if __name__ == "__main__":

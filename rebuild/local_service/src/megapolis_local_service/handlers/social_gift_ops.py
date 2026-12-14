@@ -197,6 +197,40 @@ def handle_apply_gift(
     }
 
 
+def handle_barn_gift(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """Unconditionally move a single received gift into `<barn>`.
+
+    Verified from `libaCity.so` (`sqc::processor::sqc_barn_gift_command`,
+    `vfunc[7]` @ 0x01c6aa84 -> `"barn_gift"`, `vfunc[9]` @ 0x01c6aac4 ->
+    `item_id=<gift_id>&sender_user_id=<uid>&klass=<item_type>`).
+    """
+    raw_gid = str(cmd.get("gift_id") or cmd.get("item_id") or cmd.get("id") or "").strip()
+    if not raw_gid.isdigit():
+        return {"status": "ignored_no_gift_id"}
+    qty = max(1, safe_int(cmd.get("quantity") or cmd.get("count"), 1))
+    row = repo.consume_gift(ctx.profile_id, int(raw_gid), qty)
+    if row is None:
+        return {"status": "gift_not_found", "gift_id": raw_gid, "needs_resync": True}
+    actual_qty = min(qty, int(row["quantity"]))
+    item_type = str(row["item_type"] or "").strip() or catalog.resolve_type_name(cmd.get("klass"))
+    if not item_type:
+        return {"status": "ignored_no_item_type", "gift_id": int(raw_gid)}
+    new_barn_qty = repo.add_barn_item(ctx.profile_id, item_type, actual_qty, now_sec=ctx.now_sec)
+    return {
+        "status": "gift_moved_to_barn",
+        "gift_id": int(raw_gid),
+        "item_type": item_type,
+        "quantity": actual_qty,
+        "barn_quantity": new_barn_qty,
+    }
+
+
 def handle_all_gifts_to_barn(
     repo: CityRepository,
     _catalog: CatalogRegistry,
@@ -339,7 +373,7 @@ def handle_send_gift_to_npc(
     cmd_name = str(cmd.get("command") or "")
     target_raw = str(cmd.get("second_user_id") or cmd.get("friend_id") or cmd.get("user_id") or "").strip()
     npc_id = _resolve_npc_id(target_raw) or "npc_01"
-    if cmd_name in {"gift_from_barn", "barn_gift"}:
+    if cmd_name == "gift_from_barn":
         mat = catalog.resolve_type_name(cmd.get("klass") or cmd.get("type") or cmd.get("material"))
         if mat:
             repo.consume_barn_item(ctx.profile_id, mat, 1, now_sec=ctx.now_sec)
@@ -366,6 +400,8 @@ def register_social_gift_ops(registry: dict[str, Any]) -> None:
     registry.update(
         {
             "apply_gift": handle_apply_gift,
+            "barn_gift": handle_barn_gift,
+            "move_gift_to_barn": handle_barn_gift,
             "all_gifts_to_barn": handle_all_gifts_to_barn,
             "sell_gift": handle_sell_gift,
             "add_to_wishes": handle_add_to_wishes,
@@ -375,7 +411,6 @@ def register_social_gift_ops(registry: dict[str, Any]) -> None:
             "ask_material_gift": handle_ask_material_gift,
             "send_shop_gift": handle_send_gift_to_npc,
             "gift_from_barn": handle_send_gift_to_npc,
-            "barn_gift": handle_send_gift_to_npc,
             "apply_friend": handle_friend_interaction,
             "view_friend_field": handle_friend_interaction,
             "view_own_field": handle_friend_interaction,

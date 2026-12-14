@@ -689,6 +689,7 @@ class CatalogRegistry:
         v1_catalog_path: str | Path | None = None,
         legacy_catalog_path: str | Path | None = None,
         city_options_path: str | Path | None = None,
+        city_quests_path: str | Path | None = None,
     ):
         self.v1_catalog: dict[str, Any] = self._load_v1_catalog(v1_catalog_path)
         self.legacy_objects: dict[str, dict[str, Any]] = self._load_legacy_catalog(legacy_catalog_path)
@@ -698,6 +699,15 @@ class CatalogRegistry:
             if isinstance(tid, int) and tid > 0:
                 self._by_type_id.setdefault(tid, type_name)
         self._room_seeds: dict[int, list[dict[str, Any]]] = self._load_room_seeds(city_options_path)
+        resolved_quests_path = city_quests_path
+        if resolved_quests_path is None and city_options_path is not None:
+            opts_dir = Path(city_options_path).parent
+            for candidate in ("city_quests_407.yml", "city_quests.yml"):
+                cand_path = opts_dir / candidate
+                if cand_path.is_file():
+                    resolved_quests_path = cand_path
+                    break
+        self._quest_rewards: dict[str, dict[str, int]] = self._load_quest_rewards(resolved_quests_path)
 
     @staticmethod
     def _load_v1_catalog(catalog_path: str | Path | None) -> dict[str, Any]:
@@ -1240,3 +1250,65 @@ class CatalogRegistry:
         if cur_room is not None and cur_item is not None:
             out.setdefault(cur_room, []).append(cur_item)
         return out
+
+    def quest_rewards(self, quest_id: str | int) -> dict[str, int]:
+        """Return `{item_name: positive_qty}` rewards for completing `quest_id`."""
+        return dict(self._quest_rewards.get(str(quest_id).strip(), {}))
+
+    @staticmethod
+    def _load_quest_rewards(city_quests_path: str | Path | None) -> dict[str, dict[str, int]]:
+        """Lightweight stdlib parser for `reward -> complete -> items` in `city_quests_407.yml`."""
+        if city_quests_path is None:
+            return {}
+        path = Path(city_quests_path)
+        if not path.is_file():
+            return {}
+        text = path.read_text(encoding="utf-8", errors="replace")
+        rewards_by_id: dict[str, dict[str, int]] = {}
+        id_re = re.compile(r"^\s+id:\s*(\d+)", re.MULTILINE)
+        reward_re = re.compile(r"^  reward:\s*\r?\n((?:    .*(?:\r?\n|$))*)", re.MULTILINE)
+        complete_re = re.compile(r"^    complete:\s*\r?\n((?:    (?:  |-).*(?:\r?\n|$))*)", re.MULTILINE)
+        item_dict_re = re.compile(r"-\s*([A-Za-z0-9_]+):\s*\{([^}]*)\}")
+        item_num_re = re.compile(r"-\s*([A-Za-z0-9_]+):\s*(\d+)")
+        qty_re = re.compile(r"(?:min_quantity|quantity|count)\s*:\s*(-?\d+)")
+
+        for block in re.split(r"\n(?=[A-Za-z0-9_]+:\r?\n)", text):
+            m_id = id_re.search(block)
+            if not m_id:
+                continue
+            m_rew = reward_re.search(block)
+            if not m_rew:
+                continue
+            m_comp = complete_re.search(m_rew.group(1))
+            if not m_comp:
+                continue
+            items: dict[str, int] = {}
+            in_items = False
+            for line in m_comp.group(1).splitlines():
+                stripped = line.strip()
+                if stripped == "items:":
+                    in_items = True
+                    continue
+                if not in_items:
+                    continue
+                if not stripped.startswith("- "):
+                    in_items = False
+                    continue
+                m_dict = item_dict_re.match(stripped)
+                if m_dict:
+                    m_qty = qty_re.search(m_dict.group(2))
+                    if m_qty:
+                        qty = int(m_qty.group(1))
+                        if qty > 0:
+                            iname = m_dict.group(1)
+                            items[iname] = items.get(iname, 0) + qty
+                    continue
+                m_num = item_num_re.match(stripped)
+                if m_num:
+                    qty = int(m_num.group(2))
+                    if qty > 0:
+                        iname = m_num.group(1)
+                        items[iname] = items.get(iname, 0) + qty
+            if items:
+                rewards_by_id[m_id.group(1)] = items
+        return rewards_by_id

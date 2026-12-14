@@ -33,6 +33,8 @@ from .models import (
     TRANSPORT_STATE_WORK,
     ServiceError,
     compute_level_curve,
+    level_exp_bounds,
+    level_up_reward,
     parse_bool_flag,
     safe_int,
 )
@@ -135,7 +137,8 @@ class CityRepository:
                     active_room_id INTEGER NOT NULL DEFAULT 0,
                     wish_list_json TEXT NOT NULL DEFAULT '[]',
                     last_daily_gift_day TEXT NOT NULL DEFAULT '',
-                    unlocked_items_json TEXT NOT NULL DEFAULT '[]'
+                    unlocked_items_json TEXT NOT NULL DEFAULT '[]',
+                    rewarded_level INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS objects (
                     profile_id TEXT NOT NULL,
@@ -226,6 +229,9 @@ class CityRepository:
                     status TEXT NOT NULL,
                     counters_json TEXT NOT NULL DEFAULT '{}',
                     updated_at INTEGER NOT NULL,
+                    started_at INTEGER NOT NULL DEFAULT 0,
+                    completed_at INTEGER NOT NULL DEFAULT 0,
+                    quest_order INTEGER NOT NULL DEFAULT -1,
                     PRIMARY KEY(profile_id, quest_id),
                     FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
                 );
@@ -296,10 +302,14 @@ class CityRepository:
                 ("wish_list_json", "TEXT NOT NULL DEFAULT '[]'"),
                 ("last_daily_gift_day", "TEXT NOT NULL DEFAULT ''"),
                 ("unlocked_items_json", "TEXT NOT NULL DEFAULT '[]'"),
+                ("rewarded_level", "INTEGER NOT NULL DEFAULT 0"),
             ]
             for col, spec in profile_additions:
                 if col not in profile_cols:
                     self._conn.execute(f"ALTER TABLE profiles ADD COLUMN {col} {spec}")
+            self._conn.execute(
+                "UPDATE profiles SET rewarded_level = level WHERE rewarded_level = 0"
+            )
 
             object_cols = {
                 row["name"] for row in self._conn.execute("PRAGMA table_info(objects)").fetchall()
@@ -338,6 +348,25 @@ class CityRepository:
             for col, spec in npc_additions:
                 if col not in npc_cols:
                     self._conn.execute(f"ALTER TABLE npc_relations ADD COLUMN {col} {spec}")
+
+            quest_cols = {
+                row["name"] for row in self._conn.execute("PRAGMA table_info(quests)").fetchall()
+            }
+            quest_additions = [
+                ("started_at", "INTEGER NOT NULL DEFAULT 0"),
+                ("completed_at", "INTEGER NOT NULL DEFAULT 0"),
+                ("quest_order", "INTEGER NOT NULL DEFAULT -1"),
+            ]
+            for col, spec in quest_additions:
+                if col not in quest_cols:
+                    self._conn.execute(f"ALTER TABLE quests ADD COLUMN {col} {spec}")
+            self._conn.execute(
+                "UPDATE quests SET started_at = updated_at WHERE started_at = 0 AND updated_at > 0"
+            )
+            self._conn.execute(
+                "UPDATE quests SET completed_at = updated_at "
+                "WHERE status = 'completed' AND completed_at = 0 AND updated_at > 0"
+            )
 
         legacy_cmd_cols = {
             row["name"] for row in self._conn.execute("PRAGMA table_info(legacy_cmd_log)").fetchall()
@@ -398,9 +427,9 @@ class CityRepository:
     def create_profile(self, profile_id: str, display_name: str, now_sec: int) -> None:
         self._conn.execute(
             "INSERT INTO profiles(profile_id, display_name, created_at, logical_time, "
-            "state_version, coins, gold, level, exp, current_level_exp, next_level_exp, "
+            "state_version, coins, gold, level, rewarded_level, exp, current_level_exp, next_level_exp, "
             "population, max_population, next_object_id, next_barn_id) "
-            "VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
             (
                 profile_id,
                 display_name,
@@ -408,6 +437,7 @@ class CityRepository:
                 now_sec,
                 DEFAULT_COINS,
                 DEFAULT_GOLD,
+                DEFAULT_LEVEL,
                 DEFAULT_LEVEL,
                 DEFAULT_EXP,
                 DEFAULT_NEXT_LEVEL_EXP,
@@ -509,6 +539,7 @@ class CityRepository:
         coins_delta: int = 0,
         gold_delta: int = 0,
         exp_delta: int = 0,
+        respect_delta: int = 0,
         population_value: int | None = None,
         max_population_delta: int = 0,
     ) -> None:
@@ -516,6 +547,7 @@ class CityRepository:
         coins = max(0, int(profile["coins"]) + coins_delta)
         gold = max(0, int(profile["gold"]) + gold_delta)
         exp = max(0, int(profile["exp"]) + exp_delta)
+        respect = max(0, int(profile["respect"]) + respect_delta)
         cur_level = int(profile["level"])
         cur_lvl_exp = int(profile["current_level_exp"])
         next_lvl_exp = int(profile["next_level_exp"])
@@ -525,18 +557,70 @@ class CityRepository:
                 level, cur_lvl_exp, next_lvl_exp = calc_level, calc_floor, calc_next
             else:
                 level = cur_level
+                bounds_floor, bounds_next = level_exp_bounds(cur_level)
+                cur_lvl_exp = min(exp, bounds_floor)
+                next_lvl_exp = max(next_lvl_exp, bounds_next)
         else:
             level = cur_level
         pop = int(profile["population"]) if population_value is None else population_value
         max_pop = max(0, int(profile["max_population"]) + max_population_delta)
         self._conn.execute(
-            "UPDATE profiles SET coins = ?, gold = ?, exp = ?, level = ?, "
+            "UPDATE profiles SET coins = ?, gold = ?, exp = ?, respect = ?, level = ?, "
             "current_level_exp = ?, next_level_exp = ?, population = ?, max_population = ? "
             "WHERE profile_id = ?",
-            (coins, gold, exp, level, cur_lvl_exp, next_lvl_exp, pop, max_pop, profile_id),
+            (coins, gold, exp, respect, level, cur_lvl_exp, next_lvl_exp, pop, max_pop, profile_id),
         )
         if level > cur_level:
             self.sync_level_room_unlocks(profile_id, level)
+
+    def apply_level_up(self, profile_id: str) -> dict[str, Any]:
+        """Process a 4.07 `level_up` command cleanly without double-leveling.
+
+        Because `add_profile_rewards` may already have raised `profiles.level` when
+        EXP crossed one or more native thresholds (leaving `rewarded_level < level`),
+        each incoming `level_up` steps `rewarded_level` up by 1 and grants that
+        level's native reward (`new_level * 1000` coins, `+1` gold). If the client
+        levels up when `rewarded_level == level`, `level` itself also steps by +1
+        so server state stays strictly aligned with the client.
+        """
+        profile = self.require_profile(profile_id)
+        cur_level = max(1, int(profile["level"]))
+        raw_rewarded = int(profile["rewarded_level"] or 0)
+        rewarded_level = cur_level if raw_rewarded <= 0 else raw_rewarded
+        cur_exp = max(0, int(profile["exp"]))
+
+        if rewarded_level < cur_level:
+            target_level = rewarded_level + 1
+            coins_gain, gold_gain = level_up_reward(target_level)
+            self._conn.execute(
+                "UPDATE profiles SET rewarded_level = ?, coins = coins + ?, gold = gold + ? "
+                "WHERE profile_id = ?",
+                (target_level, coins_gain, gold_gain, profile_id),
+            )
+            return {
+                "level": cur_level,
+                "rewarded_level": target_level,
+                "coins_gain": coins_gain,
+                "gold_gain": gold_gain,
+            }
+
+        target_level = cur_level + 1
+        coins_gain, gold_gain = level_up_reward(target_level)
+        floor_exp, next_exp = level_exp_bounds(target_level)
+        new_exp = max(cur_exp, floor_exp)
+        self._conn.execute(
+            "UPDATE profiles SET level = ?, rewarded_level = ?, exp = ?, "
+            "current_level_exp = ?, next_level_exp = ?, coins = coins + ?, gold = gold + ? "
+            "WHERE profile_id = ?",
+            (target_level, target_level, new_exp, floor_exp, next_exp, coins_gain, gold_gain, profile_id),
+        )
+        self.sync_level_room_unlocks(profile_id, target_level)
+        return {
+            "level": target_level,
+            "rewarded_level": target_level,
+            "coins_gain": coins_gain,
+            "gold_gain": gold_gain,
+        }
 
     def update_settings(self, profile_id: str, incoming: dict[str, Any]) -> None:
         profile = self.require_profile(profile_id)
@@ -1202,10 +1286,10 @@ class CityRepository:
 
     def accept_quest(self, profile_id: str, quest_id: str, now_sec: int) -> None:
         self._conn.execute(
-            "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at) "
-            "VALUES (?, ?, 'active', '{}', ?) "
+            "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at, started_at, completed_at, quest_order) "
+            "VALUES (?, ?, 'active', '{}', ?, ?, 0, -1) "
             "ON CONFLICT(profile_id, quest_id) DO NOTHING",
-            (profile_id, quest_id, now_sec),
+            (profile_id, quest_id, now_sec, now_sec),
         )
 
     def increment_quest_counter(
@@ -1218,21 +1302,61 @@ class CityRepository:
         counters = json.loads(row["counters_json"]) if row else {}
         counters[counter] = safe_int(counters.get(counter), 0) + delta
         self._conn.execute(
-            "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at) "
-            "VALUES (?, ?, 'active', ?, ?) "
+            "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at, started_at, completed_at, quest_order) "
+            "VALUES (?, ?, 'active', ?, ?, ?, 0, -1) "
             "ON CONFLICT(profile_id, quest_id) DO UPDATE SET counters_json = excluded.counters_json, "
             "updated_at = excluded.updated_at",
-            (profile_id, quest_id, json.dumps(counters, sort_keys=True), now_sec),
+            (profile_id, quest_id, json.dumps(counters, sort_keys=True), now_sec, now_sec),
         )
         return counters[counter]
 
-    def complete_quest(self, profile_id: str, quest_id: str, now_sec: int) -> None:
+    def complete_quest(self, profile_id: str, quest_id: str, now_sec: int) -> bool:
+        """Mark `quest_id` completed, returning `True` only on first completion."""
+        row = self._conn.execute(
+            "SELECT status, completed_at, updated_at FROM quests WHERE profile_id = ? AND quest_id = ?",
+            (profile_id, quest_id),
+        ).fetchone()
+        if row is not None and str(row["status"]) == "completed":
+            if int(row["completed_at"] or 0) <= 0:
+                backfill_ts = int(row["updated_at"] or 0) or now_sec
+                self._conn.execute(
+                    "UPDATE quests SET completed_at = ? WHERE profile_id = ? AND quest_id = ?",
+                    (backfill_ts, profile_id, quest_id),
+                )
+            return False
         self._conn.execute(
-            "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at) "
-            "VALUES (?, ?, 'completed', '{}', ?) "
-            "ON CONFLICT(profile_id, quest_id) DO UPDATE SET status = 'completed', updated_at = excluded.updated_at",
-            (profile_id, quest_id, now_sec),
+            "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at, started_at, completed_at, quest_order) "
+            "VALUES (?, ?, 'completed', '{}', ?, ?, ?, -1) "
+            "ON CONFLICT(profile_id, quest_id) DO UPDATE SET "
+            "status = 'completed', "
+            "updated_at = excluded.updated_at, "
+            "started_at = CASE WHEN quests.started_at > 0 THEN quests.started_at ELSE excluded.started_at END, "
+            "completed_at = excluded.completed_at",
+            (profile_id, quest_id, now_sec, now_sec, now_sec),
         )
+        return True
+
+    def reject_quest(self, profile_id: str, quest_id: str) -> bool:
+        cur = self._conn.execute(
+            "DELETE FROM quests WHERE profile_id = ? AND quest_id = ? AND status != 'completed'",
+            (profile_id, quest_id),
+        )
+        return cur.rowcount > 0
+
+    def set_quest_orders(self, profile_id: str, orders: dict[str, int], now_sec: int) -> int:
+        updated = 0
+        for qid, order_val in orders.items():
+            clean_id = str(qid).strip()
+            if not clean_id:
+                continue
+            self._conn.execute(
+                "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at, started_at, completed_at, quest_order) "
+                "VALUES (?, ?, 'active', '{}', ?, ?, 0, ?) "
+                "ON CONFLICT(profile_id, quest_id) DO UPDATE SET quest_order = excluded.quest_order",
+                (profile_id, clean_id, now_sec, now_sec, int(order_val)),
+            )
+            updated += 1
+        return updated
 
     def has_legacy_cmd(self, profile_id: str, session_epoch: int, cmd_id: int) -> bool:
         row = self._conn.execute(
@@ -1567,12 +1691,14 @@ class CityRepository:
         root = ET.fromstring(template_xml.decode("utf-8"))
         profile = self.require_profile(profile_id)
         now_ms = int(profile["logical_time"]) * 1000
+        tpl_level = safe_int(root.attrib.get("level"), DEFAULT_LEVEL)
         self._conn.execute(
-            "UPDATE profiles SET level = ?, exp = ?, current_level_exp = ?, next_level_exp = ?, "
+            "UPDATE profiles SET level = ?, rewarded_level = ?, exp = ?, current_level_exp = ?, next_level_exp = ?, "
             "gold = ?, coins = ?, population = ?, max_population = ?, tax = ?, "
             "respect = ?, respect_level = ? WHERE profile_id = ?",
             (
-                safe_int(root.attrib.get("level"), DEFAULT_LEVEL),
+                tpl_level,
+                tpl_level,
                 safe_int(root.attrib.get("exp"), DEFAULT_EXP),
                 safe_int(root.attrib.get("current_level_exp"), 0),
                 safe_int(root.attrib.get("next_level_exp"), DEFAULT_NEXT_LEVEL_EXP),
@@ -1657,10 +1783,13 @@ class CityRepository:
                 "status": row["status"],
                 "counters": json.loads(row["counters_json"] or "{}"),
                 "updated_at": row["updated_at"],
+                "started_at": row["started_at"],
+                "completed_at": row["completed_at"],
+                "order": row["quest_order"],
             }
             for row in self._conn.execute(
-                "SELECT quest_id, status, counters_json, updated_at FROM quests "
-                "WHERE profile_id = ? ORDER BY quest_id",
+                "SELECT quest_id, status, counters_json, updated_at, started_at, completed_at, quest_order "
+                "FROM quests WHERE profile_id = ? ORDER BY CAST(quest_id AS INTEGER), quest_id",
                 (profile_id,),
             ).fetchall()
         ]

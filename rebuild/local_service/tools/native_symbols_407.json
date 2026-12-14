@@ -134,6 +134,12 @@
       "note": "Dead/uncalled in RU build because USE_MULTIPLY_LOCALE is disabled; underlying sqc_language_controller still works via revision.xml <localizations> + preferences.txt language_selected_language."
     },
     {
+      "addr": "0x00f593fc",
+      "name": "city_abstract_page_dlg::on_init_dialog_gift_mode",
+      "category": "gift",
+      "note": "Sets [this+436] move-to-barn mode iff received_gift_config.version in [1..22480] (4.07 APK build)"
+    },
+    {
       "addr": "0x010bf410",
       "name": "city_quest_success_controller::prepare_awards",
       "category": "quests",
@@ -220,6 +226,12 @@
       "note": "Reads drawing.auto_build_place, animations, and complex_objects directly from city_hierarchy.yml (4.07 never loads split drawings.yml)."
     },
     {
+      "addr": "0x013f696c",
+      "name": "city_received_gift_config::read_from",
+      "category": "gift",
+      "note": "Reads ABBA 10200->10201->10203->key 11114->{key 11115: i32 version}; controls move-to-barn mode in city_received_dlg"
+    },
+    {
       "addr": "0x0143e09e",
       "name": "sqc_buildsite_factory_base::use_contract_attrs",
       "category": "factory",
@@ -296,6 +308,12 @@
       "name": "sqc_factory_base::use_contract_attrs",
       "category": "factory",
       "note": "vfunc[226]: returns 0 on classic non-buildsite sqc_factory_base (city_factory_base, factory_farm_city_factory_base); overridden to 1 on buildsite/complex/plane/transport factories (0x0143e09e)"
+    },
+    {
+      "addr": "0x01542b84",
+      "name": "sqc_city_level_up_info::load_default",
+      "category": "level",
+      "note": "Loads native 35-level EXP table @ 0x02b45440 (0,50,140,550,930,...,163000) and rewards (1000*level coins, 1 gold)"
     },
     {
       "addr": "0x01546af8",
@@ -378,6 +396,12 @@
       "note": "Top-level city_items_2.bin (abba\\x02) loader."
     },
     {
+      "addr": "0x019be7cc",
+      "name": "sqc_country_xml::read_settings",
+      "category": "quest",
+      "note": "Reads <country settings='{...}'/> JSON string into game settings"
+    },
+    {
       "addr": "0x019bebe4",
       "end": "0x019bec40",
       "name": "sqc_xml_object::parse_process_end",
@@ -416,6 +440,12 @@
       "name": "sqc_xml_object::serialize_complex_fill",
       "category": "buildsite",
       "note": "Companion serializer for complex_fill key:count pairs."
+    },
+    {
+      "addr": "0x019d3ab8",
+      "name": "sqc_quest_xml::read_write_attrs",
+      "category": "quest",
+      "note": "Reads/writes <quests><quest id started_at completed='1' completed_at counters order/></quests>"
     },
     {
       "addr": "0x019d4280",
@@ -462,6 +492,12 @@
       "name": "sqc_login_parser::check_status_attr",
       "category": "protocol",
       "note": "Treats ANY status attribute on /get_user_id XML root as a login error; login_to_xml must omit status."
+    },
+    {
+      "addr": "0x01c6aa84",
+      "name": "sqc_barn_gift_command::get_command_name",
+      "category": "gift",
+      "note": "Returns 'barn_gift' (single-item Move to barn in city_received_dlg, params: item_id, sender_user_id, klass)"
     },
     {
       "addr": "0x01cc9658",

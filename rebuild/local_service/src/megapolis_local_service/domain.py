@@ -48,6 +48,7 @@ class LocalAuthority:
         default_city_template: bytes | None = None,
         legacy_catalog_path: str | Path | None = None,
         city_options_path: str | Path | None = None,
+        city_quests_path: str | Path | None = None,
     ):
         self.db_path = Path(db_path)
         self.profiles_root = Path(profiles_root or self.db_path.parent / "profiles")
@@ -56,7 +57,10 @@ class LocalAuthority:
 
         self.repo = CityRepository(self.db_path)
         self.catalog_registry = CatalogRegistry(
-            catalog_path, legacy_catalog_path, city_options_path=city_options_path
+            catalog_path,
+            legacy_catalog_path,
+            city_options_path=city_options_path,
+            city_quests_path=city_quests_path,
         )
         self.clock = ClockAndTimerEngine(self.repo, self.catalog_registry, clock_source=clock_source)
         self.legacy_router = LegacyCommandRouter(self.repo, self.catalog_registry, self.clock)

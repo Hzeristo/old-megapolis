@@ -136,6 +136,13 @@
   1. **`moutain_decor_base` 背景占位遮挡工地且截走点击（`0x01476d52` / `0x00cd54aa` / `0x0175cbe2`）**：rev-83782 为 7 处大陆基建配了同坐标的 `moutain_decor_base` 背景（如 `hydroelectric_power_station_back` `(24,48)`、`water_system_back` `(35,49)`），其 ABBA2 `753→{754→{755}}` 隐藏列表由 4.07 `sqc_city_object_info::read_from`（`0x01476d52`）原生读入 `[info+896]`（`vfunc[59]` `0x00cd54aa`）并在 `0x0175cb0e..0x0175cb78` → `0x00c96280` 校验；但该列表原仅填了后期 `hpc_hydroelectric_*` 名称，且 `moutain_decor_base` 继承 `building_place` 默认 `key 10436 = 0`（OR 模式：`level(1) <= player_level || key753_ok(0)` 恒为真），导致背景永不隐藏、盖死 `hps_buildsite` 并把点击截成空蓝气泡。在 `abba_adapter.py` 同步重绑 `CLASSIC_407_DECOR_HIDE_REWIRE` 并对所有 `bool(hide_str_offs)` 对象注入 `key 10436 = 1` 后，未解锁时正常显示地形背景、一旦经典工地出现即自动隐去；
   2. **工地 `来自礼物` 走 `apply_gift(gift_id + item_id + klass)` 而非 `apply_item`**：实机点击水坝施工弹窗中的 `来自礼物` 按钮时，4.07 客户端发送 `command=apply_gift&item_id=8645307&gift_id=7000022&klass=blueprint`；此前 `handle_apply_gift()` 仅把礼物塞进 `<barn>` 而忽略 `item_id`，导致客户端本地升阶但 SQLite 仍停留 `hps_buildsite`。修复 `handlers/social_gift_ops.py :: handle_apply_gift()` 识别 `explicit_gid + target item_id` 并复用 `buildsite_ops._attach_and_maybe_upgrade()` 后，3 次点选 `来自礼物` 即精确落库升阶至 `hps_hydroelectric5` 并通过冷重启视觉验收。
 
+### 2.13 `<quests>` 持久化、原生 35 级经验表与好友礼物无条件直入库（`11114/11115` + `barn_gift`）
+- **坑点 1（每次启动重复领取所有成就且等级回退）**：在 `city_quests_407.yml` 中，成就本质上就是 `super_class: "badge_base"` 的任务（如 `10000..10005`、`10013`、`10021`）。`legacy_xml.py` 此前只吐空 `<quests/>` 且未序列化 `<country settings>`，导致 4.07 每次冷启动都把 954 条任务重新 `quest_list_accept` 并把所有已达标成就重新 `quest_complete` + 连续 `level_up`；而 `meta_ops.py` 既未发放任务奖励也未处理 `level_up` / `set_quest_order`。
+- **解法 1**：经 `libaCity.so` 实证 `<quests><quest id="..." started_at="..." completed="1" completed_at="..." counters="c0,c1,..." order="..."/></quests>`（`0x019ca0f8`、`0x019d3ab8..0x019d4194`、`0x019c95ec`）与 `<country settings="...">`（`0x019be7cc`），并从 `sqc_city_level_up_info::load_default`（`0x01542b84` / `0x02b45440`）提取 4.07 原生 35 级经验表与升级奖励（`new_level * 1000` 金币 + `1` 绿钞）；通过 `profiles.rewarded_level` 追踪已发奖等级，确保 `add_profile_rewards` 提升 `level` 后紧跟的 `command=level_up` 只补发对应等级奖励而绝不双升；同时确保 `accept_quest` 永不把 `completed` 降回 `active`、`complete_quest` 仅首次完成发奖。
+- **坑点 2（收件箱内不需要的材料 `接受` 按钮变灰、`barn_gift` 路由误扣仓库）**：
+  1. `city_abstract_page_dlg::on_init_dialog`（`0x00f593fc..0x00f5941c`）读取 `city_received_gift_config::read_from`（`0x013f696c`）的 `version`，当且仅当 `1 <= version <= 22480`（4.07 APK 构建号）时才启用无条件移入仓库模式（单卡按钮类型 `15` `city_cell_button_move_to_barn`「前往仓库」+ 底栏「将所有物品移到仓库」）；rev-83782 从 `10200→10201→10203` 删除了 `key 11114→{11115}`，导致 `version` 回退为 `0`、界面回退到早期强制挂工地模式，不需要的材料全部灰显并触发 `*CityNoBuildsiteToApplyToErr`。在 `abba_adapter.py` 幂等注入 `11114→{11115: i32(1)}` 即可零改 SO 彻底恢复原生无条件入库；
+  2. 反汇编 `0x01b1ad4c` / `sqc_barn_gift_command::vfunc[7]`（`0x01c6aa84`）证实单件移库指令名正是 **`barn_gift`**（参数 `item_id=<gift_id>&sender_user_id=<uid>&klass=<type>`），而原代码曾把它与 `gift_from_barn`（从仓库送给 NPC）混在一起路由到了 `handle_send_gift_to_npc`。拆分为独立 `handle_barn_gift()` 后，单件 `前往仓库` 与批量 `将所有物品移到仓库`（`all_gifts_to_barn`）均直入 `<barn>` 并跨冷重启留存。
+
 ---
 
 ## 三、Android 模拟器 / `adb reverse` / Windows 5.1 基础设施避坑
@@ -167,5 +174,5 @@
 
 ## 四、验收方法论
 
-- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 33 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
+- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 35 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + 实机截图目视核验**。
 - **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。

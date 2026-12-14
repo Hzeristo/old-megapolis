@@ -258,17 +258,84 @@ def parse_bool_flag(value: Any) -> int:
     return 1 if s in {"1", "true", "yes"} else 0
 
 
+# Native Megapolis 4.07 35-level EXP table (`libaCity.so` 0x02b45440, loaded by
+# `sqc_city_level_up_info::load_default` @ 0x01542b84). Above Level 35, each
+# level step increases by +1000 (`delta(L -> L+1) = (L - 17) * 1000`, matching
+# the exact L26..L35 progression +9k..+17k).
+NATIVE_407_LEVEL_EXP_THRESHOLDS: tuple[int, ...] = (
+    0,       # Lv.1
+    50,      # Lv.2
+    140,     # Lv.3
+    550,     # Lv.4
+    930,     # Lv.5
+    1370,    # Lv.6
+    1940,    # Lv.7
+    2510,    # Lv.8
+    3360,    # Lv.9
+    4350,    # Lv.10
+    5490,    # Lv.11
+    6770,    # Lv.12
+    8220,    # Lv.13
+    9820,    # Lv.14
+    11600,   # Lv.15
+    13500,   # Lv.16
+    15600,   # Lv.17
+    17900,   # Lv.18
+    20300,   # Lv.19
+    22900,   # Lv.20
+    25800,   # Lv.21
+    28800,   # Lv.22
+    32000,   # Lv.23
+    35530,   # Lv.24
+    38900,   # Lv.25
+    46000,   # Lv.26
+    55000,   # Lv.27
+    65000,   # Lv.28
+    76000,   # Lv.29
+    88000,   # Lv.30
+    101000,  # Lv.31
+    115000,  # Lv.32
+    130000,  # Lv.33
+    146000,  # Lv.34
+    163000,  # Lv.35
+)
+
+
+def level_exp_threshold(level: int) -> int:
+    """Return cumulative EXP required to reach `level` (1-based) in Megapolis 4.07."""
+    lvl = max(1, int(level))
+    if lvl <= len(NATIVE_407_LEVEL_EXP_THRESHOLDS):
+        return NATIVE_407_LEVEL_EXP_THRESHOLDS[lvl - 1]
+    exp = NATIVE_407_LEVEL_EXP_THRESHOLDS[-1]
+    for cur in range(len(NATIVE_407_LEVEL_EXP_THRESHOLDS), lvl):
+        exp += max(1000, (cur - 17) * 1000)
+    return exp
+
+
+def level_exp_bounds(level: int) -> tuple[int, int]:
+    """Return `(current_level_exp, next_level_exp)` for `level` (1-based)."""
+    lvl = max(1, int(level))
+    return level_exp_threshold(lvl), level_exp_threshold(lvl + 1)
+
+
+def level_up_reward(new_level: int) -> tuple[int, int]:
+    """Return `(coins_reward, gold_reward)` for reaching `new_level`.
+
+    Verified from `libaCity.so` `sqc_city_level_up_info`:
+    - `vfunc[7]` (0x01542624): `new_level * level_up_game_balance` (`1000`)
+    - `vfunc[8]` (0x01542634): `level_up_real_balance` (`1`)
+    """
+    lvl = max(1, int(new_level))
+    return lvl * 1000, 1
+
+
 def compute_level_curve(exp: int) -> tuple[int, int, int]:
     """Compute authoritative `(level, current_level_exp, next_level_exp)` from total `exp`."""
     total = max(0, int(exp))
     level = 1
-    cur_floor = 0
-    next_cap = 50
-    while total >= next_cap and level < 500:
+    while level < 500 and total >= level_exp_threshold(level + 1):
         level += 1
-        cur_floor = next_cap
-        next_cap = cur_floor + max(50, level * 50)
-    return level, cur_floor, next_cap
+    return level, level_exp_threshold(level), level_exp_threshold(level + 1)
 
 
 def parse_complex_fill(raw: Any) -> dict[str, int]:

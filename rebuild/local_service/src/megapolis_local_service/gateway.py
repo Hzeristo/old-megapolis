@@ -710,6 +710,12 @@ def main() -> None:
         if default_legacy_catalog.is_file():
             legacy_catalog_path = default_legacy_catalog
     city_options_path = (static_root / "city_options.yml") if static_root is not None else None
+    city_quests_path = None
+    if static_root is not None:
+        for cand in ("city_quests_407.yml", "city_quests.yml"):
+            if (static_root / cand).is_file():
+                city_quests_path = static_root / cand
+                break
     authority = LocalAuthority(
         args.db,
         args.profiles,
@@ -717,6 +723,7 @@ def main() -> None:
         default_city_template=default_city_template,
         legacy_catalog_path=legacy_catalog_path,
         city_options_path=city_options_path,
+        city_quests_path=city_quests_path,
     )
 
     handler = type(
