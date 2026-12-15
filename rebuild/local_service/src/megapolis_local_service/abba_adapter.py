@@ -115,14 +115,17 @@ _ROOM0_OVERLAY: dict[str, Any] = _load_room0_overlay()
 _AIRPORT_TERM_X = int(_ROOM0_OVERLAY["airport_terminal_relocation"]["x"])
 _AIRPORT_TERM_Y = int(_ROOM0_OVERLAY["airport_terminal_relocation"]["y"])
 
-# Rev-83782 replaced 9 classic Room-0 map infrastructure sites with post-4.07
-# `project_buildsite_base` clones (which have no C++ factory in 4.07 `libaCity.so`
-# and render as `"该建筑物将在下一版本中可用"`), while leaving all 9 original
-# 2018 classic multi-stage buildsite chains intact inside `city_items_2.bin`
-# (complete with classic materials, power/water outputs, local textures, and
-# classic quest references). Rewiring each `auto_creatable_building_place`'s
-# spawn target (`key 6->{8}`), unlock requirement (`key 75`/`626`), and aligned
-# footprint restores the full classic Megapolis infrastructure progression.
+# Rev-83782 replaced 9 classic Room-0 map infrastructure sites (`#ПП Энергия
+# города` — 7 water/power landmarks — and `#ПП Lost Bay` — Marine Fort & Lost
+# Cove) with post-4.07 `project_buildsite_base` clones, ugly 2024/2026
+# excavation-pit `*_back` decors (`moutain_decor_base`), and forced linear
+# `auto_creatable_building_place` locks that hid their clickable build
+# entrypoints, while leaving all 9 original 2018 classic multi-stage buildsite
+# chains and 2018 unbuilt artwork intact inside `city_items_2.bin` and the CDN
+# cache. Restoring all 9 to native clickable `building_place` entries (with
+# `level=1`, cleared linear locks, authentic 2018 unbuilt sprites, and both
+# coin + megabuck `_real` buildsite targets) and disabling the 7 2026 `*_back`
+# pits brings back the authentic 2018 Room-0 infrastructure progression.
 CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
     # Northern Classic Old Airport default terminal: keep `auto_creatable_building_place`
     # spawning `airport_terminal_stage1` by default, relocated from rev-83782's shifted
@@ -149,70 +152,104 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
         "y": _AIRPORT_TERM_Y,
     },
     "hpc_hydroelectric_place": {
-        "target": "hps_buildsite",
+        "superclass": "building_place",
+        "targets": ("hps_buildsite", "hps_buildsite_real"),
+        "image": "hydroelectric_power_station_0_v3",
+        "level": 1,
+        "clear_requires": True,
         "x": 25,
         "y": 48,
         "width": 4,
         "height": 6,
     },
     "water_sys_place": {
-        "target": "water_system_buildsite",
-        "req_replace": {"hpc_hydroelectric_stage15": "hps_hydroelectric6"},
+        "superclass": "building_place",
+        "targets": ("water_system_buildsite", "water_system_buildsite_real"),
+        "image": "water_system_place",
+        "level": 1,
+        "clear_requires": True,
+        # Exact `(36, 47)` matches `water_system_buildsite` so purchasing the
+        # buildsite immediately replaces and hides `water_sys_place`; paired with
+        # `CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES["water_system_place_v1"]`
+        # (`(-89, 181) -> (-189, 181)`) so the legacy 2012 water tower sprite
+        # clears `wwtp_place_v1 (32, 49)` and sits flush on the grassy tower pad.
         "x": 36,
         "y": 47,
         "width": 1,
         "height": 5,
     },
     "wwtp_new_place": {
-        "target": "wwtp_buildsite",
-        "req_replace": {"water_sys_stage5": "water_system_stage4"},
+        "superclass": "building_place",
+        "targets": ("wwtp_buildsite", "wwtp_buildsite_real"),
+        "image": "wwtp_place",
+        "level": 1,
+        "clear_requires": True,
         "x": 32,
         "y": 49,
         "width": 3,
         "height": 4,
     },
     "water_stat_place": {
-        "target": "water_station_buildsite",
-        "req_replace": {"wwtp_new_stage7": "wwtp_stage4"},
+        "superclass": "building_place",
+        "targets": ("water_station_buildsite", "water_station_buildsite_real"),
+        "image": "water_station_null",
+        "level": 1,
+        "clear_requires": True,
         "x": 88,
         "y": 24,
         "width": 5,
         "height": 8,
     },
     "solar_farm_new_place": {
-        "target": "solar_farm_buildsite",
-        "req_replace": {"water_stat_stage19": "water_station_stage1"},
+        "superclass": "building_place",
+        "targets": ("solar_farm_buildsite", "solar_farm_buildsite_real"),
+        "image": "solar_farm_null",
+        "level": 1,
+        "clear_requires": True,
         "x": 90,
         "y": 32,
         "width": 4,
         "height": 6,
     },
     "tidal_power_stat_place": {
-        "target": "tidal_power_station_buildsite",
-        "req_replace": {"solar_farm_new_stage21": "solar_farm_stage1"},
+        "superclass": "building_place",
+        "targets": ("tidal_power_station_buildsite", "tidal_power_station_buildsite_real"),
+        "image": "tidal_power_null_new",
+        "level": 1,
+        "clear_requires": True,
         "x": 83,
         "y": 12,
         "width": 3,
         "height": 4,
     },
     "desalination_plant_new_place": {
-        "target": "desalination_plant_buildsite",
-        "req_replace": {"tidal_power_stat_stage12": "tidal_power_station_stage4"},
+        "superclass": "building_place",
+        "targets": ("desalination_plant_buildsite", "desalination_plant_buildsite_real"),
+        "image": "desalination_plant_null_new",
+        "level": 1,
+        "clear_requires": True,
         "x": 78,
         "y": 12,
         "width": 3,
         "height": 4,
     },
     "new_marine_fort_place": {
-        "target": "marine_fort_buildsite",
+        "superclass": "building_place",
+        "targets": ("marine_fort_buildsite", "marine_fort_buildsite_real"),
+        "image": "marine_fort_place_new",
+        "level": 1,
+        "clear_requires": True,
         "x": 132,
         "y": -35,
         "width": 9,
         "height": 9,
     },
     "new_lost_cove_place": {
-        "target": "lost_cove_buildsite",
-        "req_replace": {"new_marine_fort_stage18": "marine_fort_stage3"},
+        "superclass": "building_place",
+        "targets": ("lost_cove_buildsite", "lost_cove_buildsite_real"),
+        "image": "lost_cove_0",
+        "level": 1,
+        "clear_requires": True,
         "x": 109,
         "y": -35,
         "width": 10,
@@ -424,67 +461,16 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
     },
 }
 
-# Rev-83782 pairs the 7 classic mainland infrastructure places with
-# `moutain_decor_base` background placeholders (`hydroelectric_power_station_back`,
-# `water_system_back`, `wwtp_back`, `water_station_back`, `solar_farm_back`,
-# `tidal_power_back`, `desalination_plant_back`) whose ABBA2 `753->{754->{755}}`
-# hide-if-exists lists (natively read by 4.07 `sqc_city_object_info::read_from`
-# at 0x01476d52..0x01476d7c) only name the post-4.07 `project_buildsite_base`
-# stages. Without rewiring `753->{754->{755}}` to the 2018 classic stage names,
-# the background decor stays spawned on top of the classic buildsite, drawing
-# over it and intercepting taps with an empty non-interactive bubble.
+# Rev-83782 pairs the 42 Road Junction / Transport Overpass / Ring Road hubs
+# with `moutain_decor_base` companion background decors whose ABBA2
+# `753->{754->{755}}` hide-if-exists lists (natively read by 4.07
+# `sqc_city_object_info::read_from` at 0x01476d52..0x01476d7c) only name the
+# post-4.07 `project_buildsite_base` stages. Rewiring `753->{754->{755}}` to
+# the 2018 classic stage names hides the background once the classic buildsite
+# spawns, while preserving `beltway_*_back` (`profit_coef` key 11189) for the
+# Ring Road dialog. (The 7 `#ПП Энергия города` 2024/2026 excavation-pit
+# `*_back` decors are disabled altogether in `POST_407_DISABLED_MAP_PLACES`.)
 CLASSIC_407_DECOR_HIDE_REWIRE: dict[str, tuple[str, ...]] = {
-    "hydroelectric_power_station_back": (
-        "hps_buildsite",
-        "hps_buildsite_real",
-        "hps_stage1",
-        "hps_stage2",
-        "hps_stage3",
-        "hps_hydroelectric1",
-        "hps_hydroelectric2",
-        "hps_hydroelectric3",
-        "hps_hydroelectric4",
-        "hps_hydroelectric5",
-        "hps_hydroelectric6",
-    ),
-    "water_system_back": (
-        "water_system_buildsite",
-        "water_system_stage1",
-        "water_system_stage2",
-        "water_system_stage3",
-        "water_system_stage4",
-    ),
-    "wwtp_back": (
-        "wwtp_buildsite",
-        "wwtp_stage1",
-        "wwtp_stage2",
-        "wwtp_stage3",
-        "wwtp_stage4",
-    ),
-    "water_station_back": (
-        "water_station_buildsite",
-        "water_station_buildsite_real",
-        "water_station_stage1",
-    ),
-    "solar_farm_back": (
-        "solar_farm_buildsite",
-        "solar_farm_buildsite_real",
-        "solar_farm_stage1",
-    ),
-    "tidal_power_back": (
-        "tidal_power_station_buildsite",
-        "tidal_power_station_stage1",
-        "tidal_power_station_stage2",
-        "tidal_power_station_stage3",
-        "tidal_power_station_stage4",
-    ),
-    "desalination_plant_back": (
-        "desalination_plant_buildsite",
-        "desalination_plant_stage1",
-        "desalination_plant_stage2",
-        "desalination_plant_stage3",
-        "desalination_plant_stage4",
-    ),
     # 42 Road Junction / Transport Overpass / Ring Road companion `*_back` decors
     "road_junction_back": (
         "road_junction_buildsite",
@@ -718,6 +704,16 @@ POST_407_DISABLED_MAP_PLACES: frozenset[str] = frozenset(
         # overlaps restored classic northern Old Airport runway, Terminal B, and
         # plane slots 6..10, and uses forklift/container mechanics absent in 4.07.
         "airport_new_place",
+        # Post-2024 `#ПП Энергия города` excavation-pit / concrete-terrace
+        # `*_back` background decors replaced by authentic 2018 clickable
+        # `building_place` unbuilt artwork on all 7 classic water/power sites.
+        "hydroelectric_power_station_back",
+        "water_system_back",
+        "wwtp_back",
+        "water_station_back",
+        "solar_farm_back",
+        "tidal_power_back",
+        "desalination_plant_back",
         # Post-4.07 Room-0 building places targeting unsupported superclasses
         # (loaded from `content/classic_407_room0_overlay.json`).
         *(str(nm) for nm in _ROOM0_OVERLAY.get("post_407_disabled_map_places_extra", ())),
@@ -848,6 +844,44 @@ CLASSIC_407_ITEM_CHAIN_PATCHES: dict[str, dict[str, Any]] = {
     "submarines_factory_buildsite": {
         "cost_buy_game": 150000,
     },
+    # Room 0 classic 2018 Water & Power multi-stage chains shortened in rev-83782
+    # (skipping `stage1..3` straight to final stage, breaking classic quests/badges).
+    "hps_buildsite": {
+        "produce": "hps_stage1",
+    },
+    "hps_buildsite_real": {
+        "produce": "hps_stage1",
+    },
+    "water_system_buildsite": {
+        "produce": "water_system_stage1",
+    },
+    "water_system_buildsite_real": {
+        "produce": "water_system_stage1",
+    },
+    "wwtp_buildsite": {
+        "produce": "wwtp_stage1",
+    },
+    "wwtp_buildsite_real": {
+        "produce": "wwtp_stage1",
+    },
+    "wwtp_stage1": {
+        "produce": "wwtp_stage2",
+    },
+    "wwtp_stage2": {
+        "produce": "wwtp_stage3",
+    },
+    "tidal_power_station_buildsite": {
+        "produce": "tidal_power_station_stage1",
+    },
+    "tidal_power_station_buildsite_real": {
+        "produce": "tidal_power_station_stage1",
+    },
+    "desalination_plant_buildsite": {
+        "produce": "desalination_plant_stage1",
+    },
+    "desalination_plant_buildsite_real": {
+        "produce": "desalination_plant_stage1",
+    },
     # Room 1 (Mining Valley / Industrial Complex) classic 2018 chains whose
     # upgrade links, contracts, or buildsite materials were stripped when
     # rev-83782 replaced them with post-2020 `*_project_*` / `factory_v2` shells.
@@ -952,6 +986,12 @@ CLASSIC_407_PLACE_TARGET_BUILDSITES: frozenset[str] = frozenset(
         "airport_terminal_buildsite",
         "airport_terminal_buildsite_real",
         *(str(t) for spec in CLASSIC_407_SYNTHETIC_MAP_PLACES for t in spec["targets"]),
+        *(
+            str(t)
+            for spec in CLASSIC_407_MAP_PLACE_REWIRE.values()
+            if spec.get("superclass") == "building_place"
+            for t in (spec.get("targets") or ())
+        ),
     }
 )
 
@@ -1098,6 +1138,19 @@ HIERARCHY_407_COMPAT_ALIASES: dict[str, tuple[str, ...]] = {
         "mining_wood_station_stage1:7000",
         "mining_wood_station_stage2:7000",
         "mining_wood_station_stage3:7000",
+    ),
+    # Re-parent the 9 `#ПП Энергия города` & `#ПП Lost Bay` sites from
+    # `auto_creatable_building_place` back into native clickable `building_place`.
+    "building_place": (
+        "hpc_hydroelectric_place",
+        "water_sys_place",
+        "wwtp_new_place",
+        "water_stat_place",
+        "solar_farm_new_place",
+        "tidal_power_stat_place",
+        "desalination_plant_new_place",
+        "new_marine_fort_place",
+        "new_lost_cove_place",
     ),
     # Rev-83782 moved `graphite_plant_stage1..3:13000` into post-4.07 `craft_station_v2:`
     # while leaving `graphite_plant_buildsite:13000` and all 10 other Industrial Complex
@@ -1321,6 +1374,22 @@ REV83782_TO_407_SPACEPORT_CONFIG_KEY_MAP: dict[int, int] = {
 RECEIVED_GIFT_CONFIG_KEY = 11114
 RECEIVED_GIFT_CONFIG_VERSION_KEY = 11115
 RECEIVED_GIFT_CONFIG_407_VERSION = 1
+
+# `sqc_city_military_orders_config::read_from_abba2` (`libaCity.so` 0x0158bdc8..0x0158c288)
+# reads `key 11239` inside each `10200 -> 10201 -> 10203` global config dict:
+#   - `11240`: 8-byte binary int64 (`0x49, len=8`, LE `<q`) cooldown_time in SECONDS
+#              (`city_military_board::get_cooldown_time` @ 0x01333028 multiplies by 1000 -> ms)
+#   - `11260`: int32 (`0x04`) skip_cooldown_price in Megabucks (`0x013331b0`)
+#   - `11241` / `11246`: empty dicts so `read_from_abba2` completes with return value 1.
+# Rev-83782 removed key 11239 completely, causing `orders_dlg.lua` to clamp the
+# displayed cooldown timer to `min(order.time, 0) = 0s` and price to `0`.
+MILITARY_ORDERS_CONFIG_KEY = 11239
+MILITARY_ORDERS_COOLDOWN_TIME_KEY = 11240
+MILITARY_ORDERS_BY_LEVELS_KEY = 11241
+MILITARY_ORDERS_TYPES_KEY = 11246
+MILITARY_ORDERS_SKIP_COOLDOWN_PRICE_KEY = 11260
+MILITARY_ORDERS_COOLDOWN_SEC_407 = 1800
+MILITARY_ORDERS_SKIP_COOLDOWN_PRICE_407 = 2
 
 # Authentic 2018 4.07 Ring Road (Beltway) global transport config (`rk=10200 ->
 # 10201 -> 10203 -> 10523 -> 10524 -> {10525: "beltway", 10526: {...}}`).
@@ -1927,22 +1996,25 @@ def _inject_global_config_additions(
     *,
     get_str: Any,
     ensure_str_idx: Any,
-) -> tuple[bytes, int, int]:
+) -> tuple[bytes, int, int, int]:
     """Ensure every `10200 -> 10201 -> 10203` dict contains:
 
     1. `11114 -> {11115: i32(1)}` (`city_received_gift_config` move-to-barn).
     2. `"beltway"` entry inside `10523` (`city_transport_config`) when `10523`
        is present and lacks `"beltway"`.
+    3. `11239 -> {11240: bin64(1800), 11260: i32(2), 11241: {}, 11246: {}}`
+       (`sqc_city_military_orders_config` Pentagon cooldown timer & skip price).
 
     Strictly idempotent on repeated passes.
     """
     tag = raw[gc_val_start]
     if (tag & 0x3F) != 0x00 or (tag & 0xC0) == 0:
-        return bytes(raw[gc_val_start:gc_val_end]), 0, 0
+        return bytes(raw[gc_val_start:gc_val_end]), 0, 0, 0
     cnt, pos = _read_count(raw, gc_val_start + 1, tag & 0xC0)
     out = bytearray(raw[gc_val_start:pos])
     gift_injected = 0
     beltway_injected = 0
+    military_orders_injected = 0
     gift_cfg_kv = struct.pack(
         "<HBBHBi",
         RECEIVED_GIFT_CONFIG_KEY,
@@ -1951,6 +2023,13 @@ def _inject_global_config_additions(
         RECEIVED_GIFT_CONFIG_VERSION_KEY,
         0x04,
         RECEIVED_GIFT_CONFIG_407_VERSION,
+    )
+    military_orders_cfg_kv = (
+        struct.pack("<HBB", MILITARY_ORDERS_CONFIG_KEY, 0x40, 4)
+        + struct.pack("<HBBq", MILITARY_ORDERS_COOLDOWN_TIME_KEY, 0x49, 8, MILITARY_ORDERS_COOLDOWN_SEC_407)
+        + struct.pack("<HBi", MILITARY_ORDERS_SKIP_COOLDOWN_PRICE_KEY, 0x04, MILITARY_ORDERS_SKIP_COOLDOWN_PRICE_407)
+        + struct.pack("<HBB", MILITARY_ORDERS_BY_LEVELS_KEY, 0x40, 0)
+        + struct.pack("<HBB", MILITARY_ORDERS_TYPES_KEY, 0x40, 0)
     )
     beltway_entry_kv: bytes | None = None
 
@@ -1986,6 +2065,7 @@ def _inject_global_config_additions(
                 continue
             ecnt, epos = _read_count(raw, sval_start + 1, etag & 0xC0)
             has_gift_cfg = False
+            has_military_orders_cfg = False
             env_modified = False
             env_body = bytearray()
             for _ in range(ecnt):
@@ -1996,6 +2076,8 @@ def _inject_global_config_additions(
                 epos = ev_end
                 if ek == RECEIVED_GIFT_CONFIG_KEY:
                     has_gift_cfg = True
+                elif ek == MILITARY_ORDERS_CONFIG_KEY:
+                    has_military_orders_cfg = True
                 if (
                     ek == TRANSPORT_CONFIG_ROOT_KEY_407
                     and (raw[ev_start] & 0x3F) == 0x00
@@ -2014,16 +2096,19 @@ def _inject_global_config_additions(
                 else:
                     env_body += struct.pack("<H", ek)
                     env_body += raw[ev_start:ev_end]
-            if has_gift_cfg and not env_modified:
+            if has_gift_cfg and has_military_orders_cfg and not env_modified:
                 out += raw[sval_start:sval_end]
             else:
-                new_ecnt = ecnt + (0 if has_gift_cfg else 1)
-                out += _encode_dict_header(new_ecnt)
+                add_cnt = (0 if has_gift_cfg else 1) + (0 if has_military_orders_cfg else 1)
+                out += _encode_dict_header(ecnt + add_cnt)
                 out += env_body
                 if not has_gift_cfg:
                     out += gift_cfg_kv
                     gift_injected += 1
-    return bytes(out), gift_injected, beltway_injected
+                if not has_military_orders_cfg:
+                    out += military_orders_cfg_kv
+                    military_orders_injected += 1
+    return bytes(out), gift_injected, beltway_injected, military_orders_injected
 
 
 def _build_synthetic_building_place_entry(
@@ -2778,6 +2863,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     spacecraft_prototype_links_rewired = 0
     received_gift_config_injected = 0
     beltway_transport_config_injected = 0
+    military_orders_config_injected = 0
     beltway_hubs_remapped = 0
     beltway_back_places_patched = 0
     require_mode_injected = 0
@@ -2850,7 +2936,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             unique_collections_keys_remapped += n_uc
             uber_telecom_config_keys_remapped += n_ut
             spaceport_config_keys_remapped += n_sp
-            gc_bytes, n_gc, n_bw = _inject_global_config_additions(
+            gc_bytes, n_gc, n_bw, n_mo = _inject_global_config_additions(
                 raw,
                 gc_val_start,
                 pos,
@@ -2859,6 +2945,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             )
             received_gift_config_injected += n_gc
             beltway_transport_config_injected += n_bw
+            military_orders_config_injected += n_mo
             body += struct.pack("<H", root_key)
             body += gc_bytes
             continue
@@ -3052,6 +3139,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         if rewire_spec is not None:
             rewired_any = False
             if "superclass" in rewire_spec:
+                old_sc = superclass
                 sc_name = str(rewire_spec["superclass"])
                 sc_idx = ensure_str_idx(sc_name)
                 if superclass_val_off is not None and superclass != sc_name:
@@ -3062,6 +3150,23 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     struct.pack_into("<I", raw, base_superclass_val_off, sc_idx)
                     base_superclass_str = sc_name
                     rewired_any = True
+                if old_sc != sc_name and old_sc in qtags_strs:
+                    for q_off, q_str in qtags_str_offs:
+                        if q_str == old_sc:
+                            struct.pack_into("<I", raw, q_off, sc_idx)
+                    qtags_strs = [sc_name if t == old_sc else t for t in qtags_strs]
+                    rewired_any = True
+            if rewire_spec.get("clear_requires"):
+                if req75_val_span is not None and req75_sub_cnt > 0:
+                    span_replacements.append((req75_val_span[0], req75_val_span[1], _encode_dict_header(0)))
+                    req75_sub_cnt = 0
+                    rewired_any = True
+                if req626_val_span is not None and req626_sub_cnt > 0:
+                    span_replacements.append((req626_val_span[0], req626_val_span[1], _encode_dict_header(0)))
+                    req626_sub_cnt = 0
+                    rewired_any = True
+                has_requires = False
+                req_str_offs.clear()
             if "targets" in rewire_spec and creates_val_span is not None:
                 desired_targets = [str(t) for t in rewire_spec["targets"]]
                 cur_targets = [s for _o, s in spawn_target_offs]
@@ -3756,6 +3861,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "spacecraft_prototype_links_rewired": spacecraft_prototype_links_rewired,
         "received_gift_config_injected": received_gift_config_injected,
         "beltway_transport_config_injected": beltway_transport_config_injected,
+        "military_orders_config_injected": military_orders_config_injected,
         "beltway_hubs_remapped": beltway_hubs_remapped,
         "beltway_back_places_patched": beltway_back_places_patched,
         "strings_appended": len(appended_strings),
@@ -5506,6 +5612,10 @@ def extract_global_configs_from_abba2(
                 v, pos = read_generic(pos)
                 items.append((k, v))
             return items, pos
+        if bt == 0x09:
+            pos += 1
+            cnt, pos = _read_count(buf, pos, sb)
+            return bytes(buf[pos : pos + cnt]), pos + cnt
         return None, _skip_abba2_value(buf, pos)
 
     def parse_spaceport_like(raw_list: Any) -> dict[str, Any]:
@@ -5612,12 +5722,17 @@ def extract_global_configs_from_abba2(
             if aname and arange:
                 action_costs[aname] = arange
 
-    mil_raw = prod_cfg.get(11262)
+    mil_raw = prod_cfg.get(MILITARY_ORDERS_CONFIG_KEY)
     mil_cfg: dict[str, int] = {}
     if isinstance(mil_raw, list):
         md = {k: v for k, v in mil_raw}
-        if isinstance(md.get(11265), int):
-            mil_cfg["skip_cooldown_price"] = int(md[11265])
+        cd_val = md.get(MILITARY_ORDERS_COOLDOWN_TIME_KEY)
+        if isinstance(cd_val, (bytes, bytearray)) and len(cd_val) == 8:
+            mil_cfg["cooldown_time"] = int(struct.unpack("<q", cd_val)[0])
+        elif isinstance(cd_val, int):
+            mil_cfg["cooldown_time"] = int(cd_val)
+        if isinstance(md.get(MILITARY_ORDERS_SKIP_COOLDOWN_PRICE_KEY), int):
+            mil_cfg["skip_cooldown_price"] = int(md[MILITARY_ORDERS_SKIP_COOLDOWN_PRICE_KEY])
 
     return {
         "spaceport_config": parse_spaceport_like(prod_cfg.get(11421)),
@@ -6156,6 +6271,106 @@ def adapt_city_quests_for_407(
         "airport_anchor_adapted": airport_anchor_adapted,
         "size": dst.stat().st_size,
     }
+
+
+# Anchor corrections applied in-place to `iCity/textures_2_png.plist` (`abba\x03`,
+# key 19 = 8-byte `<ii` anchor). Preserves exact record lengths and file size.
+CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES: dict[str, tuple[int, int]] = {
+    # Legacy 2012 `water_system_place_v1` had anchor `(-89, 181)`, which overlaps
+    # `wwtp_place_v1 (32, 49)` when `water_sys_place` sits at `(36, 47)`. Shifting
+    # `anchor_x` by -100px (`-89 -> -189`) places the vine water tower cleanly on
+    # the right-hand grassy tower pad of `(36, 47, 1x5)` while keeping `(36, 47)`
+    # aligned with `water_system_buildsite` for native replacement on purchase.
+    "water_system_place_v1": (-189, 181),
+}
+
+
+def patch_textures_plist_anchors(
+    plist_path: str | Path,
+    anchor_overrides: dict[str, tuple[int, int]] | None = None,
+) -> dict[str, Any]:
+    """Idempotently patch `key 19` (`<ii` anchor) entries in an `abba\\x03` textures plist."""
+    overrides = CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES if anchor_overrides is None else anchor_overrides
+    path = Path(plist_path)
+    raw = bytearray(path.read_bytes())
+    if raw[:8] != b"abba\x03\x00\x00\x00":
+        raise ValueError(f"Expected abba\\x03 header in {path}")
+    pos = 8
+    n = len(raw)
+    patched = 0
+    matched = 0
+    while pos + 2 <= n:
+        rlen = struct.unpack_from("<H", raw, pos)[0]
+        rec_start = pos + 2
+        rec_end = rec_start + rlen
+        if rec_end > n:
+            break
+        # Quick prefix scan for key 12 (texture name) inside record
+        p = rec_start
+        tag = raw[p]
+        if tag in (0x40, 0x80):
+            p += 1
+            if tag == 0x40:
+                cnt = raw[p]
+                p += 1
+            else:
+                cnt = struct.unpack_from("<H", raw, p)[0]
+                p += 2
+            name_str = ""
+            anc_val_off: int | None = None
+            for _ in range(cnt):
+                if p + 3 > rec_end:
+                    break
+                k = struct.unpack_from("<H", raw, p)[0]
+                ft = raw[p + 2]
+                p += 3
+                if ft == 0x47:
+                    ln = raw[p]
+                    p += 1
+                    if k == 12:
+                        name_str = raw[p : p + ln].rstrip(b"\x00").decode("utf-8", "replace")
+                    p += ln
+                elif ft == 0x87:
+                    ln = struct.unpack_from("<H", raw, p)[0]
+                    p += 2
+                    if k == 12:
+                        name_str = raw[p : p + ln].rstrip(b"\x00").decode("utf-8", "replace")
+                    p += ln
+                elif ft == 0x49:
+                    ln = raw[p]
+                    p += 1
+                    if k == 19 and ln == 8:
+                        anc_val_off = p
+                    p += ln
+                elif ft == 0x89:
+                    ln = struct.unpack_from("<H", raw, p)[0]
+                    p += 2
+                    if k == 19 and ln == 8:
+                        anc_val_off = p
+                    p += ln
+                elif ft in (0x04, 0x05):
+                    p += 4
+                elif ft == 0x02:
+                    p += 2
+                elif ft in (0x01, 0x03):
+                    p += 1
+                elif ft == 0x00:
+                    pass
+                else:
+                    break
+            if name_str in overrides and anc_val_off is not None:
+                matched += 1
+                desired = overrides[name_str]
+                cur = struct.unpack_from("<ii", raw, anc_val_off)
+                if cur != desired:
+                    struct.pack_into("<ii", raw, anc_val_off, int(desired[0]), int(desired[1]))
+                    patched += 1
+        pos = rec_end
+    if patched:
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_bytes(bytes(raw))
+        tmp.replace(path)
+    return {"path": str(path), "matched": matched, "patched": patched, "size": len(raw)}
 
 
 def main() -> None:

@@ -2183,6 +2183,13 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "hydroelectric_power_station_back",
             "moutain_decor_base",
             "hps_hydroelectric5",
+            "road_junction_back",
+            "road_junction_project_buildsite",
+            "road_junction_project_stage3",
+            "road_junction_buildsite",
+            "road_junction_buildsite_real",
+            "road_junction",
+            "water_system_back",
         ]
         pool = bytearray()
         offsets: list[int] = []
@@ -2217,7 +2224,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         kv_offs = struct.pack("<HBB", 2, 0x44, len(offsets)) + struct.pack(f"<{len(offsets)}I", *offsets)
         pool_entry = struct.pack("<H", 500) + enc_dict([kv_pool, kv_offs])
 
-        # Object 1: hpc_hydroelectric_place (auto_creatable -> rewired to hps_buildsite)
+        # Object 1: hpc_hydroelectric_place (auto_creatable -> clickable building_place with hps_buildsite/_real)
         obj1 = struct.pack("<H", 1) + enc_dict(
             [
                 enc_kv_str(58, "hpc_hydroelectric_place"),
@@ -2232,11 +2239,12 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 enc_kv_i32(90, 136900),
             ]
         )
-        # Object 2: water_sys_place (auto_creatable -> rewired to water_system_buildsite + req hps_hydroelectric6)
+        # Object 2: water_sys_place (auto_creatable -> clickable building_place, cleared linear lock, classic art & (37,48))
         obj2 = struct.pack("<H", 2) + enc_dict(
             [
                 enc_kv_str(58, "water_sys_place"),
                 enc_kv_str(59, "auto_creatable_building_place"),
+                enc_kv_str(44, "water_system_back"),
                 enc_kv_i32(46, 1),
                 enc_kv_i32(65, 34),
                 enc_kv_i32(66, 48),
@@ -2287,10 +2295,20 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 enc_kv_i32(90, 100481),
             ]
         )
-        # Object 6: hydroelectric_power_station_back (moutain_decor_base -> key 753 rewired to classic hps stages)
+        # Object 6: hydroelectric_power_station_back (2024 #ПП back decor -> disabled to room 99, level 99999)
         obj6 = struct.pack("<H", 6) + enc_dict(
             [
                 enc_kv_str(58, "hydroelectric_power_station_back"),
+                enc_kv_str(59, "moutain_decor_base"),
+                enc_kv_i32(46, 1),
+                struct.pack("<H", 10070) + enc_dict([enc_kv_i32(10071, 0)]),
+                enc_kv_i32(90, 134000),
+            ]
+        )
+        # Object 7: road_junction_back (kept active, key 753 hide-list rewired to classic road_junction stages)
+        obj7 = struct.pack("<H", 7) + enc_dict(
+            [
+                enc_kv_str(58, "road_junction_back"),
                 enc_kv_str(59, "moutain_decor_base"),
                 enc_kv_i32(46, 1),
                 struct.pack("<H", 753)
@@ -2299,19 +2317,19 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                         struct.pack("<H", 754)
                         + enc_dict(
                             [
-                                enc_kv_str(755, "hpc_hydroelectric_buildsite"),
-                                enc_kv_str(755, "hpc_hydroelectric_stage15"),
-                                enc_kv_str(755, "hpc_hydroelectric_stage15"),
+                                enc_kv_str(755, "road_junction_project_buildsite"),
+                                enc_kv_str(755, "road_junction_project_stage3"),
+                                enc_kv_str(755, "road_junction_project_stage3"),
                             ]
                         )
                     ]
                 ),
                 struct.pack("<H", 10070) + enc_dict([enc_kv_i32(10071, 0)]),
-                enc_kv_i32(90, 134000),
+                enc_kv_i32(90, 134001),
             ]
         )
 
-        raw_bin = b"abba" + struct.pack("<I", 2) + enc_dict([pool_entry, obj1, obj2, obj3, obj4, obj5, obj6])
+        raw_bin = b"abba" + struct.pack("<I", 2) + enc_dict([pool_entry, obj1, obj2, obj3, obj4, obj5, obj6, obj7])
         src_bin = self.root / "mini_map_places.bin"
         dst_bin = self.root / "mini_map_places_407.bin"
         src_bin.write_bytes(raw_bin)
@@ -2319,7 +2337,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         rep = adapt_city_items_for_407(src_bin, dst_bin)
         self.assertEqual(rep["classic_map_places_rewired"], 2)
         self.assertEqual(rep["classic_decor_hides_rewired"], 1)
-        self.assertEqual(rep["post_407_places_disabled"], 1)
+        self.assertEqual(rep["post_407_places_disabled"], 2)
         self.assertEqual(rep["compat_house_leisure_patched"], 2)
 
         # Parse adapted binary to verify exact fields
@@ -2361,19 +2379,25 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         assert isinstance(root_d, dict)
         by_name = {v[58]: v for k, v in root_d.items() if k != 500 and isinstance(v, dict) and 58 in v}
 
-        self.assertEqual(by_name["hpc_hydroelectric_place"][6][8], "hps_buildsite")
+        self.assertEqual(by_name["hpc_hydroelectric_place"][59], "building_place")
+        self.assertEqual(by_name["hpc_hydroelectric_place"][46], 1)
+        self.assertEqual(by_name["hpc_hydroelectric_place"][6][8], ["hps_buildsite", "hps_buildsite_real"])
         self.assertEqual((by_name["hpc_hydroelectric_place"][96], by_name["hpc_hydroelectric_place"][43]), (4, 6))
-        self.assertEqual(by_name["water_sys_place"][6][8], "water_system_buildsite")
-        self.assertEqual(by_name["water_sys_place"][75][76], "hps_hydroelectric6")
-        self.assertEqual(by_name["water_sys_place"][626][627][629], "hps_hydroelectric6")
+        self.assertEqual(by_name["water_sys_place"][59], "building_place")
+        self.assertEqual(by_name["water_sys_place"][44], "water_system_place")
+        self.assertEqual(by_name["water_sys_place"][6][8], ["water_system_buildsite", "water_system_buildsite_real"])
+        self.assertEqual(by_name["water_sys_place"][75], {})
+        self.assertEqual(by_name["water_sys_place"][626], {})
         self.assertEqual((by_name["water_sys_place"][65], by_name["water_sys_place"][66]), (36, 47))
         self.assertEqual(by_name["craft_materials_shed_place"][10070][10071], DISABLED_PLACE_ROOM_ID)
         self.assertEqual(by_name["craft_materials_shed_place"][46], DISABLED_PLACE_LEVEL)
+        self.assertEqual(by_name["hydroelectric_power_station_back"][10070][10071], DISABLED_PLACE_ROOM_ID)
+        self.assertEqual(by_name["hydroelectric_power_station_back"][46], DISABLED_PLACE_LEVEL)
         self.assertEqual(
-            by_name["hydroelectric_power_station_back"][753][754][755],
-            ["hps_buildsite", "hps_hydroelectric5", "hps_hydroelectric6"],
+            by_name["road_junction_back"][753][754][755],
+            ["road_junction_buildsite", "road_junction_buildsite_real", "road_junction"],
         )
-        self.assertEqual(by_name["hydroelectric_power_station_back"][10436], 1)
+        self.assertEqual(by_name["road_junction_back"][10436], 1)
 
         # Honeycomb hidden from shop, but gets working house_base defaults
         hc = by_name["apartments_honeycomb_stage1"]
@@ -5511,6 +5535,8 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertIsNotNone(reg.spaceport_rocket_for_launch_contract("launch_cargo_rocket1_contract"))
         self.assertIsNotNone(reg.spaceport_rocket_for_launch_contract("launch_atmospheric_sounder1_contract"))
         self.assertEqual(reg.military_skip_cooldown_price(), 2)
+        self.assertEqual(reg.global_configs["military_orders_config"].get("cooldown_time"), 1800)
+        self.assertEqual(reg.global_configs["military_orders_config"].get("skip_cooldown_price"), 2)
         self.assertGreater(len(reg.military_enginery_pool()), 30)
 
         # 3. Beltway, Telecom, Pumping, Drilling, Conveyor, Train Station specs
@@ -5978,6 +6004,174 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(city_done["resources"].get("petroleum_res"), 50)
         pump_done = next(o for o in city_done["objects"] if o["object_id"] == pump_id)
         self.assertEqual(pump_done["state"], "2")
+
+    def test_classic_city_energy_and_lost_bay_restored_in_adapted_assets(self) -> None:
+        """All 9 Room-0 `#ПП` water/power/Lost-Bay sites are clickable 2018 building_places with disabled 2026 pits and intact multi-stage chains."""
+        import struct
+        from megapolis_local_service.abba_adapter import (
+            DISABLED_PLACE_LEVEL,
+            DISABLED_PLACE_ROOM_ID,
+            _locate_string_table,
+            _read_count,
+            _skip_abba2_value,
+        )
+
+        static_root = Path(__file__).resolve().parents[1] / "data" / "rev83782-test-static-root"
+        bin_407 = static_root / "city_items_2_407.bin"
+        hier_407 = static_root / "city_hierarchy_407.yml"
+        if not bin_407.is_file() or not hier_407.is_file():
+            self.skipTest("Adapted static assets not present")
+
+        buf = bin_407.read_bytes()
+        self.assertNotEqual(len(buf) % 8192, 0)
+        ps, offs = _locate_string_table(buf)
+
+        def gs(idx: int) -> str:
+            s = ps + offs[idx]
+            return buf[s : buf.index(0, s)].decode("utf-8", "replace")
+
+        def pd_list(p: int) -> tuple[list[tuple[int, object]], int]:
+            t = buf[p]
+            c, p = _read_count(buf, p + 1, t & 0xC0)
+            out: list[tuple[int, object]] = []
+            for _ in range(c):
+                k = struct.unpack_from("<H", buf, p)[0]
+                p += 2
+                vt = buf[p]
+                if vt == 0x08:
+                    out.append((k, gs(struct.unpack_from("<I", buf, p + 1)[0])))
+                    p += 5
+                elif vt == 0x04:
+                    out.append((k, struct.unpack_from("<i", buf, p + 1)[0]))
+                    p += 5
+                elif vt == 0x01:
+                    out.append((k, bool(buf[p + 1])))
+                    p += 2
+                elif (vt & 0x3F) == 0x00 and (vt & 0xC0) != 0:
+                    sub, p = pd_list(p)
+                    out.append((k, sub))
+                else:
+                    p = _skip_abba2_value(buf, p)
+            return out, p
+
+        pos = 12 if buf[8:12] == b"\x00\x00\x00\x00" else 8
+        rc, pos = _read_count(buf, pos + 1, buf[pos] & 0xC0)
+        objs: dict[str, dict[int, object]] = {}
+        for _ in range(rc):
+            rk = struct.unpack_from("<H", buf, pos)[0]
+            pos += 2
+            if rk != 60:
+                pos = _skip_abba2_value(buf, pos)
+                continue
+            d, pos = pd_list(pos)
+            dm = dict(d)
+            tn = dm.get(58)
+            if isinstance(tn, str) and tn:
+                objs[tn] = dm
+
+        expected_places = {
+            "hpc_hydroelectric_place": ("hydroelectric_power_station_0_v3", ["hps_buildsite", "hps_buildsite_real"], (25, 48)),
+            "water_sys_place": ("water_system_place", ["water_system_buildsite", "water_system_buildsite_real"], (36, 47)),
+            "wwtp_new_place": ("wwtp_place", ["wwtp_buildsite", "wwtp_buildsite_real"], (32, 49)),
+            "water_stat_place": ("water_station_null", ["water_station_buildsite", "water_station_buildsite_real"], (88, 24)),
+            "solar_farm_new_place": ("solar_farm_null", ["solar_farm_buildsite", "solar_farm_buildsite_real"], (90, 32)),
+            "tidal_power_stat_place": ("tidal_power_null_new", ["tidal_power_station_buildsite", "tidal_power_station_buildsite_real"], (83, 12)),
+            "desalination_plant_new_place": ("desalination_plant_null_new", ["desalination_plant_buildsite", "desalination_plant_buildsite_real"], (78, 12)),
+            "new_marine_fort_place": ("marine_fort_place_new", ["marine_fort_buildsite", "marine_fort_buildsite_real"], (132, -35)),
+            "new_lost_cove_place": ("lost_cove_0", ["lost_cove_buildsite", "lost_cove_buildsite_real"], (109, -35)),
+        }
+        for pname, (exp_img, exp_tgts, exp_xy) in expected_places.items():
+            dm = objs[pname]
+            self.assertEqual(dm.get(59), "building_place", pname)
+            self.assertEqual(dm.get(87), "building_place", pname)
+            self.assertEqual(dm.get(46), 1, pname)
+            self.assertEqual(dm.get(44), exp_img, pname)
+            self.assertEqual((dm.get(65), dm.get(66)), exp_xy, pname)
+            tgts = [v for k, v in (dm.get(6) or []) if k == 8]
+            self.assertEqual(tgts, exp_tgts, pname)
+            self.assertEqual(dm.get(75) or [], [], pname)
+            self.assertEqual(dm.get(626) or [], [], pname)
+            for tgt in exp_tgts:
+                tm = objs[tgt]
+                self.assertEqual(tm.get(81), "buildsite", tgt)
+                self.assertTrue(tm.get(82), tgt)
+                self.assertTrue(tm.get(10069), tgt)
+
+        for bname in (
+            "hydroelectric_power_station_back",
+            "water_system_back",
+            "wwtp_back",
+            "water_station_back",
+            "solar_farm_back",
+            "tidal_power_back",
+            "desalination_plant_back",
+        ):
+            bm = objs[bname]
+            self.assertEqual(bm.get(46), DISABLED_PLACE_LEVEL, bname)
+            rooms = [v for k, v in (bm.get(10070) or []) if k == 10071]
+            self.assertEqual(rooms, [DISABLED_PLACE_ROOM_ID], bname)
+
+        expected_produces = {
+            "hps_buildsite": "hps_stage1",
+            "hps_buildsite_real": "hps_stage1",
+            "hps_stage1": "hps_stage2",
+            "hps_stage2": "hps_stage3",
+            "hps_stage3": "hps_hydroelectric6",
+            "water_system_buildsite": "water_system_stage1",
+            "water_system_buildsite_real": "water_system_stage1",
+            "water_system_stage1": "water_system_stage2",
+            "water_system_stage2": "water_system_stage3",
+            "water_system_stage3": "water_system_stage4",
+            "wwtp_buildsite": "wwtp_stage1",
+            "wwtp_buildsite_real": "wwtp_stage1",
+            "wwtp_stage1": "wwtp_stage2",
+            "wwtp_stage2": "wwtp_stage3",
+            "wwtp_stage3": "wwtp_stage4",
+            "tidal_power_station_buildsite": "tidal_power_station_stage1",
+            "tidal_power_station_buildsite_real": "tidal_power_station_stage1",
+            "desalination_plant_buildsite": "desalination_plant_stage1",
+            "desalination_plant_buildsite_real": "desalination_plant_stage1",
+        }
+        for st_name, exp_prod in expected_produces.items():
+            self.assertEqual(objs[st_name].get(69), exp_prod, st_name)
+
+        # Verify hierarchy re-parenting & complex_objects clones
+        h_txt = hier_407.read_text(encoding="utf-8", errors="replace")
+        self.assertNotEqual(len(h_txt.encode("utf-8")) % 8192, 0)
+        bp_children: set[str] = set()
+        ac_children: set[str] = set()
+        in_h = False
+        cur_p = ""
+        for ln in h_txt.splitlines():
+            if ln.startswith("hierarchy:"):
+                in_h = True
+                continue
+            if in_h and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+                break
+            if not in_h:
+                continue
+            if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+                cur_p = ln.strip().split(":", 1)[0].strip()
+            elif ln.lstrip().startswith("- "):
+                val = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0]
+                if cur_p == "building_place":
+                    bp_children.add(val)
+                elif cur_p == "auto_creatable_building_place":
+                    ac_children.add(val)
+        for pname in expected_places:
+            self.assertIn(pname, bp_children)
+            self.assertNotIn(pname, ac_children)
+        for co_key in ("hpc_hydroelectric_place", "tidal_power_stat_place", "desalination_plant_new_place", "new_marine_fort_place"):
+            self.assertIn(f"    {co_key}:", h_txt)
+
+        # Verify `textures_2_png.plist` anchor correction for `water_system_place_v1`
+        plist_png = static_root / "iCity" / "textures_2_png.plist"
+        if plist_png.is_file():
+            from megapolis_local_service.abba_adapter import patch_textures_plist_anchors
+            rep_p = patch_textures_plist_anchors(plist_png)
+            self.assertEqual(rep_p["matched"], 1)
+            self.assertEqual(rep_p["patched"], 0)
+            self.assertNotEqual(rep_p["size"] % 8192, 0)
 
 
 if __name__ == "__main__":

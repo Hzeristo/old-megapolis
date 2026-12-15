@@ -178,6 +178,20 @@
       "note": "Computes region distance via 0x015c16a4(bus_config, friend_region, player_region) and checks distance <= bus_max_range via 0x0132c568; hides cell_button (Select) if unreachable"
     },
     {
+      "addr": "0x01333028",
+      "end": "0x01333166",
+      "name": "city_military_board::get_cooldown_time",
+      "category": "military",
+      "note": "Reads [sqc_city_military_orders_config+8] (int64 seconds via 0x0158c70e) and multiplies by 1000 -> ms; returns 0 if military_orders_config (ABBA2 key 11239) is absent."
+    },
+    {
+      "addr": "0x013331b0",
+      "end": "0x013332de",
+      "name": "city_military_board::get_skip_cooldown_price",
+      "category": "military",
+      "note": "Reads [sqc_city_military_orders_config+16] (int32 Megabucks via 0x0158c714); returns 0 if military_orders_config (ABBA2 key 11239) is absent."
+    },
+    {
       "addr": "0x01333690",
       "end": "0x013338e6",
       "name": "city_military_board::parse",
@@ -384,6 +398,13 @@
       "name": "sqc_airport_plane::read_input_fill",
       "category": "buildsite",
       "note": "Reads numeric type_id:count input_fill for multi-stage airport airplane upgrades."
+    },
+    {
+      "addr": "0x0158bdc8",
+      "end": "0x0158c288",
+      "name": "sqc_city_military_orders_config::read_from_abba2",
+      "category": "military",
+      "note": "Reads ABBA2 10200->10201->10203->key 11239: 11240 (0x49 len=8 int64 LE seconds -> [this+8]), 11260 (0x04 int32 Megabucks -> [this+16]), 11241/11246 dicts (returns 1 when present). Rev-83782 deleted 11239; injected by abba_adapter."
     },
     {
       "addr": "0x015b0340",

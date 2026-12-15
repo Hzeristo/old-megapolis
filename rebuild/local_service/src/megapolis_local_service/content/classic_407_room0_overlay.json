@@ -663,6 +663,15 @@
     },
     "military_spaceport_stage3": {
       "progress": "stage3"
+    },
+    "road_junction": {
+      "add_qtags": ["road_junction_project_stage3"]
+    },
+    "tunnel_inlet_out": {
+      "add_qtags": ["tunnel_inlet_out_project_stage4"]
+    },
+    "bridge_leviathan_stage1": {
+      "add_qtags": ["bridge_leviathan_project_stage4"]
     }
   },
   "drawings_patches": {
@@ -751,6 +760,10 @@
       "city_market_sp4_retrofuture_skin_top": "city_market_top"
     },
     "complex_objects_clones": {
+      "hpc_hydroelectric_place": "hpc_hydroelectric_buildsite",
+      "tidal_power_stat_place": "tidal_power_station_place",
+      "desalination_plant_new_place": "desalination_plant_place",
+      "new_marine_fort_place": "marine_fort_place",
       "railroad_tunnel7_place": "railroad_tunnel7_buildsite",
       "conveyor_observation_satellites_place": "conveyor_observation_satellites",
       "bm_launch_pad_place": "bm_launch_pad_buildsite",
