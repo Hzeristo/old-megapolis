@@ -7,6 +7,12 @@ from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
 from ..models import CommandContext, safe_int
 from ..repository import CityRepository
+from .endgame_ops import (
+    handle_conveyor_force,
+    handle_conveyor_put,
+    handle_petroleum_start_pump,
+    handle_spaceport_launch_put,
+)
 
 
 def _parse_route_stops(raw_route: str | None) -> list[str]:
@@ -50,6 +56,12 @@ def handle_put_contract_or_flight(
         return {"status": "object_not_found", "item_id": item_id}
     row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
 
+    obj_type = str(row["type_name"])
+    if cmd.get("pump_data") or catalog.is_pumping_station(obj_type):
+        return handle_petroleum_start_pump(repo, catalog, clock, ctx, row, cmd)
+    if catalog.is_conveyor_factory(obj_type):
+        return handle_conveyor_put(repo, catalog, clock, ctx, row, cmd)
+
     state = str(row["object_state"])
     process_end_ms = int(row["process_end_ms"] or 0)
     if state == "3" and process_end_ms > ctx.cmd_now_ms:
@@ -71,10 +83,67 @@ def handle_put_contract_or_flight(
             "reward_coins": 0,
             "reward_exp": 1,
             "produce_barn_items": {},
+            "consume_barn_items": {},
+            "consume_resources": {},
+            "produce_resources": {},
             "unlock_items": [],
+            "launch_rocket": "",
+            "launch_coins": 0,
             "tier_index": 0,
         }
     )
+    if catalog.is_spaceport_launching_pad(obj_type) or spec.get("launch_rocket"):
+        return handle_spaceport_launch_put(repo, catalog, clock, ctx, row, contract_id, spec)
+
+    # Consume required barn parts (e.g. Spaceport / Research Base assembly factories)
+    # and converter `affect_items` (comma-separated barn item names or `name:qty`).
+    consume_barn: dict[str, int] = dict(spec.get("consume_barn_items") or {})
+    raw_affect = str(cmd.get("affect_items") or "").strip()
+    if raw_affect:
+        for tok in raw_affect.replace(";", ",").split(","):
+            part = tok.strip()
+            if not part:
+                continue
+            if ":" in part:
+                k_part, _, q_part = part.partition(":")
+                iname = catalog.resolve_type_name(k_part.strip())
+                iqty = max(1, safe_int(q_part, 1))
+            else:
+                iname = catalog.resolve_type_name(part)
+                iqty = 1
+            if iname:
+                consume_barn[iname] = consume_barn.get(iname, 0) + iqty
+
+    for b_item, b_qty in consume_barn.items():
+        if b_qty <= 0:
+            continue
+        barn_row = repo.get_barn_item(ctx.profile_id, b_item)
+        if barn_row is None or int(barn_row["quantity"]) < b_qty:
+            return {
+                "status": "rejected_missing_barn_item",
+                "item_id": item_id,
+                "contract_id": contract_id,
+                "missing_item": b_item,
+                "required": b_qty,
+                "needs_resync": True,
+            }
+    for r_name, r_qty in (spec.get("consume_resources") or {}).items():
+        if r_qty > 0 and repo.get_resource(ctx.profile_id, r_name) < r_qty:
+            return {
+                "status": "rejected_not_enough_resource",
+                "item_id": item_id,
+                "contract_id": contract_id,
+                "resource": r_name,
+                "required": r_qty,
+                "needs_resync": True,
+            }
+    for b_item, b_qty in consume_barn.items():
+        if b_qty > 0:
+            repo.consume_barn_item(ctx.profile_id, b_item, b_qty, now_sec=ctx.now_sec)
+    for r_name, r_qty in (spec.get("consume_resources") or {}).items():
+        if r_qty > 0:
+            repo.consume_resource(ctx.profile_id, r_name, r_qty)
+
     if spec["cost_coins"] or spec["cost_gold"]:
         repo.deduct_currency(
             ctx.profile_id,
@@ -113,7 +182,7 @@ def handle_put_contract_or_flight(
         process_end_ms=new_process_end,
         extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
     )
-    return {
+    out: dict[str, Any] = {
         "status": "flight_dispatched" if is_plane else "contract_started",
         "item_id": item_id,
         "contract_id": contract_id,
@@ -121,6 +190,10 @@ def handle_put_contract_or_flight(
         "route_stops": len(stops) if stops else 1,
         "tier_index": int(spec.get("tier_index") or 0),
     }
+    if consume_barn:
+        out["consumed_barn_items"] = consume_barn
+        out["barn_sync_required"] = True
+    return out
 
 
 def handle_pick_contract_or_flight(
@@ -162,6 +235,9 @@ def handle_pick_contract_or_flight(
             if b_item and int(b_qty) > 0:
                 repo.add_barn_item(ctx.profile_id, str(b_item), int(b_qty), now_sec=ctx.now_sec)
                 produced_barn[str(b_item)] = int(b_qty)
+        for r_name, r_qty in (spec.get("produce_resources") or {}).items():
+            if r_name and int(r_qty) > 0:
+                repo.add_resource(ctx.profile_id, str(r_name), int(r_qty))
         for u_item in spec.get("unlock_items") or []:
             if u_item:
                 repo.add_unlocked_item(ctx.profile_id, str(u_item))
@@ -197,6 +273,7 @@ def handle_pick_contract_or_flight(
     }
     if produced_barn:
         out["produced_barn_items"] = produced_barn
+        out["barn_sync_required"] = True
     if unlocked_now:
         out["unlocked_items"] = unlocked_now
     return out
@@ -204,18 +281,21 @@ def handle_pick_contract_or_flight(
 
 def handle_force_contract(
     repo: CityRepository,
-    _catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
-    """`force_contract` — immediately finish an active factory contract or flight."""
+    """`force_contract` — immediately finish an active factory contract, conveyor slot, or flight."""
     item_id = str(cmd.get("item_id") or "").strip()
     if not item_id:
         return {"status": "ignored_no_item_id"}
     row = repo.get_object(ctx.profile_id, item_id)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
+    row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
+    if catalog.is_conveyor_factory(str(row["type_name"])):
+        return handle_conveyor_force(repo, catalog, clock, ctx, row, cmd)
     gold_cost = max(0, safe_int(cmd.get("gold"), 0))
     if gold_cost:
         repo.deduct_currency(ctx.profile_id, gold=gold_cost, clamp=True)

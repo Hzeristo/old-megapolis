@@ -4883,6 +4883,12 @@ def extract_catalog_from_abba2(
         10411: "max_races",
         10415: "crew_slots",
         k_bus_passengers: "bus_passengers",
+        11028: "station_max_accumulation",
+        11189: "coins_limit",
+        11208: "military_capacity",
+        11215: "queue_length",
+        11404: "picker_coins_limit",
+        11405: "picker_ratio",
     }
     wanted_str_keys = {
         40: "expand_zone",
@@ -4891,8 +4897,22 @@ def extract_catalog_from_abba2(
         69: "produce",
         k_shop_dept: "shop_department",
         10101: "transport_type",
+        10104: "transport_scope",
         k_produce_barn: "produce_barn_item",
         11022: "vehicle_mode",
+        11081: "default_vehicle",
+        11190: "hub_tag",
+        11207: "military_branch",
+        11209: "enginery_branch",
+        11248: "produce_model",
+        11270: "pump_resource",
+        11271: "throughput",
+        11275: "drill_resource",
+        11415: "produce_item",
+        11472: "launch_rocket",
+        11779: "conveyor_branch",
+        11823: "collection_name",
+        11824: "collection_resource",
     }
     wanted_bool_keys = {
         k_shop_avail: "shop_available",
@@ -4995,7 +5015,10 @@ def extract_catalog_from_abba2(
             "create",
             "put",
             "pick",
+            "pick_and_sell",
+            "cancel",
             "force",
+            "complete_collection",
             "create_bus",
             "send_bus",
             "sell_bus",
@@ -5065,76 +5088,107 @@ def extract_catalog_from_abba2(
                                     continue
                                 pos += 1
                                 rcnt, pos = _read_count(buf, pos, ctag & 0xC0)
+                                roll_val = 0
+                                group_req_unlocker = ""
+                                group_deltas: list[dict[str, Any]] = []
                                 for _ in range(rcnt):
                                     rk = struct.unpack_from("<H", buf, pos)[0]
                                     pos += 2
                                     rtag = buf[pos]
-                                    if rk != 610 or (rtag & 0x3F) != 0x00 or (rtag & 0xC0) == 0:
-                                        pos = _skip_abba2_value(buf, pos)
-                                        continue
-                                    pos += 1
-                                    icnt, pos = _read_count(buf, pos, rtag & 0xC0)
-                                    for _ in range(icnt):
-                                        ik = struct.unpack_from("<H", buf, pos)[0]
-                                        pos += 2
-                                        itag = buf[pos]
-                                        if ik != 611 or (itag & 0x3F) != 0x00 or (itag & 0xC0) == 0:
-                                            pos = _skip_abba2_value(buf, pos)
-                                            continue
+                                    if rk == 607 and rtag == 0x04:
+                                        roll_val = struct.unpack_from("<i", buf, pos + 1)[0]
+                                        pos += 5
+                                    elif rk == 683 and rtag == 0x08:
+                                        group_req_unlocker = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
+                                        pos += 5
+                                    elif rk == 610 and (rtag & 0x3F) == 0x00 and (rtag & 0xC0) != 0:
                                         pos += 1
-                                        pcnt, pos = _read_count(buf, pos, itag & 0xC0)
-                                        iname = ""
-                                        qty_str = ""
-                                        unlocker = ""
-                                        for _ in range(pcnt):
-                                            pk = struct.unpack_from("<H", buf, pos)[0]
+                                        icnt, pos = _read_count(buf, pos, rtag & 0xC0)
+                                        for _ in range(icnt):
+                                            ik = struct.unpack_from("<H", buf, pos)[0]
                                             pos += 2
-                                            ptag = buf[pos]
-                                            if pk == 609 and ptag == 0x08:
-                                                iname = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
-                                                pos += 5
-                                            elif pk == 612 and (ptag & 0x3F) == 0x00 and (ptag & 0xC0) != 0:
-                                                pos += 1
-                                                qcnt, pos = _read_count(buf, pos, ptag & 0xC0)
-                                                for _ in range(qcnt):
-                                                    qk = struct.unpack_from("<H", buf, pos)[0]
-                                                    pos += 2
-                                                    qtag = buf[pos]
-                                                    if qk != 613 or (qtag & 0x3F) != 0x00 or (qtag & 0xC0) == 0:
-                                                        pos = _skip_abba2_value(buf, pos)
-                                                        continue
-                                                    pos += 1
-                                                    xcnt, pos = _read_count(buf, pos, qtag & 0xC0)
-                                                    p_key = ""
-                                                    p_val = ""
-                                                    for _ in range(xcnt):
-                                                        xk = struct.unpack_from("<H", buf, pos)[0]
-                                                        pos += 2
-                                                        xtag = buf[pos]
-                                                        if xk == 614 and xtag == 0x08:
-                                                            p_key = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
-                                                            pos += 5
-                                                        elif xk == 615 and xtag == 0x08:
-                                                            p_val = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
-                                                            pos += 5
-                                                        else:
-                                                            pos = _skip_abba2_value(buf, pos)
-                                                    if p_key == "min_quantity":
-                                                        qty_str = p_val
-                                                    elif p_key == "unlocker":
-                                                        unlocker = p_val
-                                            else:
+                                            itag = buf[pos]
+                                            if ik != 611 or (itag & 0x3F) != 0x00 or (itag & 0xC0) == 0:
                                                 pos = _skip_abba2_value(buf, pos)
-                                        if iname:
-                                            item_rec: dict[str, Any] = {"item": iname}
-                                            if qty_str:
-                                                try:
-                                                    item_rec["qty"] = int(qty_str)
-                                                except ValueError:
-                                                    item_rec["qty"] = qty_str
-                                            if unlocker:
-                                                item_rec["unlocker"] = unlocker
-                                            deltas.append(item_rec)
+                                                continue
+                                            pos += 1
+                                            pcnt, pos = _read_count(buf, pos, itag & 0xC0)
+                                            iname = ""
+                                            qty_str = ""
+                                            unlocker = ""
+                                            min_val = ""
+                                            max_val = ""
+                                            for _ in range(pcnt):
+                                                pk = struct.unpack_from("<H", buf, pos)[0]
+                                                pos += 2
+                                                ptag = buf[pos]
+                                                if pk == 609 and ptag == 0x08:
+                                                    iname = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
+                                                    pos += 5
+                                                elif pk == 612 and (ptag & 0x3F) == 0x00 and (ptag & 0xC0) != 0:
+                                                    pos += 1
+                                                    qcnt, pos = _read_count(buf, pos, ptag & 0xC0)
+                                                    for _ in range(qcnt):
+                                                        qk = struct.unpack_from("<H", buf, pos)[0]
+                                                        pos += 2
+                                                        qtag = buf[pos]
+                                                        if qk != 613 or (qtag & 0x3F) != 0x00 or (qtag & 0xC0) == 0:
+                                                            pos = _skip_abba2_value(buf, pos)
+                                                            continue
+                                                        pos += 1
+                                                        xcnt, pos = _read_count(buf, pos, qtag & 0xC0)
+                                                        p_key = ""
+                                                        p_val = ""
+                                                        for _ in range(xcnt):
+                                                            xk = struct.unpack_from("<H", buf, pos)[0]
+                                                            pos += 2
+                                                            xtag = buf[pos]
+                                                            if xk == 614 and xtag == 0x08:
+                                                                p_key = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
+                                                                pos += 5
+                                                            elif xk == 615 and xtag == 0x08:
+                                                                p_val = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
+                                                                pos += 5
+                                                            else:
+                                                                pos = _skip_abba2_value(buf, pos)
+                                                        if p_key == "min_quantity":
+                                                            qty_str = p_val
+                                                        elif p_key == "unlocker":
+                                                            unlocker = p_val
+                                                        elif p_key == "min_value":
+                                                            min_val = p_val
+                                                        elif p_key == "max_value":
+                                                            max_val = p_val
+                                                else:
+                                                    pos = _skip_abba2_value(buf, pos)
+                                            if iname:
+                                                item_rec: dict[str, Any] = {"item": iname}
+                                                if qty_str:
+                                                    try:
+                                                        item_rec["qty"] = int(qty_str)
+                                                    except ValueError:
+                                                        item_rec["qty"] = qty_str
+                                                if unlocker:
+                                                    item_rec["unlocker"] = unlocker
+                                                if min_val:
+                                                    try:
+                                                        item_rec["min_value"] = int(min_val)
+                                                    except ValueError:
+                                                        pass
+                                                if max_val:
+                                                    try:
+                                                        item_rec["max_value"] = int(max_val)
+                                                    except ValueError:
+                                                        pass
+                                                group_deltas.append(item_rec)
+                                    else:
+                                        pos = _skip_abba2_value(buf, pos)
+                                for item_rec in group_deltas:
+                                    if roll_val > 0:
+                                        item_rec["roll"] = roll_val
+                                    if group_req_unlocker:
+                                        item_rec["req_unlocker"] = group_req_unlocker
+                                    deltas.append(item_rec)
                         else:
                             pos = _skip_abba2_value(buf, pos)
                     if aname in _KEEP_ACTION_NAMES and deltas:
@@ -5142,6 +5196,65 @@ def extract_catalog_from_abba2(
             if tier_actions:
                 tiers.append(tier_actions)
         return tiers, pos
+
+    def decode_shared_drop_actions_table(pos: int) -> tuple[list[list[dict[str, list[dict[str, Any]]]]], int]:
+        """Decode root key 620 (`{621: [(620, {620: <action_rules>}), ...]}`) indexed 1-based by item key 621."""
+        tag = buf[pos]
+        if (tag & 0x3F) != 0x00 or (tag & 0xC0) == 0:
+            return [], _skip_abba2_value(buf, pos)
+        pos += 1
+        cnt, pos = _read_count(buf, pos, tag & 0xC0)
+        table: list[list[dict[str, list[dict[str, Any]]]]] = []
+        for _ in range(cnt):
+            k = struct.unpack_from("<H", buf, pos)[0]
+            pos += 2
+            vtag = buf[pos]
+            if k != 621 or (vtag & 0x3F) != 0x00 or (vtag & 0xC0) == 0:
+                pos = _skip_abba2_value(buf, pos)
+                continue
+            pos += 1
+            ecnt, pos = _read_count(buf, pos, vtag & 0xC0)
+            for _ in range(ecnt):
+                ek = struct.unpack_from("<H", buf, pos)[0]
+                pos += 2
+                etag = buf[pos]
+                if ek != 620 or (etag & 0x3F) != 0x00 or (etag & 0xC0) == 0:
+                    pos = _skip_abba2_value(buf, pos)
+                    table.append([])
+                    continue
+                pos += 1
+                sub_cnt, pos = _read_count(buf, pos, etag & 0xC0)
+                parsed_rules: list[dict[str, list[dict[str, Any]]]] = []
+                for _ in range(sub_cnt):
+                    sk = struct.unpack_from("<H", buf, pos)[0]
+                    pos += 2
+                    if sk == 620:
+                        parsed_rules, pos = decode_action_rules_container(pos)
+                    else:
+                        pos = _skip_abba2_value(buf, pos)
+                table.append(parsed_rules)
+        return table, pos
+
+    def decode_string_list_container(pos: int, item_key: int) -> tuple[list[str], int]:
+        """Decode container of `[(item_key, str), ...]` (e.g. key 11413->11414 consume_items)."""
+        tag = buf[pos]
+        if (tag & 0x3F) != 0x00 or (tag & 0xC0) == 0:
+            return [], _skip_abba2_value(buf, pos)
+        pos += 1
+        cnt, pos = _read_count(buf, pos, tag & 0xC0)
+        vals: list[str] = []
+        for _ in range(cnt):
+            ck = struct.unpack_from("<H", buf, pos)[0]
+            pos += 2
+            vtag = buf[pos]
+            if ck == item_key and vtag == 0x08:
+                name = get_str(struct.unpack_from("<I", buf, pos + 1)[0])
+                if name:
+                    vals.append(name)
+                pos += 5
+            else:
+                pos = _skip_abba2_value(buf, pos)
+        return vals, pos
 
     def decode_room_ids_container(pos: int) -> tuple[list[int], int]:
         """Decode key 10070 (`{10071: room_id, ...}`)."""
@@ -5224,11 +5337,32 @@ def extract_catalog_from_abba2(
     root_cnt, pos = _read_count(buf, pos, root_tag & 0xC0)
 
     objects: dict[str, dict[str, Any]] = {}
+    shared_drop_actions: list[list[dict[str, list[dict[str, Any]]]]] = []
+
+    def _should_keep_action_rules(entry: dict[str, Any]) -> bool:
+        sc = str(entry.get("superclass") or "")
+        return (
+            "transport" in sc
+            or "contract" in sc
+            or "research" in sc
+            or "spaceport" in sc
+            or "military" in sc
+            or "collection" in sc
+            or bool(entry.get("transport_type"))
+            or bool(entry.get("produce_barn_item"))
+            or bool(entry.get("produce_item"))
+            or bool(entry.get("produce_model"))
+            or bool(entry.get("launch_rocket"))
+        )
+
     for _ in range(root_cnt):
         root_key = struct.unpack_from("<H", buf, pos)[0]
         pos += 2
-        if root_key == 500:
+        if root_key in (500, 630, 10200, 10356, 41900):
             pos = _skip_abba2_value(buf, pos)
+            continue
+        if root_key == 620:
+            shared_drop_actions, pos = decode_shared_drop_actions_table(pos)
             continue
         obj_tag = buf[pos]
         pos += 1
@@ -5243,8 +5377,8 @@ def extract_catalog_from_abba2(
             vtag = buf[pos]
             if k in wanted_int_keys and vtag == 0x04:
                 val_int = struct.unpack_from("<i", buf, pos + 1)[0]
-                # Omit zero values on sparse expand-only fields to keep catalog compact.
-                if val_int != 0 or k not in (22, 49, 621, 10095):
+                # Omit zero values on sparse expand/endgame-only fields to keep catalog compact.
+                if val_int != 0 or k not in (22, 49, 621, 10095, 11028, 11189, 11208, 11215, 11404, 11405):
                     entry[wanted_int_keys[k]] = val_int
                 pos += 5
             elif k in wanted_bool_keys and vtag == 0x01:
@@ -5283,20 +5417,14 @@ def extract_catalog_from_abba2(
                 tier_ms, pos = decode_research_tiers_container(pos)
                 if tier_ms:
                     entry["research_tier_ms"] = tier_ms
+            elif k == 11413:
+                consume_items, pos = decode_string_list_container(pos, 11414)
+                if consume_items:
+                    entry["consume_items"] = consume_items
             else:
                 pos = _skip_abba2_value(buf, pos)
-        # Keep `action_rules` only on transport/contract/research items to keep JSON compact.
-        if "action_rules" in entry:
-            sc = str(entry.get("superclass") or "")
-            keep_rules = (
-                "transport" in sc
-                or "contract" in sc
-                or "research" in sc
-                or bool(entry.get("transport_type"))
-                or bool(entry.get("produce_barn_item"))
-            )
-            if not keep_rules:
-                entry.pop("action_rules", None)
+        if "action_rules" in entry and not _should_keep_action_rules(entry):
+            entry.pop("action_rules", None)
         if "extended_variants" in entry:
             first_var = entry["extended_variants"][0]
             if "cost_buy_game" not in entry and "cost_buy_game" in first_var:
@@ -5308,7 +5436,196 @@ def extract_catalog_from_abba2(
         type_name = entry.pop("type_name", None)
         if type_name:
             objects[type_name] = entry
+
+    # Resolve 1-based `expand_acts_group` (`key 621`) references against root[620]
+    # shared drop_actions table for contract/spaceport/research/military/transport items.
+    if shared_drop_actions:
+        table_len = len(shared_drop_actions)
+        for entry in objects.values():
+            if "action_rules" in entry or not _should_keep_action_rules(entry):
+                continue
+            group_idx = entry.get("expand_acts_group")
+            if isinstance(group_idx, int) and 1 <= group_idx <= table_len:
+                resolved = shared_drop_actions[group_idx - 1]
+                if resolved:
+                    entry["action_rules"] = resolved
     return objects
+
+
+def extract_global_configs_from_abba2(
+    city_items_path: str | Path, *, adapted_407: bool = True
+) -> dict[str, Any]:
+    """Extract global operational configs from ABBA v2 root[10200] (`prod`).
+
+    Exports:
+      - `spaceport_config` (`11421`) & `research_base_config` (`11671`): mission/rocket tables
+      - `room_resources` (`11135`): default counts & storage limit resources
+      - `action_costs` (`10400`): range pricing tables (e.g. `contract_force`, `force_build`)
+      - `military_orders_config` (`11262`): Pentagon orders board parameters
+    """
+    _ = adapted_407
+    buf = Path(city_items_path).read_bytes()
+    pool_start, offsets = _locate_string_table(buf)
+
+    def get_str(idx: int) -> str:
+        if idx < 0 or idx >= len(offsets):
+            return ""
+        start = pool_start + offsets[idx]
+        end = buf.find(b"\x00", start)
+        if end == -1:
+            end = start
+        return buf[start:end].decode("utf-8", "replace")
+
+    def read_generic(pos: int) -> tuple[Any, int]:
+        tag = buf[pos]
+        sb = tag & 0xC0
+        bt = tag & 0x3F
+        if sb == 0:
+            if bt == 0x01:
+                return bool(buf[pos + 1]), pos + 2
+            if bt == 0x04:
+                return struct.unpack_from("<i", buf, pos + 1)[0], pos + 5
+            if bt == 0x05:
+                return struct.unpack_from("<f", buf, pos + 1)[0], pos + 5
+            if bt == 0x06:
+                return struct.unpack_from("<q", buf, pos + 1)[0], pos + 9
+            if bt == 0x07:
+                return struct.unpack_from("<d", buf, pos + 1)[0], pos + 9
+            if bt == 0x08:
+                return get_str(struct.unpack_from("<I", buf, pos + 1)[0]), pos + 5
+            if bt == 0x11:
+                return struct.unpack_from("<f", buf, pos + 1)[0], pos + 5
+            return None, _skip_abba2_value(buf, pos)
+        if bt == 0x00:
+            pos += 1
+            cnt, pos = _read_count(buf, pos, sb)
+            items: list[tuple[int, Any]] = []
+            for _ in range(cnt):
+                k = struct.unpack_from("<H", buf, pos)[0]
+                pos += 2
+                v, pos = read_generic(pos)
+                items.append((k, v))
+            return items, pos
+        return None, _skip_abba2_value(buf, pos)
+
+    def parse_spaceport_like(raw_list: Any) -> dict[str, Any]:
+        if not isinstance(raw_list, list):
+            return {"missions": {}, "rockets": {}}
+        d = {k: v for k, v in raw_list}
+        missions: dict[str, Any] = {}
+        for mk, mv in d.get(11425) or []:
+            if mk != 11426 or not isinstance(mv, list):
+                continue
+            md = {k: v for k, v in mv}
+            mname = str(md.get(11427) or "")
+            if not mname:
+                continue
+            buildings = [str(v) for k, v in (md.get(11428) or []) if k == 11429 and v]
+            prototypes = [str(v) for k, v in (md.get(11430) or []) if k == 11431 and v]
+            rewards: dict[str, int] = {}
+            for rk, rv in md.get(11432) or []:
+                if rk == 11433 and isinstance(rv, list):
+                    rd = {k: v for k, v in rv}
+                    rname = str(rd.get(11434) or "")
+                    rqty = int(rd.get(11435) or 0)
+                    if rname and rqty:
+                        rewards[rname] = rewards.get(rname, 0) + rqty
+            missions[mname] = {
+                "percent": int(md.get(11463) or 0),
+                "buildings": buildings,
+                "prototypes": prototypes,
+                "rewards": rewards,
+            }
+        rockets: dict[str, Any] = {}
+        for rk, rv in d.get(11440) or []:
+            if rk != 11441 or not isinstance(rv, list):
+                continue
+            rd = {k: v for k, v in rv}
+            rname = str(rd.get(11442) or "")
+            if not rname:
+                continue
+            rockets[rname] = {
+                "assembly_contract": str(rd.get(11443) or ""),
+                "launch_contract": str(rd.get(11444) or ""),
+                "prototype": str(rd.get(12149) or ""),
+                "missions": [str(v) for k, v in (rd.get(11445) or []) if k == 11446 and v],
+                "part_prototypes": [str(v) for k, v in (rd.get(11447) or []) if k == 11448 and v],
+            }
+        return {"missions": missions, "rockets": rockets}
+
+    pos = 8
+    root_tag = buf[pos]
+    pos += 1
+    root_cnt, pos = _read_count(buf, pos, root_tag & 0xC0)
+    prod_cfg: dict[int, Any] | None = None
+    for _ in range(root_cnt):
+        root_key = struct.unpack_from("<H", buf, pos)[0]
+        pos += 2
+        if root_key != 10200:
+            pos = _skip_abba2_value(buf, pos)
+            continue
+        raw_10200, pos = read_generic(pos)
+        if isinstance(raw_10200, list):
+            for _k1, v1 in raw_10200:
+                if not isinstance(v1, list):
+                    continue
+                for k2, v2 in v1:
+                    if k2 == 10203 and isinstance(v2, list):
+                        cand = {k: v for k, v in v2}
+                        if cand.get(10204) == "prod":
+                            prod_cfg = cand
+                            break
+                if prod_cfg is not None:
+                    break
+        break
+
+    if prod_cfg is None:
+        return {}
+
+    room_resources: dict[str, dict[str, Any]] = {}
+    for _k1, v1 in prod_cfg.get(11135) or []:
+        if not isinstance(v1, list):
+            continue
+        for _k2, v2 in v1:
+            if not isinstance(v2, list):
+                continue
+            kv: dict[str, str] = {}
+            for _k3, v3 in v2:
+                if isinstance(v3, list):
+                    d3 = {k: v for k, v in v3}
+                    if d3.get(11139):
+                        kv[str(d3[11139])] = str(d3.get(11140) or "")
+            rtype = kv.get("type", "")
+            if rtype:
+                room_resources[rtype] = {
+                    "default_count": int(kv.get("default_count") or 0),
+                    "max_count_default": int(kv.get("max_count_default") or 0),
+                    "checking_resource": kv.get("checking_resource", ""),
+                }
+
+    action_costs: dict[str, str] = {}
+    for _ak, av in prod_cfg.get(10400) or []:
+        if isinstance(av, list):
+            ad = {k: v for k, v in av}
+            aname = str(ad.get(10402) or "")
+            arange = str(ad.get(10404) or "")
+            if aname and arange:
+                action_costs[aname] = arange
+
+    mil_raw = prod_cfg.get(11262)
+    mil_cfg: dict[str, int] = {}
+    if isinstance(mil_raw, list):
+        md = {k: v for k, v in mil_raw}
+        if isinstance(md.get(11265), int):
+            mil_cfg["skip_cooldown_price"] = int(md[11265])
+
+    return {
+        "spaceport_config": parse_spaceport_like(prod_cfg.get(11421)),
+        "research_base_config": parse_spaceport_like(prod_cfg.get(11671)),
+        "room_resources": room_resources,
+        "action_costs": action_costs,
+        "military_orders_config": mil_cfg,
+    }
 
 
 _AIRPORT_LUA_SHIM_MARKER = "-- [407-compat] get_table_size shim"
@@ -5902,9 +6219,17 @@ def main() -> None:
     if args.export_catalog or args.adapt_city_quests:
         extracted_catalog = extract_catalog_from_abba2(args.dst, adapted_407=True)
     if args.export_catalog and extracted_catalog is not None:
+        global_configs = extract_global_configs_from_abba2(args.dst, adapted_407=True)
         args.export_catalog.parent.mkdir(parents=True, exist_ok=True)
         args.export_catalog.write_text(
-            json.dumps({"version": "abba2-407-adapted", "objects": extracted_catalog}, ensure_ascii=False),
+            json.dumps(
+                {
+                    "version": "abba2-407-adapted",
+                    "objects": extracted_catalog,
+                    "configs": global_configs,
+                },
+                ensure_ascii=False,
+            ),
             encoding="utf-8",
         )
         print(f"Exported {len(extracted_catalog)} objects to {args.export_catalog}")

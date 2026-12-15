@@ -8,6 +8,7 @@ from xml.etree.ElementTree import Element, SubElement, fromstring, tostring
 from .models import (
     COMMON_SOLO_GIFT_MATERIALS,
     DEFAULT_PLAYER_BUS_REGION,
+    DEFAULT_SHED_CAPACITY,
     FRIEND_STATION_FLAGS,
     ROOM_DEFAULTS,
     parse_complex_fill,
@@ -129,7 +130,12 @@ def _populate_field_objects(
                     attrs.pop("output_fill", None)
             attrs["contract_id"] = wire_cid
         for k, v in (obj.get("extra_attrs") or {}).items():
-            if k not in attrs and k not in {"route_stops", "contract_tier"} and v is not None and str(v) != "":
+            if (
+                k not in attrs
+                and k not in {"route_stops", "contract_tier", "last_accrual_time"}
+                and v is not None
+                and str(v) != ""
+            ):
                 attrs[str(k)] = str(v)
         SubElement(field, type_name, attrs)
 
@@ -330,6 +336,54 @@ def _populate_payments(country: Element, payments: list[dict[str, str]] | None) 
             SubElement(pay_elem, "payment", {"transaction_id": tx_id, "status": status})
 
 
+def _populate_military_orders(
+    country: Element,
+    city: dict[str, Any] | None,
+    *,
+    force: bool = False,
+) -> None:
+    """Serialize `<military_orders>[...]</military_orders>` on `<country>`.
+
+    Verified from `libaCity.so` (`city_military_board::parse @ 0x01333e30 -> 0x01333690`):
+    the client reads `country.child("military_orders").text()` as a JSON array of order
+    objects (`exp`, `military_points`, `mark`, `t`, `tutorial`, `name`, `models`).
+    """
+    orders = (city or {}).get("military_orders")
+    if not orders and not force:
+        return
+    elem = country.find("military_orders")
+    if elem is None:
+        elem = SubElement(country, "military_orders")
+    elem.text = json.dumps(orders or [], ensure_ascii=False, separators=(",", ":"))
+
+
+_RESERVED_COUNTRY_ATTRS: frozenset[str] = frozenset(
+    {
+        "owner_id",
+        "user_id",
+        "level",
+        "exp",
+        "current_level_exp",
+        "next_level_exp",
+        "gold",
+        "coins",
+        "population",
+        "max_population",
+        "tax",
+        "respect",
+        "respect_level",
+        "server_time",
+        "time",
+        "room_id",
+        "wish_list",
+        "unlocked_items",
+        "bus_region",
+        "settings",
+        "is_response_to_command",
+    }
+)
+
+
 def _apply_profile_attrs(country: Element, profile: dict[str, Any], city: dict[str, Any] | None = None) -> None:
     country.set("owner_id", str(profile["profile_id"]))
     country.set("user_id", str(profile["profile_id"]))
@@ -375,6 +429,20 @@ def _apply_profile_attrs(country: Element, profile: dict[str, Any], city: dict[s
                     str(xml_node),
                     json.dumps(fleet, ensure_ascii=False, separators=(",", ":")),
                 )
+    resources = (city or {}).get("resources")
+    if isinstance(resources, dict):
+        for res_name, amount in resources.items():
+            key = str(res_name or "").strip()
+            if not key or key in _RESERVED_COUNTRY_ATTRS:
+                continue
+            country.set(key, str(int(amount or 0)))
+        if "military_points" in resources:
+            mp_str = str(int(resources["military_points"] or 0))
+            country.set("military_points", mp_str)
+            country.set("owner_military_points", mp_str)
+    shed_cap = int(profile.get("shed_capacity") or DEFAULT_SHED_CAPACITY)
+    if shed_cap > DEFAULT_SHED_CAPACITY:
+        country.set("shed_capacity", str(shed_cap))
     # Note: intentionally omit synthetic `room_information` JSON on `<country>`.
     # In 4.07 (`libaCity.so` 0x17581e0..0x1758a70), a partial `room_information`
     # map overrides `sqc_field_bounds` before `<field bounds=...>` fallback runs,
@@ -430,6 +498,7 @@ def city_to_xml(
         _populate_quests(country, city)
         _populate_gifts(country, city)
         _populate_friends(country, city.get("friends") or [])
+        _populate_military_orders(country, city)
         _populate_payments(country, payments)
         return "<?xml version='1.0' encoding='UTF-8'?>" + tostring(country, encoding="unicode")
 
@@ -483,6 +552,7 @@ def city_to_xml(
     _populate_quests(country, city)
     _populate_gifts(country, city)
     _populate_friends(country, city.get("friends") or [])
+    _populate_military_orders(country, city)
     neighbors = SubElement(country, "neighbors", {"max_neighbors": "30", "last_suggest_neighbors_date": "0"})
     SubElement(neighbors, "new_neighbors")
     SubElement(country, "messages")
@@ -497,6 +567,8 @@ def command_ack_to_xml(
     city: dict[str, Any] | None = None,
     template_xml: bytes | None = None,
     include_field: bool = False,
+    include_barn: bool = False,
+    include_military_orders: bool = False,
     type_id_resolver: Callable[[str], int | None] | None = None,
     fill_contract_checker: Callable[[str], bool] | None = None,
     payments: list[dict[str, str]] | None = None,
@@ -538,6 +610,11 @@ def command_ack_to_xml(
     )
     if city is not None and "profile" in city:
         _apply_profile_attrs(country, city["profile"], city)
+    if include_barn and city is not None:
+        barn = SubElement(country, "barn")
+        _populate_barn_items(barn, city)
+    if include_military_orders and city is not None:
+        _populate_military_orders(country, city, force=True)
     _populate_payments(country, payments)
     return "<?xml version='1.0' encoding='UTF-8'?>" + tostring(country, encoding="unicode")
 

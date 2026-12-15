@@ -1,6 +1,6 @@
 # Megapolis old-client handoff
 
-更新日期：2026-12-15（分支 `codex/native-patch`，已完成 Phase D Step 3 Room 1 工业园区/采矿谷 2018 经典全量还原：40 座地标重连 + 23 公路壳禁用 + 经典铁路恢复 + 数据驱动阶段对齐 `complex_objects`/伴随段克隆，47/47 单测与 L1–L4 纯离线实机验收通过）
+更新日期：2026-12-15（分支 `codex/native-patch`，已完成 Phase D Step 3 Room 1 采矿工业区全量还原 + **Room 0 中后期 7 大运营后端全量闭环**：铁路/火车与区域客运、环城高速 & GSM 电信被动累积、航天港 & 科研基地三段式制造发射与任务解锁、军工流水线队列与五角大楼军事行动、石油钻井/抽油管网、城市治理杂项与 ABBA2 `root[620]` 全局配置提取，**53/53 单测与纯离线 L4 实机验收通过**）
 
 ## 目标
 
@@ -18,7 +18,7 @@
 - 全部 4.07 适配产物输出至 `data/rev83782-test-static-root/`（`city_items_2_407.bin`、`city_hierarchy_407.yml`、`city_options_407.yml`、`city_quests_407.yml`、`city_earth_407.dat`、`textures_2_png.plist`、`object_images.city@2x.zip`、`font_zh.zip`），由 `gateway.py` 与 `scripts/start_game.ps1`（MD5 自动增量校验）优先下发。
 
 ### 2. 权威单机后端、Phase A 单机化与 Phase B/C 核心玩法
-- **严格无环分层架构**（见 [`notes/COMPONENT-SPEC.md`](notes/COMPONENT-SPEC.md)）：`models.py` ← `catalog.py` / `repository.py`（唯一 SQLite 连接、锁与可重入 `BEGIN`/`SAVEPOINT` 事务）← `clock.py`（墙钟防回拨与惰性结算）← `handlers/{city,buildsite,contract_flight,transport,expand_room,payment,social_gift,meta}_ops.py` & `v1_api.py` ← `domain.py` ← `gateway.py` / `server.py`。
+- **严格无环分层架构**（见 [`notes/COMPONENT-SPEC.md`](notes/COMPONENT-SPEC.md)）：`models.py` ← `catalog.py` / `repository.py`（唯一 SQLite 连接、锁与可重入 `BEGIN`/`SAVEPOINT` 事务）← `clock.py`（墙钟防回拨与惰性结算）← `handlers/{city,buildsite,contract_flight,transport,endgame,expand_room,payment,social_gift,meta}_ops.py` & `v1_api.py` ← `domain.py` ← `gateway.py` / `server.py`。
 - **Phase A 单机化**：绿钞/地契原版扩地（隐藏好友邀请卡）、全 5 个常驻房间（Room 0/1/2/4/5）独立持久化与全屏 HD 世界地图、零改 SO 免费银行直充（`classes2.dex` Java `PaymentSystemGP_R3` + `/process?command=check_android_balance`）、30 位国际服英文网名风格单机 NPC（[`content/npc_roster.json`](rebuild/local_service/content/npc_roster.json)）每日赠礼与无条件直接入库（`11114→{11115: 1}` + `barn_gift` / `all_gifts_to_barn`）。
 - **Phase B & C 施工与大交通闭环**：多阶段工地、`<barn>` 材料挂载与自动升阶、`apply_gift` 礼盒直挂、经典生产建筑（`input_fill`/`output_fill`）与复杂工厂/客机（`contract_input`/`contract_output`）合同分流、国际大机场买飞机/升阶/航班派遣/混凝土停机坪、公交车站 8 大区域/购车/派发/汽车厂/大巴设计院、单轨列车与地铁站台 `extended_variants` 合同。
 - **桌面壳与研发工具链**：[`Play_Megapolis_407.bat`](Play_Megapolis_407.bat) + [`scripts/start_game.ps1`](scripts/start_game.ps1)（RTX 5060 `-gpu host` + `scrcpy 5.0.1` + Java 鼠标滚轮缩放桥 + `init.lua` 最小缩放 `0.14` + 零改 SO 全简体中文）；常驻工具 [`tools/re_query.py`](rebuild/local_service/tools/re_query.py)（4.07 `libaCity.so` 离线索引 + `native_symbols_407.json`）与 [`tools/emu_ui.py`](rebuild/local_service/tools/emu_ui.py)（ADB 网格标尺、安全区防吞触、自动 `NO-OP` 帧差检测）。
@@ -59,6 +59,11 @@
      - `city_options_407.yml` 将 Room 1 铁路从假轨道 `*free_railroad_template16..23`（`mining_transport`）恢复为 2018 可建造经典 `*mining_railroad_template16..23`（`train_transport`，钢轨 + 枕木）；`city_hierarchy_407.yml` 重连 12 条 `room_zone_unlocks`、恢复 `industrial_complex_port_dock1..3` 与 `industrial_complex_port` / `resource_warehouse_base` 继承段、移除无效 `free_pipe152`；
      - **阶段对齐 `drawings.yml` 克隆（零硬编码偏移表）**：从各 `_project_*` 块自身 YAML 别名或首张 `stage_textures` 推断真实经典阶段（解决 `mining_logistics_center` / 4 座桥梁 / 2 座隧道 +1 错位与 `object_places:` 缺失、8 处车站/工厂 -1 错位、`water_well1/2` -2 错位），克隆 208 处 `complex_objects` 并同步镜像至 `custom_build_icons`、`custom_buy_build_icons`、`layer_adjustment`、`popup_offset_correction` 共 164 条伴随配置（Pass-2 严格 0 差异）；
      - 47/47 单测与纯离线实机验收通过：`mining_logistics_center_buildsite (114, -10)` 物流办公室真实渲染 `_buildsite_1_v1`/`_2_v1`/道口灯杆与 `object_places:` 施工图标，点击弹出完整 3 按钮区域车站气泡（`火车` / `Build` / `信息`），点击 `Build` 打开经典 2018 建造弹窗（`路线 (0/6)` | `Construction(1/4)` | `信息 (0/0)`，阶段缩略图正确，材料全为经典简图/瓷砖/钢板，零 `token_industrial*` / `*_craft`），铁路建造弹窗、零 4xx/5xx、零 Lua 报错与零缺图全部通过。
+4. **Room 0 中后期 7 大运营后端全量闭环（2026-12-15，53/53 单测 + 纯离线 L4 实机验收通过）**：
+   - **ABBA2 目录与全局配置升级（`abba_adapter.py` + `catalog.py`）**：解析 1-based `root[620]` 共享 `drop_actions`（`item[621] -> arr[idx - 1]`）并导出 `spaceport_config`（81 任务 / 27 飞船）、`research_base_config`（72 任务 / 24 船）、`room_resources`（205 项）、`action_costs` 与 `military_orders_config`（`skip_cooldown_price: 2`），重生成 `city_items_407_catalog.json`（49,109 项 + `configs`）；
+   - **SQLite / 时钟 / XML / 网关扩展**：`repository.py` 新增 `profile_resources`、`military_orders` 表与 `profiles.shed_capacity` 迁移；`clock.py` 落地军工流水线串行级联队列结算、抽油站到期入账 `petroleum_res` 以及环城/GSM 电信/区域火车站/油井被动墙钟累积；`legacy_xml.py` 输出 `<country>` 直属房间资源属性、`owner_military_points`/`military_points`/`shed_capacity` 与 `<military_orders>` JSON 节点；`gateway.py` 修复 `/process` 同时携带 `cached[0]` 与顶层 `command` 时双路径顺序执行；
+   - **7 大系统权威后端（新增 [`handlers/endgame_ops.py`](rebuild/local_service/src/megapolis_local_service/handlers/endgame_ops.py) + 扩展 `transport_ops.py` / `contract_flight_ops.py`）**：① 区域与国际火车站/货运港（`regional_route`、`hire_bot`、`trains_passengers`）；② 环城高速与 GSM/Uber Telecom 被动收款及 `multi_pick_object`；③ 航天港与科研基地三段式制造（零件厂 → 装配厂扣 `<barn>` → 发射台扣 `launch_rocket`、概率解锁任务与原型）；④ 军工流水线多槽队列（`queue="{type_id}:{state},..."`，`1=new, 2=work, 3=ready`，支持 `put`/`pick`/`pick_and_sell`/`cancel`/`force_contract`）与五角大楼 9 槽军事行动板（`military_get_orders`/`complete_order`/`cancel_order`/`skip_cooldown`，活跃槽省略 `"t"`、冷却槽预生成 `models` 与 `t > 0` 精确对齐 `0x013338b0` 与 `military_skip_cooldown_cmd.lua`）；⑤ 石油钻井（`drill_oil_res`）与抽油站（`pump_data`/`throughput`/`force_pump` → `petroleum_res`）；⑥ 城市治理与杂项（`change_tax`、`upgrade_shed`、`upgrade_capacity`、`complete_collection`、转换器 `affect_items`、`lock_resource`/`unlock_resource`/`force_resource_tick`）；
+   - **L4 纯离线实机验收通过**：隔离 scratch DB（真实存档 `megapolis-live-verify.db` SHA-256 零触碰）实测 `/get_user_stat` 零报错加载全部房间资源、流水线队列与 9 槽 `<military_orders>`；铁路网/环城地图/军事基地→五角大楼总部（`100` 军功）→ 9 槽「军事行动」中文面板全部正常渲染；实机触发 `military_cancel_order` + `military_get_orders` 混合 `/process` 与 `military_skip_cooldown`（扣 2 绿钞 `2344→2342` 即刻恢复活跃行动并刷出新装备图标），全程 `0` 次 `HTTP >= 400`、`0` Lua 报错。
 
 ## 工程验证工作流（分级触发 + 不变式优先）
 

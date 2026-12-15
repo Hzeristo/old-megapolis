@@ -1,7 +1,7 @@
 # Megapolis 4.07 玩法系统修复与单机化计划
 
 更新日期：2026-12-15  
-当前状态：**Phase A（单机化）、Phase B（施工/仓库）、Phase C（全量离线贴图 + 公交/单轨/地铁/大机场）及 Phase D（2018 核心基建 + Room 0 全量经典地标/树林 + 军事/科研/航天港三大终局综合体与全 8 处基地地表覆盖层 + Step 3 Room 1 采矿工业区全量复原）均已纯离线实机闭环验收（47/47 单测通过，含四层验证体系）**  
+当前状态：**Phase A（单机化）、Phase B（施工/仓库）、Phase C（全量离线贴图 + 公交/单轨/地铁/大机场）、Phase D（2018 核心基建 + Room 0 全量经典地标/树林 + 军事/科研/航天港三大终局综合体与全 8 处基地地表覆盖层 + Step 3 Room 1 采矿工业区全量复原）及 Room 0 中后期 7 大运营后端均已纯离线实机闭环验收（53/53 单测通过，含四层验证体系）**  
 依赖基线：[`APK-INTEGRATION-STATUS.md`](APK-INTEGRATION-STATUS.md)（纯离线全量闭环基线）
 
 ---
@@ -60,8 +60,12 @@
    - 自动重连 40 座被 `token_industrial*` / `*_project_buildsite` 劫持的经典地标（Lv.28 统一解锁 + 40 处 `*_back` 隐藏链 + 修复 `mining_quarry`/`graphite_plant`/`industrial_complex_port` 断链），禁用 23 处后期 `mining_road*_place` 并坍缩前置；Room 1 铁路还原为 `*mining_railroad_template16..23`（`train_transport`，钢轨 + 枕木）；
    - `adapt_city_hierarchy_for_407` 改为从 `_project_*` 块自身别名/`stage_textures` 自动推断阶段偏移，精准克隆 208 处 `complex_objects`（保留 `object_places:`）与 164 条伴随段配置（`custom_build_icons` / `custom_buy_build_icons` / `layer_adjustment` / `popup_offset_correction`），Pass-2 严格零差异；
    - 47/47 单测通过 + 纯离线实机验收 `mining_logistics_center_buildsite (114, -10)` 真实 `_buildsite_1_v1` 贴图、3 按钮区域车站气泡与经典建造弹窗（简图/瓷砖/钢板，零 `token_industrial*`）及经典铁路弹窗全部通过。
-5. **后续待办与远期可选**：
-   - Room 2（旅游岛）/ Room 4（拉斯梅加斯）/ Room 5（落基山脉）按需巡检与收口，或 Room 0 终局综合体（铁路火车发车/环城派车/航天港发射/科研任务/军事行动）后端运营玩法深化；
+5. **Phase E —— Room 0 中后期 7 大运营后端全量闭环 [2026-12-15 已完成并纯离线实机验收]**：
+   - 升级 `abba_adapter.py` 解析 1-based `root[620]` 共享 `drop_actions` 与 5 组全局配置（航天港 81 任务/27 船、科研基地 72 任务/24 船、205 种房间资源、加速价目与五角大楼配置），导出 `city_items_407_catalog.json`（49,109 项 + `configs`）；
+   - 新增 SQLite `profile_resources`、`military_orders` 表与 `profiles.shed_capacity`，新增 [`handlers/endgame_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/endgame_ops.py) 并扩展 `transport_ops.py`、`contract_flight_ops.py`、`clock.py`、`legacy_xml.py`、`gateway.py`（含 `/process` 混合 `cached[0]` + 顶层 `command` 执行），完整支持区域/国际火车与 `trains_passengers`、`hire_bot`、环城/GSM 电信被动累积与 `multi_pick_object`、航天港/科研基地三段式制造发射与任务解锁、军工流水线 3 态队列（`1=new/2=work/3=ready`）与五角大楼 9 槽军事行动（含冷却槽预生成 `models` 与活跃槽省略 `"t"`）、石油钻井/抽油管网、以及 `change_tax`/`upgrade_shed`/`upgrade_capacity`/`complete_collection`/`lock_resource`；
+   - **53/53 单元测试通过** + 纯离线 L4 模拟器验收通过（铁路网、环城地图、军事基地→五角大楼→9 槽军事行动面板、混合 `/process` 取消并 `加速` 扣 2 绿钞立即刷新，全程零 `HTTP >= 400`、零 Lua 报错、真实存档零触碰）。
+6. **后续待办与远期可选**：
+   - Room 2（旅游岛）/ Room 4（拉斯梅加斯）/ Room 5（落基山脉）按需巡检与收口，或 Room 1 矿区采矿/炼矿运营后端深化；
    - 整包打包迁移至 `E:` 盘；评估基于同一 SQLite 权威后端的纯 Windows 原生等距渲染前端。
 
 ---

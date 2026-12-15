@@ -261,6 +261,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
                         city=result["city"],
                         template_xml=self.default_city_template,
                         include_field=bool(result["needs_resync"] or result.get("field_sync_required")),
+                        include_barn=bool(result.get("barn_sync_required")),
+                        include_military_orders=bool(result.get("military_orders_sync_required")),
                         type_id_resolver=self.authority.type_id_for,
                         fill_contract_checker=self.authority.uses_fill_contract_attrs,
                         payments=result.get("payments") or None,
@@ -273,8 +275,11 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 raw_room = str(query.get("room_id") or "").strip()
                 req_room_id = int(raw_room) if raw_room.lstrip("-").isdigit() else None
                 commands = parse_cached_commands(query)
-                if not commands and str(query.get("command") or "").strip():
-                    commands = [{**query}]
+                if str(query.get("command") or "").strip():
+                    top_cmd = {
+                        k: v for k, v in query.items() if not str(k).startswith("cached[")
+                    }
+                    commands.append(top_cmd)
                 if commands:
                     result = self.authority.apply_legacy_batch(
                         profile_id, commands, room_id=req_room_id
@@ -289,6 +294,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
                             include_field=bool(
                                 result["needs_resync"] or result.get("field_sync_required")
                             ),
+                            include_barn=bool(result.get("barn_sync_required")),
+                            include_military_orders=bool(result.get("military_orders_sync_required")),
                             type_id_resolver=self.authority.type_id_for,
                             fill_contract_checker=self.authority.uses_fill_contract_attrs,
                             payments=result.get("payments") or None,

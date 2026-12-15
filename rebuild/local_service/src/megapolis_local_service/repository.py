@@ -22,6 +22,7 @@ from .models import (
     DEFAULT_NEXT_LEVEL_EXP,
     DEFAULT_PLAYER_BUS_REGION,
     DEFAULT_POPULATION,
+    DEFAULT_SHED_CAPACITY,
     NPC_IDS,
     PROFILE_ID_RE,
     ROOM_DEFAULTS,
@@ -138,7 +139,8 @@ class CityRepository:
                     wish_list_json TEXT NOT NULL DEFAULT '[]',
                     last_daily_gift_day TEXT NOT NULL DEFAULT '',
                     unlocked_items_json TEXT NOT NULL DEFAULT '[]',
-                    rewarded_level INTEGER NOT NULL DEFAULT 0
+                    rewarded_level INTEGER NOT NULL DEFAULT 0,
+                    shed_capacity INTEGER NOT NULL DEFAULT 50
                 );
                 CREATE TABLE IF NOT EXISTS objects (
                     profile_id TEXT NOT NULL,
@@ -273,6 +275,26 @@ class CityRepository:
                     PRIMARY KEY(profile_id, xml_node, station_id, vehicle_id),
                     FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
                 );
+                CREATE TABLE IF NOT EXISTS profile_resources (
+                    profile_id TEXT NOT NULL,
+                    resource_name TEXT NOT NULL,
+                    amount INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(profile_id, resource_name),
+                    FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS military_orders (
+                    profile_id TEXT NOT NULL,
+                    slot_index INTEGER NOT NULL,
+                    exp INTEGER NOT NULL DEFAULT 0,
+                    military_points INTEGER NOT NULL DEFAULT 0,
+                    mark INTEGER NOT NULL DEFAULT 0,
+                    cooldown_until INTEGER NOT NULL DEFAULT 0,
+                    name_index INTEGER NOT NULL DEFAULT 0,
+                    models_json TEXT NOT NULL DEFAULT '[]',
+                    tutorial INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(profile_id, slot_index),
+                    FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
+                );
                 """
             )
             self._migrate_schema()
@@ -303,6 +325,7 @@ class CityRepository:
                 ("last_daily_gift_day", "TEXT NOT NULL DEFAULT ''"),
                 ("unlocked_items_json", "TEXT NOT NULL DEFAULT '[]'"),
                 ("rewarded_level", "INTEGER NOT NULL DEFAULT 0"),
+                ("shed_capacity", f"INTEGER NOT NULL DEFAULT {DEFAULT_SHED_CAPACITY}"),
             ]
             for col, spec in profile_additions:
                 if col not in profile_cols:
@@ -631,6 +654,147 @@ class CityRepository:
                 "UPDATE profiles SET settings_json = ? WHERE profile_id = ?",
                 (json.dumps(current, ensure_ascii=False, sort_keys=True), profile_id),
             )
+
+    def set_tax(self, profile_id: str, tax: int) -> int:
+        clamped = max(0, min(100, int(tax)))
+        self._conn.execute(
+            "UPDATE profiles SET tax = ? WHERE profile_id = ?",
+            (clamped, profile_id),
+        )
+        return clamped
+
+    def upgrade_shed_capacity(self, profile_id: str, new_capacity: int) -> int:
+        profile = self.require_profile(profile_id)
+        current = int(profile["shed_capacity"] or DEFAULT_SHED_CAPACITY)
+        target = max(current, int(new_capacity))
+        self._conn.execute(
+            "UPDATE profiles SET shed_capacity = ? WHERE profile_id = ?",
+            (target, profile_id),
+        )
+        return target
+
+    # ------------------------------------------------------------------
+    # Room Resources & Pentagon Military Orders
+    # ------------------------------------------------------------------
+
+    def get_resource(self, profile_id: str, resource_name: str) -> int:
+        row = self._conn.execute(
+            "SELECT amount FROM profile_resources WHERE profile_id = ? AND resource_name = ?",
+            (profile_id, str(resource_name)),
+        ).fetchone()
+        return int(row["amount"]) if row is not None else 0
+
+    def set_resource(self, profile_id: str, resource_name: str, amount: int) -> int:
+        val = max(0, int(amount))
+        self._conn.execute(
+            "INSERT INTO profile_resources(profile_id, resource_name, amount) VALUES (?, ?, ?) "
+            "ON CONFLICT(profile_id, resource_name) DO UPDATE SET amount = excluded.amount",
+            (profile_id, str(resource_name), val),
+        )
+        return val
+
+    def add_resource(self, profile_id: str, resource_name: str, delta: int) -> int:
+        cur = self.get_resource(profile_id, resource_name)
+        return self.set_resource(profile_id, resource_name, max(0, cur + int(delta)))
+
+    def consume_resource(self, profile_id: str, resource_name: str, amount: int) -> bool:
+        need = max(0, int(amount))
+        if need <= 0:
+            return True
+        cur = self.get_resource(profile_id, resource_name)
+        if cur < need:
+            return False
+        self.set_resource(profile_id, resource_name, cur - need)
+        return True
+
+    def list_resources(self, profile_id: str) -> dict[str, int]:
+        rows = self._conn.execute(
+            "SELECT resource_name, amount FROM profile_resources "
+            "WHERE profile_id = ? ORDER BY resource_name",
+            (profile_id,),
+        ).fetchall()
+        return {str(r["resource_name"]): int(r["amount"]) for r in rows}
+
+    def list_military_orders(self, profile_id: str) -> list[sqlite3.Row]:
+        return self._conn.execute(
+            "SELECT * FROM military_orders WHERE profile_id = ? ORDER BY slot_index",
+            (profile_id,),
+        ).fetchall()
+
+    def get_military_order(self, profile_id: str, slot_index: int) -> sqlite3.Row | None:
+        return self._conn.execute(
+            "SELECT * FROM military_orders WHERE profile_id = ? AND slot_index = ?",
+            (profile_id, int(slot_index)),
+        ).fetchone()
+
+    def upsert_military_order(
+        self,
+        profile_id: str,
+        slot_index: int,
+        *,
+        exp: int,
+        military_points: int,
+        mark: int,
+        cooldown_until: int,
+        name_index: int,
+        models: list[dict[str, int]],
+        tutorial: int = 0,
+    ) -> None:
+        self._conn.execute(
+            "INSERT INTO military_orders("
+            "profile_id, slot_index, exp, military_points, mark, cooldown_until, "
+            "name_index, models_json, tutorial"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(profile_id, slot_index) DO UPDATE SET "
+            "exp = excluded.exp, military_points = excluded.military_points, "
+            "mark = excluded.mark, cooldown_until = excluded.cooldown_until, "
+            "name_index = excluded.name_index, models_json = excluded.models_json, "
+            "tutorial = excluded.tutorial",
+            (
+                profile_id,
+                int(slot_index),
+                max(0, int(exp)),
+                max(0, int(military_points)),
+                int(mark),
+                max(0, int(cooldown_until)),
+                int(name_index),
+                json.dumps(models, ensure_ascii=False, separators=(",", ":")),
+                1 if tutorial else 0,
+            ),
+        )
+
+    def build_military_orders_payload(self, profile_id: str, now_sec: int) -> list[dict[str, Any]]:
+        """Project Pentagon military orders into exact 4.07 `<military_orders>` JSON array.
+
+        Verified from `libaCity.so` (`city_military_board::parse @ 0x01333690..0x013339b0`):
+        each slot carries `exp`, `military_points`, `mark`, `t` (remaining cooldown sec),
+        `tutorial` (bool), `name` (int index), and `models` (`[{item_id, quantity}]`).
+        """
+        rows = self.list_military_orders(profile_id)
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            rem_sec = max(0, int(r["cooldown_until"] or 0) - int(now_sec))
+            raw_models = json.loads(r["models_json"] or "[]")
+            models = [
+                {"item_id": int(m["item_id"]), "quantity": int(m["quantity"])}
+                for m in raw_models
+                if isinstance(m, dict) and int(m.get("item_id") or 0) > 0 and int(m.get("quantity") or 0) > 0
+            ]
+            entry: dict[str, Any] = {
+                "exp": int(r["exp"] or 0),
+                "military_points": int(r["military_points"] or 0),
+                "mark": int(r["mark"] or 0),
+                "tutorial": bool(r["tutorial"]),
+                "name": int(r["name_index"] or 0),
+                "models": models,
+            }
+            # Verified from `libaCity.so` (`0x013338b0..0x013338e6`):
+            # Active orders MUST omit `"t"` so `order.is_undef_time == true`;
+            # `"t"` is emitted ONLY when the slot is on cooldown (`rem_sec > 0`).
+            if rem_sec > 0:
+                entry["t"] = rem_sec
+            out.append(entry)
+        return out
 
     # ------------------------------------------------------------------
     # Objects
@@ -1861,6 +2025,8 @@ class CityRepository:
                     }
                 )
         transport_fleets = self.build_transport_fleets_payload(profile_id, int(profile["logical_time"]))
+        resources = self.list_resources(profile_id)
+        military_orders = self.build_military_orders_payload(profile_id, int(profile["logical_time"]))
         return {
             "profile": {
                 "profile_id": profile["profile_id"],
@@ -1885,6 +2051,7 @@ class CityRepository:
                 "unlocked_items": unlocked_items,
                 "last_daily_gift_day": str(profile["last_daily_gift_day"] or ""),
                 "bus_region": DEFAULT_PLAYER_BUS_REGION,
+                "shed_capacity": int(profile["shed_capacity"] or DEFAULT_SHED_CAPACITY),
             },
             "room_id": target_room,
             "room_state": current_room_state,
@@ -1897,6 +2064,8 @@ class CityRepository:
             "npc_relations": relations,
             "quests": quests,
             "transport_fleets": transport_fleets,
+            "resources": resources,
+            "military_orders": military_orders,
         }
 
     def object_payload(self, profile_id: str, object_id: str) -> dict[str, Any]:

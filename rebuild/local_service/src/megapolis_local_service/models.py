@@ -214,6 +214,18 @@ TRANSPORT_STATE_REPAIRING = 4
 TRANSPORT_STATE_EXPIRED = 5
 DEFAULT_BUS_CREW_SLOTS: tuple[str, ...] = ("driver", "co_driver", "guide")
 
+# Room 0 mid/late-game operational constants (verified from libaCity.so):
+# - `sqc::city::queue_contract_state` (`0x014c7afc..0x014c7b20`):
+#   new=1, work=2, ready=3; wire attribute `queue="{type_id}:{state},..."` (`0x1484988`).
+# - `city_military_board::parse` (`0x01333690..0x013339b0`): up to 9 Pentagon orders.
+CONVEYOR_STATE_NEW = 1
+CONVEYOR_STATE_WORK = 2
+CONVEYOR_STATE_READY = 3
+MILITARY_ORDER_SLOTS = 9
+MILITARY_ORDER_COOLDOWN_SEC = 1800
+MILITARY_ORDER_SKIP_GOLD = 2
+DEFAULT_SHED_CAPACITY = 50
+
 DEFAULT_COINS = 41300
 DEFAULT_GOLD = 3
 DEFAULT_LEVEL = 1
@@ -367,3 +379,29 @@ def format_complex_fill(materials: dict[str, int]) -> str | None:
     """Format attached materials back into 4.07 `input_fill` (`key:count,...`)."""
     pairs = [f"{name}:{int(cnt)}" for name, cnt in sorted(materials.items()) if name and int(cnt) > 0]
     return ",".join(pairs) if pairs else None
+
+
+def parse_conveyor_queue(raw: Any) -> list[tuple[int, int]]:
+    """Parse 4.07 conveyor `queue` wire attribute (`type_id:state,type_id:state`).
+
+    Verified from `libaCity.so` (`0x01484988`, separators `,` / `:`) and
+    `sqc::city::queue_contract_state` (`0x014c7afc..0x014c7b20`: new=1, work=2, ready=3).
+    """
+    if not raw:
+        return []
+    out: list[tuple[int, int]] = []
+    for entry in str(raw).split(","):
+        part = entry.strip()
+        if ":" not in part:
+            continue
+        raw_tid, _, raw_st = part.partition(":")
+        tid = safe_int(raw_tid, 0)
+        st = safe_int(raw_st, CONVEYOR_STATE_NEW)
+        if tid > 0 and st in (CONVEYOR_STATE_NEW, CONVEYOR_STATE_WORK, CONVEYOR_STATE_READY):
+            out.append((tid, st))
+    return out
+
+
+def format_conveyor_queue(queue: list[tuple[int, int]]) -> str:
+    """Format conveyor queue slots into 4.07 wire string (`type_id:state,...`)."""
+    return ",".join(f"{int(tid)}:{int(st)}" for tid, st in queue if int(tid) > 0)

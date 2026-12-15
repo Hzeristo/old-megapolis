@@ -125,6 +125,8 @@ def handle_create_bus(
     ).strip()
     if raw_klass:
         vehicle_type = catalog.resolve_type_name(raw_klass)
+    elif catalog.is_regional_station(str(station_row["type_name"])):
+        vehicle_type = catalog.regional_station_spec(str(station_row["type_name"]))["default_vehicle"]
     else:
         t_type = catalog.transport_type_for(str(station_row["type_name"])) or "train"
         vehicle_type = catalog.default_created_vehicle(t_type)
@@ -200,7 +202,7 @@ def handle_route_bus(
         tokens = tokens[: spec["max_route_points"]]
 
     cmd_name = str(cmd.get("command") or "").strip()
-    is_regional = cmd_name == "transport_route" or spec["vehicle_mode"] == "regional"
+    is_regional = cmd_name in {"transport_route", "regional_route"} or spec["vehicle_mode"] == "regional"
     if is_regional:
         route_payload: list[Any] = tokens
     else:
@@ -257,6 +259,24 @@ def handle_send_bus(
     # Verified from libaCity.so 0x00cfeb8a & 0x00cfec94:
     # send cost and duration scale linearly by route stop count.
     send_cost = spec["send_coins"] * stops_count
+    send_res_reqs = {
+        rname: int(rqty) * stops_count
+        for rname, rqty in (spec.get("send_resources") or {}).items()
+        if rname and int(rqty) > 0
+    }
+    for rname, need in send_res_reqs.items():
+        if repo.get_resource(ctx.profile_id, rname) < need:
+            return {
+                "status": "rejected_not_enough_resource",
+                "station_id": station_id,
+                "vehicle_id": vid,
+                "resource": rname,
+                "required": need,
+                "needs_resync": True,
+            }
+    for rname, need in send_res_reqs.items():
+        repo.consume_resource(ctx.profile_id, rname, need)
+
     spent_coins = 0
     if send_cost > 0:
         spent_coins, _ = repo.deduct_currency(ctx.profile_id, coins=send_cost, clamp=True)
@@ -334,16 +354,24 @@ def handle_pick_bus(
     # coins += route_size * pick_coins; pop = min(max_pop, pop + route_size * pick_pop).
     coins_gain = spec["pick_coins"] * stops_count
     pop_gain = spec["pick_population"] * stops_count
+    exp_gain = int(spec.get("pick_exp") or 0) * stops_count
     profile = repo.require_profile(ctx.profile_id)
     cur_pop = int(profile["population"])
     max_pop = int(profile["max_population"])
     new_pop = min(max_pop, cur_pop + pop_gain) if pop_gain > 0 else cur_pop
-    if coins_gain > 0 or new_pop != cur_pop:
+    if coins_gain > 0 or exp_gain > 0 or new_pop != cur_pop:
         repo.add_profile_rewards(
             ctx.profile_id,
             coins_delta=coins_gain,
+            exp_delta=exp_gain,
             population_value=new_pop if pop_gain > 0 else None,
         )
+    res_gains: dict[str, int] = {}
+    for rname, rqty in (spec.get("pick_resources") or {}).items():
+        gain = int(rqty) * stops_count
+        if rname and gain > 0:
+            repo.add_resource(ctx.profile_id, rname, gain)
+            res_gains[rname] = gain
 
     # Verified from libaCity.so 0x00d02356..0x00d02376:
     # if race >= max_races and needs_repair -> state 3 (NEEDS_REPAIR), else state 0 (WAIT).
@@ -368,7 +396,9 @@ def handle_pick_bus(
         "vehicle_id": vid,
         "xml_node": str(row["xml_node"]),
         "coins_gain": coins_gain,
+        "exp_gain": exp_gain,
         "population_gain": max(0, new_pop - cur_pop),
+        "resource_gains": res_gains,
         "next_state": next_state,
         "race": race,
     }
@@ -678,6 +708,59 @@ def handle_buy_all_items_dispatch(
     return handle_buy_all_materials(repo, catalog, clock, ctx, cmd)
 
 
+def handle_hire_bot(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`hire_bot` (`0x1c6ef2c`, `0x150cc84`) — hire an AI crew member for a transport vehicle."""
+    station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
+    if row is None:
+        return {
+            "status": "vehicle_not_found",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "needs_resync": True,
+        }
+    spec = catalog.vehicle_spec(str(row["type_name"]))
+    req_slots = list(spec["required_materials"].keys())
+    raw_pos = str(cmd.get("position") or "").strip()
+    slot_key = raw_pos
+    if raw_pos.isdigit():
+        pidx = int(raw_pos)
+        if 0 <= pidx < len(req_slots):
+            slot_key = req_slots[pidx]
+    if not slot_key:
+        slot_key = req_slots[0] if req_slots else "driver"
+
+    gold_cost = max(0, safe_int(cmd.get("gold"), 1))
+    spent_gold = 0
+    if gold_cost > 0:
+        _, spent_gold = repo.deduct_currency(ctx.profile_id, gold=gold_cost, clamp=True)
+
+    materials = json.loads(row["materials_json"] or "{}")
+    if not isinstance(materials, dict):
+        materials = {}
+    materials[slot_key] = max(1, int(spec["required_materials"].get(slot_key, 1)))
+    repo.update_transport_vehicle(
+        ctx.profile_id,
+        str(row["xml_node"]),
+        station_id,
+        vid,
+        materials_json=json.dumps(materials, ensure_ascii=False, sort_keys=True),
+    )
+    return {
+        "status": "bot_hired",
+        "station_id": station_id,
+        "vehicle_id": vid,
+        "position": slot_key,
+        "materials": materials,
+        "spent_gold": spent_gold,
+    }
+
+
 def register_transport_ops(registry: dict[str, Any]) -> None:
     registry.update(
         {
@@ -686,11 +769,13 @@ def register_transport_ops(registry: dict[str, Any]) -> None:
             "bus_route": handle_route_bus,
             "route_bus": handle_route_bus,
             "transport_route": handle_route_bus,
+            "regional_route": handle_route_bus,
             "send_bus": handle_send_bus,
             "pick_bus": handle_pick_bus,
             "force_bus": handle_force_bus,
             "repair_bus": handle_repair_bus,
             "sell_bus": handle_sell_bus,
+            "hire_bot": handle_hire_bot,
             "apply_item": handle_apply_item_dispatch,
             "buy_all_items": handle_buy_all_items_dispatch,
         }

@@ -1,7 +1,7 @@
 # Megapolis 本地单机服务与工程组件规格书 (`COMPONENT-SPEC`)
 
-版本：v1.5（GSM 通信 + 2018 经典铁路/单轨/42 枢纽环城高速与环城地图 + `emu_ui.py` 自动化 + Room 0 Scope B 架构准备）  
-更新日期：2026-12-14  
+版本：v1.6（Phase D Room 0/1 经典复原 + Room 0 中后期 7 大运营后端全量闭环与 53/53 单测）  
+更新日期：2026-12-15  
 产品范围基线：[`SINGLE-PLAYER-SUBSTITUTE-SPEC.md`](SINGLE-PLAYER-SUBSTITUTE-SPEC.md)  
 实战避坑与经验沉淀：[`ENGINEERING-LESSONS.md`](ENGINEERING-LESSONS.md)
 
@@ -30,15 +30,16 @@
 |  [gateway.py]  HTTP/1.1 兼容网关、西里尔路径解码、静态与写透缓存     |
 |       |                                                           |
 |       +---> [legacy_xml.py]  4.07 XML 编解码 (barn/input_fill/    |
-|       |                      buses2/unlocked_items/payments/      |
-|       |                      friends/gifts/field bounds)          |
-|       +---> [domain.py]      LocalAuthority 薄门面 (278行)         |
+|       |                      buses2/military_orders/resources/    |
+|       |                      unlocked_items/payments/friends/     |
+|       |                      gifts/field bounds)                  |
+|       +---> [domain.py]      LocalAuthority 薄门面 (286行)         |
 |                 |-- [repository.py]  唯一 SQLite/锁/可重入事务层   |
-|                 |-- [catalog.py]     只读 49,059 物品与交通/SKU表  |
+|                 |-- [catalog.py]     只读 49,109 物品与全局配置表  |
 |                 |-- [clock.py]       墙钟单调推进 & 惰性定时器结算 |
 |                 |-- [handlers/]      命令注册表 (city/buildsite/   |
 |                 |                    contract_flight/transport/   |
-|                 |                    expand_room/payment/         |
+|                 |                    endgame/expand_room/payment/ |
 |                 |                    social_gift/meta_ops)        |
 |                 |-- [v1_api.py]      JSON v1 管理/前端 API 控制器  |
 |                 +-- [models.py]      纯值对象、交通区域与 NPC 名册 |
@@ -65,7 +66,7 @@
 - **职责**：
   1. 修补 rev-83782 `city_items_2.bin`（`abba\x02`）相对 2018 4.07 的顶层（`72..148` 共 51 键）、嵌套容器（5 组子键）、`rk=10200` 全局配置段（交通配置 `10505..10508→10523..10526`、唯一收藏 `11356..11652`、Uber Telecom `11368..11379`、礼物无条件入库 `11114→{11115: 1}` 以及重建缺失的 `"beltway"` 环城高速 10 区域/10 枢纽/17 档扩地收益系数/10 条双向路线配置）及对象专项键（交通车辆/合同 `10509..11079`、铁路/环城/管道标签 `11112→11122`、GSM/收藏增益 `11367..11640`、环城枢纽 `11179/11180→11189/11190` 与未建 `beltway_*_back` 的 `profit_coef`）；对 `auto_creatable_building_place`、带前置依赖的 `building_place` 以及所有带 `key 753` 隐藏列表的对象注入 `key 10436 = 1`（`AND` 模式）；按 `POST_407_UNSUPPORTED_SHOP_SUPERCLASSES` 清除 `2,460` 个后 4.07 商店物品并恢复 `17` 个经典 Lv.1–Lv.9 建筑；还原 67 段铁路（`rails`/`sleeper`）与 29 段单轨（`carrying_rail`/`monorail_support`）2018 经典建材；将 9 处大陆/海岸经典基建与 42 座环城高速枢纽/桥梁/隧道及伴生 `*_back` 重连回 2018 经典链，并禁用无 4.07 对应系统的后期点位（`craft_materials_shed`、`train_platform`、`truck_station`、20 段后 2020 环城路段、`airport_new_place`）；Phase D Scope B 进一步升级为从现存 `*_buildsite` 自动派生被删 `*_place` 与读取外部声明式配置，生成 `city_items_2_407.bin`；
   2. 将 rev-83782 拆分出的 `drawings.yml` 与 `quests_updates.yml :: quests_goals_updates`（765 条，跳过 `can_start_events:`）合回 `city_hierarchy.yml`，注入 `use_new_quest_hints: true`、为 `hierarchy:` 注入 `HIERARCHY_407_COMPAT_ALIASES`（含 `residential_building_base→house_base`、`commercial_building_base→leisure_base`、`craft_line_material_base→materials`、`airport_plane_city_factory_base→metro_style_buildsite_factory` 并剥离 `board_orders_base→airport_terminal_stage1` 劫持）、重连 `zone_1/4/8/9` 解锁类并将 `room_2` 设为纯离线 33 级解锁，并在 `drawing` 段保结构地解包 `skins: default`、恢复原 `- forest:`/`- road:` 子层与补全 `auto_build_place`，生成 `city_hierarchy_407.yml`；另提供 `adapt_city_options_for_407()`（补回 `quest_goals_hints_templates:` 并重连环城/矿区 `require:`）生成 `city_options_407.yml` 与 `adapt_city_quests_for_407()` 生成 `city_quests_407.yml`；
-  3. 解析 `abba\x02` 字符串表（`section_id = 500`）与全部对象段，导出供服务端 `CatalogRegistry` 使用的权威物品数值目录 `city_items_407_catalog.json`（`49,059` 条物品，含 `produce`、`materials`、`contracts`、`extended_variants` 地铁按站合同变体、巴士车辆/生产/研究合同属性、`expand` 边界/地契/绿钞参数、`cost_buy_game`/`cost_buy_real`/`cost_sell_game`/`build_exp`/`stage_length`/`type_id`）；
+  3. 解析 `abba\x02` 字符串表（`section_id = 500`）、1-based 共享 `drop_actions` 表（`root[620]`，`item[621] -> arr[idx - 1]`）、全局配置段（`spaceport_config` `11421`、`research_base_config` `11671`、`room_resources` `11135`、`action_costs` `10400`、`military_orders_config` `11262`）与全部对象段，导出供服务端 `CatalogRegistry` 使用的权威物品数值目录 `city_items_407_catalog.json`（`49,109` 条物品 + `configs`，含 `produce`、`materials`、`contracts`、`extended_variants`、航天港/科研基地/军工流水线/环城/GSM 电信/石油钻抽属性、巴士与火车车辆/合同参数、`expand` 参数及 `type_id`）；
   4. `adapt_object_images_zip_for_407(zip_path)`（CLI `--patch-object-images-zip`）：对 `object_images.city@2x.zip` 幂等注入三处 4.07 Lua 兼容补丁：① `scripts2/airport_new_plane.lua` 补本地 `get_table_size` 兜底；② `scripts2/craft_helicopter.lua` 为 `get_skins_manager()` 增加空值保护；③ `city_map_dlg.lua` 为 `build_zone()` 中 6 处未保护的 `framework:is_enable_map_warp_tool()` 增加存在性判断，修复世界地图半屏截断与外围房间热区缺失；
   5. `adapt_city_earth_for_407(src_dat, dst_dat)`：解包 rev-83782 全 7 房间 `30` 组地表覆盖层共 `85` 个 `variants.*.map` 为 4.07 期望的行数组，并确保字节长度非 `8192` 整倍数以规避 4.07 `read_stream_to_string()` 读取 bug。
 - **二进制格式契约**：
@@ -93,31 +94,34 @@
 
 | 模块 | 行数 | 单一职责与生命周期边界 |
 |---|---|---|
-| [`models.py`](../rebuild/local_service/src/megapolis_local_service/models.py) | 302 | `ServiceError`、`CommandContext`、常驻 5 房间默认边界 `ROOM_DEFAULTS`、公交 8 大区域 `BUS_REGIONS`/`BUS_REGION_COUNTRIES`/`DEFAULT_PLAYER_BUS_REGION` 与车辆状态常量、从 [`content/npc_roster.json`](../rebuild/local_service/content/npc_roster.json) 加载 30 位纯英文国际服网名风格 NPC 名册 `SOLO_NPC_ROSTER`、`safe_int`、`parse_complex_fill`/`format_complex_fill`（零依赖纯值层） |
-| [`catalog.py`](../rebuild/local_service/src/megapolis_local_service/catalog.py) | 1,208 | `CatalogRegistry`：只读封装 v1 JSON 目录 + 4.07 49,059 条目录 + 银行 SKU 映射 + 扩地/解锁房间规格 + 交通车辆/即时合同入库（`vehicle_spec`/`instant_contract_create_spec`/`is_transport_station`/`is_transport_vehicle`）与地铁 `extended_variants` + 每日随机赠礼池与房间初始建筑表 |
-| [`repository.py`](../rebuild/local_service/src/megapolis_local_service/repository.py) | 1,772 | `CityRepository`：唯一 SQLite 连接、`RLock`、可重入 `transaction()`（`BEGIN` / `SAVEPOINT`）、原地 Schema 迁移、旧存档不兼容后 4.07 地图对象幂等迁移（`migrate_legacy_unsupported_objects`）、模板种子化与全量 CRUD（含 `room_states`、按 `room_id` 隔离的 `objects`、`transport_sequences`、`transport_vehicles`、`gifts`、`npc_daily_gifts`、`payments_log`） |
-| [`clock.py`](../rebuild/local_service/src/megapolis_local_service/clock.py) | 190 | `ClockAndTimerEngine`：单调墙钟推进与惰性倒计时结算（施工 `1→2/5`、住宅 `3→2`、商铺 `3/4→5`、工厂合同/飞机航班/单轨/地铁 `3→4`、公交发车/维修到期自动结算） |
-| [`handlers/__init__.py`](../rebuild/local_service/src/megapolis_local_service/handlers/__init__.py) | 160 | `LegacyCommandRouter`：声明式命令注册表分发、`(profile_id, session_epoch, cmd_id)` 幂等去重、透传 `payments` 验证结果并区分 `needs_resync` 与 `field_sync_required` |
-| [`handlers/city_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/city_ops.py) | 413 | `create`（含自动路由 `expand_base`、`unlock_room_base` 及即时购车合同 `instant_contract_create_spec` 直入 `<barn>`）/`mass_create`、`move`、`sell`、`clean`、`tick`/`mass_tick`、`pick`、`force_build` |
+| [`models.py`](../rebuild/local_service/src/megapolis_local_service/models.py) | 407 | `ServiceError`、`CommandContext`、常驻 5 房间默认边界 `ROOM_DEFAULTS`、公交 8 大区域与车辆状态常量、军工流水线队列状态常量（`1=NEW, 2=WORK, 3=READY`）与 `parse_conveyor_queue`/`format_conveyor_queue`、五角大楼/仓库常量、30 位国际服 NPC 名册 `SOLO_NPC_ROSTER`、`safe_int`、`parse_complex_fill`/`format_complex_fill`（零依赖纯值层） |
+| [`catalog.py`](../rebuild/local_service/src/megapolis_local_service/catalog.py) | 1,841 | `CatalogRegistry`：只读封装 v1 JSON 目录 + 4.07 49,109 条目录与 `global_configs`（航天港/科研基地任务与飞船、房间资源、五角大楼军备池与加速价目）+ 银行 SKU/扩地/交通/地铁 `extended_variants` + 流水线/环城/电信/区域火车站/钻油/抽油规格解析器 |
+| [`repository.py`](../rebuild/local_service/src/megapolis_local_service/repository.py) | 2,104 | `CityRepository`：唯一 SQLite 连接、`RLock`、可重入 `transaction()`（`BEGIN` / `SAVEPOINT`）、原地 Schema 迁移、旧存档不兼容后 4.07 对象与老机场坐标幂等迁移、模板种子化与全量 CRUD（含 `room_states`、`objects`、`transport_*`、`profile_resources`、`military_orders`、`profiles.shed_capacity`、`gifts`、`npc_daily_gifts`、`payments_log`） |
+| [`clock.py`](../rebuild/local_service/src/megapolis_local_service/clock.py) | 354 | `ClockAndTimerEngine`：单调墙钟推进与惰性倒计时结算（施工 `1→2/5`、住宅 `3→2`、商铺 `3/4→5`、合同/航班/单轨/地铁 `3→4`、军工流水线串行级联队列、抽油站完成入账 `petroleum_res`、公交/火车发车与维修、以及环城/GSM 电信/区域火车站/钻井站被动累积） |
+| [`handlers/__init__.py`](../rebuild/local_service/src/megapolis_local_service/handlers/__init__.py) | 185 | `LegacyCommandRouter`：声明式命令注册表分发（含 `_dispatch_pick` 统一路由）、`(profile_id, session_epoch, cmd_id)` 幂等去重、透传 `payments` 并聚合 `needs_resync`/`field_sync_required`/`barn_sync_required`/`military_orders_sync_required` |
+| [`handlers/city_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/city_ops.py) | 414 | `create`（含自动路由 `expand_base`、`unlock_room_base` 及即时购车合同直入 `<barn>`）/`mass_create`、`move`、`sell`、`clean`、`tick`/`mass_tick`、`pick`、`force_build` |
 | [`handlers/buildsite_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/buildsite_ops.py) | 560 | 多阶段工地与仓库操作：`apply`、`apply_item_from_barn`/`apply_barn`、`apply_item`、`buy_all_materials`、`complete_build`/`replace`、`create_to_barn`/`sell_barn`、`receive_item_from_barn`/`move_from_barn`/`move_to_shed` |
-| [`handlers/contract_flight_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/contract_flight_ops.py) | 311 | 工厂生产合同、飞机航班、单轨与地铁站台合同全周期：`put`/`put_contract`、`pick`、`force_contract`、`restore_contract`、`put_object`/`pick_object` |
-| [`handlers/transport_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/transport_ops.py) | 697 | 公交车站、汽车制造厂与大巴设计院全套操作：`create_bus`（支持 `bus_item_id` 与 `<barn>` 扣减）、`bus_route`、`send_bus`、`pick_bus`、`force_bus`、`repair_bus`、`sell_bus`、`put_object`、研究/车辆升级与材料挂载 |
+| [`handlers/contract_flight_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/contract_flight_ops.py) | 392 | 工厂生产合同、飞机航班、单轨/地铁站台合同全周期（含 `<barn>` 零件消耗、转换器 `affect_items`、`put` 分发至流水线/发射台/抽油站、`force_contract` 路由至流水线） |
+| [`handlers/transport_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/transport_ops.py) | 782 | 公交车站、区域与国际火车站/货运港、汽车厂与大巴设计院全套操作：`create_bus`（支持默认列车与 `bus_item_id`）、`bus_route`/`regional_route`/`transport_route`、`hire_bot`、`send_bus`（含 `trains_passengers` 等资源消耗）、`pick_bus`（含经验与房间资源产出）、`force_bus`、`repair_bus`、`sell_bus`、`put_object` |
+| [`handlers/endgame_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/endgame_ops.py) | 1,344 | Room 0 中后期 7 大运营系统专属处理器：军工流水线（`put`/`pick`/`pick_and_sell`/`cancel`/`force`）、五角大楼军事行动（`military_get_orders`/`complete_order`/`cancel_order`/`skip_cooldown`）、航天港与科研基地发射及任务解锁、石油抽油站与 `force_pump`、环城/GSM/区域车站收集与 `multi_pick_object`、城市治理（`change_tax`/`upgrade_shed`/`upgrade_capacity`/`complete_collection`/`lock_resource`/`unlock_resource`/`force_resource_tick`） |
 | [`handlers/expand_room_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/expand_room_ops.py) | 309 | 扩地与多房间：`apply_expand`（地契 `*_acts` + 绿钞 `*_real`）、`apply_unlock_room`、`handle_change_room`、`ensure_room_seeded`（首次进 Room 1/2/4/5 幂等种子化）与等级自动解锁检查 |
 | [`handlers/payment_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/payment_ops.py) | 129 | 单机银行内购核验（`verify_purchase` / `check_android_balance`：幂等 `payments_log` 校验、按 SKU 入账钱币/城市币并产出 `<payments><payment status="ok\|duplicate\|failed"/>`）与 `buy_coins` |
-| [`handlers/social_gift_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/social_gift_ops.py) | 383 | 30 位单机 NPC 每日随机赠礼（20 份/日，按 `wish_list` 加权并含 `act_of_expanding` 地契）、`apply_gift`（支持礼盒入库 `<barn>` 及工地 `来自礼物` 携带 `gift_id + item_id` 直接挂载材料并自动升阶）/`sell_gift`/`all_gifts_to_barn`/`send_gift`/`add_to_wishes`/`del_from_wishes`/`ask_material_gift` |
-| [`handlers/meta_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/meta_ops.py) | 84 | `quest_list_accept`、`quest_accept`、`quest_inc_counter`、`quest_complete`、`save_settings` |
+| [`handlers/social_gift_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/social_gift_ops.py) | 418 | 30 位单机 NPC 每日随机赠礼（20 份/日，按 `wish_list` 加权并含 `act_of_expanding` 地契）、`apply_gift`（支持礼盒入库 `<barn>` 及工地 `来自礼物` 携带 `gift_id + item_id` 直接挂载材料并自动升阶）/`sell_gift`/`barn_gift`/`all_gifts_to_barn`/`send_gift`/`add_to_wishes`/`del_from_wishes`/`ask_material_gift` |
+| [`handlers/meta_ops.py`](../rebuild/local_service/src/megapolis_local_service/handlers/meta_ops.py) | 174 | `quest_list_accept`、`quest_accept`、`quest_inc_counter`、`quest_complete`、`set_quest_order`、`save_settings` |
 | [`v1_api.py`](../rebuild/local_service/src/megapolis_local_service/v1_api.py) | 291 | JSON v1 API 控制器（与 4.07 legacy 协议解耦） |
-| [`domain.py`](../rebuild/local_service/src/megapolis_local_service/domain.py) | 278 | `LocalAuthority` 薄门面（支持上下文管理器 `__enter__`/`__exit__`，组合全部子模块并提供 `open_legacy_session(profile_id, room_id=...)`、`ensure_profile`、`apply_legacy_batch`、`get_npc_visit_city`） |
+| [`domain.py`](../rebuild/local_service/src/megapolis_local_service/domain.py) | 286 | `LocalAuthority` 薄门面（支持上下文管理器 `__enter__`/`__exit__`，组合全部子模块并提供 `open_legacy_session(profile_id, room_id=...)`、`ensure_profile`、`apply_legacy_batch`、`get_npc_visit_city`） |
 
 - **SQLite 数据表规格**：
 
 | 表名 | 主键 | 核心字段与职责 |
 |---|---|---|
-| `profiles` | `profile_id` | 玩家数值（`coins`, `gold`, `level`, `exp`, `population`, `max_population`, `tax`, `respect`, `respect_level`）、当前房间（`active_room_id`）、时钟（`logical_time`）、版本号（`state_version`）、设置/解锁/心愿单（`settings_json`, `unlocked_items_json`, `wish_list_json`）、自增号（`next_object_id`, `next_barn_id`, `next_gift_id`）、会话代数（`session_epoch`, `last_cmd_id`） |
+| `profiles` | `profile_id` | 玩家数值（`coins`, `gold`, `level`, `exp`, `population`, `max_population`, `tax`, `shed_capacity`, `respect`, `respect_level`）、当前房间（`active_room_id`）、时钟（`logical_time`）、版本号（`state_version`）、设置/解锁/心愿单（`settings_json`, `unlocked_items_json`, `wish_list_json`）、自增号（`next_object_id`, `next_barn_id`, `next_gift_id`）、会话代数（`session_epoch`, `last_cmd_id`） |
 | `room_states` | `(profile_id, room_id)` | 常驻 5 房间（`0, 1, 2, 4, 5`）独立状态：`zero_x`/`zero_y`/`size_x`/`size_y`、`bounds_json`、`unlocked`、`seeded` |
-| `objects` | `(profile_id, object_id)` | 建筑/道路/飞机/单轨/地铁站实例，带 `room_id INTEGER NOT NULL DEFAULT 0` 与 `(profile_id, room_id)` 索引，严格按房间隔离存储 |
-| `transport_sequences` | `(profile_id, kind)` | 交通车辆自增序号分配表（保障每辆巴士实例 ID 稳定递增） |
-| `transport_vehicles` | `(profile_id, kind, vehicle_id)` | 公交车队持久化表（`station_object_id`, `item_type`, `slot_index`, `state`, `route_friend_id`, `race`, `process_end_s`, `total_time_s`, `time_to_repair_s`, `reward_coins`, `reward_pop`, `extra_json`） |
+| `objects` | `(profile_id, object_id)` | 建筑/道路/飞机/单轨/地铁/军工流水线/发射台/油井/抽油站实例，带 `room_id INTEGER NOT NULL DEFAULT 0` 与 `(profile_id, room_id)` 索引，严格按房间隔离存储 |
+| `transport_sequences` | `(profile_id, kind)` | 交通车辆自增序号分配表（保障每辆巴士/火车实例 ID 稳定递增） |
+| `transport_vehicles` | `(profile_id, kind, vehicle_id)` | 公交/区域与国际火车车队持久化表（`station_object_id`, `item_type`, `slot_index`, `state`, `route_friend_id`, `race`, `process_end_s`, `total_time_s`, `time_to_repair_s`, `reward_coins`, `reward_pop`, `extra_json`） |
+| `profile_resources` | `(profile_id, resource_name)` | 房间与全局数值资源持久化表（`trains_passengers`, `drill_oil_res`, `petroleum_res`, `military_points` 等 205 种 `room_resources`，序列化为 `<country>` 直属整型属性） |
+| `military_orders` | `(profile_id, slot_index)` | 五角大楼 9 槽军事行动板持久化表（`exp`, `military_points`, `mark`, `cooldown_until`, `name_index`, `models_json`, `tutorial`；活跃槽省略 `"t"`，冷却槽保留预生成 `models` 与 `t > 0`） |
 | `inventory` | `(profile_id, item_type)` | 仓库材料与地契库存（`quantity`, `barn_id`, `updated_at`，含 `act_of_expanding` 等） |
 | `gifts` | `(profile_id, gift_id)` | 待领取/出售的单机 NPC 赠礼队列（`from_user_id`, `from_name`, `item_type`, `quantity`, `created_at`） |
 | `npc_daily_gifts` | `(profile_id, day_key, npc_id, kind)` | 每日赠礼/索要幂等发奖记录，保证同日重登不重复发奖、跨日刷新 |
@@ -139,19 +143,20 @@
 
 ### 2.3 `legacy_xml.py` —— 4.07 协议 XML 编解码器
 
-- **文件路径**：[`rebuild/local_service/src/megapolis_local_service/legacy_xml.py`](../rebuild/local_service/src/megapolis_local_service/legacy_xml.py)（511 行）
+- **文件路径**：[`rebuild/local_service/src/megapolis_local_service/legacy_xml.py`](../rebuild/local_service/src/megapolis_local_service/legacy_xml.py)（679 行）
 - **公开函数与协议约束（全部经 `libaCity.so` 反汇编与 4.07 实机验证）**：
   - `login_to_xml(profile_id, server_time)`：生成 `/get_user_id` 响应，**严禁在根节点输出 `status` 属性**（`libaCity.so` `0x1bb1f7c..0x1bb1f94` 存在即判错）。
   - `city_to_xml(city, template_xml, *, type_id_resolver=None)`：
-    - `<country>` 根节点：**严禁输出人工合成的 `room_information` JSON 属性**（`0x17581e0..0x1758a70` 存在即覆盖 `sqc_field_bounds`，导致 `商店→扩建` 空白与 `act_of_expanding` 报 `1041`）；动态边界严格通过 `<field zero_x zero_y size_x size_y bounds="...">` 传递；同时输出 `bus_region="NorthAmerica"`、`buses2="..."`（秒制 JSON，含精确原厂字段 `time_ro_repair`）与 `unlocked_items="..."`；
+    - `<country>` 根节点：**严禁输出人工合成的 `room_information` JSON 属性**（`0x17581e0..0x1758a70` 存在即覆盖 `sqc_field_bounds`，导致 `商店→扩建` 空白与 `act_of_expanding` 报 `1041`）；动态边界严格通过 `<field zero_x zero_y size_x size_y bounds="...">` 传递；同时输出 `bus_region="NorthAmerica"`、`buses2="..."`（秒制 JSON，含精确原厂字段 `time_ro_repair`）、`train="..."`、`unlocked_items="..."`、`shed_capacity`、`owner_military_points`/`military_points` 以及全部直属整型房间资源属性（如 `trains_passengers`、`drill_oil_res`、`petroleum_res`），并附带 `<military_orders>[...]</military_orders>` 子节点（`0x013338b0`：活跃行动严格省略 `"t"`，冷却行动携带 `"t": rem_sec` 及预生成非空 `models`）；
     - `<barn>`（`0x1a25488`、`0x19d4280..0x19d4428`）：每次先清空模板子节点，按精确格式 `<{type_name} id="{barn_id}" quantity="{qty}" updated_at="{ts}"/>` 输出；
     - `<friends>`：输出 30 位单机 NPC `<friend>`，必须携带 `first_name`、`last_name=""`、`full_name`、`alias`、`respect_level="1"`、`active="true"`（否则退化显示 `"玩家"`），并附带 4 项直属布尔站点属性 `have_bus_station="true"`、`have_train_station="true"`、`have_international_port="true"`、`have_big_airport="true"`（`0x00c74de8` 解析）、`social_params` 以及严格限定在 8 大公交区域的 `bus_region` + 匹配 `regions_map` 的 `country_name`（避免 `0x015c46ec` 回落俄罗斯）；
     - `<gifts>`：`<available>` 子项必须携带 `quantity="1"` 与 `new="false"`（否则客户端判定可送礼物数为 `0`），`<received>` 输出当日 NPC 随机赠礼；
     - `<field>` `input_fill`（`0x148dbd6`、`0x14b9c9e`、`0x157bb02`）：通过 `type_id_resolver` 将 SQLite 可读 `material:count` 编码为 4.07 `atoi(key)` 要求的 **`{type_id}:{count},{type_id}:{count}`**；
     - `<field>` 活跃合同/航班（`0x148b1e4`、`0x148b5ec`、`0x14e960e`、`0x143e09e`、`0x14cabbc`）：将合同名解析为数字 `type_id`；`use_contract_attrs() == 1` 的工地/复杂工厂/客机/交通类仅输出 `contract_input`（`state='3'`）/ `contract_output`（`state='4'/'5'`）并保留材料 `input_fill`；而 `fill_contract_checker(type_name)` 命中的 16 个直属 `sqc_factory_base`（`use_contract_attrs() == 0`，如 `city_factory_base`/`factory_farm_city_factory_base`）同步输出 **`input_fill="{type_id}"`**（`state='3'`，清除 `output_fill` 防 `local_proc_tick` 报错）或 **`output_fill="{type_id}"`**（`state='4'/'5'`，清除 `input_fill` 防 `local_proc_pick contract_id incorrect (= 0)`），并在空闲 `state='2'` 时省略 `output_fill`；
     - `process_end`：将 `process_end_ms` 换算为**相对剩余毫秒** `process_end="<remaining_ms>"`（`<= 0` 时省略）。
-  - `command_ack_to_xml(profile_id, server_time, *, city=None, include_field=False, template_xml=None, type_id_resolver=None, payments=None)`：
+  - `command_ack_to_xml(profile_id, server_time, *, city=None, include_field=False, include_barn=False, include_military_orders=False, template_xml=None, type_id_resolver=None, payments=None)`：
     - 正常提交返回轻量 `<country ... is_response_to_command="true"/>`（无 `<error>`、无 `<field>`）；
+    - 按需附带 `<barn>`（`include_barn=True`）或 `<military_orders>`（`include_military_orders=True`）及最新房间资源属性；
     - 银行核验时附带 `<payments><payment transaction_id="..." status="ok|duplicate|failed"/></payments>`（4.07 映射为 `101..105`），不附带 `<field>`；
     - `include_field=True`（冷却违规纠偏 `needs_resync` 或新建对象/扩地/巴士变更同步 `field_sync_required`）时附带 `<field all="true">...</field>` 与最新 `<barn>` / `buses2`。
   - `social_friends_xml(...)` / `error_to_xml(...)`：单机 NPC 好友列表与结构化错误 XML。
@@ -160,7 +165,7 @@
 
 ### 2.4 `gateway.py` —— HTTP/1.1 兼容网关与静态资产服务
 
-- **文件路径**：[`rebuild/local_service/src/megapolis_local_service/gateway.py`](../rebuild/local_service/src/megapolis_local_service/gateway.py)（746 行）
+- **文件路径**：[`rebuild/local_service/src/megapolis_local_service/gateway.py`](../rebuild/local_service/src/megapolis_local_service/gateway.py)（769 行）
 - **传输层规格**：
   - `GatewayHandler.protocol_version = "HTTP/1.1"`、`timeout = 30.0`，响应头固定 `Connection: keep-alive` + `Accept-Ranges: bytes`（支持 `206 Partial Content` / `416`）。
   - 按 MIME 条件 `gzip`：仅对 `>= 1024 B` 且非压缩格式（排除 `zip`/`png`/`jpeg`/`mp3`/`ogg`）启用有上限（64 项 FIFO）的内存缓存 gzip，避免无界内存增长。
@@ -175,7 +180,7 @@
 | `/apps_ios.yml`, `/def_apps_ios.yml`, `/config/apps_ios.yml` | GET | 返回经 `localize_server_config()` 改写为本地端点的 YAML |
 | `/get_user_id`, `/authorize_login`, `/find_user_id` | GET/POST | 创建/加载档案并返回 `login_to_xml` |
 | `/get_user_stat`, `/get_info`, `/country` | GET/POST | 优先读取 `view_room_id` 再回退 `room_id`（`change_room=1` 是切房布尔标志而非目标房间 ID）；支持访问 30 位单机 NPC 城市或打开玩家会话（`open_legacy_session(profile_id, room_id=...)`），返回对应房间 `city_to_xml` |
-| `/check_and_perform`, `/process`, `/verify_purchase`, `/mobile_payments` | POST | 解析 `cached[i][*]` 或顶层 `command`（含 4.07 银行实机路径 `POST /process?command=check_android_balance`），提交 `apply_legacy_batch()` 并返回 `command_ack_to_xml(..., payments=...)` |
+| `/check_and_perform`, `/process`, `/verify_purchase`, `/mobile_payments` | POST | 解析 `cached[i][*]` **以及**同请求中可能附带的顶层 `command`（支持 4.07 银行 `check_android_balance` 与五角大楼 `cached[0]=military_cancel_order` + 顶层 `military_get_orders` 混合请求），提交 `apply_legacy_batch()` 并返回 `command_ack_to_xml(..., include_barn=..., include_military_orders=..., payments=...)` |
 | `/sync_friends`, `/friends`, `/get_friends` | GET/POST | 返回 30 位单机 NPC 的 `social_friends_xml` |
 | `/set_android_push_token`, `/track_*`, `/metrics`, `/log` | GET/POST | 返回空 `<response/>`（本地吸收不阻塞） |
 | `/iCity/*` 及静态文件 | GET | 先经 `decode_request_path()` 正确还原拉丁误解码 UTF-8 / 百分号编码的西里尔路径；查找顺序：`static_root`（对 `city_items_2.bin` / `city_hierarchy.yml` / `city_options.yml` / `city_quests.yml` / `city_earth.dat` / `iCity/textures_2.plist` 自动优先提供 `*_407` / `textures_2_png.plist` 适配产物）→ `cdn_cache_dir`（已冷备全量 `217,359` 文件 / `13.90 GB`）→（若开启 `--cdn-upstream`）URL-quoted 远程写透拉取（严格仅对 `.zip` 执行 `SQA\x01→PKZIP` 转封装；`.nqm` 与 `.sqf` 保留原生字节）并原子落盘缓存 → `/iCity/*` 未命中直接返回 HTTP 404（禁止回落空 `<dict/>` 污染客户端缓存），其余旧配置接口由 `static_fixture` 兜底 |
@@ -201,8 +206,9 @@
 
 ## 3. 测试与验收门禁
 
-1. **开发期回归守卫（`python -m unittest discover -s tests -v`，基线 46/46 通过）**：
+1. **开发期回归守卫（`python -m unittest discover -s tests -v`，基线 53/53 通过）**：
    - [`tests/test_authority.py`](../rebuild/local_service/tests/test_authority.py)（5 项）：档案种子、建造/生产/收取与幂等、本地时钟防回拨、NPC 档案隔离、快照落盘。
-   - [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py)（41 项）：覆盖全部 4.07 协议状态机、Phase A/B/C/D 玩法闭环、全部 `abba_adapter` 二进制/YAML/Earth/Quests/Lua 适配与 Pass-2 幂等性、`GatewayHandler` 端到端 HTTP 路由实测，以及**四层渲染与地表覆盖层契约自动守卫**（`test_earth_overlay_contracts_and_four_layer_rendering_gate`，自动核验 `city_earth_407.dat` 解包与 `% 8192 != 0`、`scripts2/overlays.lua` ↔ `key 72`/`key 113` 全变体覆盖及关键 `complex_objects` 多图层留存）。
+   - [`tests/test_emu_ui.py`](../rebuild/local_service/tests/test_emu_ui.py)（5 项）：`emu_ui.py` 网格标尺、安全区护栏、等距平移向量与帧差分类。
+   - [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py)（43 项）：覆盖全部 4.07 协议状态机、Phase A/B/C/D 玩法与 Room 1 矿区经典复原、**Room 0 中后期 7 大运营系统**（ABBA2 `root[620]` 与全局配置、火车站/区域列车、`beltway`/电信/治理杂项、航天港三段式制造发射、军工流水线队列 + 五角大楼 9 槽行动与混合 `/process`、石油钻抽管网）、全部 `abba_adapter` 适配与 Pass-2 幂等性、`GatewayHandler` 端到端 HTTP 路由实测，以及**四层渲染与地表覆盖层契约自动守卫**（`test_earth_overlay_contracts_and_four_layer_rendering_gate`）。
 2. **功能终验门禁（唯一准出标准，细则见 [`ENGINEERING-LESSONS.md`](ENGINEERING-LESSONS.md) §四）**：
    - 必须在隔离 API 28 模拟器（scratch DB，严禁触碰真实存档）上以**纯离线模式（未传 `--cdn-upstream`）**运行真实 4.07 APK，并经 `curr_console.log`（确认目标 `Overlay` 激活与零关键报错）、网关零 `/iCity/` 404 及 `emu_ui.py` 实机截图（地面背景 + 建筑主体双重目检）验收通过。

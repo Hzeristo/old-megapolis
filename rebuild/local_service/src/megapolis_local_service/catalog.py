@@ -10,6 +10,7 @@ from .models import (
     COMMON_SOLO_GIFT_MATERIALS,
     DEFAULT_BUS_CREW_SLOTS,
     GOLD_TO_COINS_TABLE,
+    MILITARY_ORDER_SKIP_GOLD,
     TRANSPORT_XML_NODES,
 )
 
@@ -527,6 +528,191 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
             }
         ],
     },
+    # Room 0 mid/late-game operational fixtures for fast unit tests (Trains,
+    # Beltway, Uber Telecom, Spaceport, Research Base, Military Conveyor, Petroleum).
+    "train_station_stage1": {
+        "superclass": "train_station_terrain_base",
+        "type_id": 71103,
+        "level": 24,
+        "cost_buy_game": 20000,
+        "transport_type": "train",
+        "transport_scope": "regional",
+        "station_capacity": 4,
+        "station_max_accumulation": 400,
+        "default_vehicle": "train_transport0",
+    },
+    "train_transport0": {
+        "superclass": "train_transport_base",
+        "type_id": 710010,
+        "level": 1,
+        "cost_sell_game": 6000,
+        "stage_length": 180000,
+        "build_exp": 100,
+        "transport_type": "train",
+        "transport_scope": "regional",
+        "vehicle_mode": "regional",
+        "max_route_points": 2,
+        "crew_slots": 1,
+        "action_rules": [
+            {
+                "create_train": [{"item": "coins", "qty": -30000}, {"item": "exp", "qty": 100}],
+                "force": [{"item": "gold", "qty": -1}],
+                "pick": [{"item": "coins", "qty": 2400}, {"item": "trains_passengers", "qty": 15}],
+                "send_train": [{"item": "coins", "qty": -400}],
+            }
+        ],
+    },
+    "train_transport10": {
+        "superclass": "train_transport_base",
+        "type_id": 71050,
+        "level": 1,
+        "cost_sell_game": 15000,
+        "stage_length": 21600000,
+        "build_exp": 400,
+        "transport_type": "train",
+        "transport_scope": "global",
+        "vehicle_mode": "global",
+        "max_route_points": 4,
+        "crew_slots": 2,
+        "action_rules": [
+            {
+                "force": [{"item": "gold", "qty": -1}],
+                "pick": [{"item": "coins", "qty": 25000}, {"item": "exp", "qty": 80}],
+                "send_train": [{"item": "trains_passengers", "qty": -50}],
+            }
+        ],
+    },
+    "beltway_ring_stage1": {
+        "superclass": "beltway_transportation_base",
+        "type_id": 2001038,
+        "level": 31,
+        "cost_buy_game": 100000,
+        "coins_limit": 150000,
+        "hub_tag": "beltway_ring",
+        "transport_type": "beltway",
+    },
+    "switching_center_stage1": {
+        "superclass": "population_picker_up_base",
+        "type_id": 1906100202,
+        "level": 39,
+        "cost_buy_game": 50000,
+        "picker_coins_limit": 4500,
+        "picker_ratio": 1,
+    },
+    "cargo_rocket_airframe_factory_stage1": {
+        "superclass": "spaceport_factory_base",
+        "type_id": 1916100110,
+        "level": 27,
+        "contracts": ["rocket_body_item1_contract"],
+    },
+    "cargo_rocket_assembly_factory_stage1": {
+        "superclass": "spaceport_assembly_factory_base",
+        "type_id": 1916100120,
+        "level": 27,
+        "contracts": ["cargo_rocket_item1_contract"],
+    },
+    "spaceport_launching_pad_stage1": {
+        "superclass": "spaceport_launching_pad_base",
+        "type_id": 1916100130,
+        "level": 27,
+        "contracts": ["launch_cargo_rocket1_contract"],
+    },
+    "rocket_body_item1_contract": {
+        "superclass": "contract_base",
+        "type_id": 1916100171,
+        "level": 27,
+        "cost_buy_game": 5000,
+        "stage_length": 600000,
+        "build_exp": 10,
+        "produce_item": "rocket_body1",
+    },
+    "rocket_body1": {
+        "superclass": "city_object_base",
+        "type_id": 1916100161,
+        "level": 27,
+    },
+    "rocket_engine1": {
+        "superclass": "city_object_base",
+        "type_id": 1916100162,
+        "level": 27,
+    },
+    "cargo_rocket1": {
+        "superclass": "city_object_base",
+        "type_id": 1916100165,
+        "level": 27,
+    },
+    "cargo_rocket_item1_contract": {
+        "superclass": "contract_base",
+        "type_id": 1916100178,
+        "level": 27,
+        "cost_buy_game": 13000,
+        "stage_length": 1800000,
+        "build_exp": 20,
+        "produce_item": "cargo_rocket1",
+        "consume_items": ["rocket_body1", "rocket_engine1"],
+    },
+    "launch_cargo_rocket1_contract": {
+        "superclass": "contract_base",
+        "type_id": 1916100200,
+        "level": 27,
+        "build_exp": 1,
+        "launch_rocket": "cargo_rocket1",
+        "action_rules": [
+            {
+                "put": [
+                    {"item": "cargo_rocket1", "qty": -1},
+                    {"item": "coins", "qty": 32000},
+                    {"item": "space_mission0_unlock", "qty": 1, "roll": 1000, "min_value": 1, "max_value": 1000, "unlocker": "space_mission0_unlock"},
+                ],
+                "force": [{"item": "gold", "qty": -1}],
+            }
+        ],
+    },
+    "conveyor_air_defense_missiles": {
+        "superclass": "factory_with_queue_base",
+        "type_id": 1020772,
+        "level": 10,
+        "queue_length": 3,
+        "conveyor_branch": "missiles",
+        "contracts": ["production_air_defense_missile1"],
+    },
+    "production_air_defense_missile1": {
+        "superclass": "military_contract_base",
+        "type_id": 1060416,
+        "level": 27,
+        "cost_buy_game": 39000,
+        "stage_length": 5400000,
+        "build_exp": 3100,
+        "produce_model": "air_defense_missile1",
+        "action_rules": [
+            {
+                "force": [{"item": "gold", "qty": -1}],
+                "pick": [{"item": "air_defense_missile1", "qty": 1}],
+                "pick_and_sell": [{"item": "coins", "qty": 45000}],
+            }
+        ],
+    },
+    "air_defense_missile1": {
+        "superclass": "military_enginery_base",
+        "type_id": 1059428,
+        "level": 27,
+        "cost_buy_real": 3,
+        "enginery_branch": "missiles",
+    },
+    "pumping_station_stage1": {
+        "superclass": "pumping_station_object_base",
+        "type_id": 10080005,
+        "level": 47,
+        "pump_resource": "petroleum_res",
+        "throughput": "0.0033416748046875",
+    },
+    "drilling_station_stage1": {
+        "superclass": "drilling_station_base",
+        "type_id": 10080017,
+        "level": 47,
+        "stage_length": 1200000,
+        "drill_resource": "drill_oil_res",
+    },
 }
 
 _SKU_MEGA_RE = re.compile(r"(?:^|\.)(\d+)mega(?:\.|$)", re.IGNORECASE)
@@ -614,8 +800,104 @@ CONTRACT_FACTORY_SUPERCLASSES = frozenset(
         "subway_train_city_factory_base",
         "astro_train_center_factory_base",
         "factory_with_queue_base",
+        "spaceport_factory_base",
+        "spaceport_assembly_factory_base",
+        "research_base_factory_base",
+        "research_base_assembly_factory_base",
     }
 )
+
+SPACEPORT_LAUNCH_PAD_SUPERCLASSES = frozenset(
+    {
+        "launching_pad_base",
+        "spaceport_launching_pad_base",
+        "research_base_launching_pad_base",
+        "research_launching_pad_with_train_base",
+        "research_launching_pad_with_pre_ship_base",
+    }
+)
+
+CONVEYOR_FACTORY_SUPERCLASSES = frozenset(
+    {
+        "factory_with_queue_base",
+    }
+)
+
+BELTWAY_SUPERCLASSES = frozenset(
+    {
+        "beltway_transportation_base",
+    }
+)
+
+UBER_TELECOM_SUPERCLASSES = frozenset(
+    {
+        "population_picker_up_base",
+        "uber_telecom_base",
+        "city_uber_telecom_base",
+    }
+)
+
+PUMPING_STATION_SUPERCLASSES = frozenset(
+    {
+        "pumping_station_object_base",
+    }
+)
+
+DRILLING_STATION_SUPERCLASSES = frozenset(
+    {
+        "drilling_station_base",
+    }
+)
+
+REGIONAL_STATION_SUPERCLASSES = frozenset(
+    {
+        "train_station_terrain_base",
+        "train_station_global_terrain_base",
+        "train_station_with_parts",
+        "horizontal_lift_rail_road_train_station",
+    }
+)
+
+# Built-in fallback global configs (used when no extracted JSON catalog is passed).
+_BUILTIN_GLOBAL_CONFIGS: dict[str, Any] = {
+    "spaceport_config": {
+        "missions": {
+            "space_mission0_unlock": {
+                "percent": 100,
+                "buildings": ["cargo_rocket_assembly_factory_stage2"],
+                "prototypes": ["unlocked_cargo_rocket2_prototype_place"],
+                "rewards": {},
+            },
+            "space_mission1_unlock": {
+                "percent": 60,
+                "buildings": [],
+                "prototypes": [],
+                "rewards": {"coins": 45000},
+            },
+        },
+        "rockets": {
+            "cargo_rocket1": {
+                "assembly_contract": "cargo_rocket_item1_contract",
+                "launch_contract": "launch_cargo_rocket1_contract",
+                "prototype": "cargo_rocket1_prototype",
+                "missions": ["space_mission0_unlock", "space_mission1_unlock"],
+                "part_prototypes": ["rocket_body1_prototype", "rocket_engine1_prototype"],
+            }
+        },
+    },
+    "research_base_config": {"missions": {}, "rockets": {}},
+    "room_resources": {
+        "trains_passengers": {"default_count": 0, "max_count_default": 0, "checking_resource": ""},
+        "oil_res": {"default_count": 0, "max_count_default": 0, "checking_resource": ""},
+        "drill_oil_res": {"default_count": 0, "max_count_default": 0, "checking_resource": ""},
+        "petroleum_res": {"default_count": 0, "max_count_default": 0, "checking_resource": ""},
+        "military_points": {"default_count": 0, "max_count_default": 0, "checking_resource": ""},
+    },
+    "action_costs": {
+        "contract_force": "345600000:15;259200000:12;172800000:9;86400000:6;36000000:4;3600000:2;600000:1;60000:1;0:0",
+    },
+    "military_orders_config": {"skip_cooldown_price": MILITARY_ORDER_SKIP_GOLD},
+}
 
 TRANSPORT_VEHICLE_SUPERCLASSES = frozenset(
     {
@@ -692,12 +974,55 @@ class CatalogRegistry:
         city_quests_path: str | Path | None = None,
     ):
         self.v1_catalog: dict[str, Any] = self._load_v1_catalog(v1_catalog_path)
-        self.legacy_objects: dict[str, dict[str, Any]] = self._load_legacy_catalog(legacy_catalog_path)
+        self.legacy_objects, self.global_configs = self._load_legacy_catalog_and_configs(
+            legacy_catalog_path
+        )
         self._by_type_id: dict[int, str] = {}
+        self._military_enginery_pool: list[dict[str, Any]] = []
         for type_name, entry in self.legacy_objects.items():
             tid = entry.get("type_id")
             if isinstance(tid, int) and tid > 0:
                 self._by_type_id.setdefault(tid, type_name)
+                if str(entry.get("superclass") or "") == "military_enginery_base":
+                    self._military_enginery_pool.append(
+                        {
+                            "type_name": type_name,
+                            "type_id": tid,
+                            "branch": str(entry.get("enginery_branch") or "ground_forces"),
+                            "cost_buy_real": max(1, int(entry.get("cost_buy_real") or 2)),
+                            "level": max(1, int(entry.get("level") or 27)),
+                        }
+                    )
+        self._military_enginery_pool.sort(key=lambda item: (item["level"], item["type_id"]))
+        self._launch_contract_to_rocket: dict[str, dict[str, Any]] = {}
+        self._spaceport_missions: dict[str, dict[str, Any]] = {}
+        for cfg_key in ("spaceport_config", "research_base_config"):
+            cfg = self.global_configs.get(cfg_key)
+            if not isinstance(cfg, dict):
+                continue
+            for mname, mspec in (cfg.get("missions") or {}).items():
+                if isinstance(mspec, dict):
+                    self._spaceport_missions[str(mname)] = dict(mspec)
+            for rname, rspec in (cfg.get("rockets") or {}).items():
+                if isinstance(rspec, dict):
+                    lc = str(rspec.get("launch_contract") or "").strip()
+                    if lc:
+                        self._launch_contract_to_rocket[lc] = {"rocket_name": str(rname), **rspec}
+        self._room_resource_names: frozenset[str] = frozenset(
+            str(k) for k in (self.global_configs.get("room_resources") or {}).keys()
+        ) | frozenset(
+            {
+                "trains_passengers",
+                "gambling_trains_passengers",
+                "oil_res",
+                "drill_oil_res",
+                "petroleum_res",
+                "military_points",
+                "tourists",
+                "vip_tourists",
+                "meteorite_ore",
+            }
+        )
         self._room_seeds: dict[int, list[dict[str, Any]]] = self._load_room_seeds(city_options_path)
         resolved_quests_path = city_quests_path
         if resolved_quests_path is None and city_options_path is not None:
@@ -719,8 +1044,13 @@ class CatalogRegistry:
         return json.loads(path.read_text(encoding="utf-8"))
 
     @staticmethod
-    def _load_legacy_catalog(legacy_catalog_path: str | Path | None) -> dict[str, dict[str, Any]]:
+    def _load_legacy_catalog_and_configs(
+        legacy_catalog_path: str | Path | None,
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
         merged = {k: dict(v) for k, v in BUILTIN_LEGACY_CATALOG.items()}
+        configs: dict[str, Any] = {
+            k: (dict(v) if isinstance(v, dict) else v) for k, v in _BUILTIN_GLOBAL_CONFIGS.items()
+        }
         if legacy_catalog_path is not None:
             path = Path(legacy_catalog_path)
             if path.is_file():
@@ -728,7 +1058,12 @@ class CatalogRegistry:
                 objs = data.get("objects", data) if isinstance(data, dict) else {}
                 if isinstance(objs, dict):
                     merged.update(objs)
-        return merged
+                raw_cfgs = data.get("configs") if isinstance(data, dict) else None
+                if isinstance(raw_cfgs, dict):
+                    for ck, cv in raw_cfgs.items():
+                        if cv:
+                            configs[ck] = cv
+        return merged, configs
 
     def get_item(self, type_name: str) -> dict[str, Any]:
         return self.legacy_objects.get(type_name) or {}
@@ -779,6 +1114,140 @@ class CatalogRegistry:
 
     def is_plane(self, type_name: str) -> bool:
         return self.superclass(type_name) in PLANE_SUPERCLASSES
+
+    def is_spaceport_launching_pad(self, type_name: str) -> bool:
+        return self.superclass(type_name) in SPACEPORT_LAUNCH_PAD_SUPERCLASSES
+
+    def is_conveyor_factory(self, type_name: str) -> bool:
+        return self.superclass(type_name) in CONVEYOR_FACTORY_SUPERCLASSES
+
+    def is_beltway(self, type_name: str) -> bool:
+        return self.superclass(type_name) in BELTWAY_SUPERCLASSES
+
+    def is_uber_telecom(self, type_name: str) -> bool:
+        return self.superclass(type_name) in UBER_TELECOM_SUPERCLASSES
+
+    def is_pumping_station(self, type_name: str) -> bool:
+        return self.superclass(type_name) in PUMPING_STATION_SUPERCLASSES
+
+    def is_drilling_station(self, type_name: str) -> bool:
+        return self.superclass(type_name) in DRILLING_STATION_SUPERCLASSES
+
+    def is_regional_station(self, type_name: str) -> bool:
+        return self.superclass(type_name) in REGIONAL_STATION_SUPERCLASSES
+
+    def is_room_resource(self, name: str) -> bool:
+        clean = str(name or "").strip()
+        if not clean:
+            return False
+        return clean in self._room_resource_names or clean.endswith("_resource") or clean.endswith("_res")
+
+    def conveyor_spec(self, type_name: str) -> dict[str, Any]:
+        info = self.get_item(type_name)
+        return {
+            "queue_length": max(1, int(info.get("queue_length") or 3)),
+            "contracts": self.available_contracts(type_name),
+            "conveyor_branch": str(info.get("conveyor_branch") or ""),
+        }
+
+    def beltway_spec(self, type_name: str) -> dict[str, Any]:
+        info = self.get_item(type_name)
+        limit = max(1000, int(info.get("coins_limit") or 150000))
+        return {
+            "coins_limit": limit,
+            "hub_tag": str(info.get("hub_tag") or type_name),
+            "rate_per_sec": max(1.0, limit / 14400.0),
+        }
+
+    def telecom_spec(self, type_name: str) -> dict[str, Any]:
+        info = self.get_item(type_name)
+        limit = max(500, int(info.get("picker_coins_limit") or info.get("coins_limit") or 4500))
+        ratio = max(1, int(info.get("picker_ratio") or 1))
+        return {
+            "coins_limit": limit,
+            "ratio": ratio,
+            "rate_per_sec": max(1.0, limit / 7200.0),
+        }
+
+    def regional_station_spec(self, type_name: str) -> dict[str, Any]:
+        info = self.get_item(type_name)
+        t_type = self.transport_type_for(type_name) or "train"
+        max_acc = max(100, int(info.get("station_max_accumulation") or 400))
+        default_veh = str(info.get("default_vehicle") or "").strip() or self.default_created_vehicle(t_type)
+        passenger_res = (
+            "gambling_trains_passengers" if t_type == "gambling_train" else "trains_passengers"
+        )
+        return {
+            "transport_type": t_type,
+            "transport_scope": str(info.get("transport_scope") or "regional"),
+            "max_accumulation": max_acc,
+            "default_vehicle": default_veh,
+            "passenger_resource": passenger_res,
+            "coins_limit": max_acc * 10,
+            "rate_per_sec": max(0.25, max_acc / 3600.0),
+        }
+
+    def pumping_spec(self, type_name: str) -> dict[str, Any]:
+        info = self.get_item(type_name)
+        raw_tp = info.get("throughput")
+        try:
+            tp = float(raw_tp) if raw_tp is not None else 0.0033416748046875
+        except (TypeError, ValueError):
+            tp = 0.0033416748046875
+        if tp <= 0:
+            tp = 0.0033416748046875
+        return {
+            "pump_resource": str(info.get("pump_resource") or "petroleum_res"),
+            "throughput": tp,
+        }
+
+    def drilling_spec(self, type_name: str) -> dict[str, Any]:
+        info = self.get_item(type_name)
+        stage_ms = max(60_000, int(info.get("stage_length") or 1_200_000))
+        return {
+            "drill_resource": str(info.get("drill_resource") or "drill_oil_res"),
+            "stage_length_sec": max(60, stage_ms // 1000),
+            "yield_per_cycle": 25,
+        }
+
+    def spaceport_rocket_for_launch_contract(self, contract_name: str) -> dict[str, Any] | None:
+        return self._launch_contract_to_rocket.get(str(contract_name or "").strip())
+
+    def spaceport_mission_spec(self, mission_name: str) -> dict[str, Any] | None:
+        return self._spaceport_missions.get(str(mission_name or "").strip())
+
+    def military_skip_cooldown_price(self) -> int:
+        cfg = self.global_configs.get("military_orders_config")
+        if isinstance(cfg, dict) and isinstance(cfg.get("skip_cooldown_price"), int):
+            return max(1, int(cfg["skip_cooldown_price"]))
+        return MILITARY_ORDER_SKIP_GOLD
+
+    def military_enginery_pool(self) -> list[dict[str, Any]]:
+        return list(self._military_enginery_pool)
+
+    def force_gold_cost(self, remaining_ms: int, action_name: str = "contract_force") -> int:
+        rem = max(0, int(remaining_ms))
+        if rem <= 0:
+            return 0
+        costs = self.global_configs.get("action_costs")
+        raw_range = costs.get(action_name) if isinstance(costs, dict) else None
+        if isinstance(raw_range, str) and ":" in raw_range:
+            pairs: list[tuple[int, int]] = []
+            for part in raw_range.split(";"):
+                if ":" not in part:
+                    continue
+                k_s, _, v_s = part.partition(":")
+                try:
+                    pairs.append((int(k_s.strip()), int(v_s.strip())))
+                except ValueError:
+                    continue
+            if pairs:
+                pairs.sort(key=lambda item: item[0])
+                for threshold_ms, price in pairs:
+                    if rem <= threshold_ms:
+                        return max(1, price) if rem > 0 else 0
+                return max(1, pairs[-1][1])
+        return max(1, min(15, (rem + 3_599_999) // 3_600_000))
 
     def uses_fill_contract_attrs(self, type_name: str) -> bool:
         """Return True if 4.07 reads contract IDs from `input_fill`/`output_fill`."""
@@ -842,7 +1311,20 @@ class CatalogRegistry:
         reward_coins = max(0, int(info.get("cost_sell_game") or info.get("extra_coins") or 0))
         reward_exp = max(0, int(info.get("build_exp") or info.get("exp") or 1))
         produce_barn_items: dict[str, int] = {}
+        consume_barn_items: dict[str, int] = {}
+        consume_resources: dict[str, int] = {}
+        produce_resources: dict[str, int] = {}
         unlock_items: list[str] = []
+        pick_and_sell_coins = 0
+        launch_rocket = str(info.get("launch_rocket") or "").strip()
+        launch_coins = 0
+
+        raw_consume = info.get("consume_items")
+        if isinstance(raw_consume, list):
+            for cname in raw_consume:
+                cstr = str(cname or "").strip()
+                if cstr:
+                    consume_barn_items[cstr] = consume_barn_items.get(cstr, 0) + 1
 
         # Extended contract fallback from first station variant when top-level keys absent.
         ext_vars = info.get("extended_variants")
@@ -887,10 +1369,20 @@ class CatalogRegistry:
                         continue
                     iname = str(e.get("item") or "")
                     qty = int(e.get("qty") or 0) if isinstance(e.get("qty"), int) else 0
+                    roll = int(e.get("roll") or 0)
+                    if roll > 0:
+                        continue
                     if iname == "coins" and qty < 0 and cost_coins == 0:
                         cost_coins = -qty
+                    elif iname == "coins" and qty > 0:
+                        launch_coins = max(launch_coins, qty)
                     elif iname == "gold" and qty < 0 and cost_gold == 0:
                         cost_gold = -qty
+                    elif qty < 0 and iname not in {"coins", "gold", "exp", "population", "level"}:
+                        if self.is_room_resource(iname):
+                            consume_resources[iname] = consume_resources.get(iname, 0) + (-qty)
+                        elif iname != launch_rocket and iname not in consume_barn_items:
+                            consume_barn_items[iname] = -qty
 
                 pick_entries = tier_rule.get("pick") or []
                 for e in pick_entries:
@@ -898,7 +1390,7 @@ class CatalogRegistry:
                         continue
                     iname = str(e.get("item") or "")
                     qty = int(e.get("qty") or 0) if isinstance(e.get("qty"), int) else 0
-                    if qty <= 0 or not iname:
+                    if qty <= 0 or not iname or int(e.get("roll") or 0) > 0:
                         continue
                     if iname == "coins" and reward_coins == 0:
                         reward_coins = qty
@@ -912,12 +1404,25 @@ class CatalogRegistry:
                     ):
                         if iname not in unlock_items:
                             unlock_items.append(iname)
+                    elif self.is_room_resource(iname):
+                        produce_resources[iname] = produce_resources.get(iname, 0) + qty
                     else:
                         produce_barn_items[iname] = produce_barn_items.get(iname, 0) + qty
 
-        prod_barn = str(info.get("produce_barn_item") or "").strip()
-        if prod_barn and prod_barn not in produce_barn_items:
-            produce_barn_items[prod_barn] = 1
+                sell_entries = tier_rule.get("pick_and_sell") or []
+                for e in sell_entries:
+                    if (
+                        isinstance(e, dict)
+                        and e.get("item") == "coins"
+                        and isinstance(e.get("qty"), int)
+                        and e["qty"] > 0
+                    ):
+                        pick_and_sell_coins = e["qty"]
+
+        for field_name in ("produce_barn_item", "produce_item", "produce_model"):
+            prod_item = str(info.get(field_name) or "").strip()
+            if prod_item and prod_item not in produce_barn_items:
+                produce_barn_items[prod_item] = 1
 
         # Determine duration_ms (respecting explicit 0ms on instant bus_transport1/2/10_contract).
         raw_stage = info.get("stage_length")
@@ -939,7 +1444,13 @@ class CatalogRegistry:
             "reward_coins": reward_coins,
             "reward_exp": reward_exp,
             "produce_barn_items": produce_barn_items,
+            "consume_barn_items": consume_barn_items,
+            "consume_resources": consume_resources,
+            "produce_resources": produce_resources,
             "unlock_items": unlock_items,
+            "pick_and_sell_coins": pick_and_sell_coins,
+            "launch_rocket": launch_rocket,
+            "launch_coins": launch_coins,
             "tier_index": selected_tier,
         }
 
@@ -993,8 +1504,11 @@ class CatalogRegistry:
         repair_coins = sell_coins  # libaCity.so 0x00d0406c reads bus_info+28 (cost_sell_game)
 
         send_coins = 0
+        send_resources: dict[str, int] = {}
         pick_coins = 0
         pick_population = 0
+        pick_exp = 0
+        pick_resources: dict[str, int] = {}
         force_gold = 1
         create_coins = max(0, int(info.get("cost_buy_game") or 0))
         create_barn_consume = False
@@ -1005,15 +1519,25 @@ class CatalogRegistry:
             rule = raw_rules[0]
             for action_key in ("send_bus", f"send_{t_type}"):
                 for e in rule.get(action_key) or []:
-                    if isinstance(e, dict) and e.get("item") == "coins" and isinstance(e.get("qty"), int) and e["qty"] < 0:
+                    if not isinstance(e, dict) or not isinstance(e.get("qty"), int) or e["qty"] >= 0:
+                        continue
+                    iname = str(e.get("item") or "")
+                    if iname == "coins":
                         send_coins = -e["qty"]
+                    elif self.is_room_resource(iname):
+                        send_resources[iname] = send_resources.get(iname, 0) + (-e["qty"])
             for e in rule.get("pick") or []:
-                if not isinstance(e, dict) or not isinstance(e.get("qty"), int):
+                if not isinstance(e, dict) or not isinstance(e.get("qty"), int) or e["qty"] <= 0:
                     continue
-                if e.get("item") == "coins" and e["qty"] > 0:
+                iname = str(e.get("item") or "")
+                if iname == "coins":
                     pick_coins = e["qty"]
-                elif e.get("item") == "population" and e["qty"] > 0:
+                elif iname == "population":
                     pick_population = e["qty"]
+                elif iname == "exp":
+                    pick_exp = e["qty"]
+                elif self.is_room_resource(iname):
+                    pick_resources[iname] = pick_resources.get(iname, 0) + e["qty"]
             for e in rule.get("force") or []:
                 if isinstance(e, dict) and e.get("item") == "gold" and isinstance(e.get("qty"), int) and e["qty"] < 0:
                     force_gold = max(1, -e["qty"])
@@ -1051,8 +1575,11 @@ class CatalogRegistry:
             "crew_slots": crew_slots,
             "passengers": passengers,
             "send_coins": send_coins,
+            "send_resources": send_resources,
             "pick_coins": pick_coins,
             "pick_population": pick_population,
+            "pick_exp": pick_exp,
+            "pick_resources": pick_resources,
             "force_gold": force_gold,
             "sell_coins": sell_coins,
             "sell_unlocks": sell_unlocks,

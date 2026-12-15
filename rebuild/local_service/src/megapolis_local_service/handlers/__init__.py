@@ -9,6 +9,13 @@ from ..repository import CityRepository
 from .buildsite_ops import register_buildsite_ops
 from .city_ops import handle_pick_house, register_city_ops
 from .contract_flight_ops import handle_pick_contract_or_flight, register_contract_flight_ops
+from .endgame_ops import (
+    handle_conveyor_pick,
+    handle_pick_beltway,
+    handle_pick_regional_station,
+    handle_pick_uber_telecom,
+    register_endgame_ops,
+)
 from .expand_room_ops import register_expand_room_ops
 from .meta_ops import register_meta_ops
 from .payment_ops import register_payment_ops
@@ -36,7 +43,16 @@ def _dispatch_pick(
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
-    if catalog.is_house(str(row["type_name"])):
+    type_name = str(row["type_name"])
+    if catalog.is_conveyor_factory(type_name):
+        return handle_conveyor_pick(repo, catalog, clock, ctx, row, cmd)
+    if catalog.is_beltway(type_name):
+        return handle_pick_beltway(repo, catalog, clock, ctx, row, cmd)
+    if catalog.is_uber_telecom(type_name):
+        return handle_pick_uber_telecom(repo, catalog, clock, ctx, row, cmd)
+    if catalog.is_regional_station(type_name):
+        return handle_pick_regional_station(repo, catalog, clock, ctx, row, cmd)
+    if catalog.is_house(type_name):
         return handle_pick_house(repo, catalog, clock, ctx, row)
     return handle_pick_contract_or_flight(repo, catalog, clock, ctx, row)
 
@@ -62,6 +78,7 @@ class LegacyCommandRouter:
         register_social_gift_ops(self._handlers)
         register_meta_ops(self._handlers)
         register_transport_ops(self._handlers)
+        register_endgame_ops(self._handlers, _dispatch_pick)
 
     @property
     def registered_commands(self) -> tuple[str, ...]:
@@ -94,6 +111,8 @@ class LegacyCommandRouter:
             payments: list[dict[str, str]] = []
             needs_resync = False
             field_sync_required = False
+            barn_sync_required = False
+            military_orders_sync_required = False
             max_cmd_id = int(profile["last_cmd_id"])
 
             for _seq, cmd in ordered:
@@ -129,6 +148,10 @@ class LegacyCommandRouter:
                     needs_resync = True
                 if outcome.get("field_sync_required"):
                     field_sync_required = True
+                if outcome.get("barn_sync_required") or str(cmd.get("head_with_barn") or "").strip().lower() in {"1", "true"}:
+                    barn_sync_required = True
+                if outcome.get("military_orders_sync_required") or str(cmd.get("military_orders") or "").strip().lower() in {"1", "true"}:
+                    military_orders_sync_required = True
                 if isinstance(outcome.get("payment_result"), dict):
                     payments.append(outcome["payment_result"])
                 applied.append({"cmd_id": cmd_id, "command": cmd_name, **outcome})
@@ -156,5 +179,7 @@ class LegacyCommandRouter:
                 "payments": payments,
                 "needs_resync": needs_resync,
                 "field_sync_required": field_sync_required,
+                "barn_sync_required": barn_sync_required,
+                "military_orders_sync_required": military_orders_sync_required,
                 "city": city,
             }

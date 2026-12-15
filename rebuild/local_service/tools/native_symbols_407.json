@@ -31,6 +31,19 @@
       "note": "vfunc[59] (+236): returns [this+896] (ABBA2 key 753->{754->{755}} hide-if-exists groups populated by sqc_city_object_info::read_from at 0x01476d52..0x01476d7c)."
     },
     {
+      "addr": "0x00cdedc8",
+      "name": "sqc_change_tax_command::get_cmd_name",
+      "category": "governance_cmd",
+      "note": "Wire command name 'change_tax' (params: item_id, new_tax)."
+    },
+    {
+      "addr": "0x00cdf2fc",
+      "end": "0x00cdf3dc",
+      "name": "sqc_upgrade_shed_command::get_cmd_name",
+      "category": "governance_cmd",
+      "note": "Wire command name 'upgrade_shed' (param: capacity)."
+    },
+    {
       "addr": "0x00cdf720",
       "name": "sqc_put_bus_command::get_cmd_name",
       "category": "transport_cmd",
@@ -97,6 +110,13 @@
       "note": "Wire command name 'buy_all_items' (params: item_id, object_id, klass)"
     },
     {
+      "addr": "0x00cf5354",
+      "end": "0x00cf550c",
+      "name": "sqc_change_tax_command_handler::process_impl",
+      "category": "governance_handler",
+      "note": "Handles 'change_tax' command by reading new_tax (0x00cf536e) and updating city tax rate (0x00cf550c)."
+    },
+    {
       "addr": "0x00cfe508",
       "name": "sqc_send_bus_command_handler::process_impl",
       "category": "transport_handler",
@@ -156,6 +176,13 @@
       "name": "city_transport_station_route_dlg::create_route_select_cell",
       "category": "transport",
       "note": "Computes region distance via 0x015c16a4(bus_config, friend_region, player_region) and checks distance <= bus_max_range via 0x0132c568; hides cell_button (Select) if unreachable"
+    },
+    {
+      "addr": "0x01333690",
+      "end": "0x013338e6",
+      "name": "city_military_board::parse",
+      "category": "military",
+      "note": "Parses <military_orders> JSON array. At 0x013338b0..0x013338e6 ANY present 't' field (even 0) marks cooldown active (is_undef_time=false); active orders MUST omit 't', while cooling orders MUST still include pre-generated non-empty 'models' so military_skip_cooldown_cmd.lua passes slots_count > 0."
     },
     {
       "addr": "0x01368468",
@@ -250,6 +277,12 @@
       "note": "Queries field_bounds_get(\"size_x\") when using act_of_expanding from Barn; returns error 1041 if field_bounds is invalid."
     },
     {
+      "addr": "0x01484988",
+      "name": "sqc_factory_with_queue::serialize_queue_attr",
+      "category": "military",
+      "note": "Serializes/parses military conveyor <field> attribute queue=\"{type_id}:{state},...\" using sqc::city::queue_contract_state enum."
+    },
+    {
       "addr": "0x01487c8c",
       "name": "options_loader::load_quest_hints_templates",
       "category": "quests",
@@ -296,6 +329,13 @@
       "name": "sqc_buildsite::apply_complex_fill_entry",
       "category": "buildsite",
       "note": "Applies parsed numeric type_id:count entry into buildsite material progress map."
+    },
+    {
+      "addr": "0x014c7afc",
+      "end": "0x014c7b20",
+      "name": "sqc::city::queue_contract_state",
+      "category": "military",
+      "note": "Military conveyor slot state enum for factory_with_queue_base: 1=new, 2=work, 3=ready."
     },
     {
       "addr": "0x014cabbc",
@@ -356,6 +396,12 @@
       "name": "spaceport_config::get_root_key",
       "category": "abba",
       "note": "Returns 4.07 ABBA2 root key 11421 (rev-83782 11400 + 21) for spaceport_config."
+    },
+    {
+      "addr": "0x015b939c",
+      "name": "sqc_city_spaceport_launching_pad::local_proc_put",
+      "category": "spaceport",
+      "note": "Consumes launch_rocket from <barn> on launching_pad_base / research_base_launching_pad_base, records rocket attribute, and triggers mission completion & rewards."
     },
     {
       "addr": "0x015bbd78",
@@ -524,10 +570,28 @@
       "note": "Treats ANY status attribute on /get_user_id XML root as a login error; login_to_xml must omit status."
     },
     {
+      "addr": "0x01c65970",
+      "name": "sqc_upgrade_capacity_command::get_cmd_name",
+      "category": "governance_cmd",
+      "note": "Wire command name 'upgrade_capacity' (param: item_id)."
+    },
+    {
+      "addr": "0x01c67868",
+      "name": "sqc_multi_pick_object_command::get_cmd_name",
+      "category": "governance_cmd",
+      "note": "Wire command name 'multi_pick_object' (params: owner_picker_id, picker_up_ids)."
+    },
+    {
       "addr": "0x01c6aa84",
       "name": "sqc_barn_gift_command::get_command_name",
       "category": "gift",
       "note": "Returns 'barn_gift' (single-item Move to barn in city_received_dlg, params: item_id, sender_user_id, klass)"
+    },
+    {
+      "addr": "0x01c74398",
+      "name": "sqc_complete_collection_command::get_cmd_name",
+      "category": "governance_cmd",
+      "note": "Wire command name 'complete_collection' (params: klass, quantity)."
     },
     {
       "addr": "0x01cc9658",
