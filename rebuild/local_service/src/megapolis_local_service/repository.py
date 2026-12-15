@@ -883,22 +883,30 @@ class CityRepository:
     )
     # Persisted classic Room-0 objects relocated by rev-83782 that must snap back
     # to their 0-pixel verified 4.07 coordinates (`airport_terminal_stage1` at
-    # `(41, 72)` sits flush with `airport_back (38, 71)` and all 6 curb cutouts
-    # on `airport_road (39, 68)`). Also migrates the intermediate `(37, 72)` coord.
+    # `(41, 74)` sits edge-to-edge with Concourse A/B (`y=77`, `74+3=77`), flush
+    # with `airport_back (38, 72)`, `airport_road (39, 70)`, and city highway
+    # `free_road (38, 70)`). Also migrates intermediate `(37, 72)` and `(41, 72)` coords.
     _LEGACY_CLASSIC_COORD_MIGRATIONS: tuple[tuple[tuple[str, ...], int, int, int, int], ...] = (
         (
             ("airport_terminal_stage1", "airport_terminal_buildsite", "airport_terminal_buildsite_real"),
             37,
             78,
             41,
-            72,
+            74,
         ),
         (
             ("airport_terminal_stage1", "airport_terminal_buildsite", "airport_terminal_buildsite_real"),
             37,
             72,
             41,
+            74,
+        ),
+        (
+            ("airport_terminal_stage1", "airport_terminal_buildsite", "airport_terminal_buildsite_real"),
+            41,
             72,
+            41,
+            74,
         ),
     )
 

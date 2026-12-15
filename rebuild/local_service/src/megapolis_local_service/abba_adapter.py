@@ -134,6 +134,60 @@ _ROOM0_OVERLAY: dict[str, Any] = _load_room0_overlay()
 CLASSIC_407_CLASSIC_MATERIAL_OVERRIDES: dict[str, tuple[tuple[str, int], ...]] = (
     _load_classic_materials_2018()
 )
+
+# Unified 2019 3rd-gen art style (`*_new_art` / `*_new2` / `*_new3` / `*_new`
+# realistic warm-toned art with full dual-orientation `v1`/`v2` sprites and
+# matching animations). Upgrades:
+#   1. All 7 `default_city.xml` / legacy-save starter buildings (so existing
+#      saves and new cities match the Shop's 3rd-gen art with zero save edits);
+#   2. All 6 water/power utilities that rev-83782 overwrote with 2025 4th-gen
+#      single-orientation (`v1`-only, non-animated) `*2025` textures, restoring
+#      their cohesive 2019 3rd-gen `v1`/`v2` sprites and dual-orientation
+#      animations (`solar_power_new`, `thermal_power_new`, `advanced_atomic_power_new`);
+#   3. The 2 remaining Shop stragglers (`transport_tower_reb`, `sculpture_lotus`).
+CLASSIC_407_3RD_GEN_ART_OVERRIDES: dict[str, str] = {
+    # Starter factories & buildings (`default_city.xml` + legacy saves)
+    "machine_shop": "machine_shop_new2_art",
+    "machine_shop_new": "machine_shop_new2_art",
+    "blamco_inc": "blamco_inc_new_2_art",
+    "blamco_inc_new": "blamco_inc_new_2_art",
+    "log_hut": "woods_house_new",
+    "burger_joint": "burger_new2",
+    "bungalow_new": "bungalow_new_art",
+    "wind_power": "wind_power_new3",
+    "water_tower_was": "water_tower_base_new2",
+    # Water towers (unify 2025 4th-gen & 1st-gen -> 2019 3rd-gen)
+    "water_tower_was_new": "water_tower_base_new2",
+    "improved_water_tower_was": "water_tower_new2",
+    "improved_water_tower_was_real": "water_tower_new2",
+    "improved_water_tower_was_new": "water_tower_new2",
+    "improved_water_tower_was_real_new": "water_tower_new2",
+    "advanced_water_tower1_was": "water_tower_2_new2",
+    "advanced_water_tower1_was_real": "water_tower_2_new2",
+    "advanced_water_tower1_was_new": "water_tower_2_new2",
+    "advanced_water_tower1_was_real_new": "water_tower_2_new2",
+    "advanced_water_tower2_was": "water_tower_1_new2",
+    "advanced_water_tower2_was_real": "water_tower_1_new2",
+    # Power plants (unify 2025 4th-gen & 1st-gen -> 2019 3rd-gen animated art)
+    "solar_power": "solar_power_new",
+    "solar_power_real": "solar_power_new",
+    "solar_power_new": "solar_power_new",
+    "solar_power_real_new": "solar_power_new",
+    "thermal_power": "thermal_power_new",
+    "thermal_power_real": "thermal_power_new",
+    "thermal_power_new": "thermal_power_new",
+    "thermal_power_real_new": "thermal_power_new",
+    "atomic_power": "atomic_power_new",
+    "atomic_power_real": "atomic_power_new",
+    "advanced_atomic_power": "advanced_atomic_power_new",
+    "advanced_atomic_power_real": "advanced_atomic_power_new",
+    "advanced_atomic_power_new": "advanced_atomic_power_new",
+    "advanced_atomic_power_real_new": "advanced_atomic_power_new",
+    # Shop stragglers
+    "transport_tower_reb": "transport_tower_new_art",
+    "transport_tower_reb_real": "transport_tower_new_art",
+    "sculpture_lotus": "sculpture_lotus_new",
+}
 _AIRPORT_TERM_X = int(_ROOM0_OVERLAY["airport_terminal_relocation"]["x"])
 _AIRPORT_TERM_Y = int(_ROOM0_OVERLAY["airport_terminal_relocation"]["y"])
 
@@ -151,9 +205,10 @@ _AIRPORT_TERM_Y = int(_ROOM0_OVERLAY["airport_terminal_relocation"]["y"])
 CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
     # Northern Classic Old Airport default terminal: keep `auto_creatable_building_place`
     # spawning `airport_terminal_stage1` by default, relocated from rev-83782's shifted
-    # `(37, 78)` to 0-pixel verified `(41, 72)` with its classic image
+    # `(37, 78)` to 0-pixel verified `(41, 74)` with its classic image
     # (`airport_terminal_stage1` -> curved glass terminal + parking lot) flush with
-    # `airport_back (38, 71)` and all 6 curb cutouts on `airport_road (39, 68)`.
+    # `airport_terminal_a/b` (`y=77`, `74+3=77`), `airport_back (38, 72)`,
+    # `airport_road (39, 70)`, and city highway `free_road (38, 70)`.
     "airport_terminal_place": {
         "superclass": "auto_creatable_building_place",
         "targets": ("airport_terminal_stage1",),
@@ -752,7 +807,7 @@ DISABLED_PLACE_LEVEL = 99999
 #   `width`, `height`, `offset_x`, `offset_y`, and default `image`) is
 #   auto-derived at adapt-time from `targets[0]` inside `city_items_2.bin`.
 # - `CLASSIC_407_SYNTHETIC_MAP_DECORS`: 2 deleted Old Airport ground/road decors
-#   (`airport_back (38, 71)` and `airport_road (39, 68)`), 0-pixel verified via
+#   (`airport_back (38, 72)` and `airport_road (39, 70)`), 0-pixel verified via
 #   `tools/preview_layout.py`.
 # - `CLASSIC_407_ACTIVATE_EXISTING_AUTO_BUILD_PLACES`: 6 unspawned Room-0 decors
 #   already inside `city_items_2.bin` (`sawmill_forest_place`, `missile_base_road`,
@@ -2907,6 +2962,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     for mat_pairs in CLASSIC_407_CLASSIC_MATERIAL_OVERRIDES.values():
         for m_name, _m_qty in mat_pairs:
             needed_pool_strs.add(m_name)
+    needed_pool_strs.update(CLASSIC_407_3RD_GEN_ART_OVERRIDES.values())
     str_to_idx: dict[str, int] = {}
     for idx, off in enumerate(offsets):
         b0 = raw[pool_start + off]
@@ -3223,6 +3279,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     post_407_places_disabled = 0
     classic_rail_materials_restored = 0
     classic_materials_2018_restored = 0
+    classic_3rd_gen_art_unified = 0
     compat_house_leisure_patched = 0
     classic_item_chains_patched = 0
     synthetic_map_places_injected = 0
@@ -4155,6 +4212,12 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if restored_2018_mats:
                 classic_materials_2018_restored += 1
 
+        desired_3rd_art = CLASSIC_407_3RD_GEN_ART_OVERRIDES.get(type_name)
+        if desired_3rd_art is not None and img_val_off is not None and img_str != desired_3rd_art:
+            struct.pack_into("<I", raw, img_val_off, ensure_str_idx(desired_3rd_art))
+            img_str = desired_3rd_art
+            classic_3rd_gen_art_unified += 1
+
         # Align classic Room-1 buildsites/stages (originally Lv.45/48) to Room 1's
         # `open_by_level: 28` unlock so players can immediately build the valley.
         r1_cap = room1_level_caps.get(type_name)
@@ -4367,6 +4430,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "post_407_places_disabled": post_407_places_disabled,
         "classic_rail_materials_restored": classic_rail_materials_restored,
         "classic_materials_2018_restored": classic_materials_2018_restored,
+        "classic_3rd_gen_art_unified": classic_3rd_gen_art_unified,
         "compat_house_leisure_patched": compat_house_leisure_patched,
         "classic_item_chains_patched": classic_item_chains_patched,
         "synthetic_map_places_injected": synthetic_map_places_injected,
@@ -4770,7 +4834,7 @@ def adapt_city_hierarchy_for_407(
     #    uncomment `- airport_back` in `drawing.passive` & layer offsets for
     #    `airport_back` (-1), `airport_terminal_stage1` (3), and `airport_repair_*` (1).
     # 2. Align `airport_terminal_stage1` `road_links` (`road_west: y: -4`) to
-    #    `airport_road (39, 68)` and restore classic multi-layer `complex_objects`
+    #    `airport_road (39, 70)` and restore classic multi-layer `complex_objects`
     #    for Airport & Western Furniture Factory (preserving `- forest:` & `- road:`
     #    layers and fixing +7-tile anchor bugs on `*_furniture_workshop_stage1_bg`).
     # 3. Universally unwrap post-4.07 `skins: default: subitems:` blocks inside
@@ -5071,6 +5135,29 @@ def adapt_city_hierarchy_for_407(
     r1_abp_drop = {"free_pipe152"}
     r1_abp_fixed = 0
 
+    # Sync animation metadata with `CLASSIC_407_3RD_GEN_ART_OVERRIDES`:
+    # - `log_hut` (`woods_house_new`) and `burger_joint` (`burger_new2`) are
+    #   static 3rd-gen PNGs without animation plists;
+    # - `machine_shop_new` / `blamco_inc_new` (`*_new2_art`) only have stages
+    #   `[2, 3]` (not legacy `[2, 3, 4, 5/6]`);
+    # - `machine_shop`, `blamco_inc`, `solar_power*`, `thermal_power*` 3rd-gen
+    #   art have normal `v1`/`v2` first frames (drop from `has_no_first_frame`).
+    art_3rd_drop_has_animation = frozenset({"log_hut", "burger_joint"})
+    art_3rd_drop_no_first_frame = frozenset({
+        "machine_shop",
+        "blamco_inc",
+        "solar_power",
+        "solar_power_real",
+        "thermal_power",
+        "thermal_power_real",
+    })
+    art_3rd_custom_anim_drop = frozenset({"burger_joint"})
+    art_3rd_custom_anim_stages: dict[str, tuple[int, ...]] = {
+        "machine_shop_new": (2, 3),
+        "blamco_inc_new": (2, 3),
+    }
+    art_3rd_anim_synced = 0
+
     auto_build_places_added = 0
     complex_objects_cloned = 0
     companion_entries_cloned = 0
@@ -5130,6 +5217,50 @@ def adapt_city_hierarchy_for_407(
                     r1_abp_fixed += 1
                     idx += 1
                     continue
+        if in_drawing_sec and cur_drawing_subsec == "has_animation" and ln.lstrip().startswith("- "):
+            ha_name = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
+            if ha_name in art_3rd_drop_has_animation:
+                art_3rd_anim_synced += 1
+                idx += 1
+                continue
+        if in_drawing_sec and cur_drawing_subsec == "has_no_first_frame" and ln.lstrip().startswith("- "):
+            nff_name = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
+            if nff_name in art_3rd_drop_no_first_frame:
+                art_3rd_anim_synced += 1
+                idx += 1
+                continue
+        if (
+            in_drawing_sec
+            and cur_drawing_subsec == "custom_animated_stages"
+            and ln.startswith("    ")
+            and not ln.startswith("      ")
+            and ln.rstrip().endswith(":")
+            and not ln.lstrip().startswith("#")
+        ):
+            cas_key = ln.strip()[:-1]
+            if cas_key in art_3rd_custom_anim_drop:
+                end_i = idx + 1
+                while end_i < n_lines and draw_lines[end_i].startswith("      "):
+                    end_i += 1
+                art_3rd_anim_synced += 1
+                idx = end_i
+                continue
+            if cas_key in art_3rd_custom_anim_stages:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                end_i = idx + 1
+                while end_i < n_lines and draw_lines[end_i].startswith("      "):
+                    end_i += 1
+                existing_blk = "".join(draw_lines[idx:end_i])
+                desired_blk = f"    {cas_key}:{eol}" + "".join(
+                    f"      - {st}{eol}" for st in art_3rd_custom_anim_stages[cas_key]
+                )
+                if existing_blk != desired_blk:
+                    draw_rebuilt.append(desired_blk)
+                    art_3rd_anim_synced += 1
+                else:
+                    draw_rebuilt.append(existing_blk)
+                idx = end_i
+                continue
         if in_drawing_sec and cur_drawing_subsec in ("layer_adjustment", "passive"):
             stripped_ln = ln.strip()
             if stripped_ln in classic_uncomment_lines:
@@ -5321,7 +5452,7 @@ def adapt_city_hierarchy_for_407(
                     drawing_blocks_restored += 1
         draw_rebuilt.append(ln)
         idx += 1
-    if unpassived_places or drawing_blocks_restored or skins_blocks_unwrapped or auto_build_places_added or complex_objects_cloned or companion_entries_cloned or r1_abp_fixed:
+    if unpassived_places or drawing_blocks_restored or skins_blocks_unwrapped or auto_build_places_added or complex_objects_cloned or companion_entries_cloned or r1_abp_fixed or art_3rd_anim_synced:
         merged = "".join(draw_rebuilt)
 
     encoded = merged.encode("utf-8")
@@ -5350,6 +5481,7 @@ def adapt_city_hierarchy_for_407(
         "companion_entries_cloned": companion_entries_cloned,
         "auto_build_places_added": auto_build_places_added,
         "room1_abp_fixed": r1_abp_fixed,
+        "art_3rd_anim_synced": art_3rd_anim_synced,
         "hierarchy_blocks_uncommented": uncommented_h_lines,
         "size": len(encoded),
     }

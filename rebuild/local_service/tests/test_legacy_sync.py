@@ -4089,11 +4089,11 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         rep1 = adapt_city_items_for_407(src, dst1)
         # 2 disabled post-4.07 places in fixture: airport_new_place + tikal_temple_place
         self.assertEqual(rep1["post_407_places_disabled"], 2)
-        # 4 rewired airport_terminal_* objects (place, stage1, buildsite, buildsite_real -> (41, 72))
+        # 4 rewired airport_terminal_* objects (place, stage1, buildsite, buildsite_real -> (41, 74))
         self.assertEqual(rep1["classic_map_places_rewired"], 4)
         # 3 Old Airport places + 2 Block 2 + 3 Scope B (conveyor_light_tanks, water_module1, railroad_tunnel7)
         self.assertEqual(rep1["synthetic_map_places_injected"], 8)
-        # 2 synthetic ground/road decors: airport_back (38, 71), airport_road (39, 68)
+        # 2 synthetic ground/road decors: airport_back (38, 72), airport_road (39, 70)
         self.assertEqual(rep1["synthetic_map_decors_injected"], 2)
         self.assertGreaterEqual(rep1["classic_item_chains_patched"], 12)
         # 3 eligible early preview places: big_airport_place, ancient_monastery_place, coast_hotel_place
@@ -4102,7 +4102,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(rep1["early_preview_decors_lowered"], 1)
 
         cat = extract_catalog_from_abba2(dst1, adapted_407=True)
-        # Block 1 assertions: default classic terminal at (41, 72) + concrete tarmac (38, 71) & road (39, 68)
+        # Block 1 assertions: default classic terminal at (41, 74) + concrete tarmac (38, 72) & road (39, 70)
         self.assertEqual(cat["airport_new_place"]["level"], DISABLED_PLACE_LEVEL)
         self.assertEqual(cat["airport_new_place"]["room_ids"], [DISABLED_PLACE_ROOM_ID])
         self.assertEqual(cat["airport_terminal_place"]["superclass"], "auto_creatable_building_place")
@@ -4294,7 +4294,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertIn('"airport_terminal_stage1_v1"', h_out)
         self.assertIn('"airport_parking_v1"', h_out)
         self.assertNotIn('"airport_terminal_stage1_sp4_retrofuture_skin"', h_out)
-        # popup_offset_correction preserved AND road_links y:-8 -> y:-4 aligned to airport_road (39, 68)
+        # popup_offset_correction preserved AND road_links y:-8 -> y:-4 aligned to airport_road (39, 70)
         self.assertIn("      x: -2\n      y: 2\n", h_out)
         self.assertIn("      road_west:\n        x: -2\n        y: -4\n", h_out)
         self.assertIn("- keep_me_passive", h_out)
@@ -4328,7 +4328,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(h_rep2["auto_build_places_added"], 0)
 
         # Legacy save migration removes dead `airport_new_buildsite` AND relocates
-        # shifted `airport_terminal_stage1` from (37, 78) or (37, 72) -> 0-pixel verified (41, 72) idempotently.
+        # shifted `airport_terminal_stage1` from (37, 78), (37, 72), or (41, 72) -> 0-pixel verified (41, 74) idempotently.
         profile_id = "legacy_airport_mig_profile"
         self.authority.ensure_profile(profile_id)
         with self.authority.repo.transaction():
@@ -4356,18 +4356,29 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 y=72,
                 room_id=0,
             )
+            self.authority.repo.upsert_object(
+                profile_id,
+                "9999004",
+                type_name="airport_terminal_stage1",
+                x=41,
+                y=72,
+                room_id=0,
+            )
             mig = self.authority.repo.migrate_legacy_unsupported_objects(profile_id)
             mig2 = self.authority.repo.migrate_legacy_unsupported_objects(profile_id)
         self.assertGreaterEqual(mig["removed"], 1)
-        self.assertGreaterEqual(mig["migrated"], 2)
+        self.assertGreaterEqual(mig["migrated"], 3)
         self.assertEqual(mig2["migrated"], 0)
         self.assertIsNone(self.authority.repo.get_object(profile_id, "9999001"))
         relocated = self.authority.repo.get_object(profile_id, "9999002")
         assert relocated is not None
-        self.assertEqual((relocated["x"], relocated["y"]), (41, 72))
+        self.assertEqual((relocated["x"], relocated["y"]), (41, 74))
         relocated2 = self.authority.repo.get_object(profile_id, "9999003")
         assert relocated2 is not None
-        self.assertEqual((relocated2["x"], relocated2["y"]), (41, 72))
+        self.assertEqual((relocated2["x"], relocated2["y"]), (41, 74))
+        relocated3 = self.authority.repo.get_object(profile_id, "9999004")
+        assert relocated3 is not None
+        self.assertEqual((relocated3["x"], relocated3["y"]), (41, 74))
 
     def test_step1_decors_and_step2_endgame_complex_rewiring_and_clones(self) -> None:
         """Verify Step 1 (Room-0 trees/decors/north_congress + clones) and Step 2
@@ -6714,6 +6725,69 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         for gm in COMMON_SOLO_GIFT_MATERIALS:
             self.assertIn(gm, objs, f"COMMON_SOLO_GIFT_MATERIALS missing from catalog: {gm}")
             self.assertFalse(is_banned_modern_mat(gm), f"COMMON_SOLO_GIFT_MATERIALS contains banned modern material: {gm}")
+
+        # Invariant 10: Unified 2019 3rd-gen art across default_city starters,
+        # all Room-0 water/power utilities (zero 2025 4th-gen v1-only regressions),
+        # and synchronized `city_hierarchy_407.yml` animation tables.
+        from megapolis_local_service.abba_adapter import CLASSIC_407_3RD_GEN_ART_OVERRIDES
+
+        for obj_nm, expected_img in CLASSIC_407_3RD_GEN_ART_OVERRIDES.items():
+            self.assertIn(obj_nm, objs, f"3rd-gen art target missing from bin: {obj_nm}")
+            self.assertEqual(
+                objs[obj_nm].get(44),
+                expected_img,
+                f"{obj_nm} key 44 should be unified 3rd-gen {expected_img!r}, got {objs[obj_nm].get(44)!r}",
+            )
+        power_2025_leaks = sorted(
+            (n, dm.get(44))
+            for n, dm in objs.items()
+            if is_room0(dm)
+            and dm.get(82)
+            and dm.get(10069)
+            and dm.get(81) == "power"
+            and isinstance(dm.get(44), str)
+            and "2025" in dm[44]
+        )
+        self.assertEqual(
+            power_2025_leaks,
+            [],
+            f"Room-0 power/water shop items still using 2025 4th-gen art: {power_2025_leaks}",
+        )
+        # Verify hierarchy animation sync for 3rd-gen reskinned starters
+        in_d = False
+        sub_d = ""
+        ha_items: set[str] = set()
+        nff_items: set[str] = set()
+        cas_stages: dict[str, list[str]] = defaultdict(list)
+        cur_cas = ""
+        for ln in h_txt.splitlines():
+            if ln.startswith("drawing:"):
+                in_d = True
+                sub_d = ""
+                continue
+            if in_d and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+                in_d = False
+                sub_d = ""
+            if in_d and ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+                sub_d = ln.split("#", 1)[0].strip().rstrip(":")
+                cur_cas = ""
+                continue
+            if in_d and sub_d == "has_animation" and ln.lstrip().startswith("- "):
+                ha_items.add(ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'"))
+            elif in_d and sub_d == "has_no_first_frame" and ln.lstrip().startswith("- "):
+                nff_items.add(ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'"))
+            elif in_d and sub_d == "custom_animated_stages":
+                if ln.startswith("    ") and not ln.startswith("      ") and ln.rstrip().endswith(":"):
+                    cur_cas = ln.strip()[:-1]
+                elif cur_cas and ln.startswith("      - "):
+                    cas_stages[cur_cas].append(ln.strip()[2:].strip())
+        self.assertNotIn("log_hut", ha_items)
+        self.assertNotIn("burger_joint", ha_items)
+        self.assertNotIn("burger_joint", cas_stages)
+        self.assertEqual(cas_stages.get("machine_shop_new"), ["2", "3"])
+        self.assertEqual(cas_stages.get("blamco_inc_new"), ["2", "3"])
+        for no_nff in ("machine_shop", "blamco_inc", "solar_power", "thermal_power"):
+            self.assertNotIn(no_nff, nff_items)
 
     def test_classic_2018_material_overrides_replace_and_idempotent(self) -> None:
         """adapt_city_items_for_407 must replace existing rev-83782 trio key-11/key-53

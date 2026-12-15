@@ -3,10 +3,11 @@
   "description": "Declarative Room-0 classic 4.07 (2018) restoration overlay. Synthetic building_place geometry (x, y, width, height, offset_x, offset_y, default image) is auto-derived at adapt-time from targets[0] inside city_items_2.bin; only non-derivable overrides and deleted decor coordinates (0-pixel verified via tools/preview_layout.py) are stored here.",
   "airport_terminal_relocation": {
     "x": 41,
-    "y": 72,
+    "y": 74,
     "legacy_coords": [
       [37, 78],
-      [37, 72]
+      [37, 72],
+      [41, 72]
     ],
     "types": [
       "airport_terminal_place",
@@ -501,7 +502,7 @@
       "type_id": 900031,
       "oid": -900031,
       "x": 38,
-      "y": 71,
+      "y": 72,
       "width": 1,
       "height": 1,
       "image": "airport_back",
@@ -513,7 +514,7 @@
       "type_id": 900032,
       "oid": -900032,
       "x": 39,
-      "y": 68,
+      "y": 70,
       "width": 1,
       "height": 1,
       "image": "airport_road",
