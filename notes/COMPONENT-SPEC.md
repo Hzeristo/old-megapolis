@@ -204,11 +204,11 @@
 
 ---
 
-## 3. 测试与验收门禁
+## 3. 测试与验收基线
 
-1. **开发期回归守卫（`python -m unittest discover -s tests -v`，基线 53/53 通过）**：
+1. **自动化回归测试（`python -m unittest discover -s tests -v`，基线 55/55 通过）**：
    - [`tests/test_authority.py`](../rebuild/local_service/tests/test_authority.py)（5 项）：档案种子、建造/生产/收取与幂等、本地时钟防回拨、NPC 档案隔离、快照落盘。
    - [`tests/test_emu_ui.py`](../rebuild/local_service/tests/test_emu_ui.py)（5 项）：`emu_ui.py` 网格标尺、安全区护栏、等距平移向量与帧差分类。
-   - [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py)（43 项）：覆盖全部 4.07 协议状态机、Phase A/B/C/D 玩法与 Room 1 矿区经典复原、**Room 0 中后期 7 大运营系统**（ABBA2 `root[620]` 与全局配置、火车站/区域列车、`beltway`/电信/治理杂项、航天港三段式制造发射、军工流水线队列 + 五角大楼 9 槽行动与混合 `/process`、石油钻抽管网）、全部 `abba_adapter` 适配与 Pass-2 幂等性、`GatewayHandler` 端到端 HTTP 路由实测，以及**四层渲染与地表覆盖层契约自动守卫**（`test_earth_overlay_contracts_and_four_layer_rendering_gate`）。
-2. **功能终验门禁（唯一准出标准，细则见 [`ENGINEERING-LESSONS.md`](ENGINEERING-LESSONS.md) §四）**：
-   - 必须在隔离 API 28 模拟器（scratch DB，严禁触碰真实存档）上以**纯离线模式（未传 `--cdn-upstream`）**运行真实 4.07 APK，并经 `curr_console.log`（确认目标 `Overlay` 激活与零关键报错）、网关零 `/iCity/` 404 及 `emu_ui.py` 实机截图（地面背景 + 建筑主体双重目检）验收通过。
+   - [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py)（45 项）：覆盖全部 4.07 协议状态机、多房间与中后期 7 大运营系统、`abba_adapter` 适配与 Pass-2 幂等性、`GatewayHandler` 端到端 HTTP 路由，以及纯通用引擎不变式守卫（`% 8192 != 0`、`city_earth_407.dat` 解包与 `flora` 缓存、`scripts2/overlays.lua` 动态覆盖、Room 0/1 依赖图可达与类工厂/材料/动画 `.plist` 一致性）。
+2. **实机验收原则（详见 [`ENGINEERING-LESSONS.md`](ENGINEERING-LESSONS.md) §四）**：
+   - 新机制、视觉/坐标改动或阶段性收口须在隔离 API 28 模拟器（scratch 副本 DB，严禁触碰真实存档）上以**纯离线模式（未传 `--cdn-upstream`）**运行 4.07 APK，核对 `curr_console.log`、零 `/iCity/` 404 及实机截图目检，并在结束后回收全部后台进程。
