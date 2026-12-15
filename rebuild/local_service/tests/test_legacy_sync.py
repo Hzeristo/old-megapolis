@@ -4755,7 +4755,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertIn("    bm_launching_pad_buildsite:\n      subitems:\n", h_txt)
         self.assertEqual(h_txt.count("&bm_launching_pad_comp"), 1)
         self.assertIn("    railroad_tunnel7_place:\n      subitems:\n", h_txt)
-        self.assertIn('    - "atoll_palm_2_5"\n', h_txt)
+        self.assertNotIn('    - "atoll_palm_2_5"\n', h_txt)
+        self.assertIn('    - "oasis_palm_1_2"\n', h_txt)
+        self.assertIn('    - "oasis_palm_5_3"\n', h_txt)
         self.assertIn('    - "north_congress_place"\n', h_txt)
         self.assertIn('    - "conveyor_strategic_bombers_place"\n', h_txt)
 
@@ -4763,6 +4765,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(hr2["complex_objects_cloned"], 0)
         self.assertEqual(hr2["auto_build_places_added"], 0)
         self.assertEqual(hr2["compat_aliases_injected"], 0)
+        self.assertEqual(hr2["unsurrogated_objects"], 0)
         self.assertEqual(hr2["drawing_blocks_restored"], 0)
 
     def test_earth_overlay_contracts_and_four_layer_rendering_gate(self) -> None:
@@ -4776,8 +4779,37 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             _locate_string_table,
             _read_count,
             _skip_abba2_value,
+            adapt_city_earth_for_407,
             adapt_city_items_for_407,
         )
+
+        # Synthetic city_earth flora typo normalization (`forest_tree_01` -> `forest_tree_1`)
+        syn_earth_src = Path(self.temp_dir.name) / "earth_src.dat"
+        syn_earth_dst = Path(self.temp_dir.name) / "earth_407.dat"
+        syn_earth_src.write_text(
+            json.dumps(
+                {
+                    "descriptor": {
+                        "rooms": [
+                            {
+                                "flora": [
+                                    {"texture": "forest_tree_01", "fill": [{"type": "rect_size", "data": [-9, -11, 1, 1], "size": [12, 8]}]},
+                                    {"texture": "elka_01", "fill": [{"type": "rect", "data": [1, 1, 2, 2, 1]}]},
+                                ],
+                                "overlays": {"demo": {"variants": {"data": {"map": ["11"]}}}},
+                            }
+                        ]
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        earth_rep = adapt_city_earth_for_407(syn_earth_src, syn_earth_dst)
+        self.assertEqual(earth_rep["flora_textures_fixed"], 1)
+        self.assertEqual(earth_rep["variants_unwrapped"], 1)
+        syn_earth_out = json.loads(syn_earth_dst.read_text(encoding="utf-8"))
+        self.assertEqual(syn_earth_out["descriptor"]["rooms"][0]["flora"][0]["texture"], "forest_tree_1")
+        self.assertEqual(syn_earth_out["descriptor"]["rooms"][0]["flora"][1]["texture"], "elka_01")
 
         # Part A: Synthetic ABBA2 contract verification for all overlay patch primitives
         str_list: list[str] = [""]
@@ -4944,17 +4976,31 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         if not (earth_407.is_file() and items_407.is_file() and hier_407.is_file() and obj_zip.is_file()):
             return
 
-        # Layer 1: city_earth_407.dat unwrapped variants + % 8192 != 0 guard
+        # Layer 1: city_earth_407.dat unwrapped variants + % 8192 != 0 guard + flora cache invariant
         earth_raw = earth_407.read_bytes()
         self.assertNotEqual(len(earth_raw) % 8192, 0)
         earth_doc = json.loads(earth_raw.decode("utf-8"))
         earth_ovs: dict[str, tuple[int, list[str]]] = {}
+        flora_textures: set[str] = set()
         for ridx, rm in enumerate(earth_doc["descriptor"]["rooms"]):
+            for fentry in rm.get("flora") or ():
+                ftex = fentry.get("texture")
+                if isinstance(ftex, str) and ftex:
+                    flora_textures.add(ftex)
             for oname, ov in rm.get("overlays", {}).items():
                 variants = ov.get("variants", {})
                 for vname, rows in variants.items():
                     self.assertIsInstance(rows, list, f"earth overlay {oname}.{vname} must be unwrapped row list")
                 earth_ovs[oname] = (ridx, sorted(variants.keys()))
+
+        self.assertNotIn("forest_tree_01", flora_textures)
+        cache_icity = Path(__file__).resolve().parents[1] / "data" / "cdn_rev83782_asset_cache" / "iCity"
+        if cache_icity.is_dir():
+            missing_flora = sorted(
+                t for t in flora_textures
+                if not any((cache_icity / f"{t}{ext}").is_file() for ext in (".png", "@2x.png", ".jpg"))
+            )
+            self.assertEqual(missing_flora, [], f"city_earth_407.dat flora missing cached textures: {missing_flora}")
 
         # Layer 2: scripts2/overlays.lua <-> city_items_2_407.bin key 72 & key 113 full contract
         with zipfile.ZipFile(obj_zip) as zf:
@@ -5006,7 +5052,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             missing = [v for v in variants if v not in progs]
             self.assertEqual(missing, [], f"overlay {ov_name!r} missing key 113 progress variants on classic chain: {missing}")
 
-        # Layer 3: key multi-layer complex_objects entries preserved in city_hierarchy_407.yml
+        # Layer 3: key multi-layer complex_objects entries & active auto_build_place vs surrogate invariant
         h_text = hier_407.read_text(encoding="utf-8", errors="replace")
         for req_key in (
             "    airport_back:\n",
@@ -5016,8 +5062,52 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "    painting_workshop_place:\n",
             "    conveyor_tactical_bombers:\n",
             "    conveyor_tactical_bombers_place:\n",
+            "    oasis_palm_1_2:\n",
+            "    oasis_palm_1_5:\n",
+            "    oasis_palm_3_2:\n",
+            "    oasis_palm_4_3:\n",
+            "    oasis_palm_5_3:\n",
         ):
             self.assertIn(req_key, h_text)
+
+        # Invariant: no active Room-0 auto_build_place item may be shadowed under `hierarchy: surrogate:`
+        surrogate_items: set[str] = set()
+        active_r0_abp: set[str] = set()
+        _in_h = False
+        _h_par = ""
+        _in_d = False
+        _d_sub = ""
+        for _ln in h_text.splitlines():
+            if _ln.startswith("hierarchy:"):
+                _in_h, _h_par = True, ""
+                continue
+            if _in_h and _ln and not _ln[0].isspace() and not _ln.startswith("#") and ":" in _ln:
+                _in_h, _h_par = False, ""
+            if _in_h:
+                if _ln.startswith("  ") and not _ln.startswith("    ") and ":" in _ln and not _ln.lstrip().startswith("#"):
+                    _h_par = _ln.strip().split(":", 1)[0].strip()
+                elif _h_par == "surrogate" and _ln.lstrip().startswith("- "):
+                    surrogate_items.add(_ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0])
+            if _ln.startswith("drawing:"):
+                _in_d, _d_sub = True, ""
+                continue
+            if _in_d and _ln and not _ln[0].isspace() and not _ln.startswith("#") and ":" in _ln:
+                _in_d, _d_sub = False, ""
+            if _in_d:
+                if _ln.startswith("  ") and not _ln.startswith("    ") and ":" in _ln and not _ln.lstrip().startswith("#") and not _ln.lstrip().startswith("-"):
+                    _d_sub = _ln.split("#", 1)[0].strip().rstrip(":")
+                elif _d_sub == "auto_build_place" and _ln.lstrip().startswith("- "):
+                    active_r0_abp.add(_ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0])
+        # Invariant: no overlay-activated Room-0 auto_build_place item (and no unexpected
+        # upstream Room-0 item beyond retired `heliport_place`) may be shadowed in `hierarchy: surrogate:`
+        self.assertEqual(
+            sorted((active_r0_abp & surrogate_items) - {"heliport_place"}),
+            [],
+            "active Room-0 auto_build_place objects must not be shadowed in hierarchy.surrogate",
+        )
+        self.assertNotIn("atoll_palm_2_5", active_r0_abp)
+        for _op in ("oasis_palm_1_2", "oasis_palm_1_5", "oasis_palm_3_2", "oasis_palm_4_3", "oasis_palm_5_3"):
+            self.assertIn(_op, active_r0_abp)
 
 
 if __name__ == "__main__":

@@ -223,32 +223,40 @@
 
 ---
 
-## 四、强制开发与验收工作流门禁（四层渲染与数据契约铁律）
+## 四、四层渲染与数据契约验证体系（分级触发、不变式优先）
 
-凡涉及**静态资产适配、新房间/新区块恢复、地标改链、坐标调整、贴图/地表改动或存档迁移**，均须按以下四层门禁依次过关，缺一不可：
+本节定义地图/静态资产/渲染相关改动的**四层验证（Verification）体系**。核心原则是**保证正确、杜绝僵化**——让便宜的确定性检查成为加速器，把昂贵的真机实测留给真正有未知风险的边界：
 
-### 4.1 门禁 1 —— 底图与地表网格层（`city_earth_407.dat` + `earth_*`）
+### 4.0 触发分级与反僵化边界（保证正确 vs 死板僵化）
+1. **验「引擎不变式（Invariant）」，不验「脆弱快照（Snapshot）」**：自动化守卫断言通用引擎契约（`city_earth_407.dat` 解包 + `% 8192 != 0` + 全房间 `flora` 贴图 100% 在库、`overlays.lua` 覆盖层 `key 72`/`113` 全覆盖、活跃 `auto_build_place` 不被 `hierarchy.surrogate` 遮蔽、`skins:` 解包），严禁写死易过时的具体名单或对象总数。
+2. **按风险与成本分级触发（左移快验 + 边界真机）**：
+   - **L1–L3 确定性层（每次必跑，秒级 `<10s`）**：`unittest` 不变式门禁 + 静态核查 + `preview_layout.py` / `earth_0` 离线 0 像素合图；低成本拦截 90% 的地表、对齐、穿河/重影与断链问题，绝不跳过；
+   - **L4 纯离线模拟器实机层（按边界触发，分钟级）**：仅在 **① 引入首次验证的新运行时机制/未知引擎假设**（新房间、新 Lua/ABBA 契约、首次 `unsurrogate + complex_objects` 借图等）或 **② 阶段性里程碑/批量收口提交前**执行；微调中途不反复开关模拟器，已由反汇编与 L1–L3 证通的同类微小修补不强求重跑全图 L4。
+3. **重验证持续左移**：每经 L4 实机暴露一类新坑，一旦摸清机制即固化进 L1–L3 不变式或离线合图器；L4 只兜底“真机引擎行为是否符合逆向假设”。
+4. **按影响面（Blast Radius）显式标 `N/A`**：与某层无因果关系的改动（如纯文案/注释/单测重构、已证通机制内的局部贴图名纠偏），在验收说明中显式注明该层 `N/A` 及理由即可，严禁机械走完无关仪式。
+
+### 4.1 L1 —— 底图、地表网格与 `flora` 植被层（`city_earth_407.dat` + `earth_*`）
 - 核对目标房间 `city_earth_407.dat` 与瓦片同源同坐标系、全部 `overlays.<name>.variants.<v>` 已解包为纯行数组且文件字节数 `% 8192 != 0`；
-- 核对目标区域基础地砖与全部覆盖层瓦片（`earth_<room>_*` / `mind_*` / `tourist_*` / `winter_*` / `night_*` / `neighborhood_*`）已在 `data/cdn_rev83782_asset_cache/iCity/` 本地冷备（缺失数为 0）。
+- 核对全房间基础地砖、覆盖层瓦片与全部 `flora` 植被贴图（4.07 `sqc_flora_provider::parse` `0x00d2b4c6` 硬编码 `build_version = 22480`，原生支持 `rect`/`rect_size`，已归一化 `winter` 拼写错 `forest_tree_01 -> forest_tree_1`）100% 命中 `data/cdn_rev83782_asset_cache/iCity/`（缺失数为 0）。
 
-### 4.2 门禁 2 —— 动态地表覆盖层触发契约层（`scripts2/overlays.lua` ↔ `key 72` / `key 113`）
-- 凡改动任何房间的 `*_place` / `*_buildsite` / `*_stage*` 指向、超类、前置或名称，**必须**对照 `object_images.city@2x.zip :: scripts2/overlays.lua` 全表检查该房间全部覆盖层：
+### 4.2 L2 —— 动态地表覆盖层触发契约层（`scripts2/overlays.lua` ↔ `key 72` / `key 113`）
+- 凡改动任何房间的 `*_place` / `*_buildsite` / `*_stage*` 指向、超类、前置或名称，**必须**对照 `object_images.city@2x.zip :: scripts2/overlays.lua` 检查该房间全部覆盖层：
   1. **静态覆盖层**（`get_static_overlays()`）：不仅 `*_place` 要匹配 `key 72`，其自动创建后的 `*_buildsite` 及后续阶段同样必须保留匹配标签，严禁自动升级后断链触发 `remove_overlay`；
   2. **多阶段覆盖层**（`get_overlays()`）：`city_earth_407.dat` 声明的每个变体（`place`、`stage0..N`）都必须能在**非废弃经典链**（非 `*_project_*`）对象的 `key 113`（`progress`）上完整覆盖；
   3. **建前占位可见性**：若覆盖层拥有 `variants.place` 或依赖 `*_place` 点亮，须核对 `0x0175cbe2`（`key 10436` + `key 75` + `superclass`），避免 `auto_creatable_building_place` + `key 10436=1` 在前置未满足时连同 `*_place` 与地面一起隐身；
-  4. **单测硬拦截**：必须运行 `unittest` 中的 `test_earth_overlay_contracts_and_four_layer_rendering_gate`（当前 46 项测试全绿）作为前置门禁。
+  4. **单测不变式拦截**：每次运行 `unittest` 中的 `test_earth_overlay_contracts_and_four_layer_rendering_gate`（当前 46 项全绿）覆盖 L1–L3 核心不变式。
 
-### 4.3 门禁 3 —— 地图对象、多图层与贴图可达性层（`auto_build_place` + `drawings.yml` + `textures.plist`）
-- 新恢复或改链对象必须同时满足：① 处于 `city_hierarchy_407.yml` 对应房间 `auto_build_place*`；② 超类属于 4.07 `sqc_city_class_factory` 238 个支持类（或已映射兼容别名）；③ `auto_creatable_building_place` 的 `key 6` 严格单目标；
+### 4.3 L3 —— 地图对象、多图层、反遮蔽与贴图可达性层（`auto_build_place` + `drawings.yml` + `textures.plist`）
+- 新恢复或改链对象必须同时满足：① 处于 `city_hierarchy_407.yml` 对应房间 `auto_build_place*` 且**未被 `hierarchy: surrogate:` 遮蔽**（需经 `unsurrogate_objects` 移出，否则引擎将其降级为不可见 `sqc_city_surrogate_object_info`）；② 超类属于 4.07 `sqc_city_class_factory` 238 个支持类（或已映射兼容别名）；③ `auto_creatable_building_place` 的 `key 6` 严格单目标；
 - 严禁手写简化块整段覆盖 `complex_objects`（必须保住原生 `- forest:` / `- road:` / `- bg:` 子层，背景层用 `local_layer: -1/-3`）；被重命名对象通过 `complex_objects_clones` 克隆并自动剥离 `&anchor`；后 2019 `skins: default: subitems:` 统一走通用解包；
-- 坐标与尺寸优先从现存 `*_buildsite` 自动派生，无现存坐标者必须先经 [`tools/preview_layout.py`](../rebuild/local_service/tools/preview_layout.py) 基于 `textures_2.plist` 锚点验证 0 像素误差再上模拟器；
+- 坐标与尺寸优先从现存 `*_buildsite` 自动派生；凡新增/复活地表装饰或无现存坐标对象，先经 [`tools/preview_layout.py`](../rebuild/local_service/tools/preview_layout.py) 叠加真实 `earth_*` 底图验证 0 像素对齐、不穿河、不与底图已烘焙植被重影（如实证拦截了穿河的 `sawmill_forest_place` 与重影的 `atoll_palm_2_5`）；
 - 展开新激活对象的全链（`key 6` / `key 69` / `custom_images` / `complex_objects` / `stage_animations`），确认对应 `.png`/`.png4`/`.plist`/`.nqm`/`.sqf` 均在 `textures.plist` 有索引且 100% 命中本地缓存（`.nqm`/`.sqf` 保持原生 `SQA\x01`，仅 `.zip` 转 PKZIP）。
 
-### 4.4 门禁 4 —— 纯离线实机日志与反“睁眼说瞎话”视觉终验层（唯一准出标准）
-- **严禁把单测通过等同于客户端跑通**：所有改动必须落到隔离 API 28 模拟器（使用 scratch 副本 DB，**严禁触碰真实存档 `megapolis-live-verify.db` 并事后核验 SHA-256**）的**纯离线模式**运行真实 4.07 APK；
+### 4.4 L4 —— 纯离线实机日志与反“睁眼说瞎话”视觉终验层（新机制与里程碑准出）
+- **触发条件与隔离红线**：按 4.0 触发实机验收时，一律在隔离 API 28 模拟器（使用 scratch 副本 DB，**严禁触碰真实存档 `megapolis-live-verify.db` 并事后核验 SHA-256**）的**纯离线模式**运行真实 4.07 APK；
 - **必查日志清单**（`/sdcard/Android/data/com.socialquantum.acity/curr_console.log` + 网关 `*.jsonl`）：
   - 目标房间/区域的 `Overlay "<name>" changed: <variant>` 全部命中，无意外 `Overlay "<name>" removed`；
-  - 零 Lua 运行时报错（`attempt to` / `nil`）、零 `ERROR read data`、零 `[archive] invalid signature`、零 `failed load earth`、网关 `/iCity/` 404 = `0`；
+  - 零 Lua 运行时报错（`attempt to` / `nil`）、零 `ERROR read data`、零 `[archive] invalid signature`、零 `failed load earth`、零非预期 `sqc_image_loader` 缺图、网关 `/iCity/` 404 = `0`；
 - **必查视觉清单**（`emu_ui.py` 实机截图逐张目视检查，绝不草率放行）：
   - 不只看建筑主体贴图，**必须同时核查地面/道路/树林/水域衔接与底座对齐**——只要看到大型基地或地标直接站在大片纯绿草地上，立刻反查 `city_earth_407.dat` 对应坐标矩形是否存在覆盖层，绝不把「建筑贴图加载了」误判为「整区渲染正常」；
 - **原始快照永不就地覆盖，验收结束必须优雅清理全部后台进程**（`Port8765=0`、`EmuProcs=0`）：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换可重复、可审计、可回滚。

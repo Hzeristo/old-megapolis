@@ -3697,6 +3697,10 @@ def adapt_city_hierarchy_for_407(
     # registered 4.07 factory parents inside `hierarchy:` (4.07 ClassLoader resolves
     # only 1-hop parent lookups, and later entries overwrite earlier ones).
     compat_aliases_injected = 0
+    unsurrogated_objects = 0
+    classic_unsurrogate_set = frozenset(
+        str(x) for x in CLASSIC_407_DRAWINGS_PATCHES.get("unsurrogate_objects", ())
+    )
     alias_child_to_parent: dict[str, str] = {
         child_cls: parent_cls
         for parent_cls, children in HIERARCHY_407_COMPAT_ALIASES.items()
@@ -3744,6 +3748,9 @@ def adapt_city_hierarchy_for_407(
                 # a floating helicopter on the highway. Strip that hijack so 4.07
                 # instantiates the classic curved glass terminal natively.
                 if cur_h_parent == "board_orders_base" and item_val_base == "airport_terminal_stage1":
+                    continue
+                if cur_h_parent == "surrogate" and item_val_base in classic_unsurrogate_set:
+                    unsurrogated_objects += 1
                     continue
                 desired_parent = alias_child_to_parent.get(item_val) or alias_child_to_parent.get(item_val_base)
                 if desired_parent is not None and cur_h_parent != desired_parent:
@@ -4061,6 +4068,7 @@ def adapt_city_hierarchy_for_407(
         "quests_goals_updates_entries": goals_updates_entries,
         "injected_use_new_quest_hints": injected_new_quest_hints,
         "compat_aliases_injected": compat_aliases_injected,
+        "unsurrogated_objects": unsurrogated_objects,
         "zone_unlocks_rewired": zone_unlocks_rewired,
         "room2_offline_adapted": room2_adapted,
         "unpassived_places": unpassived_places,
@@ -4756,16 +4764,26 @@ def adapt_object_images_zip_for_407(
     }
 
 
-def adapt_city_earth_for_407(src_dat: str | Path, dst_dat: str | Path) -> dict[str, Any]:
-    """Adapt rev-83782 city_earth.dat overlays for Megapolis 4.07.
+# Rev-83782 `city_earth.dat` Room 3 (`winter`) references `forest_tree_01` (4
+# pine forest fills) which does not exist in `textures.plist` / `textures_2.plist`
+# or CDN (the real texture is `forest_tree_1.png`, matching `forest_tree_1..9`).
+CLASSIC_407_FLORA_TEXTURE_ALIASES: dict[str, str] = {
+    "forest_tree_01": "forest_tree_1",
+}
 
-    4.07's `earth_descriptor_room` JSON loader (libaCity.so `0xd277c0..0xd27814`)
-    expects each `overlays.<name>.variants.<variant>` value to be a JSON array of
-    row strings directly. Rev-83782 wrapped each variant into an object
-    `{"map": [...], "source_img": "...", "source_img_offset": [...]}` across all
-    rooms, causing 4.07 to index index [1] (`"source_img"`) as row 1 and skip all
-    other rows (breaking the international airport concrete flying field and all
-    other earth overlays).
+
+def adapt_city_earth_for_407(src_dat: str | Path, dst_dat: str | Path) -> dict[str, Any]:
+    """Adapt rev-83782 city_earth.dat overlays and flora for Megapolis 4.07.
+
+    1. 4.07's `earth_descriptor_room` JSON loader (libaCity.so `0xd277c0..0xd27814`)
+       expects each `overlays.<name>.variants.<variant>` value to be a JSON array of
+       row strings directly. Rev-83782 wrapped each variant into an object
+       `{"map": [...], "source_img": "...", "source_img_offset": [...]}` across all
+       rooms, causing 4.07 to index index [1] (`"source_img"`) as row 1 and skip all
+       other rows (breaking the international airport concrete flying field and all
+       other earth overlays).
+    2. Normalizes typoed flora texture names (`forest_tree_01` -> `forest_tree_1`)
+       so 4.07 `sqc_flora_provider` (`0x00d2b38c`) loads every flora cluster cleanly.
     """
     src = Path(src_dat)
     dst = Path(dst_dat)
@@ -4773,7 +4791,16 @@ def adapt_city_earth_for_407(src_dat: str | Path, dst_dat: str | Path) -> dict[s
     rooms = doc.get("descriptor", {}).get("rooms", [])
     overlays_scanned = 0
     variants_unwrapped = 0
+    flora_textures_fixed = 0
     for room in rooms:
+        flora = room.get("flora")
+        if isinstance(flora, list):
+            for fentry in flora:
+                if isinstance(fentry, dict):
+                    ftex = fentry.get("texture")
+                    if isinstance(ftex, str) and ftex in CLASSIC_407_FLORA_TEXTURE_ALIASES:
+                        fentry["texture"] = CLASSIC_407_FLORA_TEXTURE_ALIASES[ftex]
+                        flora_textures_fixed += 1
         overlays = room.get("overlays")
         if not isinstance(overlays, dict):
             continue
@@ -4804,6 +4831,7 @@ def adapt_city_earth_for_407(src_dat: str | Path, dst_dat: str | Path) -> dict[s
         "rooms_scanned": len(rooms),
         "overlays_scanned": overlays_scanned,
         "variants_unwrapped": variants_unwrapped,
+        "flora_textures_fixed": flora_textures_fixed,
         "size": dst.stat().st_size,
     }
 

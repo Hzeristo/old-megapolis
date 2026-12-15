@@ -472,7 +472,6 @@
     }
   ],
   "activate_existing_auto_build_places": [
-    "atoll_palm_2_5",
     "atoll_seagull",
     "atoll_two_seagulls",
     "eagle_owl7",
@@ -483,6 +482,11 @@
     "film_set_stage3_anim",
     "missile_base_road",
     "north_congress_place",
+    "oasis_palm_1_2",
+    "oasis_palm_1_5",
+    "oasis_palm_3_2",
+    "oasis_palm_4_3",
+    "oasis_palm_5_3",
     "overpass_crossing3_place",
     "rabbit5",
     "rabbit6",
@@ -662,6 +666,13 @@
     }
   },
   "drawings_patches": {
+    "unsurrogate_objects": [
+      "oasis_palm_1_2",
+      "oasis_palm_1_5",
+      "oasis_palm_3_2",
+      "oasis_palm_4_3",
+      "oasis_palm_5_3"
+    ],
     "unpassive_places": [
       "first_furniture_workshop_place",
       "second_furniture_workshop_place"
@@ -706,6 +717,31 @@
         "key": "painting_workshop_place",
         "before_key": "furniture_center_place",
         "block": "    painting_workshop_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"painting_workshop_place_v1\"\n        - forest:\n            stage_textures:\n              - \"painting_workshop_place_bg\"\n            not_selectable: true\n            local_layer: -1\n        - road:\n            stage_textures:\n              - \"painting_workshop_road\"\n            not_selectable: true\n            local_layer: -3\n"
+      },
+      {
+        "key": "oasis_palm_1_2",
+        "before_key": "airport_stage6_level1",
+        "block": "    oasis_palm_1_2:\n      subitems:\n        - main:\n            stage_textures:\n              - \"palm_01\"\n            not_selectable: true\n"
+      },
+      {
+        "key": "oasis_palm_1_5",
+        "before_key": "airport_stage6_level1",
+        "block": "    oasis_palm_1_5:\n      subitems:\n        - main:\n            stage_textures:\n              - \"palm_01\"\n            not_selectable: true\n"
+      },
+      {
+        "key": "oasis_palm_3_2",
+        "before_key": "airport_stage6_level1",
+        "block": "    oasis_palm_3_2:\n      subitems:\n        - main:\n            stage_textures:\n              - \"palm_1x1_v1\"\n            not_selectable: true\n"
+      },
+      {
+        "key": "oasis_palm_4_3",
+        "before_key": "airport_stage6_level1",
+        "block": "    oasis_palm_4_3:\n      subitems:\n        - main:\n            stage_textures:\n              - \"palm_1x1_v1\"\n            not_selectable: true\n"
+      },
+      {
+        "key": "oasis_palm_5_3",
+        "before_key": "airport_stage6_level1",
+        "block": "    oasis_palm_5_3:\n      subitems:\n        - main:\n            stage_textures:\n              - \"palm_2x1_v1\"\n            not_selectable: true\n"
       }
     ],
     "skins_unwrap_classic_textures": {
