@@ -1,7 +1,7 @@
 # Megapolis 4.07 玩法系统修复与单机化计划
 
-更新日期：2026-12-14  
-当前状态：**Phase A（单机化）、Phase B（施工/仓库）、Phase C（全量离线贴图 + 公交/单轨/地铁/大机场）及 Phase D（2018 核心基建 + Room 0 全量经典地标/树林 + 军事/科研/航天港三大终局综合体与全 8 处基地地表覆盖层全链路复原）均已纯离线实机闭环验收（46/46 单测通过，含四层渲染与覆盖层契约自动门禁，待用户确认提交）；Step 3（Room 1 采矿区道路/隧道）待顺延排期**  
+更新日期：2026-12-15  
+当前状态：**Phase A（单机化）、Phase B（施工/仓库）、Phase C（全量离线贴图 + 公交/单轨/地铁/大机场）及 Phase D（2018 核心基建 + Room 0 全量经典地标/树林 + 军事/科研/航天港三大终局综合体与全 8 处基地地表覆盖层 + Step 3 Room 1 采矿工业区全量复原）均已纯离线实机闭环验收（47/47 单测通过，含四层验证体系）**  
 依赖基线：[`APK-INTEGRATION-STATUS.md`](APK-INTEGRATION-STATUS.md)（纯离线全量闭环基线）
 
 ---
@@ -56,8 +56,12 @@
 3. **Phase D Step 1+2 —— Room 0 残余树木/动物/地标与三大终局综合体 2018 全链路复原 [2026-12-14 已完成并纯离线实机截图验收]**：
    - **Step 1**：穷举校验 Room 0 全部树木/动物/动画，激活 `atoll_palm_2_5 (42, -194)`、海鸥、猫头鹰、野兔、片场动画及 `north_congress_place (23, 95)` 共 18 处，克隆 56 处 `complex_objects`（自动去重 `&anchor`）；
    - **Step 2**：数据驱动自动重连军事基地（196）、科研基地（107）、航天港（131）合计 **434** 处 `token_*`/`*_craft` 劫持点位至 2018 经典单目标链（0 处硬编码长字典），禁用 7 处工艺重做壳、全局重写 1,003 处 `key 75/626` 前置与 100 处 `key 753` 隐藏链、重映射 170 处科研基地超类、补全 102 处航天港经典原型蓝图与 `produce`、重映射 `spaceport_config`（`11400→11421`）与 `research_base_config`（`11653→11671`）11,816 处 `+21` 配置键及合同/展台对象键（`11392..11451`）、修复 51 处 `locked_*` 原型建造弹窗（`key 626`）与 51 处 `unlocked_*` 门槛（`key 10436=1`）并恢复 `spaceport_prototype_buildsite_base` 继承与 168 行科研原型 `passive` 注册；同步补齐 `earth_overlay_contract_patches`（33 项 `key 72`/`key 113`/占位可见性契约），恢复航天港 `cosmo`、科研基地 `researchbase` 与 6 座军事基地全部阶段地表覆盖层，并沉淀 `test_earth_overlay_contracts_and_four_layer_rendering_gate` 四层渲染门禁；纯离线实机完整验证五角大楼、北国会、导弹基地购买与经典材料、陆军基地、空军沙漠机场跑道/黑鸟流水线、航天港发射井/轨道/混凝土停机坪 + 飞船任务勋章与科研基地中心光桥接驳 + `AP-16 大气探测器` 原型建造弹窗（零报错、零 `token_*`、`1,555/1,555` `/iCity/` 零 404）。
-4. **后续待办与远期可选**：
-   - **Step 3**：Room 1 采矿工业区（`mining_tunnel1/2`、`mining_road1..25`）兼容核查与收口；
+4. **Phase D Step 3 —— Room 1 采矿工业区 2018 经典全量复原 [2026-12-15 已完成并纯离线实机验收]**：
+   - 自动重连 40 座被 `token_industrial*` / `*_project_buildsite` 劫持的经典地标（Lv.28 统一解锁 + 40 处 `*_back` 隐藏链 + 修复 `mining_quarry`/`graphite_plant`/`industrial_complex_port` 断链），禁用 23 处后期 `mining_road*_place` 并坍缩前置；Room 1 铁路还原为 `*mining_railroad_template16..23`（`train_transport`，钢轨 + 枕木）；
+   - `adapt_city_hierarchy_for_407` 改为从 `_project_*` 块自身别名/`stage_textures` 自动推断阶段偏移，精准克隆 208 处 `complex_objects`（保留 `object_places:`）与 164 条伴随段配置（`custom_build_icons` / `custom_buy_build_icons` / `layer_adjustment` / `popup_offset_correction`），Pass-2 严格零差异；
+   - 47/47 单测通过 + 纯离线实机验收 `mining_logistics_center_buildsite (114, -10)` 真实 `_buildsite_1_v1` 贴图、3 按钮区域车站气泡与经典建造弹窗（简图/瓷砖/钢板，零 `token_industrial*`）及经典铁路弹窗全部通过。
+5. **后续待办与远期可选**：
+   - Room 2（旅游岛）/ Room 4（拉斯梅加斯）/ Room 5（落基山脉）按需巡检与收口，或 Room 0 终局综合体（铁路火车发车/环城派车/航天港发射/科研任务/军事行动）后端运营玩法深化；
    - 整包打包迁移至 `E:` 盘；评估基于同一 SQLite 权威后端的纯 Windows 原生等距渲染前端。
 
 ---

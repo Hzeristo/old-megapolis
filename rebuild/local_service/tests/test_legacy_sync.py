@@ -5109,6 +5109,374 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         for _op in ("oasis_palm_1_2", "oasis_palm_1_5", "oasis_palm_3_2", "oasis_palm_4_3", "oasis_palm_5_3"):
             self.assertIn(_op, active_r0_abp)
 
+    def test_room1_mining_valley_classic_restoration_invariants(self) -> None:
+        import re
+        import struct
+
+        from megapolis_local_service.abba_adapter import (
+            DISABLED_PLACE_LEVEL,
+            DISABLED_PLACE_ROOM_ID,
+            _locate_string_table,
+            _read_count,
+            _skip_abba2_value,
+            adapt_city_hierarchy_for_407,
+            adapt_city_items_for_407,
+            adapt_city_options_for_407,
+            extract_catalog_from_abba2,
+        )
+
+        # Part A: Synthetic Room-1 options & hierarchy restoration + Pass-2 idempotency
+        sample_opts = (
+            "railroad:\n"
+            "  \"0\":\n"
+            "    map:\n"
+            "      - <<: *free_railroad_template16\n"
+            "        pos: [10, 10]\n"
+            "  \"1\":\n"
+            "    map:\n"
+            "      - type: \"building\"\n"
+            "        pos: [114, -10]\n"
+            "        feature:\n"
+            "          - \"mining_transport\"\n"
+            "      - <<: *free_railroad_template16\n"
+            "        pos: [119, -3]\n"
+            "        require: \"mining_road1_project_stage3\"\n"
+            "      - <<: *free_railroad_template21\n"
+            "        pos: [124, 53]\n"
+            "        require: \"mining_tunnel1_project_stage3\"\n"
+            "      - <<: *free_railroad_template18\n"
+            "        pos: [124, 29]\n"
+            "        require: \"mining_road3_project_buildsite\"\n"
+        )
+        o_src = self.root / "r1_opts.yml"
+        o_dst = self.root / "r1_opts_407.yml"
+        o_dst2 = self.root / "r1_opts_407_p2.yml"
+        o_src.write_text(sample_opts, encoding="utf-8")
+        ro1 = adapt_city_options_for_407(o_src, o_dst)
+        self.assertEqual(ro1["room1_rail_templates_restored"], 3)
+        self.assertEqual(ro1["room1_rail_features_restored"], 1)
+        self.assertEqual(ro1["beltway_requires_rewired"], 3)
+        out_o = o_dst.read_text(encoding="utf-8")
+        # Room 0 untouched; Room 1 switched to classic mining_railroad_template + train_transport
+        self.assertIn("  \"0\":\n    map:\n      - <<: *free_railroad_template16\n", out_o)
+        self.assertIn("*mining_railroad_template16", out_o)
+        self.assertIn('require: "mining_logistics_center_stage1"', out_o)
+        self.assertIn('require: "mining_tunnel1"', out_o)
+        self.assertIn('require: "mining_train_works_stage1"', out_o)
+        self.assertNotIn("mining_transport", out_o)
+        ro2 = adapt_city_options_for_407(o_dst, o_dst2)
+        self.assertEqual(ro2["room1_rail_templates_restored"], 0)
+        self.assertEqual(ro2["room1_rail_features_restored"], 0)
+        self.assertEqual(o_dst.read_bytes(), o_dst2.read_bytes())
+
+        sample_hier = (
+            "room_zone_unlocks:\n"
+            "  room_1:\n"
+            "    zone_1:\n"
+            "      unlock:\n"
+            "        build_place_class: bridge_kutang_project_place\n"
+            "    zone_7:\n"
+            "      unlock:\n"
+            "        build_place_class: mining_tunnel1_project_place\n"
+            "hierarchy:\n"
+            "  city_buildsite_base:\n"
+            "    - \"tunnel_to_mining_in_buildsite:3630\"\n"
+            "  train_station_x_buildsite_base:\n"
+            "    - \"mining_ore_station_buildsite:7000\"\n"
+            "  craft_station_v2:\n"
+            "    - \"graphite_plant_stage1:13000\"\n"
+            "    - \"graphite_plant_stage2:13000\"\n"
+            "    - \"graphite_plant_stage3:13000\"\n"
+            "  industrial_factory_base: #industrial_complex\n"
+            "    - \"graphite_plant_buildsite:13000\"\n"
+            "  # industrial_complex_port:\n"
+            "  #    - \"industrial_complex_port_base\"\n"
+            "  #    - \"industrial_complex_port_buildsite:13000\"\n"
+            "  # resource_warehouse_base:\n"
+            "  #   - \"mining_warehouse_buildsite:7000\"\n"
+        )
+        sample_draw = (
+            "drawing:\n"
+            "  auto_build_place_room_1:\n"
+            "    - \"woodworking_plant_back\"\n"
+            "    - \"bridge_kutang_back\"\n"
+            "    - \"mining_logistics_center_back\"\n"
+            "    - \"water_well1_back\"\n"
+            "    - \"oil_platform1_back\"\n"
+            "    - \"free_pipe152:12030\"\n"
+            "    # - \"industrial_complex_port_dock1\"\n"
+            "  popup_offset_correction:\n"
+            "    oil_platform1_project_buildsite:\n"
+            "      x: -2\n"
+            "      y: 3\n"
+            "  layer_adjustment:\n"
+            "    mining_logistics_center_project_stage1: 0\n"
+            "  custom_build_icons:\n"
+            "    mining_logistics_center_project_stage1: \"mining_logistics_center_buildsite_1_v1\"\n"
+            "    bridge_kutang_project_buildsite: \"bridge_kutang_buildsite_icon\"\n"
+            "    water_well1_project_buildsite: \"water_well1_stage2_v1\"\n"
+            "  complex_objects:\n"
+            "    woodworking_plant_project_buildsite: &woodworking_plant_buildsite\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            "              - \"woodworking_plant_buildsite_bg\"\n"
+            "    bridge_kutang_project_buildsite:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            "              - \"bridge_kutang_place_left_v1\"\n"
+            "    bridge_kutang_project_stage1: &bridge_kutang_buildsite_complex\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            "              - \"bridge_kutang_buildsite_left_v1\"\n"
+            "    bridge_kutang_project_stage3:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            "              - \"bridge_kutang_left_v1\"\n"
+            "    mining_logistics_center_project_buildsite:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            "              - \"mining_logistics_center_place_1_v1\"\n"
+            "    mining_logistics_center_project_stage1:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            "              - \"mining_logistics_center_buildsite_1_v1\"\n"
+            "      object_places:\n"
+            "        status_layer: 1\n"
+            "    water_well1_project_buildsite:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            "              - \"water_well1_stage2_v1\"\n"
+            "    oil_platform1_project_buildsite:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            "              - \"oil_platform2_buildsite_1_v1\"\n"
+        )
+        h_src = self.root / "r1_hier.yml"
+        d_src = self.root / "r1_draw.yml"
+        h_dst = self.root / "r1_hier_407.yml"
+        h_dst2 = self.root / "r1_hier_407_p2.yml"
+        h_src.write_text(sample_hier, encoding="utf-8")
+        d_src.write_text(sample_draw, encoding="utf-8")
+        rh1 = adapt_city_hierarchy_for_407(h_src, d_src, h_dst)
+        self.assertEqual(rh1["zone_unlocks_rewired"], 2)
+        self.assertGreaterEqual(rh1["hierarchy_blocks_uncommented"], 5)
+        self.assertEqual(rh1["room1_abp_fixed"], 2)
+        self.assertGreaterEqual(rh1["complex_objects_cloned"], 8)
+        self.assertGreaterEqual(rh1["companion_entries_cloned"], 5)
+        out_h = h_dst.read_text(encoding="utf-8")
+        self.assertIn("build_place_class: bridge_kutang_place", out_h)
+        self.assertIn("build_place_class: mining_tunnel1_place", out_h)
+        self.assertIn("\n  resource_warehouse_base:\n", out_h)
+        self.assertIn("\n  industrial_complex_port:\n", out_h)
+        self.assertIn("    woodworking_plant_buildsite:\n", out_h)
+        self.assertIn("    bridge_kutang_buildsite:\n", out_h)
+        self.assertIn("    bridge_kutang:\n", out_h)
+        self.assertIn("    mining_logistics_center_buildsite:\n      subitems:\n        - main:\n            stage_textures:\n              - \"mining_logistics_center_buildsite_1_v1\"\n      object_places:\n", out_h)
+        self.assertIn("    water_well1_stage2:\n", out_h)
+        self.assertIn('    mining_logistics_center_buildsite: "mining_logistics_center_buildsite_1_v1"\n', out_h)
+        self.assertIn('    bridge_kutang_buildsite: "bridge_kutang_buildsite_icon"\n', out_h)
+        self.assertIn('    water_well1_stage2: "water_well1_stage2_v1"\n', out_h)
+        self.assertIn("    mining_logistics_center_buildsite: 0\n", out_h)
+        self.assertIn("    oil_platform1_buildsite:\n      x: -2\n      y: 3\n", out_h)
+        self.assertNotIn("free_pipe152", out_h)
+        self.assertIn('    - "industrial_complex_port_dock1"\n', out_h)
+        rh2 = adapt_city_hierarchy_for_407(h_dst, d_src, h_dst2)
+        self.assertEqual(rh2["zone_unlocks_rewired"], 0)
+        self.assertEqual(rh2["hierarchy_blocks_uncommented"], 0)
+        self.assertEqual(rh2["room1_abp_fixed"], 0)
+        self.assertEqual(rh2["complex_objects_cloned"], 0)
+        self.assertEqual(rh2["companion_entries_cloned"], 0)
+
+        # Part B: Real workspace Room-1 L1-L3 engine invariants across bin / hierarchy / options
+        static_root = Path(__file__).resolve().parents[1] / "data" / "rev83782-test-static-root"
+        items_407 = static_root / "city_items_2_407.bin"
+        hier_407 = static_root / "city_hierarchy_407.yml"
+        opts_407 = static_root / "city_options_407.yml"
+        if not (items_407.is_file() and hier_407.is_file() and opts_407.is_file()):
+            return
+
+        # 1. city_options_407.yml Room-1 railroad invariants
+        in_rail = False
+        in_r1 = False
+        r1_bad_opts: list[str] = []
+        r1_classic_rail_cnt = 0
+        for ln in opts_407.read_text(encoding="utf-8", errors="replace").splitlines():
+            if ln.startswith("railroad:"):
+                in_rail, in_r1 = True, False
+                continue
+            if in_rail and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+                break
+            if in_rail and ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+                in_r1 = ln.strip().split(":", 1)[0].strip().strip('"') == "1"
+                continue
+            if in_r1 and not ln.lstrip().startswith("#"):
+                if "*mining_railroad_template" in ln:
+                    r1_classic_rail_cnt += 1
+                if any(bad in ln for bad in ("free_railroad_template", "mining_transport", "_project_")):
+                    r1_bad_opts.append(ln.strip())
+        self.assertGreaterEqual(r1_classic_rail_cnt, 450)
+        self.assertEqual(r1_bad_opts, [], f"Room-1 city_options_407.yml contains post-2020 refs: {r1_bad_opts[:5]}")
+
+        # 2. city_hierarchy_407.yml Room-1 invariants (zone unlocks, auto_build_place_room_1, surrogate, cloned complex_objects)
+        h_text = hier_407.read_text(encoding="utf-8", errors="replace")
+        m_r1zu = re.search(r"(?m)^  room_1:\n(.*?)(?=^  room_\d+:|\Z)", h_text, re.S)
+        self.assertIsNotNone(m_r1zu)
+        self.assertEqual(re.findall(r"[a-z0-9_]+_project_[a-z0-9_]+", m_r1zu.group(1)), [])
+
+        surrogate_items: set[str] = set()
+        active_r1_abp: set[str] = set()
+        co_blocks: dict[str, list[str]] = {}
+        custom_build_icons_map: dict[str, str] = {}
+        layer_adj_keys: set[str] = set()
+        popup_offset_keys: set[str] = set()
+        _in_h = False
+        _hp = ""
+        _in_d = False
+        _ds = ""
+        _co_cur = ""
+        for _ln in h_text.splitlines():
+            if _ln.startswith("hierarchy:"):
+                _in_h, _hp = True, ""
+                continue
+            if _in_h and _ln and not _ln[0].isspace() and not _ln.startswith("#") and ":" in _ln:
+                _in_h, _hp = False, ""
+            if _in_h:
+                if _ln.startswith("  ") and not _ln.startswith("    ") and ":" in _ln and not _ln.lstrip().startswith("#"):
+                    _hp = _ln.strip().split(":", 1)[0].strip()
+                elif _hp == "surrogate" and _ln.lstrip().startswith("- "):
+                    surrogate_items.add(_ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0])
+            if _ln.startswith("drawing:"):
+                _in_d, _ds, _co_cur = True, "", ""
+                continue
+            if _in_d and _ln and not _ln[0].isspace() and not _ln.startswith("#") and ":" in _ln:
+                _in_d, _ds, _co_cur = False, "", ""
+            if _in_d:
+                if _ln.startswith("  ") and not _ln.startswith("    ") and ":" in _ln and not _ln.lstrip().startswith("#") and not _ln.lstrip().startswith("-"):
+                    _ds = _ln.split("#", 1)[0].strip().rstrip(":")
+                    _co_cur = ""
+                elif _ds == "auto_build_place_room_1" and _ln.lstrip().startswith("- "):
+                    active_r1_abp.add(_ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0])
+                elif _ds == "custom_build_icons" and _ln.startswith("    ") and not _ln.startswith("      ") and ":" in _ln and not _ln.lstrip().startswith("#"):
+                    _ik, _iv = _ln.strip().split(":", 1)
+                    custom_build_icons_map[_ik.strip()] = _iv.strip().strip('"')
+                elif _ds == "layer_adjustment" and _ln.startswith("    ") and not _ln.startswith("      ") and ":" in _ln and not _ln.lstrip().startswith("#"):
+                    layer_adj_keys.add(_ln.strip().split(":", 1)[0].strip())
+                elif _ds == "popup_offset_correction" and _ln.startswith("    ") and not _ln.startswith("      ") and ":" in _ln and not _ln.lstrip().startswith("#"):
+                    popup_offset_keys.add(_ln.strip().split(":", 1)[0].strip())
+                elif _ds == "complex_objects":
+                    if _ln.startswith("    ") and not _ln.startswith("      ") and ":" in _ln and not _ln.lstrip().startswith("#"):
+                        _co_cur = _ln.strip().split(":", 1)[0].strip()
+                        co_blocks[_co_cur] = [_ln]
+                    elif _co_cur:
+                        co_blocks[_co_cur].append(_ln)
+        co_keys = set(co_blocks)
+
+        self.assertEqual(sorted(active_r1_abp & surrogate_items), [])
+        self.assertNotIn("free_pipe152", active_r1_abp)
+        for dock in ("industrial_complex_port_dock1", "industrial_complex_port_dock2", "industrial_complex_port_dock3"):
+            self.assertIn(dock, active_r1_abp)
+        # Stage-aligned `complex_objects` & companion-section invariants (+1, -1, -2, alias shifts)
+        mlc_bs_txt = "\n".join(co_blocks["mining_logistics_center_buildsite"])
+        self.assertIn('"mining_logistics_center_buildsite_1_v1"', mlc_bs_txt)
+        self.assertIn("object_places:", mlc_bs_txt)
+        self.assertIn('"mining_logistics_center_stage1_1_v1"', "\n".join(co_blocks["mining_logistics_center_stage1"]))
+        self.assertIn('"mining_logistics_center_stage2_1_v1"', "\n".join(co_blocks["mining_logistics_center_stage2"]))
+        self.assertIn('"bridge_kutang_buildsite_left_v1"', "\n".join(co_blocks["bridge_kutang_buildsite"]))
+        self.assertIn('"bridge_kutang_left_v1"', "\n".join(co_blocks["bridge_kutang"]))
+        self.assertIn('"mining_gas_station_stage1_left_v1"', "\n".join(co_blocks["mining_gas_station_stage1"]))
+        self.assertIn('"water_well1_stage2_v1"', "\n".join(co_blocks["water_well1_stage2"]))
+        self.assertIn("*water_well1_stage2_complex", "\n".join(co_blocks["water_well2_stage2"]))
+        self.assertEqual(custom_build_icons_map.get("mining_logistics_center_buildsite"), "mining_logistics_center_buildsite_1_v1")
+        self.assertIn("mining_logistics_center_buildsite", layer_adj_keys)
+        self.assertIn("oil_platform1_buildsite", popup_offset_keys)
+
+        # 3. city_items_2_407.bin Room-1 ABBA2 invariants
+        buf = items_407.read_bytes()
+        ps, offs = _locate_string_table(buf)
+
+        def gs(idx: int) -> str:
+            st = ps + offs[idx]
+            en = buf.find(b"\x00", st)
+            return buf[st:en].decode("utf-8", "replace") if en != -1 else ""
+
+        def dec(p0: int):
+            tg = buf[p0]
+            if tg == 0x08:
+                return gs(struct.unpack_from("<I", buf, p0 + 1)[0]), p0 + 5
+            if tg == 0x04:
+                return struct.unpack_from("<i", buf, p0 + 1)[0], p0 + 5
+            if (tg & 0x3F) == 0 and (tg & 0xC0) != 0:
+                c0, pp = _read_count(buf, p0 + 1, tg & 0xC0)
+                d: dict[int, list] = {}
+                for _ in range(c0):
+                    kk = struct.unpack_from("<H", buf, pp)[0]
+                    pp += 2
+                    vv, pp = dec(pp)
+                    d.setdefault(kk, []).append(vv)
+                return d, pp
+            return None, _skip_abba2_value(buf, p0)
+
+        rc, pp = _read_count(buf, 9, buf[8] & 0xC0)
+        objs: dict[str, dict[int, list]] = {}
+        for _ in range(rc):
+            rk = struct.unpack_from("<H", buf, pp)[0]
+            pp += 2
+            if rk == 60:
+                dd, pp = dec(pp)
+                if isinstance(dd, dict) and 58 in dd:
+                    objs[dd[58][0]] = dd
+            else:
+                pp = _skip_abba2_value(buf, pp)
+
+        self.assertEqual(sorted(active_r1_abp - set(objs)), [])
+        classic_bases = sorted(nm[:-5] for nm in active_r1_abp if nm.endswith("_back"))
+        self.assertEqual(len(classic_bases), 40)
+        for base in classic_bases:
+            pl = objs[f"{base}_place"]
+            tgts = [s for d6 in pl.get(6, ()) if isinstance(d6, dict) for s in d6.get(8, ())]
+            self.assertEqual(tgts, [f"{base}_buildsite"], f"Room-1 {base}_place target mismatch: {tgts}")
+            reqs = [
+                s for d75 in pl.get(75, ()) if isinstance(d75, dict) for s in d75.get(76, ())
+            ] + [
+                s for d626 in pl.get(626, ()) if isinstance(d626, dict)
+                for d627 in d626.get(627, ()) if isinstance(d627, dict)
+                for s in d627.get(629, ())
+            ]
+            self.assertFalse(any("_project_" in r for r in reqs), f"{base}_place still requires _project_: {reqs}")
+            bk = objs[f"{base}_back"]
+            hides = [
+                s for d753 in bk.get(753, ()) if isinstance(d753, dict)
+                for d754 in d753.get(754, ()) if isinstance(d754, dict)
+                for s in d754.get(755, ())
+            ]
+            self.assertTrue(hides and not any("_project_" in h for h in hides), f"{base}_back hides invalid: {hides}")
+            bs = objs[f"{base}_buildsite"]
+            self.assertLessEqual(bs[46][0], 28, f"{base}_buildsite level exceeds Room-1 open_by_level=28")
+            if f"{base}_project_buildsite" in co_keys:
+                self.assertIn(f"{base}_buildsite", co_keys, f"missing cloned complex_object for {base}_buildsite")
+
+        for rd_nm in sorted(nm for nm in active_r1_abp if nm.startswith("mining_road")):
+            rd = objs[rd_nm]
+            rooms = [r for d10070 in rd.get(10070, ()) if isinstance(d10070, dict) for r in d10070.get(10071, ())]
+            self.assertEqual(rooms, [DISABLED_PLACE_ROOM_ID])
+            self.assertEqual(rd[46][0], DISABLED_PLACE_LEVEL)
+
+        # Repaired classic chains (quarry / graphite / port) verified in extracted catalog
+        cat = extract_catalog_from_abba2(items_407, adapted_407=True)
+        self.assertEqual(cat["mining_quarry_buildsite"]["produce"], "mining_quarry_stage2")
+        self.assertEqual(cat["graphite_plant_stage1"]["produce"], "graphite_plant_stage2")
+        self.assertEqual(cat["graphite_plant_stage1"]["contracts"], ["graphite_contract_level1", "graphite_contract_level2", "graphite_contract_level3"])
+        self.assertEqual(cat["industrial_complex_port_buildsite"]["produce"], "industrial_complex_port_stage1")
+        self.assertEqual(cat["industrial_complex_port_stage2"]["produce"], "industrial_complex_port_stage3")
+
 
 if __name__ == "__main__":
     unittest.main()

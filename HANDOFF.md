@@ -1,6 +1,6 @@
 # Megapolis old-client handoff
 
-更新日期：2026-12-14（分支 `codex/native-patch`，基线提交 `d51a3b7` + 本地待提交：全图松树/棕榈植被终检修复 `winter` `forest_tree_01 -> forest_tree_1`、撤回重影 `atoll_palm_2_5`、补种 5 棵绿洲棕榈及四层验证体系分级校准，46/46 单测与纯离线实机验收通过）
+更新日期：2026-12-15（分支 `codex/native-patch`，已完成 Phase D Step 3 Room 1 工业园区/采矿谷 2018 经典全量还原：40 座地标重连 + 23 公路壳禁用 + 经典铁路恢复 + 数据驱动阶段对齐 `complex_objects`/伴随段克隆，47/47 单测与 L1–L4 纯离线实机验收通过）
 
 ## 目标
 
@@ -33,9 +33,9 @@
 
 ---
 
-### 4. Phase D —— Room 0 2018 经典地标与三大终局综合体全量数据驱动收口（2026-12-14 已闭环待提交）
+### 4. Phase D —— Room 0 全量经典地标与终局综合体 + Room 1 采矿工业区收口（2026-12-14～15 均已闭环）
 
-已从“手搓坐标字典/覆盖 YAML”重构为**声明式外部配置 + 自动几何派生 + 离线 PNG 锚点合图校验**架构，并完成 Room 0 Scope B 全部经典地标及**军事基地 + 科研基地 + 航天港**三大终局综合体全链路与地表覆盖层恢复（**46/46 单元测试通过 + 纯离线模拟器实机截图零报错验收通过**）：
+已从“手搓坐标字典/覆盖 YAML”重构为**声明式外部配置 + 自动几何派生 + 离线 PNG 锚点合图校验**架构，并完成 Room 0 Scope B 全部经典地标、**军事基地 + 科研基地 + 航天港**三大终局综合体全链路与地表覆盖层恢复，以及 **Step 3 Room 1 采矿工业区**全量还原（**47/47 单元测试通过 + 纯离线模拟器 L1–L4 验收通过**）：
 
 1. **数据驱动引擎与离线 0 像素校验器**：
    - 新增 [`rebuild/local_service/tools/preview_layout.py`](rebuild/local_service/tools/preview_layout.py)：完整解析 `textures_2.plist`（`207,064` 条 `abba\x03` 锚点 `key 19` / 尺寸 `key 20`），按 4.07 `@2x` 等距步长（`+x=(+50,+25)`、`+y=(+50,-25)`）离线合成 PNG，实证与实机渲染 **0.0 px 误差**；
@@ -54,7 +54,11 @@
      - 实机排查并根治 `spaceport_config`（`11400→11421`）与 `research_base_config`（`11653→11671`）共 **11,816** 处 `+21` 全局配置键偏移、合同与原型站对象键 `+21` 偏移（`11392..11451`）、102 处 `locked_*/unlocked_*` 原型展台 `key 11457` 经典飞船名与 51 处 `locked_*` `key 626` 工地依赖 / `key 753` 隐藏链 + 51 处 `unlocked_*` `key 10436=1` 门槛、`city_buildsite_base` 补挂 `spaceport_prototype_buildsite_base` 及 `drawing.passive` 解除 `#research_base` 168 行注释；
      - **全 8 处基地地表覆盖层触发契约修复（`scripts2/overlays.lua` `key 72`/`key 113`）**：外置 `earth_overlay_contract_patches` 修补 33 个控制对象——为 `space_research_center_buildsite` 补回 `spaceport_mission_control_center_buildsite` 标签、为 `research_base_center_place` 补回 `research_center_place` 并移除 rev-83782 倒挂工艺前置、为 6 座军事基地 `*_place` 与经典 `buildsite..stageN` 恢复原版 `key 72`/`key 113` 进度与建前可见性，并在 `tests/test_legacy_sync.py` 落地 `test_earth_overlay_contracts_and_four_layer_rendering_gate`；
      - 纯离线实机验收通过：五角大楼「军事行动」、北国会「T型隧道」、导弹基地购买与 `Construction(1/5)` 经典材料、陆军基地与装甲车流水线、航天港发射井/轨道/混凝土停机坪 + 飞船 3 任务勋章（`80%/55%/15%`）、科研基地中心与跨岛光桥 0 像素接驳/混凝土停机坪 + `AP-16 大气探测器` 原型弹窗（3 真实任务 + `AP-16 研究装备` + `蓝图草稿 5000 金币`）、空军沙漠机场跑道/铁丝网/黑鸟流水线，`curr_console.log` 全部 `Overlay` 命中且 `0` 关键报错、`1,555/1,555` `/iCity/` 零 404。
-   - **待办（Step 3，按序顺延）**：Room 1 采矿工业区 `mining_tunnel1/2` 与 `mining_road1..25` 核查与收口（按四层验证体系分级过关）。
+   - **Step 3（Room 1 采矿工业区 / 工业园区 2018 经典全量还原，2026-12-15 已闭环验收）**：
+     - 数据驱动自动重连全部 **40** 座被 rev-83782 `token_industrial*` / `*_project_buildsite` 劫持的 Room-1 经典地标至 2018 经典链并统一 Lv.28 解锁，修复 3 条官方删断链（`mining_quarry`、`graphite_plant`、`industrial_complex_port`），更新全部 40 处 `*_back` 隐藏列表（`key 753`）；禁用 23 处后期 `mining_road*_place`（`room=99, lv=99999`）并传递坍缩前置依赖；
+     - `city_options_407.yml` 将 Room 1 铁路从假轨道 `*free_railroad_template16..23`（`mining_transport`）恢复为 2018 可建造经典 `*mining_railroad_template16..23`（`train_transport`，钢轨 + 枕木）；`city_hierarchy_407.yml` 重连 12 条 `room_zone_unlocks`、恢复 `industrial_complex_port_dock1..3` 与 `industrial_complex_port` / `resource_warehouse_base` 继承段、移除无效 `free_pipe152`；
+     - **阶段对齐 `drawings.yml` 克隆（零硬编码偏移表）**：从各 `_project_*` 块自身 YAML 别名或首张 `stage_textures` 推断真实经典阶段（解决 `mining_logistics_center` / 4 座桥梁 / 2 座隧道 +1 错位与 `object_places:` 缺失、8 处车站/工厂 -1 错位、`water_well1/2` -2 错位），克隆 208 处 `complex_objects` 并同步镜像至 `custom_build_icons`、`custom_buy_build_icons`、`layer_adjustment`、`popup_offset_correction` 共 164 条伴随配置（Pass-2 严格 0 差异）；
+     - 47/47 单测与纯离线实机验收通过：`mining_logistics_center_buildsite (114, -10)` 物流办公室真实渲染 `_buildsite_1_v1`/`_2_v1`/道口灯杆与 `object_places:` 施工图标，点击弹出完整 3 按钮区域车站气泡（`火车` / `Build` / `信息`），点击 `Build` 打开经典 2018 建造弹窗（`路线 (0/6)` | `Construction(1/4)` | `信息 (0/0)`，阶段缩略图正确，材料全为经典简图/瓷砖/钢板，零 `token_industrial*` / `*_craft`），铁路建造弹窗、零 4xx/5xx、零 Lua 报错与零缺图全部通过。
 
 ## 工程验证工作流（分级触发 + 不变式优先）
 
