@@ -143,27 +143,27 @@ GOLD_TO_COINS_TABLE: dict[int, int] = {
     200: 12_000_000,
 }
 
-# Curated core construction materials & expansion deeds for daily solo NPC gifts.
+# Curated classic 2018 core construction materials & expansion deeds for daily solo NPC gifts.
 COMMON_SOLO_GIFT_MATERIALS: tuple[str, ...] = (
     "brick",
     "rope",
     "steel_girder",
-    "concrete_block",
+    "concrete_plates",
+    "concrete_solution",
     "cement",
     "glass",
-    "wood",
-    "metal_sheets",
-    "rebar",
+    "steel",
+    "steel_reinforcing",
     "paint",
     "wired_glass",
     "asphalt",
-    "cable",
-    "pipes",
-    "crane",
-    "bulldozer",
-    "aviation_aluminum",
-    "fuselage_panel",
-    "fixing_belts",
+    "steel_cable",
+    "tube",
+    "pile",
+    "sand",
+    "project",
+    "waterproofing",
+    "aluminum_profile",
     "act_of_expanding",
 )
 

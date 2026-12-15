@@ -108,6 +108,9 @@ SHOP_AVAILABLE_407_KEY = 82
 SHOP_VISIBLE_407_KEY = 10069
 
 _ROOM0_OVERLAY_PATH = Path(__file__).resolve().parent / "content" / "classic_407_room0_overlay.json"
+_CLASSIC_MATERIALS_2018_PATH = (
+    Path(__file__).resolve().parent / "content" / "classic_407_materials_2018.json"
+)
 
 
 def _load_room0_overlay() -> dict[str, Any]:
@@ -115,7 +118,22 @@ def _load_room0_overlay() -> dict[str, Any]:
         return json.load(fh)
 
 
+def _load_classic_materials_2018() -> dict[str, tuple[tuple[str, int], ...]]:
+    with _CLASSIC_MATERIALS_2018_PATH.open("r", encoding="utf-8") as fh:
+        payload = json.load(fh)
+    raw_overrides = payload.get("overrides") or {}
+    result: dict[str, tuple[tuple[str, int], ...]] = {}
+    for obj_name, mat_dict in raw_overrides.items():
+        pairs = tuple((str(m_name), int(m_qty)) for m_name, m_qty in sorted(mat_dict.items()))
+        if pairs:
+            result[str(obj_name)] = pairs
+    return result
+
+
 _ROOM0_OVERLAY: dict[str, Any] = _load_room0_overlay()
+CLASSIC_407_CLASSIC_MATERIAL_OVERRIDES: dict[str, tuple[tuple[str, int], ...]] = (
+    _load_classic_materials_2018()
+)
 _AIRPORT_TERM_X = int(_ROOM0_OVERLAY["airport_terminal_relocation"]["x"])
 _AIRPORT_TERM_Y = int(_ROOM0_OVERLAY["airport_terminal_relocation"]["y"])
 
@@ -2886,6 +2904,9 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         needed_pool_strs.update(hide_names)
     for mat_map in CLASSIC_407_RAIL_MATERIAL_REWIRE.values():
         needed_pool_strs.update(mat_map.values())
+    for mat_pairs in CLASSIC_407_CLASSIC_MATERIAL_OVERRIDES.values():
+        for m_name, _m_qty in mat_pairs:
+            needed_pool_strs.add(m_name)
     str_to_idx: dict[str, int] = {}
     for idx, off in enumerate(offsets):
         b0 = raw[pool_start + off]
@@ -2956,6 +2977,32 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 hits.append(dpos + 1)
             dpos = _skip_abba2_value(raw, dpos)
         return hits
+
+    def _collect_mat53_pairs(dict_pos: int) -> list[tuple[str, int]]:
+        pairs: list[tuple[str, int]] = []
+        dtag = raw[dict_pos]
+        if (dtag & 0x3F) != 0x00 or (dtag & 0xC0) == 0:
+            return pairs
+        dcnt, dpos = _read_count(raw, dict_pos + 1, dtag & 0xC0)
+        for _ in range(dcnt):
+            ck = struct.unpack_from("<H", raw, dpos)[0]
+            dpos += 2
+            if ck == 52 and (raw[dpos] & 0x3F) == 0x00 and (raw[dpos] & 0xC0) != 0:
+                ecnt, epos = _read_count(raw, dpos + 1, raw[dpos] & 0xC0)
+                m_nm = ""
+                m_q = 0
+                for _ in range(ecnt):
+                    ek = struct.unpack_from("<H", raw, epos)[0]
+                    epos += 2
+                    if ek == 50 and raw[epos] == 0x08:
+                        m_nm = get_str(struct.unpack_from("<I", raw, epos + 1)[0])
+                    elif ek == 51 and raw[epos] == 0x04:
+                        m_q = struct.unpack_from("<i", raw, epos + 1)[0]
+                    epos = _skip_abba2_value(raw, epos)
+                if m_nm:
+                    pairs.append((m_nm, m_q))
+            dpos = _skip_abba2_value(raw, dpos)
+        return pairs
 
     pos = 8
     root_tag = raw[pos]
@@ -3175,6 +3222,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     classic_decor_hides_rewired = 0
     post_407_places_disabled = 0
     classic_rail_materials_restored = 0
+    classic_materials_2018_restored = 0
     compat_house_leisure_patched = 0
     classic_item_chains_patched = 0
     synthetic_map_places_injected = 0
@@ -3295,6 +3343,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         hide753_val_span: tuple[int, int] | None = None
         hide_str_offs: list[tuple[int, str]] = []
         mat_str_offs: list[tuple[int, str]] = []
+        mat11_val_span: tuple[int, int] | None = None
+        mat11_strs: list[str] = []
+        mat53_val_span: tuple[int, int] | None = None
+        mat53_pairs: list[tuple[str, int]] = []
         room_id_offs: list[int] = []
         beltway_key_locs: list[tuple[int, int, int]] = []
         qtags_val_span: tuple[int, int] | None = None
@@ -3358,12 +3410,17 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 creates_val_span = (pos, _skip_abba2_value(raw, pos))
                 spawn_target_offs.extend(_collect_nested_str_offs(pos, (8,)))
             elif k == 11 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
-                mat_str_offs.extend(_collect_nested_str_offs(pos, (12,)))
+                mat11_val_span = (pos, _skip_abba2_value(raw, pos))
+                m11_offs = _collect_nested_str_offs(pos, (12,))
+                mat_str_offs.extend(m11_offs)
+                mat11_strs = [s for _o, s in m11_offs]
             elif k == 16 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 contracts16_val_span = (pos, _skip_abba2_value(raw, pos))
                 contracts16_strs = [s for _o, s in _collect_nested_str_offs(pos, (15,))]
             elif k == 53 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
+                mat53_val_span = (pos, _skip_abba2_value(raw, pos))
                 mat_str_offs.extend(_collect_nested_str_offs(pos, (50,), nested_child_key=52))
+                mat53_pairs = _collect_mat53_pairs(pos)
             elif k in (75, 76) and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 req75_val_span = (pos, _skip_abba2_value(raw, pos))
                 sub_cnt, _ = _read_count(raw, pos + 1, vtag & 0xC0)
@@ -3601,7 +3658,11 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 struct.pack_into("<I", raw, spacecraft_name_val_off, str_to_idx[classic_craft])
                 spacecraft_prototype_links_rewired += 1
 
-        rail_mat_map = CLASSIC_407_RAIL_MATERIAL_REWIRE.get(superclass)
+        rail_mat_map = (
+            None
+            if type_name in CLASSIC_407_CLASSIC_MATERIAL_OVERRIDES
+            else CLASSIC_407_RAIL_MATERIAL_REWIRE.get(superclass)
+        )
         if rail_mat_map and mat_str_offs:
             restored_rail_mats = False
             for s_off, cur_s in mat_str_offs:
@@ -4048,6 +4109,52 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if patched_chain:
                 classic_item_chains_patched += 1
 
+        # Restore authentic 2014–2018 Megapolis Wiki classic construction materials
+        # on the 75 Room-0 landmark/infrastructure groups (214 objects including
+        # suffix clones) whose rev-83782 `key 11` / `key 53` were overwritten in
+        # place with post-2020 universal trio items (`blueprint`/`rebar`/`concrete_truck`).
+        classic_mat_override = CLASSIC_407_CLASSIC_MATERIAL_OVERRIDES.get(type_name)
+        if classic_mat_override:
+            desired_m11_names = [m_nm for m_nm, _m_q in classic_mat_override]
+            desired_m53_pairs = [(m_nm, int(m_q)) for m_nm, m_q in classic_mat_override]
+            restored_2018_mats = False
+            desired_k11_val = _encode_dict_header(len(desired_m11_names)) + b"".join(
+                struct.pack("<HBI", 12, 0x08, ensure_str_idx(m_nm))
+                for m_nm in desired_m11_names
+            )
+            if mat11_val_span is not None:
+                if mat11_strs != desired_m11_names:
+                    span_replacements.append((mat11_val_span[0], mat11_val_span[1], desired_k11_val))
+                    restored_2018_mats = True
+            elif 11 not in present_407_keys:
+                extra_kvs.append(struct.pack("<H", 11) + desired_k11_val)
+                present_407_keys.add(11)
+                restored_2018_mats = True
+            desired_k53_val = _encode_abba2_dict(
+                [
+                    (
+                        52,
+                        _encode_abba2_dict(
+                            [
+                                (50, struct.pack("<BI", 0x08, ensure_str_idx(m_nm))),
+                                (51, struct.pack("<Bi", 0x04, int(m_q))),
+                            ]
+                        ),
+                    )
+                    for m_nm, m_q in desired_m53_pairs
+                ]
+            )
+            if mat53_val_span is not None:
+                if mat53_pairs != desired_m53_pairs:
+                    span_replacements.append((mat53_val_span[0], mat53_val_span[1], desired_k53_val))
+                    restored_2018_mats = True
+            elif 53 not in present_407_keys:
+                extra_kvs.append(struct.pack("<H", 53) + desired_k53_val)
+                present_407_keys.add(53)
+                restored_2018_mats = True
+            if restored_2018_mats:
+                classic_materials_2018_restored += 1
+
         # Align classic Room-1 buildsites/stages (originally Lv.45/48) to Room 1's
         # `open_by_level: 28` unlock so players can immediately build the valley.
         r1_cap = room1_level_caps.get(type_name)
@@ -4259,6 +4366,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "classic_decor_hides_rewired": classic_decor_hides_rewired,
         "post_407_places_disabled": post_407_places_disabled,
         "classic_rail_materials_restored": classic_rail_materials_restored,
+        "classic_materials_2018_restored": classic_materials_2018_restored,
         "compat_house_leisure_patched": compat_house_leisure_patched,
         "classic_item_chains_patched": classic_item_chains_patched,
         "synthetic_map_places_injected": synthetic_map_places_injected,

@@ -6606,6 +6606,273 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             uncovered_roots.append(n)
         self.assertEqual(uncovered_roots, [], f"Uncovered fixed-coord Room-0 root buildings: {uncovered_roots}")
 
+        # Invariant 9: Zero reachable Room-0 (map + shop) or active Room-1 buildsites
+        # may reference post-2020 universal trio (`blueprint`/`rebar`/`concrete_truck`),
+        # craft/trade-center materials, region tokens, or neighborhood rework materials
+        # in ABBA2 `key 11` or `key 53`; and all `COMMON_SOLO_GIFT_MATERIALS` must exist
+        # in the adapted classic catalog with zero modern/trio leakage.
+        from megapolis_local_service.models import COMMON_SOLO_GIFT_MATERIALS
+
+        banned_trio = {"blueprint", "rebar", "concrete_truck"}
+
+        def get_k11_k53_mats(dm: dict[int, object]) -> dict[str, int]:
+            out: dict[str, int] = {}
+            for _k, v in (dm.get(11) or []):
+                if isinstance(v, str) and v:
+                    out.setdefault(v, 0)
+            for _k, v in (dm.get(53) or []):
+                if isinstance(v, list):
+                    kv = dict(v)
+                    mn = kv.get(50)
+                    mq = kv.get(51)
+                    if isinstance(mn, str) and mn:
+                        out[mn] = int(mq) if isinstance(mq, int) else 1
+            return out
+
+        def is_banned_modern_mat(mat_name: str) -> bool:
+            if mat_name in banned_trio:
+                return True
+            if mat_name.endswith("_craft") or mat_name.startswith(("craft_", "trade_center_", "token_", "neighborhood_material")):
+                return True
+            mo = objs.get(mat_name)
+            if mo and mo.get(59) in ("craft_line_material_base", "pseudo_object_base", "project_token"):
+                return True
+            return False
+
+        # Collect active Room-0 buildable objects (auto_build_place targets + Room-0
+        # Shop visible + default_city + spaceport/research configs + non-project
+        # city_options classic tracks) and active Room-1 buildable objects.
+        r0_buildable: set[str] = set()
+        for n in active_r0:
+            dm = objs[n]
+            if dm.get(59) in place_scs:
+                for t in get_targets(dm):
+                    if t in objs and t not in disabled_set:
+                        r0_buildable.add(t)
+        for m in re.findall(r"<([a-zA-Z0-9_]+)\s+id=", default_xml):
+            if m in objs and m not in disabled_set:
+                r0_buildable.add(m)
+        for n, dm in objs.items():
+            if not is_room0(dm) or n in disabled_set:
+                continue
+            if dm.get(82) and dm.get(10069) and dm.get(81) != "buildsite" and not dm.get(42):
+                r0_buildable.add(n)
+            elif n in opt_tokens and "_project_" not in n and dm.get(59) not in POST_407_UNSUPPORTED_SHOP_SUPERCLASSES:
+                if n.startswith((
+                    "railroad_", "monorail_", "airport_plane", "big_airport_",
+                    "subway_", "bus_", "beltway_", "oil_", "gsm_", "train_station_", "central_station",
+                )):
+                    r0_buildable.add(n)
+        q_r0 = list(r0_buildable)
+        while q_r0:
+            cur = q_r0.pop()
+            prod = objs[cur].get(69)
+            if isinstance(prod, str) and prod in objs and prod not in disabled_set and prod not in r0_buildable:
+                r0_buildable.add(prod)
+                q_r0.append(prod)
+
+        # Collect active Room-1 place targets + produce chains too
+        r1_reachable: set[str] = set()
+        for n, dm in objs.items():
+            if n in disabled_set:
+                continue
+            rooms = get_rooms(dm)
+            if 1 in rooms and 0 not in rooms and dm.get(59) in ("building_place", "auto_creatable_building_place", "restart_event_building_place"):
+                for t in get_targets(dm):
+                    if t in objs and t not in disabled_set:
+                        r1_reachable.add(t)
+        q_r1 = list(r1_reachable)
+        while q_r1:
+            cur = q_r1.pop()
+            prod = objs[cur].get(69)
+            if isinstance(prod, str) and prod in objs and prod not in disabled_set and prod not in r1_reachable:
+                r1_reachable.add(prod)
+                q_r1.append(prod)
+
+        modern_mat_leaks: list[tuple[str, list[str]]] = []
+        for n in sorted(r0_buildable | r1_reachable):
+            if n not in objs or n in disabled_set:
+                continue
+            mats = get_k11_k53_mats(objs[n])
+            bad = sorted(m for m in mats if is_banned_modern_mat(m))
+            if bad:
+                modern_mat_leaks.append((n, bad))
+        self.assertEqual(
+            modern_mat_leaks,
+            [],
+            f"Reachable Room-0/Room-1 objects still use post-2018 materials: {modern_mat_leaks[:20]}",
+        )
+        self.assertEqual(get_k11_k53_mats(objs["hps_buildsite"]), {"brick": 15, "steel_girder": 15})
+        self.assertEqual(get_k11_k53_mats(objs["water_system_buildsite"]), {"river_pump": 1, "tube": 3, "water_pump": 1})
+        self.assertEqual(get_k11_k53_mats(objs["wwtp_buildsite"]), {"decontamination_system": 3, "demineralizers": 3, "filter": 5, "river_pump": 2, "tube": 5})
+        self.assertEqual(get_k11_k53_mats(objs["bridge_buildsite_v2"]), {"brick": 4, "rope": 6, "steel_girder": 2})
+        self.assertEqual(get_k11_k53_mats(objs["heliport_buildsite"]), {"compactor": 10, "grass_grid": 10, "powder_extinguishers": 10})
+        self.assertEqual(get_k11_k53_mats(objs["road_junction_buildsite"]), {"asphalt": 10, "bitumen": 10, "compactor": 10, "curb": 10, "project": 10, "road_signs": 10})
+        self.assertEqual(get_k11_k53_mats(objs["transport_overpass_buildsite"]), {"asphalt": 10, "brick": 10, "concrete_plates": 10, "road_signs": 10, "signal_lights": 10, "supports": 10})
+        self.assertEqual(get_k11_k53_mats(objs["beltway_suspension_bridge_buildsite"]), {"asphalt": 12, "drawing_mining_detailed": 1, "farm_bridge": 16, "led_lights": 12})
+
+        for gm in COMMON_SOLO_GIFT_MATERIALS:
+            self.assertIn(gm, objs, f"COMMON_SOLO_GIFT_MATERIALS missing from catalog: {gm}")
+            self.assertFalse(is_banned_modern_mat(gm), f"COMMON_SOLO_GIFT_MATERIALS contains banned modern material: {gm}")
+
+    def test_classic_2018_material_overrides_replace_and_idempotent(self) -> None:
+        """adapt_city_items_for_407 must replace existing rev-83782 trio key-11/key-53
+        dicts with verified 2018 classic materials and remain byte-identical on Pass 2."""
+        import struct
+        from megapolis_local_service.abba_adapter import (
+            _encode_abba2_dict,
+            _locate_string_table,
+            _read_count,
+            _skip_abba2_value,
+            adapt_city_items_for_407,
+            extract_catalog_from_abba2,
+        )
+
+        strings = [
+            "",
+            "hps_buildsite",
+            "hps_buildsite_terrain_base",
+            "hps_stage1",
+            "heliport_buildsite",
+            "heliport_city_factory_base",
+            "heliport_stage1",
+            "blueprint",
+            "rebar",
+            "concrete_truck",
+            "brick",
+            "steel_girder",
+            "compactor",
+            "grass_grid",
+            "powder_extinguishers",
+        ]
+        s_idx = {s: i for i, s in enumerate(strings)}
+        pool = bytearray()
+        offs_list: list[int] = []
+        for s in strings:
+            offs_list.append(len(pool))
+            pool += s.encode("utf-8") + b"\x00"
+
+        def enc_str(val: str) -> bytes:
+            return struct.pack("<BI", 0x08, s_idx[val])
+
+        def enc_i32(val: int) -> bytes:
+            return struct.pack("<Bi", 0x04, val)
+
+        def enc_bool(val: bool) -> bytes:
+            return struct.pack("<BB", 0x01, 1 if val else 0)
+
+        rk500 = _encode_abba2_dict(
+            [
+                (1, b"\x82" + struct.pack("<H", len(pool)) + bytes(pool)),
+                (2, b"\x44" + bytes([len(offs_list)]) + struct.pack(f"<{len(offs_list)}I", *offs_list)),
+            ]
+        )
+
+        def make_trio_obj(name: str, sc: str, prod: str, q_bp: int, q_rb: int, q_ct: int) -> bytes:
+            k11 = _encode_abba2_dict(
+                [(12, enc_str("blueprint")), (12, enc_str("rebar")), (12, enc_str("concrete_truck"))]
+            )
+            k53 = _encode_abba2_dict(
+                [
+                    (52, _encode_abba2_dict([(50, enc_str("blueprint")), (51, enc_i32(q_bp))])),
+                    (52, _encode_abba2_dict([(50, enc_str("rebar")), (51, enc_i32(q_rb))])),
+                    (52, _encode_abba2_dict([(50, enc_str("concrete_truck")), (51, enc_i32(q_ct))])),
+                ]
+            )
+            return _encode_abba2_dict(
+                [
+                    (58, enc_str(name)),
+                    (59, enc_str(sc)),
+                    (7, enc_bool(True)),
+                    (11, k11),
+                    (53, k53),
+                    (69, enc_str(prod)),
+                ]
+            )
+
+        raw_bin = (
+            b"abba"
+            + struct.pack("<I", 2)
+            + _encode_abba2_dict(
+                [
+                    (500, rk500),
+                    (60, make_trio_obj("hps_buildsite", "hps_buildsite_terrain_base", "hps_stage1", 1, 1, 1)),
+                    (60, make_trio_obj("heliport_buildsite", "heliport_city_factory_base", "heliport_stage1", 23, 24, 18)),
+                ]
+            )
+        )
+
+        src = Path(self.temp_dir.name) / "trio_raw.bin"
+        dst1 = Path(self.temp_dir.name) / "trio_407_p1.bin"
+        dst2 = Path(self.temp_dir.name) / "trio_407_p2.bin"
+        src.write_bytes(raw_bin)
+
+        rep1 = adapt_city_items_for_407(src, dst1)
+        self.assertEqual(rep1["classic_materials_2018_restored"], 2)
+
+        rep2 = adapt_city_items_for_407(dst1, dst2)
+        self.assertEqual(rep2["classic_materials_2018_restored"], 0)
+
+        cat1 = extract_catalog_from_abba2(dst1)
+        cat2 = extract_catalog_from_abba2(dst2)
+        self.assertEqual(cat1["hps_buildsite"]["materials"], {"brick": 15, "steel_girder": 15})
+        self.assertEqual(
+            cat1["heliport_buildsite"]["materials"],
+            {"compactor": 10, "grass_grid": 10, "powder_extinguishers": 10},
+        )
+        self.assertEqual(cat1["hps_buildsite"]["materials"], cat2["hps_buildsite"]["materials"])
+        self.assertEqual(
+            cat1["heliport_buildsite"]["materials"],
+            cat2["heliport_buildsite"]["materials"],
+        )
+
+        # Decode key 11 directly from dst1 to confirm both key 11 and key 53 were replaced
+        out = dst1.read_bytes()
+        ps, offs = _locate_string_table(out)
+
+        def gs(i: int) -> str:
+            st = ps + offs[i]
+            return out[st : out.index(0, st)].decode("utf-8")
+
+        def pd(p: int) -> tuple[list[tuple[int, object]], int]:
+            t = out[p]
+            c, p = _read_count(out, p + 1, t & 0xC0)
+            res: list[tuple[int, object]] = []
+            for _ in range(c):
+                k = struct.unpack_from("<H", out, p)[0]
+                p += 2
+                vt = out[p]
+                if vt == 0x08:
+                    res.append((k, gs(struct.unpack_from("<I", out, p + 1)[0])))
+                    p += 5
+                elif vt == 0x04:
+                    res.append((k, struct.unpack_from("<i", out, p + 1)[0]))
+                    p += 5
+                elif (vt & 0x3F) == 0x00 and (vt & 0xC0) != 0:
+                    sub, p = pd(p)
+                    res.append((k, sub))
+                else:
+                    p = _skip_abba2_value(out, p)
+            return res, p
+
+        pos = 12 if out[8:12] == b"\x00\x00\x00\x00" else 8
+        rc, pos = _read_count(out, pos + 1, out[pos] & 0xC0)
+        decoded: dict[str, dict[int, object]] = {}
+        for _ in range(rc):
+            rk = struct.unpack_from("<H", out, pos)[0]
+            pos += 2
+            if rk != 60:
+                pos = _skip_abba2_value(out, pos)
+                continue
+            d, pos = pd(pos)
+            dm = dict(d)
+            decoded[str(dm[58])] = dm
+        self.assertEqual([v for _k, v in decoded["hps_buildsite"][11]], ["brick", "steel_girder"])
+        self.assertEqual(
+            [v for _k, v in decoded["heliport_buildsite"][11]],
+            ["compactor", "grass_grid", "powder_extinguishers"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
