@@ -339,6 +339,24 @@
       "note": "Reads numeric contract_output attribute for ready-to-collect (state=4) or expired (state=5) contracts/flights."
     },
     {
+      "addr": "0x014b8ba4",
+      "name": "sqc_buildsite_base::get_default_action",
+      "category": "buildsite",
+      "note": "vfunc[74] (+296): returns action 13 (open build materials dialog) when can_build() succeeds and not blocked by selfconstruct_track_double_buildsite (24,48)."
+    },
+    {
+      "addr": "0x014b8f80",
+      "name": "sqc_buildsite_base::is_locked_by_quest",
+      "category": "buildsite",
+      "note": "vfunc[272] (+1088): reads ABBA2 key 121 (raw 122) at [sqc_object_info+352] (quest_id); if non-zero and quest is neither active nor completed(4), returns 1 so can_build() suppresses the build materials dialog."
+    },
+    {
+      "addr": "0x014b90d4",
+      "name": "sqc_buildsite_base::can_build",
+      "category": "buildsite",
+      "note": "vfunc[71] (+284): checks !is_locked_by_quest(), non-empty produce & materials, and produce_info->requires ([produce_info+276]) satisfied on field."
+    },
+    {
       "addr": "0x014b9c9e",
       "name": "sqc_buildsite::apply_complex_fill_entry",
       "category": "buildsite",

@@ -1,6 +1,6 @@
 # Megapolis 4.07 逆向与单机复刻工程实战经验手册 (`ENGINEERING-LESSONS`)
 
-更新日期：2026-12-14  
+更新日期：2026-12-15  
 适用对象：后续维护、扩展玩法、Windows 桌面化/原生前端迁移与同类旧网游单机化工程
 
 本文只收录经本机反汇编、实机日志与截图**直接实证**的工程经验与避坑结论，不收录未经验证的猜测。
@@ -112,6 +112,11 @@
   - 北部老机场地面/航站楼 → **第 3 层 `auto_build_place` 对象注册 + `skins:` 解包 + 坐标锚点**（见 §1.12）；
   - 家具厂松树林 → **第 3 层 `drawings.yml :: complex_objects` 子图层与 `local_layer` 深度顺序**（见 §1.12）。
 - **解法**：在 [`classic_407_room0_overlay.json`](../rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json) 外置 `earth_overlay_contract_patches` 并由 [`abba_adapter.py`](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) 统一修补全部 33 个控制对象（补回 `key 72`/`key 113`、清除 `research_base_center_place` 倒挂前置、将 5 座锁定军事基地 `*_place` 恢复为 `building_place` + `require_mode=0`），并在 [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py) 固化自动巡检测试 `test_earth_overlay_contracts_and_four_layer_rendering_gate`。纯离线实机验收确认 `curr_console.log` 全部打印 `Overlay "cosmo"/"researchbase"/"airbase"/"mmbase"/"groundbase"/"spacebase" changed`，航天港发射井/轨道、科研中心光桥接驳与空军沙漠机场跑道/铁丝网均 0 误差渲染、`1,555/1,555` `/iCity/` 零 404。
+
+### 1.15 Room 0 建造入口依赖图可达性门禁、转化点位 `qtags` 清洗与 `key 121` 失效任务锁（`0x014b8f80`）
+- **如何数学完备判定“是否缺失建造入口”**：不能靠肉眼在地图上盲找，而应将静态表视为**带 CNF 前置约束（`key 75` ∩ `key 626`）的依赖图**，从 Room 0 初始存档 + 可购商店出发做不动点迭代，在 [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py) :: `test_room0_build_entrypoints_reachability_invariant` 固化 **8 条引擎不变式**：① `auto_build_place ∩ hierarchy.surrogate == ∅`；② `building_place ∩ drawing.passive == ∅`；③ 全部活跃点位目标存在、非禁用、4.07 238 工厂可实例化、`key 82/10069=True`、坐标对齐、`produce` 完整；④ `moutain_decor_base` `key 753` 隐藏链健康；⑤ 全图可达率 = 100%（仅允许同坐标限时活动重复体 `*_action_place`）；⑥ 零未覆盖固定坐标经典根建筑；⑦ 转化点位 `qtags` 不泄漏成品标签；⑧ 可达工地阶段 `key 121`（`is_locked_by_quest`）全为 0。
+- **L4 实机捕获坑点 1（转化 `auto_creatable_building_place` 导致 1 级暴升 13 级）**：原被静态 `*_unlock` 锁死的活动 `auto_creatable_building_place`（如 `desert_tear_moisture_collector_place`、`thermo_nuclear_synthesizer_place`、`biomass_plant_place`、`power_geyser_place`、`magician_pyramid_place` 等）在 `key 72`（`qtags`）上自带**成品建筑的完工标签**；直接将其转成 1 级可见的 `building_place` 时，4.07 成就检测器会误以为玩家 1 级就建完了 7 座终局建筑，当场弹出 7 个成就并发放 `+7,000 EXP` 直接推升至 13 级。**解法**：所有转化的 84 处点位必须强制将 `key 72` 清洗为 `(place_name, "building_place")`，同时清除 37 处目标对象自身残留的双重 `key 626` `*_unlock`，并自动把 7 处被阉割成被动 `moutain_decor_base` 的地标从 `drawing.passive` 剥离。
+- **L4 实机捕获坑点 2（`ship_event_stage1` 购入后点击无建造弹窗：`key 121` 任务锁 `0x014b8f80`）**：实机购买恢复后的经典邮轮救援 `ship_event_stage1` 后，点击仅弹出空标题蓝气泡「紧急情况」而打不开建材弹窗。反汇编 `libaCity.so` 实证 `sqc_buildsite_base::get_default_action`（`0x014b8ba4`）→ `can_build`（`0x014b90d4`）→ `is_locked_by_quest`（`0x014b8f80`）会读取 ABBA2 **`key 121`**（rev-83782 原始 `key 122`，存于 `[sqc_object_info + 352]`）；只要非零且对应任务（如失效限时活动任务 `20317/20319/20322`）既非活跃也非 `completed(4)`，即返回 `1` 静默禁用建造弹窗（无施工图标）。在 `abba_adapter.py` 中对 `ship_event_stage1..5` 与 `weather_control_center_stage2` 将 `key 121` 清零（注意避免 `CLASSIC_407_ITEM_CHAIN_PATCHES` 尾部的合成成本字典覆写覆盖已有键，改用 `setdefault` 合并），实机立即可见「点击以完成施工」并完整打开 5 阶 `Construction(1/5)` 建材面板。
 
 ---
 
@@ -244,7 +249,7 @@
   1. **静态覆盖层**（`get_static_overlays()`）：不仅 `*_place` 要匹配 `key 72`，其自动创建后的 `*_buildsite` 及后续阶段同样必须保留匹配标签，严禁自动升级后断链触发 `remove_overlay`；
   2. **多阶段覆盖层**（`get_overlays()`）：`city_earth_407.dat` 声明的每个变体（`place`、`stage0..N`）都必须能在**非废弃经典链**（非 `*_project_*`）对象的 `key 113`（`progress`）上完整覆盖；
   3. **建前占位可见性**：若覆盖层拥有 `variants.place` 或依赖 `*_place` 点亮，须核对 `0x0175cbe2`（`key 10436` + `key 75` + `superclass`），避免 `auto_creatable_building_place` + `key 10436=1` 在前置未满足时连同 `*_place` 与地面一起隐身；
-  4. **单测不变式拦截**：每次运行 `unittest` 中的 `test_earth_overlay_contracts_and_four_layer_rendering_gate`（当前 46 项全绿）覆盖 L1–L3 核心不变式。
+  4. **单测不变式拦截**：每次运行 `unittest` 中的 `test_earth_overlay_contracts_and_four_layer_rendering_gate` 与 `test_room0_build_entrypoints_reachability_invariant`（当前 55 项全绿）覆盖 L1–L3 渲染与建造入口可达性核心不变式。
 
 ### 4.3 L3 —— 地图对象、多图层、反遮蔽与贴图可达性层（`auto_build_place` + `drawings.yml` + `textures.plist`）
 - 新恢复或改链对象必须同时满足：① 处于 `city_hierarchy_407.yml` 对应房间 `auto_build_place*` 且**未被 `hierarchy: surrogate:` 遮蔽**（需经 `unsurrogate_objects` 移出，否则引擎将其降级为不可见 `sqc_city_surrogate_object_info`）；② 超类属于 4.07 `sqc_city_class_factory` 238 个支持类（或已映射兼容别名）；③ `auto_creatable_building_place` 的 `key 6` 严格单目标；

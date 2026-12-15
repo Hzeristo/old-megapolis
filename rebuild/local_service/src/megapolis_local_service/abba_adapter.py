@@ -98,6 +98,10 @@ CLASSIC_407_SHOP_RESTORE_ITEMS: frozenset[str] = frozenset(
         "bowling_new",
         "school_new2",
         "art_gallery_new_art",
+        # Classic Lv.15 city factory required by the 6-castle Room-0 landmark chain
+        # (`swallow_nest` -> `castle_de_haar` -> `peles_castle` -> `castle_drachenburg`
+        # -> `castle_de_la_pena` -> `castle_neuschwanstein`), delisted in rev-83782.
+        "institute_of_history_buildsite",
     }
 )
 SHOP_AVAILABLE_407_KEY = 82
@@ -882,6 +886,37 @@ CLASSIC_407_ITEM_CHAIN_PATCHES: dict[str, dict[str, Any]] = {
     "desalination_plant_buildsite_real": {
         "produce": "desalination_plant_stage1",
     },
+    # Room 0 classic 4-stage Heliport (`heliport_place (117,20)` was trapped in
+    # `hierarchy.surrogate` and rev-83782 skipped `heliport_stage1..3` straight
+    # to `heliport_stage4`).
+    "heliport_buildsite": {
+        "produce": "heliport_stage1",
+    },
+    "heliport_buildsite_real": {
+        "produce": "heliport_stage1",
+    },
+    # Room 0 classic Cruise Ship Rescue (`ship_event_stage1..5`) carried dead
+    # timed-event quest locks in ABBA2 key 121 (raw 122: 20317/20319/20322),
+    # which made `sqc_buildsite_base::is_locked_by_quest` (`0x014b8f80`) suppress
+    # the build materials dialog when tapped in pure-offline mode.
+    "ship_event_stage1": {
+        "clear_quest_lock": True,
+    },
+    "ship_event_stage2": {
+        "clear_quest_lock": True,
+    },
+    "ship_event_stage3": {
+        "clear_quest_lock": True,
+    },
+    "ship_event_stage4": {
+        "clear_quest_lock": True,
+    },
+    "ship_event_stage5": {
+        "clear_quest_lock": True,
+    },
+    "weather_control_center_stage2": {
+        "clear_quest_lock": True,
+    },
     # Room 1 (Mining Valley / Industrial Complex) classic 2018 chains whose
     # upgrade links, contracts, or buildsite materials were stripped when
     # rev-83782 replaced them with post-2020 `*_project_*` / `factory_v2` shells.
@@ -969,12 +1004,12 @@ CLASSIC_407_ITEM_CHAIN_PATCHES: dict[str, dict[str, Any]] = {
             ("waterproofing", 12),
         ),
     },
-    **{
-        str(entry["targets"][0]): {"cost_buy_game": int(entry["ensure_target_cost_buy_game"])}
-        for entry in CLASSIC_407_SYNTHETIC_MAP_PLACES
-        if entry.get("ensure_target_cost_buy_game") is not None
-    },
 }
+for _synth_entry in CLASSIC_407_SYNTHETIC_MAP_PLACES:
+    if _synth_entry.get("ensure_target_cost_buy_game") is not None:
+        CLASSIC_407_ITEM_CHAIN_PATCHES.setdefault(str(_synth_entry["targets"][0]), {})[
+            "cost_buy_game"
+        ] = int(_synth_entry["ensure_target_cost_buy_game"])
 
 # Target buildsites spawned by `CLASSIC_407_SYNTHETIC_MAP_PLACES` (plus rewired
 # `airport_terminal_place`) must carry `shop_department="buildsite"`,
@@ -1003,13 +1038,26 @@ CLASSIC_407_PLACE_TARGET_BUILDSITES: frozenset[str] = frozenset(
 # target superclasses.
 CLASSIC_407_EARLY_PREVIEW_EXCLUDE: frozenset[str] = frozenset(
     {
-        "archons_villa_place",  # overlaps Atlantis auto_creatable places & uncached sprite
-        "protect_dam_place",  # uncached sprite
+        "archons_villa_place",  # Lv.30 New Atlantis 28x24 island; keep authentic Lv.30 unlock
         "mega_racers_headquarters_back",  # uncached companion decor sprite
         "whirlpool_anim",  # uncached companion decor sprite
         "mysterious_funnel",  # uncached / standalone event decor
     }
 )
+
+# 7 Room-0 classic event/theme landmarks that rev-83782 neutered into passive
+# `moutain_decor_base` scenery (clearing `key 6` targets and adding them to
+# `drawing.passive`) while leaving all 7 full buildings / multi-stage buildsites
+# and their authentic unbuilt `*_place`/`*_back` art intact in `city_items_2.bin`.
+CLASSIC_407_NEUTERED_DECOR_PLACES: dict[str, str] = {
+    "chrystal_shopping_mall_place": "chrystal_shopping_mall",
+    "enchanted_mills_place": "enchanted_mills",
+    "ghost_ship_place": "ghost_ship",
+    "halloween_old_castle_place": "halloween_old_castle_buildsite",
+    "halloween_old_mine_place": "halloween_old_mine_buildsite",
+    "loona_park_place": "loona_park_buildsite",
+    "rain_tower_gard_back": "rain_tower_gard",
+}
 CLASSIC_407_EARLY_PREVIEW_DECOR_SKIP_PREFIXES: tuple[str, ...] = (
     "avto_buoy",
     "railroad_buoy",
@@ -2562,6 +2610,212 @@ def _compute_classic_room1_rewires(
     return r1_rewires, r1_req_replace, r1_decor_hides, r1_disabled_places, r1_level_caps
 
 
+def _estimate_classic_landmark_coin_cost(meta: dict[str, Any], min_level: int = 1) -> int:
+    """Compute a deterministic, balanced coin purchase price (`25k..500k`) for
+    restored Room-0 event landmarks whose targets originally auto-spawned for
+    free behind server-only `*_unlock` tokens."""
+    sell_cost = meta.get("cost_sell_game") or 0
+    if sell_cost > 0:
+        est = sell_cost * 2
+    else:
+        lvl = max(int(meta.get("level") or 1), int(min_level))
+        w = int(meta.get("width") or 1)
+        h = int(meta.get("height") or 1)
+        power = int(meta.get("power_produce") or 0)
+        water = int(meta.get("water_produce") or 0)
+        pop = int(meta.get("pop_cap") or 0)
+        est = max(
+            25_000,
+            lvl * 2_500 + (w * h) * 1_500,
+            power * 40,
+            water * 40,
+            pop * 15,
+        )
+    est = max(25_000, min(500_000, int(est)))
+    return int(round(est / 5_000) * 5_000)
+
+
+def _compute_classic_room0_unlock_and_decor_rewires(
+    pre_obj_meta: dict[str, dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], set[str]]:
+    """Convert unreachable Room-0 event-unlock (`*_unlock`), neutered
+    `moutain_decor_base`, and population-unlock (`unlock_pop_*`) landmarks into
+    clickable 4.07 `building_place` entries with balanced coin purchase cards.
+
+    Preserves dynamic gameplay unlocks (`space_mission*_unlock`,
+    `research_mission*_unlock`, `mining_unlock`) untouched.
+    """
+    rewires: dict[str, dict[str, Any]] = {}
+    chain_patches: dict[str, dict[str, Any]] = {}
+    target_buildsites: set[str] = set()
+
+    def _is_room0_active(meta: dict[str, Any]) -> bool:
+        if meta.get("level", 1) >= DISABLED_PLACE_LEVEL:
+            return False
+        rooms = meta.get("rooms") or ()
+        return (not rooms) or (0 in rooms)
+
+    def _is_static_event_unlock(tag: str) -> bool:
+        return (
+            tag.endswith("_unlock")
+            and not tag.startswith("space_mission")
+            and not tag.startswith("research_mission")
+            and tag != "mining_unlock"
+        )
+
+    def _ensure_target_buyable(target_name: str, place_level: int) -> None:
+        t_meta = pre_obj_meta.get(target_name)
+        if not t_meta:
+            return
+        target_buildsites.add(target_name)
+        patch = chain_patches.setdefault(target_name, {})
+        desired_lvl = max(int(t_meta.get("level") or 1), int(place_level))
+        if desired_lvl > int(t_meta.get("level") or 1):
+            patch["level"] = desired_lvl
+        if t_meta.get("cost_buy_game") is None and t_meta.get("cost_buy_real") is None:
+            patch["cost_buy_game"] = _estimate_classic_landmark_coin_cost(t_meta, desired_lvl)
+        t_reqs = tuple(dict.fromkeys((*t_meta.get("reqs", ()), *t_meta.get("reqs_626", ()))))
+        if t_reqs and all(_is_static_event_unlock(r) for r in t_reqs):
+            patch["clear_requires"] = True
+
+    # 1. All Room-0 `auto_creatable_building_place` entries gated purely behind
+    #    offline-unobtainable timed-event `*_unlock` tokens (77 unique landmarks).
+    for place_name, pm in sorted(pre_obj_meta.items()):
+        if pm.get("superclass") != "auto_creatable_building_place":
+            continue
+        if place_name in POST_407_DISABLED_MAP_PLACES or place_name in CLASSIC_407_MAP_PLACE_REWIRE:
+            continue
+        if not _is_room0_active(pm):
+            continue
+        targets = pm.get("targets") or ()
+        if not targets:
+            continue
+        all_reqs = tuple(dict.fromkeys((*pm.get("reqs", ()), *pm.get("reqs_626", ()))))
+        if not all_reqs or not all(_is_static_event_unlock(r) for r in all_reqs):
+            continue
+        target_name = targets[0]
+        if target_name not in pre_obj_meta:
+            continue
+
+        spec: dict[str, Any] = {
+            "superclass": "building_place",
+            "level": 1,
+            "targets": (target_name,),
+            # Strip target/alias qtags (e.g. `desert_tear_moisture_collector`,
+            # `control_department_ecological_center`) that originally lived on
+            # hidden `auto_creatable_building_place` entries so unbuilt places
+            # never prematurely trigger completed-building badges at Lv.1.
+            "set_qtags": (place_name, "building_place"),
+        }
+        if place_name == "palace_atlanta_place":
+            # Sits inside New Atlantis (`archons_villa_place` 28x24); gate on
+            # `archons_villa_*` just like its 3 Atlantis siblings so it appears
+            # cleanly once Atlantis construction starts with zero hitbox overlap.
+            spec["set_requires_any"] = (
+                "archons_villa_buildsite",
+                "archons_villa_stage1",
+                "archons_villa_stage2",
+            )
+        else:
+            spec["clear_requires"] = True
+        if place_name == "vip_jet_place":
+            # `vip_jet` uses a 3D `.nqm` model without a 2D `vip_jet_v1.png`;
+            # bind the place to its cached `vip_jet_parking_place_v1.png`.
+            spec["image"] = "vip_jet_parking_place"
+
+        rewires[place_name] = spec
+        _ensure_target_buyable(target_name, int(pm.get("level") or 1))
+
+    # 2. The 7 Room-0 classic landmarks neutered into passive `moutain_decor_base`.
+    for place_name, target_name in sorted(CLASSIC_407_NEUTERED_DECOR_PLACES.items()):
+        pm = pre_obj_meta.get(place_name)
+        tm = pre_obj_meta.get(target_name)
+        if not pm or not tm or not _is_room0_active(pm):
+            continue
+        rewires[place_name] = {
+            "superclass": "building_place",
+            "level": 1,
+            "targets": (target_name,),
+            "clear_requires": True,
+            "set_qtags": (place_name, "building_place"),
+        }
+        _ensure_target_buyable(target_name, int(tm.get("level") or 1))
+
+    # 3. Clear offline-unobtainable `*_unlock` on synthetic classic orphan targets
+    #    (e.g., `shuttlecraft_unlock`, `ship_event_unlock`) and unblock Room-0
+    #    `unlock_pop_*` megastructures (`congress_hall_diamond`, `drifting_islands`,
+    #    `it_park_diamond`) while keeping their authentic level & coin/megabuck gates.
+    for synth_spec in CLASSIC_407_SYNTHETIC_MAP_PLACES:
+        for t_nm in synth_spec.get("targets") or ():
+            tm = pre_obj_meta.get(str(t_nm))
+            if not tm:
+                continue
+            t_reqs = tuple(dict.fromkeys((*tm.get("reqs", ()), *tm.get("reqs_626", ()))))
+            if t_reqs and all(_is_static_event_unlock(r) for r in t_reqs):
+                chain_patches.setdefault(str(t_nm), {})["clear_requires"] = True
+
+    for obj_name, om in sorted(pre_obj_meta.items()):
+        if not _is_room0_active(om):
+            continue
+        all_reqs = tuple(dict.fromkeys((*om.get("reqs", ()), *om.get("reqs_626", ()))))
+        if all_reqs and all(r.startswith("unlock_pop_") for r in all_reqs):
+            chain_patches.setdefault(obj_name, {})["clear_requires"] = True
+
+    return rewires, chain_patches, target_buildsites
+
+
+def _scan_adapted_building_places(bin_path: str | Path) -> set[str]:
+    """Return every active (`level < DISABLED_PLACE_LEVEL`) `building_place`
+    type_name present in an adapted `abba\\x02` `city_items_2.bin`."""
+    raw = Path(bin_path).read_bytes()
+    if len(raw) < 12 or raw[:4] != b"abba":
+        return set()
+    pool_start, offsets = _locate_string_table(raw)
+
+    def _gs(idx: int) -> str:
+        if idx < 0 or idx >= len(offsets):
+            return ""
+        s = pool_start + offsets[idx]
+        e = raw.find(b"\x00", s)
+        return raw[s : (s if e == -1 else e)].decode("utf-8", "replace")
+
+    pos = 12 if raw[8:12] == b"\x00\x00\x00\x00" else 8
+    rc, pos = _read_count(raw, pos + 1, raw[pos] & 0xC0)
+    out: set[str] = set()
+    for _ in range(rc):
+        rk = struct.unpack_from("<H", raw, pos)[0]
+        pos += 2
+        if rk != 60:
+            pos = _skip_abba2_value(raw, pos)
+            continue
+        otag = raw[pos]
+        if (otag & 0x3F) != 0x00 or (otag & 0xC0) == 0:
+            pos = _skip_abba2_value(raw, pos)
+            continue
+        ocnt, pos = _read_count(raw, pos + 1, otag & 0xC0)
+        tn = ""
+        sc = ""
+        lv = 1
+        for _ in range(ocnt):
+            fk = struct.unpack_from("<H", raw, pos)[0]
+            pos += 2
+            ft = raw[pos]
+            if fk == 58 and ft == 0x08:
+                tn = _gs(struct.unpack_from("<I", raw, pos + 1)[0])
+                pos += 5
+            elif fk == 59 and ft == 0x08:
+                sc = _gs(struct.unpack_from("<I", raw, pos + 1)[0])
+                pos += 5
+            elif fk == 46 and ft == 0x04:
+                lv = struct.unpack_from("<i", raw, pos + 1)[0]
+                pos += 5
+            else:
+                pos = _skip_abba2_value(raw, pos)
+        if tn and sc == "building_place" and lv < DISABLED_PLACE_LEVEL:
+            out.add(tn)
+    return out
+
+
 def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict[str, Any]:
     """Rewrite shifted rev-83782 object property IDs (top-level & nested) for 4.07.
 
@@ -2740,10 +2994,17 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         p_img = ""
         p_prod = ""
         p_cost_game: int | None = None
+        p_cost_real: int | None = None
+        p_cost_sell: int | None = None
+        p_power: int | None = None
+        p_water95: int | None = None
+        p_water96: int | None = None
+        p_pop34: int | None = None
         p_targets: list[str] = []
         p_mats: list[str] = []
         p_rooms: list[int] = []
         p_reqs: list[str] = []
+        p_reqs626: list[str] = []
         for _ in range(ocnt):
             fk = struct.unpack_from("<H", raw, scan_pos)[0]
             scan_pos += 2
@@ -2763,6 +3024,25 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             elif fk == 17 and ft == 0x04:
                 p_cost_game = struct.unpack_from("<i", raw, scan_pos + 1)[0]
                 scan_pos += 5
+            elif fk == 20 and ft == 0x04:
+                p_cost_real = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 54 and ft == 0x04:
+                p_cost_sell = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 68 and ft == 0x04:
+                p_power = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 95 and ft == 0x04:
+                p_water95 = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
+            elif fk == 96 and ft == 0x04:
+                p_w96 = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                p_water96 = p_w96
+                scan_pos += 5
+            elif fk == 34 and ft == 0x04:
+                p_pop34 = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
             elif fk == 46 and ft == 0x04:
                 p_lv = struct.unpack_from("<i", raw, scan_pos + 1)[0]
                 scan_pos += 5
@@ -2774,9 +3054,6 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 scan_pos += 5
             elif fk == 97 and ft == 0x04:
                 p_w97 = struct.unpack_from("<i", raw, scan_pos + 1)[0]
-                scan_pos += 5
-            elif fk == 96 and ft == 0x04:
-                p_w96 = struct.unpack_from("<i", raw, scan_pos + 1)[0]
                 scan_pos += 5
             elif fk == 43 and ft == 0x04:
                 p_h = struct.unpack_from("<i", raw, scan_pos + 1)[0]
@@ -2799,6 +3076,9 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             elif fk in (75, 76) and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
                 p_reqs.extend(s for _o, s in _collect_nested_str_offs(scan_pos, (76, 77)))
                 scan_pos = _skip_abba2_value(raw, scan_pos)
+            elif fk == 626 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                p_reqs626.extend(s for _o, s in _collect_nested_str_offs(scan_pos, (629,), nested_child_key=627))
+                scan_pos = _skip_abba2_value(raw, scan_pos)
             elif fk == 10070 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
                 p_rooms.extend(
                     struct.unpack_from("<i", raw, ro)[0]
@@ -2820,10 +3100,16 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 "image": p_img,
                 "produce": p_prod,
                 "cost_buy_game": p_cost_game,
+                "cost_buy_real": p_cost_real,
+                "cost_sell_game": p_cost_sell,
+                "power_produce": p_power,
+                "water_produce": p_water96 if p_w97 is not None else p_water95,
+                "pop_cap": p_pop34,
                 "targets": tuple(p_targets),
                 "materials": tuple(dict.fromkeys(p_mats)),
                 "rooms": tuple(p_rooms),
                 "reqs": tuple(dict.fromkeys(p_reqs)),
+                "reqs_626": tuple(dict.fromkeys(p_reqs626)),
             }
 
     (
@@ -2843,6 +3129,18 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         dynamic_complex_rewires.update(room1_rewires)
     if room1_req_replace:
         global_req_replace.update(room1_req_replace)
+    (
+        room0_unlock_rewires,
+        room0_unlock_chain_patches,
+        room0_unlock_target_buildsites,
+    ) = _compute_classic_room0_unlock_and_decor_rewires(pre_obj_meta)
+    for k_rw, v_rw in room0_unlock_rewires.items():
+        dynamic_complex_rewires.setdefault(k_rw, v_rw)
+    for k_cp, v_cp in room0_unlock_chain_patches.items():
+        existing_cp = dynamic_chain_patches.setdefault(k_cp, {})
+        for f_k, f_v in v_cp.items():
+            existing_cp.setdefault(f_k, f_v)
+    dynamic_target_buildsites.update(room0_unlock_target_buildsites)
     effective_disabled_places = POST_407_DISABLED_MAP_PLACES | room1_disabled_places
     effective_decor_hides: dict[str, tuple[str, ...]] = {
         **room1_decor_hides,
@@ -3054,7 +3352,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 shop_avail_val_off = pos + 1
             elif k == SHOP_VISIBLE_407_KEY and vtag == 0x01:
                 shop_vis_val_off = pos + 1
-            elif eff_k in (17, 20, 43, 46, 65, 66, 96) and vtag == 0x04:
+            elif eff_k in (17, 20, 43, 46, 65, 66, 96, 121) and vtag == 0x04:
                 i32_val_offs[eff_k] = pos + 1
             elif k == 6 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 creates_val_span = (pos, _skip_abba2_value(raw, pos))
@@ -3113,6 +3411,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 pos = _skip_abba2_value(raw, pos)
 
         span_replacements: list[tuple[int, int, bytes]] = []
+        extra_kvs: list[bytes] = []
         remapped_sc = CLASSIC_407_SUPERCLASS_REMAP.get(superclass)
         if remapped_sc is not None:
             old_sc = superclass
@@ -3156,6 +3455,19 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                             struct.pack_into("<I", raw, q_off, sc_idx)
                     qtags_strs = [sc_name if t == old_sc else t for t in qtags_strs]
                     rewired_any = True
+            if "set_qtags" in rewire_spec:
+                desired_qtags_rw = [str(t) for t in rewire_spec["set_qtags"]]
+                if qtags_strs != desired_qtags_rw:
+                    new_qtags_bytes = _encode_dict_header(len(desired_qtags_rw)) + b"".join(
+                        struct.pack("<HBI", 73, 0x08, ensure_str_idx(t)) for t in desired_qtags_rw
+                    )
+                    if qtags_val_span is not None:
+                        span_replacements.append((qtags_val_span[0], qtags_val_span[1], new_qtags_bytes))
+                    elif 72 not in present_407_keys:
+                        extra_kvs.append(struct.pack("<H", 72) + new_qtags_bytes)
+                        present_407_keys.add(72)
+                    qtags_strs = desired_qtags_rw
+                    rewired_any = True
             if rewire_spec.get("clear_requires"):
                 if req75_val_span is not None and req75_sub_cnt > 0:
                     span_replacements.append((req75_val_span[0], req75_val_span[1], _encode_dict_header(0)))
@@ -3167,14 +3479,61 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     rewired_any = True
                 has_requires = False
                 req_str_offs.clear()
-            if "targets" in rewire_spec and creates_val_span is not None:
-                desired_targets = [str(t) for t in rewire_spec["targets"]]
-                cur_targets = [s for _o, s in spawn_target_offs]
-                if cur_targets != desired_targets:
-                    new_creates_bytes = _encode_dict_header(len(desired_targets)) + b"".join(
-                        struct.pack("<HBI", 8, 0x08, ensure_str_idx(t)) for t in desired_targets
+            if "set_requires_any" in rewire_spec:
+                req_opts = [str(r) for r in rewire_spec["set_requires_any"]]
+                if req_opts:
+                    desired_75 = _encode_abba2_dict(
+                        [(76, struct.pack("<BI", 0x08, ensure_str_idx(req_opts[0])))]
                     )
-                    span_replacements.append((creates_val_span[0], creates_val_span[1], new_creates_bytes))
+                    desired_626 = _encode_abba2_dict(
+                        [
+                            (
+                                627,
+                                _encode_abba2_dict(
+                                    [
+                                        (629, struct.pack("<BI", 0x08, ensure_str_idx(r)))
+                                        for r in req_opts
+                                    ]
+                                ),
+                            )
+                        ]
+                    )
+                    cur_75_strs = (
+                        [s for _o, s in req_str_offs if req75_val_span[0] <= _o < req75_val_span[1]]
+                        if req75_val_span is not None
+                        else []
+                    )
+                    if req75_val_span is not None:
+                        if cur_75_strs != [req_opts[0]]:
+                            span_replacements.append((req75_val_span[0], req75_val_span[1], desired_75))
+                            rewired_any = True
+                    elif 75 not in present_407_keys:
+                        extra_kvs.append(struct.pack("<H", 75) + desired_75)
+                        present_407_keys.add(75)
+                        rewired_any = True
+                    if req626_val_span is not None:
+                        if req626_cur_strs != req_opts:
+                            span_replacements.append((req626_val_span[0], req626_val_span[1], desired_626))
+                            rewired_any = True
+                    elif 626 not in present_407_keys:
+                        extra_kvs.append(struct.pack("<H", 626) + desired_626)
+                        present_407_keys.add(626)
+                        rewired_any = True
+                    has_requires = True
+                    req_str_offs.clear()
+            if "targets" in rewire_spec:
+                desired_targets = [str(t) for t in rewire_spec["targets"]]
+                new_creates_bytes = _encode_dict_header(len(desired_targets)) + b"".join(
+                    struct.pack("<HBI", 8, 0x08, ensure_str_idx(t)) for t in desired_targets
+                )
+                if creates_val_span is not None:
+                    cur_targets = [s for _o, s in spawn_target_offs]
+                    if cur_targets != desired_targets:
+                        span_replacements.append((creates_val_span[0], creates_val_span[1], new_creates_bytes))
+                        rewired_any = True
+                elif 6 not in present_407_keys:
+                    extra_kvs.append(struct.pack("<H", 6) + new_creates_bytes)
+                    present_407_keys.add(6)
                     rewired_any = True
             elif "target" in rewire_spec:
                 tgt_name = str(rewire_spec["target"])
@@ -3347,7 +3706,6 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if hid_any:
                 unsupported_shop_hidden += 1
 
-        extra_kvs: list[bytes] = []
         # Restore classic 2018 `key 626` (`requires`) on all 51
         # `locked_spacecraft_prototype_place` stands to list their component
         # `*_prototype_buildsite`s so 4.07 `spaceport_utils.lua::is_require_buildsites`
@@ -3578,9 +3936,34 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if patched_ov:
                 earth_overlay_contracts_patched += 1
 
-        chain_patch = CLASSIC_407_ITEM_CHAIN_PATCHES.get(type_name) or dynamic_chain_patches.get(type_name)
+        static_cp = CLASSIC_407_ITEM_CHAIN_PATCHES.get(type_name)
+        dyn_cp = dynamic_chain_patches.get(type_name)
+        if static_cp is not None and dyn_cp is not None:
+            chain_patch = {**dyn_cp, **static_cp}
+        else:
+            chain_patch = static_cp if static_cp is not None else dyn_cp
         if chain_patch is not None:
             patched_chain = False
+            if chain_patch.get("clear_requires"):
+                if req75_val_span is not None and req75_sub_cnt > 0:
+                    span_replacements.append((req75_val_span[0], req75_val_span[1], _encode_dict_header(0)))
+                    req75_sub_cnt = 0
+                    patched_chain = True
+                if req626_val_span is not None and req626_sub_cnt > 0:
+                    span_replacements.append((req626_val_span[0], req626_val_span[1], _encode_dict_header(0)))
+                    req626_sub_cnt = 0
+                    patched_chain = True
+                has_requires = False
+                req_str_offs.clear()
+            if "level" in chain_patch and 46 in i32_val_offs:
+                desired_lv = int(chain_patch["level"])
+                if struct.unpack_from("<i", raw, i32_val_offs[46])[0] != desired_lv:
+                    struct.pack_into("<i", raw, i32_val_offs[46], desired_lv)
+                    patched_chain = True
+            if chain_patch.get("clear_quest_lock") and 121 in i32_val_offs:
+                if struct.unpack_from("<i", raw, i32_val_offs[121])[0] != 0:
+                    struct.pack_into("<i", raw, i32_val_offs[121], 0)
+                    patched_chain = True
             if "superclass" in chain_patch:
                 old_sc = superclass
                 new_sc = str(chain_patch["superclass"])
@@ -4046,6 +4429,7 @@ def adapt_city_hierarchy_for_407(
     *,
     quests_updates_path: str | Path | None = None,
     enable_new_quest_hints: bool = True,
+    city_items_bin_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Merge rev-83782 `drawings.yml` & quest jump metadata back into `city_hierarchy.yml` for 4.07.
 
@@ -4155,16 +4539,17 @@ def adapt_city_hierarchy_for_407(
     # only 1-hop parent lookups, and later entries overwrite earlier ones).
     compat_aliases_injected = 0
     unsurrogated_objects = 0
+    adapted_building_places: set[str] = (
+        _scan_adapted_building_places(city_items_bin_path)
+        if (city_items_bin_path is not None and Path(city_items_bin_path).is_file())
+        else set()
+    )
     classic_unsurrogate_set = frozenset(
         str(x) for x in CLASSIC_407_DRAWINGS_PATCHES.get("unsurrogate_objects", ())
     )
-    alias_child_to_parent: dict[str, str] = {
-        child_cls: parent_cls
-        for parent_cls, children in HIERARCHY_407_COMPAT_ALIASES.items()
-        for child_cls in children
-    }
     merged_lines = merged.splitlines(keepends=True)
     parent_existing_children: dict[str, set[str]] = {}
+    parent_existing_bases: dict[str, set[str]] = {}
     in_h_scan = False
     cur_h_parent: str | None = None
     for ln in merged_lines:
@@ -4181,6 +4566,25 @@ def adapt_city_hierarchy_for_407(
         elif cur_h_parent is not None and ln.lstrip().startswith("- "):
             item_val = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'")
             parent_existing_children.setdefault(cur_h_parent, set()).add(item_val)
+            parent_existing_bases.setdefault(cur_h_parent, set()).add(item_val.split(":", 1)[0].strip())
+
+    dynamic_bp_children: list[str] = list(HIERARCHY_407_COMPAT_ALIASES.get("building_place", ()))
+    dynamic_bp_extra: set[str] = set(CLASSIC_407_NEUTERED_DECOR_PLACES.keys())
+    dynamic_bp_extra.update(str(sp["type_name"]) for sp in CLASSIC_407_SYNTHETIC_MAP_PLACES)
+    for _stale_parent in ("auto_creatable_building_place", "moutain_decor_base", "not_implemented"):
+        dynamic_bp_extra.update(adapted_building_places & parent_existing_bases.get(_stale_parent, set()))
+    for _bp_nm in sorted(dynamic_bp_extra):
+        if _bp_nm not in dynamic_bp_children:
+            dynamic_bp_children.append(_bp_nm)
+    effective_compat_aliases: dict[str, tuple[str, ...]] = {
+        **HIERARCHY_407_COMPAT_ALIASES,
+        "building_place": tuple(dynamic_bp_children),
+    }
+    alias_child_to_parent: dict[str, str] = {
+        child_cls: parent_cls
+        for parent_cls, children in effective_compat_aliases.items()
+        for child_cls in children
+    }
 
     in_hierarchy_sec = False
     cur_h_parent = None
@@ -4237,12 +4641,14 @@ def adapt_city_hierarchy_for_407(
                     continue
         rebuilt_lines.append(ln)
         if in_hierarchy_sec and cur_h_parent is not None and stripped.split("#", 1)[0].strip() == f"{cur_h_parent}:":
-            children = HIERARCHY_407_COMPAT_ALIASES.get(cur_h_parent)
+            children = effective_compat_aliases.get(cur_h_parent)
             if children:
                 eol = "\r\n" if ln.endswith("\r\n") else "\n"
                 existing_here = parent_existing_children.get(cur_h_parent, set())
+                existing_bases_here = parent_existing_bases.get(cur_h_parent, set())
                 for child_cls in children:
-                    if child_cls not in existing_here:
+                    child_base = child_cls.split(":", 1)[0].strip()
+                    if child_cls not in existing_here and child_base not in existing_bases_here:
                         rebuilt_lines.append(f'    - "{child_cls}"{eol}')
                         compat_aliases_injected += 1
     if compat_aliases_injected or uncommented_h_lines or len(rebuilt_lines) != len(merged_lines):
@@ -4268,7 +4674,11 @@ def adapt_city_hierarchy_for_407(
     drawing_blocks_restored = 0
     skins_blocks_unwrapped = 0
     dp = CLASSIC_407_DRAWINGS_PATCHES
-    classic_unpassive_set = frozenset(str(x) for x in dp.get("unpassive_places", ()))
+    classic_unpassive_set = (
+        frozenset(str(x) for x in dp.get("unpassive_places", ()))
+        | frozenset(CLASSIC_407_NEUTERED_DECOR_PLACES.keys())
+        | adapted_building_places
+    )
     classic_uncomment_lines: dict[str, str] = {
         str(k): str(v) for k, v in dp.get("uncomment_lines", {}).items()
     }
@@ -4635,7 +5045,7 @@ def adapt_city_hierarchy_for_407(
                 idx += 1
                 continue
             if ln.lstrip().startswith("- "):
-                p_name = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'")
+                p_name = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
                 if p_name in classic_unpassive_set:
                     unpassived_places += 1
                     idx += 1
@@ -6452,6 +6862,7 @@ def main() -> None:
         h_report = adapt_city_hierarchy_for_407(
             *args.merge_hierarchy,
             quests_updates_path=args.quests_updates,
+            city_items_bin_path=args.dst,
         )
         print(json.dumps(h_report, indent=2))
     if args.adapt_city_options:

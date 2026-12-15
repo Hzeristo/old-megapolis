@@ -6173,6 +6173,439 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             self.assertEqual(rep_p["patched"], 0)
             self.assertNotEqual(rep_p["size"] % 8192, 0)
 
+    def test_room0_build_entrypoints_reachability_invariant(self) -> None:
+        """Graph-reachability & clickability gate for Room 0: zero surrogate/passive
+        traps, zero broken building_place targets, zero unreachable event/pop-unlock
+        or delisted-shop chains, and zero uncovered classic fixed-coord root buildings."""
+        import re
+        import struct
+        from collections import defaultdict
+        from megapolis_local_service.abba_adapter import (
+            CLASSIC_407_UNSUPPORTED_PLACE_TARGET_SUPERCLASSES,
+            DISABLED_PLACE_LEVEL,
+            DISABLED_PLACE_ROOM_ID,
+            POST_407_UNSUPPORTED_SHOP_SUPERCLASSES,
+            _locate_string_table,
+            _read_count,
+            _skip_abba2_value,
+        )
+
+        data_root = Path(__file__).resolve().parents[1] / "data"
+        static_root = data_root / "rev83782-test-static-root"
+        bin_407 = static_root / "city_items_2_407.bin"
+        hier_407 = static_root / "city_hierarchy_407.yml"
+        opt_407 = static_root / "city_options_407.yml"
+        cat_407 = data_root / "city_items_407_catalog.json"
+        if not (bin_407.is_file() and hier_407.is_file() and opt_407.is_file() and cat_407.is_file()):
+            self.skipTest("Adapted static assets not present")
+
+        buf = bin_407.read_bytes()
+        self.assertNotEqual(len(buf) % 8192, 0)
+        ps, offs = _locate_string_table(buf)
+
+        def gs(idx: int) -> str:
+            s = ps + offs[idx]
+            return buf[s : buf.index(0, s)].decode("utf-8", "replace")
+
+        def pd(p: int) -> tuple[list[tuple[int, object]], int]:
+            t = buf[p]
+            c, p = _read_count(buf, p + 1, t & 0xC0)
+            out: list[tuple[int, object]] = []
+            for _ in range(c):
+                k = struct.unpack_from("<H", buf, p)[0]
+                p += 2
+                vt = buf[p]
+                if vt == 0x08:
+                    out.append((k, gs(struct.unpack_from("<I", buf, p + 1)[0])))
+                    p += 5
+                elif vt == 0x04:
+                    out.append((k, struct.unpack_from("<i", buf, p + 1)[0]))
+                    p += 5
+                elif vt == 0x01:
+                    out.append((k, bool(buf[p + 1])))
+                    p += 2
+                elif (vt & 0x3F) == 0x00 and (vt & 0xC0) != 0:
+                    sub, p = pd(p)
+                    out.append((k, sub))
+                else:
+                    p = _skip_abba2_value(buf, p)
+            return out, p
+
+        pos = 12 if buf[8:12] == b"\x00\x00\x00\x00" else 8
+        rc, pos = _read_count(buf, pos + 1, buf[pos] & 0xC0)
+        objs: dict[str, dict[int, object]] = {}
+        for _ in range(rc):
+            rk = struct.unpack_from("<H", buf, pos)[0]
+            pos += 2
+            if rk != 60:
+                pos = _skip_abba2_value(buf, pos)
+                continue
+            d, pos = pd(pos)
+            dm = dict(d)
+            tn = dm.get(58)
+            if isinstance(tn, str) and tn:
+                objs[tn] = dm
+
+        def get_rooms(dm: dict[int, object]) -> list[int]:
+            return [v for k, v in (dm.get(10070) or []) if k == 10071 and isinstance(v, int)]
+
+        def is_room0(dm: dict[int, object]) -> bool:
+            rooms = get_rooms(dm)
+            return (not rooms) or (0 in rooms)
+
+        def get_targets(dm: dict[int, object]) -> list[str]:
+            return [v for k, v in (dm.get(6) or []) if k == 8 and isinstance(v, str)]
+
+        def get_qtags(dm: dict[int, object]) -> list[str]:
+            return [v for _k, v in (dm.get(72) or []) if isinstance(v, str)]
+
+        def get_hide_if(dm: dict[int, object]) -> list[str]:
+            out: list[str] = []
+            for _k, v in (dm.get(753) or []):
+                if isinstance(v, list):
+                    out.extend(v2 for _k2, v2 in v if isinstance(v2, str))
+                elif isinstance(v, str):
+                    out.append(v)
+            return out
+
+        def get_req_cnf(dm: dict[int, object]) -> list[list[str]]:
+            sub626 = dm.get(626)
+            if isinstance(sub626, list) and sub626:
+                clauses: list[list[str]] = []
+                for k, v in sub626:
+                    if k == 627 and isinstance(v, list):
+                        opts = [v2 for k2, v2 in v if k2 == 629 and isinstance(v2, str)]
+                        if opts:
+                            clauses.append(opts)
+                if clauses:
+                    return clauses
+            sub75 = dm.get(75)
+            if isinstance(sub75, list) and sub75:
+                opts = [v for k, v in sub75 if k == 76 and isinstance(v, str)]
+                if opts:
+                    return [[o] for o in opts]
+            return []
+
+        def cnf_ok(clauses: list[list[str]], tags: set[str]) -> bool:
+            return all(any(o in tags for o in cl) for cl in clauses)
+
+        h_txt = hier_407.read_text(encoding="utf-8", errors="replace")
+        self.assertNotEqual(len(h_txt.encode("utf-8")) % 8192, 0)
+        auto_build: set[str] = set()
+        passive: set[str] = set()
+        surrogates: set[str] = set()
+        hier_parents: dict[str, list[str]] = defaultdict(list)
+        sec = ""
+        sub = ""
+        for ln in h_txt.splitlines():
+            if ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+                sec = ln.split(":", 1)[0].strip()
+                sub = ""
+                continue
+            if sec == "drawing":
+                if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+                    sub = ln.strip().split(":", 1)[0].strip()
+                elif sub in ("auto_build_place", "passive") and ln.lstrip().startswith("- "):
+                    val = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
+                    if val:
+                        (auto_build if sub == "auto_build_place" else passive).add(val)
+            elif sec == "hierarchy":
+                if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+                    sub = ln.strip().split(":", 1)[0].strip()
+                elif sub and ln.lstrip().startswith("- "):
+                    val = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
+                    if val:
+                        hier_parents[val].append(sub)
+                        if sub == "surrogate":
+                            surrogates.add(val)
+
+        disabled_set = {
+            n for n, dm in objs.items()
+            if dm.get(46) == DISABLED_PLACE_LEVEL or DISABLED_PLACE_ROOM_ID in get_rooms(dm)
+        }
+        active_r0 = [n for n in sorted(auto_build) if n in objs and is_room0(objs[n]) and n not in disabled_set]
+
+        # Invariant 1: Active Room-0 auto_build_place MUST NOT overlap hierarchy.surrogate
+        self.assertEqual([n for n in active_r0 if n in surrogates], [])
+
+        # Invariant 2: Active Room-0 clickable building_place MUST NOT be trapped in drawing.passive
+        bp_in_passive = [
+            n for n in active_r0
+            if objs[n].get(59) in ("building_place", "restart_event_building_place") and n in passive
+        ]
+        self.assertEqual(bp_in_passive, [])
+
+        # Invariant 3: All active Room-0 building_place / restart_event_building_place targets
+        # are valid, buyable (82/10069), coord-aligned, non-disabled, and produce-intact.
+        lib_so = Path(__file__).resolve().parents[3] / "analysis" / "runtime" / "native-baseline" / "libaCity.so"
+        so_bytes = lib_so.read_bytes() if lib_so.is_file() else b""
+
+        def has_407_factory(name: str, seen: set[str] | None = None) -> bool:
+            if not so_bytes:
+                return True
+            if seen is None:
+                seen = set()
+            if name in seen:
+                return False
+            seen.add(name)
+            if (b"\x00" + name.encode("ascii", "ignore") + b"\x00") in so_bytes:
+                return True
+            return any(
+                has_407_factory(p, seen)
+                for p in hier_parents.get(name, ())
+                if p != "surrogate"
+            )
+
+        for n in active_r0:
+            dm = objs[n]
+            sc = dm.get(59)
+            if sc not in ("building_place", "restart_event_building_place"):
+                continue
+            tgts = get_targets(dm)
+            self.assertTrue(tgts, f"{n} has no targets")
+            for t in tgts:
+                self.assertIn(t, objs, f"{n} target {t} missing in bin")
+                self.assertNotIn(t, disabled_set, f"{n} target {t} is disabled")
+                tm = objs[t]
+                self.assertTrue(tm.get(82), f"{n} -> {t} missing shop_available(82)")
+                self.assertTrue(tm.get(10069), f"{n} -> {t} missing shop_visible(10069)")
+                tsc = str(tm.get(59) or "")
+                self.assertTrue(
+                    has_407_factory(tsc) or has_407_factory(t),
+                    f"{n} -> {t} ({tsc}) has no 4.07 C++ factory",
+                )
+                if tm.get(42) and tm.get(65) is not None and tm.get(66) is not None:
+                    self.assertEqual((dm.get(65), dm.get(66)), (tm.get(65), tm.get(66)), f"{n} -> {t} xy mismatch")
+                prod = tm.get(69)
+                if isinstance(prod, str) and prod:
+                    self.assertIn(prod, objs, f"{n} -> {t} broken produce {prod}")
+
+        # Invariant 4: No active Room-0 moutain_decor_base references dead/post-407 hide_if targets
+        for n in active_r0:
+            dm = objs[n]
+            if dm.get(59) != "moutain_decor_base":
+                continue
+            for h in get_hide_if(dm):
+                self.assertIn(h, objs, f"decor {n} hide_if {h} missing")
+                self.assertNotIn(h, disabled_set, f"decor {n} hide_if {h} disabled")
+                self.assertNotIn("_project_", h, f"decor {n} hide_if {h} still points to project stage")
+                self.assertFalse(h.startswith("token_") or h.endswith("_craft"), f"decor {n} hide_if {h} poisoned")
+
+        # Invariant 5: Full CNF dependency-graph reachability from fresh Room-0 save
+        reachable_objs: set[str] = set()
+        reachable_tags: set[str] = {"mining_unlock"}
+
+        def add_obj(name: str) -> bool:
+            if name not in objs or name in disabled_set or name in reachable_objs:
+                return False
+            reachable_objs.add(name)
+            reachable_tags.add(name)
+            for qt in get_qtags(objs[name]):
+                reachable_tags.add(qt)
+            return True
+
+        default_xml = DEFAULT_CITY_XML.read_text(encoding="utf-8", errors="replace")
+        for m in re.findall(r"<([a-zA-Z0-9_]+)\s+id=", default_xml):
+            if m in objs:
+                add_obj(m)
+        for n, dm in objs.items():
+            if not is_room0(dm) or n in disabled_set:
+                continue
+            if dm.get(82) and dm.get(10069) and dm.get(81) != "buildsite" and not dm.get(42):
+                add_obj(n)
+        opt_tokens = set(re.findall(r"[a-zA-Z0-9_]+", opt_407.read_text(encoding="utf-8", errors="replace")))
+        for n, dm in objs.items():
+            if not is_room0(dm) or n in disabled_set:
+                continue
+            if n in opt_tokens and dm.get(59) not in POST_407_UNSUPPORTED_SHOP_SUPERCLASSES:
+                if n.startswith((
+                    "railroad_", "monorail_", "airport_plane", "big_airport_",
+                    "subway_", "bus_", "beltway_", "oil_", "gsm_", "train_station_", "central_station",
+                )):
+                    add_obj(n)
+        cat_data = json.loads(cat_407.read_text(encoding="utf-8"))
+        for cfg_name in ("spaceport_config", "research_base_config"):
+            cfg = (cat_data.get("configs") or {}).get(cfg_name) or {}
+            for rv in (cfg.get("rockets") or {}).values():
+                if isinstance(rv, dict):
+                    for m in rv.get("missions") or ():
+                        reachable_tags.add(str(m))
+                    for p in rv.get("part_prototypes") or ():
+                        if p in objs:
+                            add_obj(str(p))
+                    if rv.get("prototype") in objs:
+                        add_obj(str(rv["prototype"]))
+            for mk, mv in (cfg.get("missions") or {}).items():
+                reachable_tags.add(str(mk))
+                if isinstance(mv, dict):
+                    for k2 in ("prototypes", "buildings"):
+                        for x in mv.get(k2) or ():
+                            if x in objs:
+                                add_obj(str(x))
+                            reachable_tags.add(str(x))
+
+        place_scs = {
+            "building_place", "auto_creatable_building_place", "restart_event_building_place",
+            "locked_spacecraft_prototype_place", "unlocked_spacecraft_prototype_place",
+            "eight_room_open_place", "subway_platform_place_base", "subway_train_place_base",
+            "gas_power_station_building_place_base", "train_building_place",
+        }
+        changed = True
+        while changed:
+            changed = False
+            for n in list(reachable_objs):
+                prod = objs[n].get(69)
+                if isinstance(prod, str) and prod in objs and add_obj(prod):
+                    changed = True
+            for n in active_r0:
+                dm = objs[n]
+                if dm.get(59) not in place_scs:
+                    continue
+                if cnf_ok(get_req_cnf(dm), reachable_tags):
+                    for t in get_targets(dm):
+                        if t in objs and t not in disabled_set and cnf_ok(get_req_cnf(objs[t]), reachable_tags):
+                            if add_obj(t):
+                                changed = True
+
+        unreachable_places: list[tuple[str, object]] = []
+        for n in active_r0:
+            dm = objs[n]
+            if dm.get(59) not in place_scs:
+                continue
+            p_cnf = get_req_cnf(dm)
+            tgts = get_targets(dm)
+            if not cnf_ok(p_cnf, reachable_tags):
+                # Allow dormant `*_action_place` timed-event twin ONLY if permanent twin at
+                # identical (x, y) is active and reachable.
+                if n.endswith("_action_place"):
+                    perm = n[: -len("_action_place")] + "_place"
+                    if perm in objs and (objs[perm].get(65), objs[perm].get(66)) == (dm.get(65), dm.get(66)):
+                        if any(t in reachable_objs for t in get_targets(objs[perm])):
+                            continue
+                unreachable_places.append((n, p_cnf))
+            else:
+                for t in tgts:
+                    if t in objs and t not in reachable_objs:
+                        unreachable_places.append((f"{n}->{t}", get_req_cnf(objs[t])))
+        self.assertEqual(unreachable_places, [], f"Unreachable Room-0 places: {unreachable_places[:10]}")
+
+        # Verify restored iconic landmarks & chains are reachable end-to-end
+        for must_reach in (
+            "heliport_buildsite", "heliport_stage1", "heliport_stage4",
+            "institute_of_history_buildsite", "institute_of_history_stage1",
+            "swallow_nest_buildsite", "castle_neuschwanstein_buildsite",
+            "congress_hall_diamond_buildsite", "drifting_islands_buildsite", "it_park_diamond_buildsite",
+            "chrystal_shopping_mall", "enchanted_mills", "ghost_ship",
+            "halloween_old_castle_buildsite", "halloween_old_mine_buildsite", "halloween_old_mine_stage2",
+            "loona_park_buildsite", "rain_tower_gard",
+            "shuttlecraft", "chrismas_liner_buildsite", "chrismas_liner_stage3",
+            "weather_control_center_stage3", "weather_control_center_stage4",
+            "azure_falls_stage2", "ship_event_stage1", "ship_event_stage5",
+            "ancient_tower_chimes", "biomass_plant", "thermo_nuclear_synthesizer",
+            "vip_jet", "palace_atlanta", "traffic_management",
+            "additional_petroleum_storage", "ges_cliona", "tank_sports_federation",
+        ):
+            self.assertIn(must_reach, reachable_objs, f"Expected restored landmark {must_reach} to be reachable")
+
+        # Verify `palace_atlanta_place` waits for Atlantis (`archons_villa_*`) to avoid hitbox overlap
+        pa_cnf = get_req_cnf(objs["palace_atlanta_place"])
+        self.assertTrue(any("archons_villa_buildsite" in cl for cl in pa_cnf))
+        self.assertEqual(objs["vip_jet_place"].get(44), "vip_jet_parking_place")
+
+        # Invariant 7: Restored event/decor building_places MUST NOT leak target
+        # completion qtags (which would prematurely trigger badges & Lv.13 boost at Lv.1).
+        for sample_place in (
+            "desert_tear_moisture_collector_place",
+            "magician_pyramid_place",
+            "thermo_nuclear_synthesizer_place",
+            "resource_distribution_center_place",
+            "power_geyser_place",
+            "biomass_plant_place",
+            "control_department_ecological_place",
+            "rain_tower_gard_back",
+            "enchanted_mills_place",
+        ):
+            self.assertEqual(
+                set(get_qtags(objs[sample_place])),
+                {sample_place, "building_place"},
+                f"{sample_place} leaked extra qtags: {get_qtags(objs[sample_place])}",
+            )
+
+        # Invariant 8: Zero reachable Room-0 buildsite stages may retain a non-zero
+        # ABBA2 key 121 (`sqc_buildsite_base::is_locked_by_quest` `0x014b8f80`), which
+        # silently disables the build materials dialog when the legacy timed-event quest
+        # is not active.
+        quest_locked_stages = sorted(
+            (n, int(objs[n][121]))
+            for n in reachable_objs
+            if n in objs
+            and (objs[n].get(7) or objs[n].get(69))
+            and isinstance(objs[n].get(121), int)
+            and int(objs[n][121]) != 0
+        )
+        self.assertEqual(
+            quest_locked_stages,
+            [],
+            f"Reachable Room-0 objects carry non-zero key-121 quest lock: {quest_locked_stages}",
+        )
+
+        # Invariant 6: Zero uncovered fixed-coord classic Room-0 root buildings
+        produced_by: set[str] = {
+            str(dm.get(69)) for dm in objs.values() if isinstance(dm.get(69), str) and dm.get(69)
+        }
+        active_coords = [
+            (dm.get(65), dm.get(66))
+            for n in active_r0
+            for dm in (objs[n],)
+            if dm.get(59) != "moutain_decor_base" and dm.get(65) is not None and dm.get(66) is not None
+        ]
+        skip_scs = (
+            POST_407_UNSUPPORTED_SHOP_SUPERCLASSES
+            | CLASSIC_407_UNSUPPORTED_PLACE_TARGET_SUPERCLASSES
+            | place_scs
+            | {"moutain_decor_base", "airport_transport_place_base", "expand_base", "city_unlocker_object_base", "nature_site"}
+        )
+        known_superseded_roots = frozenset({
+            "airport_new_buildsite",  # disabled 2020 cargo airport rework overlapping Old Airport
+            "jet_factory_buildsite",  # superseded by conveyor_fighters_place
+            "sawmill_buildsite", "sawmill_buildsite_new", "sawmill_buildsite_real_level",
+            "sawmill_buildsite_real_level_new", "sawmill_buildsite_real_new",  # superseded by first_furniture_workshop
+            "research_warehouse_buildsite", "satellites_factory_buildsite",
+            "spaceport_factory_astro_mineral_buildsite", "spaceport_factory_navigation_buildsite",
+            "spaceport_factory_orbital_complex_buildsite", "spaceport_factory_supplies_buildsite",
+            "spaceport_warehouse_buildsite",  # disabled 2020 craft rework shells
+            "mayak",  # reef/lighthouse island sitting underneath ship_event_stage1..5
+            "azure_falls_stage1", "azure_falls_template_stage1", "azure_falls_template_stage2",  # 1x1 dummy / templates for azure_falls_stage2
+            "chrismas_liner_buildsite1", "chrismas_liner_stage11",  # alternate truncated branches of chrismas_liner_buildsite
+            "liner_bon_voyage_stage2",  # cross-room voyage ship without sprite
+            "weather_control_center_stage1", "weather_control_center_stage2",  # unbuilt foundation visuals used by weather_control_center_place
+        })
+        uncovered_roots: list[str] = []
+        for n, dm in sorted(objs.items()):
+            if not is_room0(dm) or n in disabled_set or not dm.get(42) or n in reachable_objs:
+                continue
+            if dm.get(59) in skip_scs or not dm.get(59):
+                continue
+            if n in produced_by or n in auto_build or n in opt_tokens or n in known_superseded_roots:
+                continue
+            if (
+                n.endswith(("_real", "_sale"))
+                or "_project_" in n
+                or "_craft" in n
+                or n.startswith("token_")
+                or "prototype" in n
+                or "_action" in n
+                or any(p in n for p in ("railroad_", "monorail_", "beltway_road", "beltway_tunnel", "avto_buoy", "mining_", "free_pipe", "airport_plane", "business_jet", "cargo_airplane", "passenger_airplane", "subway_"))
+            ):
+                continue
+            x, y = dm.get(65), dm.get(66)
+            if x is None or y is None or (x == 0 and y == 0):
+                continue
+            if any(abs(ax - x) <= 2 and abs(ay - y) <= 2 for ax, ay in active_coords):
+                continue
+            uncovered_roots.append(n)
+        self.assertEqual(uncovered_roots, [], f"Uncovered fixed-coord Room-0 root buildings: {uncovered_roots}")
+
 
 if __name__ == "__main__":
     unittest.main()

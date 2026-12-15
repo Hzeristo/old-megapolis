@@ -443,6 +443,56 @@
       "level": 1,
       "targets": ["conveyor_strategic_bombers"],
       "ensure_target_cost_buy_game": 25000
+    },
+    {
+      "group": "classic_orphan_landmarks",
+      "type_name": "shuttlecraft_place",
+      "type_id": 900066,
+      "oid": -900066,
+      "image": "shuttlecraft",
+      "level": 1,
+      "targets": ["shuttlecraft"],
+      "ensure_target_cost_buy_game": 350000
+    },
+    {
+      "group": "classic_orphan_landmarks",
+      "type_name": "chrismas_liner_place",
+      "type_id": 900067,
+      "oid": -900067,
+      "image": "ship_event_stage4",
+      "level": 1,
+      "targets": ["chrismas_liner_buildsite"],
+      "ensure_target_cost_buy_game": 75000
+    },
+    {
+      "group": "classic_orphan_landmarks",
+      "type_name": "weather_control_center_place",
+      "type_id": 900068,
+      "oid": -900068,
+      "image": "weather_control_center_stage1v2",
+      "level": 1,
+      "targets": ["weather_control_center_stage3"],
+      "ensure_target_cost_buy_game": 120000
+    },
+    {
+      "group": "classic_orphan_landmarks",
+      "type_name": "azure_falls_place",
+      "type_id": 900069,
+      "oid": -900069,
+      "image": "azure_falls_2",
+      "level": 1,
+      "targets": ["azure_falls_stage2"],
+      "ensure_target_cost_buy_game": 85000
+    },
+    {
+      "group": "classic_orphan_landmarks",
+      "type_name": "ship_event_place",
+      "type_id": 900070,
+      "oid": -900070,
+      "image": "ship_event_stage1",
+      "level": 1,
+      "targets": ["ship_event_stage1"],
+      "ensure_target_cost_buy_game": 50000
     }
   ],
   "synthetic_map_decors": [
@@ -676,6 +726,8 @@
   },
   "drawings_patches": {
     "unsurrogate_objects": [
+      "heliport_place",
+      "heliport_city_factory_base",
       "oasis_palm_1_2",
       "oasis_palm_1_5",
       "oasis_palm_3_2",
@@ -702,7 +754,8 @@
     "complex_objects_overrides": {
       "first_furniture_workshop_place": "    first_furniture_workshop_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"first_furniture_workshop_place_v1\"\n        - forest:\n            stage_textures:\n              - \"first_furniture_workshop_buildsite_bg\"\n            not_selectable: true\n            local_layer: -1\n",
       "second_furniture_workshop_place": "    second_furniture_workshop_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"second_furniture_workshop_place_v1\"\n        - forest:\n            stage_textures:\n              - \"second_furniture_workshop_buildsite_bg\"\n            not_selectable: true\n            local_layer: -1\n",
-      "airport_terminal_stage1": "    airport_terminal_stage1:\n      subitems:\n        - left:\n            popup_offset_correction:\n              x: -4\n              y: -1\n            factory_object: true\n            stage_textures:\n              - \"airport_terminal_stage1_v1\"\n        - right:\n            stage_textures:\n              - \"airport_parking_v1\"\n"
+      "airport_terminal_stage1": "    airport_terminal_stage1:\n      subitems:\n        - left:\n            popup_offset_correction:\n              x: -4\n              y: -1\n            factory_object: true\n            stage_textures:\n              - \"airport_terminal_stage1_v1\"\n        - right:\n            stage_textures:\n              - \"airport_parking_v1\"\n",
+      "protect_dam_place": "    protect_dam_place:\n      subitems:\n        - sqf:\n            stage_textures:\n              - \"protect_dam_place_anim\"\n"
     },
     "complex_objects_texture_swaps": {
       "first_furniture_workshop_stage1": {
@@ -751,6 +804,11 @@
         "key": "oasis_palm_5_3",
         "before_key": "airport_stage6_level1",
         "block": "    oasis_palm_5_3:\n      subitems:\n        - main:\n            stage_textures:\n              - \"palm_2x1_v1\"\n            not_selectable: true\n"
+      },
+      {
+        "key": "chrismas_liner_place",
+        "before_key": "chrismas_liner_buildsite",
+        "block": "    chrismas_liner_place:\n      subitems:\n        - plane:\n            stage_textures:\n              - \"airport_gamble_plane_buildsite_v1\"\n            animated_stages:\n              - 0\n            3d_model: \"chrismas_liner_buildsite_3d#plane_2\"\n"
       }
     ],
     "skins_unwrap_classic_textures": {
