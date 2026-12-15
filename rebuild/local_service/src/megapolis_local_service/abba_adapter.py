@@ -754,7 +754,20 @@ CLASSIC_407_SYNTHETIC_MAP_DECORS: tuple[dict[str, Any], ...] = tuple(
 CLASSIC_407_ACTIVATE_EXISTING_AUTO_BUILD_PLACES: tuple[str, ...] = tuple(
     str(nm) for nm in _ROOM0_OVERLAY.get("activate_existing_auto_build_places", ())
 )
+CLASSIC_407_COMPLEX_REWIRE_DISABLED_REQ_FALLBACKS: dict[str, str] = {
+    str(k): str(v) for k, v in _ROOM0_OVERLAY.get("complex_rewire_disabled_req_fallbacks", {}).items()
+}
+CLASSIC_407_EARTH_OVERLAY_CONTRACT_PATCHES: dict[str, dict[str, Any]] = {
+    str(k): dict(v) for k, v in _ROOM0_OVERLAY.get("earth_overlay_contract_patches", {}).items()
+}
 CLASSIC_407_DRAWINGS_PATCHES: dict[str, Any] = dict(_ROOM0_OVERLAY.get("drawings_patches", {}))
+
+# 2018 classic Research Base superclasses renamed or split after 4.07 that map
+# cleanly 1-to-1 onto registered native 4.07 C++ factories (`libaCity.so`).
+CLASSIC_407_SUPERCLASS_REMAP: dict[str, str] = {
+    "research_prototype_buildsite_base": "spaceport_prototype_buildsite_base",
+    "research_launching_pad_with_train_base": "research_base_launching_pad_base",
+}
 
 # Repair stripped buildsite progression (`produce`, `is_buildsite`, `materials`,
 # `cost_buy_game`/`cost_buy_real`) on restored classic Old Airport & Block 2
@@ -967,6 +980,11 @@ HIERARCHY_407_COMPAT_ALIASES: dict[str, tuple[str, ...]] = {
     # Keeping it strictly under `metro_style_buildsite_factory` preserves all 10
     # northern Old Airport plane slots natively.
     "metro_style_buildsite_factory": ("airport_plane_city_factory_base",),
+    # Rev-83782 commented out `spaceport_prototype_buildsite_base:15190` under
+    # `city_buildsite_base:` when retiring classic Spaceport/Research prototypes
+    # for token craft. Re-registering it restores native 4.07
+    # `sqc_city_spaceport_prototype_part` instantiation for all 186 prototypes.
+    "city_buildsite_base": ("spaceport_prototype_buildsite_base",),
 }
 
 REV83782_TO_407_TOP_KEY_MAP: dict[int, int] = {
@@ -1063,6 +1081,22 @@ REV83782_TO_407_TOP_KEY_MAP: dict[int, int] = {
     11382: 11403,
     11383: 11404,
     11384: 11405,
+    # Verified Spaceport & Research Base object property +21 key shifts in 4.07:
+    #   - `sqc_city_spaceport_contract_info::read_from` (0x015bbd78, shared by
+    #     `sqc_city_research_base_contract_info`): 11392->11413 (nested 11393->11414),
+    #     11394->11415, 11395->11416, 11450->11471, 11451->11472.
+    #   - Spaceport / Research Base assembly plant & launch-pad links (0x01459f66):
+    #     11396->11417 (nested 11397->11418), 11398->11419 (nested 11399->11420).
+    #   - `sqc_city_spacecraft_prototype_place_info::read_from` (0x015bc074):
+    #     11436->11457 (spacecraft / research vessel name for config lookup).
+    11392: 11413,
+    11394: 11415,
+    11395: 11416,
+    11396: 11417,
+    11398: 11419,
+    11436: 11457,
+    11450: 11471,
+    11451: 11472,
     11640: 11658,
 }
 
@@ -1077,6 +1111,9 @@ REV83782_TO_407_NESTED_KEY_SPEC: dict[int, dict[int, tuple[int, dict[int, int] |
     10539: {10540: (10558, {10541: 10559, 10542: 10560})},
     10543: {10544: (10562, {10545: 10563, 10546: 10564})},
     11076: {11077: (11079, {11078: 11080, 11079: 11081})},
+    11392: {11393: (11414, None)},
+    11396: {11397: (11418, None)},
+    11398: {11399: (11420, None)},
 }
 
 # Verified deep-nested subtree key remappings keyed by original rev-83782
@@ -1110,6 +1147,8 @@ GLOBAL_CONFIG_ENV_KEY = 10203
 TRANSPORT_CONFIG_ROOT_KEY_REV83782 = 10505
 UNIQUE_COLLECTIONS_CONFIG_ROOT_KEY_REV83782 = 11356
 UBER_TELECOM_CONFIG_ROOT_KEY_REV83782 = 11368
+SPACEPORT_CONFIG_ROOT_KEY_REV83782 = 11400
+RESEARCH_BASE_CONFIG_ROOT_KEY_REV83782 = 11653
 
 # Verified key-ID shifts inside global config (`10200 -> 10201 -> 10203`) for
 # unique collections (`gsm_collection` + `railway_collection`) and Uber Telecom
@@ -1136,6 +1175,17 @@ REV83782_TO_407_UNIQUE_COLLECTIONS_KEY_MAP: dict[int, int] = {
 REV83782_TO_407_UBER_TELECOM_CONFIG_KEY_MAP: dict[int, int] = {
     **{k: k + 21 for k in range(11368, 11372)},
     **{k: k + 21 for k in range(11373, 11380)},
+}
+
+# Verified `spaceport_config` (root `11400->11421`, `0x015b2eaa`) and
+# `research_base_config` (root `11653->11671`, `0x015bcc3e`) key shifts inside
+# `10200 -> 10201 -> 10203`: both share `spaceport_config::read_from`
+# (`0x015b0340..0x015b190c`) reading child keys `11422..11476` = rev-83782
+# `11401..11455` + 21 (factories, missions, rocket/vessel prototypes, unlocks).
+REV83782_TO_407_SPACEPORT_CONFIG_KEY_MAP: dict[int, int] = {
+    SPACEPORT_CONFIG_ROOT_KEY_REV83782: 11421,
+    RESEARCH_BASE_CONFIG_ROOT_KEY_REV83782: 11671,
+    **{k: k + 21 for k in range(11401, 11456)},
 }
 
 # `city_received_gift_config::read_from` (`libaCity.so` 0x013f696c..0x013f6a3e)
@@ -1433,13 +1483,16 @@ def _remap_global_config_sections(
     remapped_transport: dict[str, int],
     remapped_collections: dict[str, int],
     remapped_uber_telecom: dict[str, int],
-) -> tuple[int, int, int, int]:
+    remapped_spaceport: dict[str, int] | None = None,
+) -> tuple[int, int, int, int, int]:
     """Remap shifted rev-83782 global config sections inside `10200 -> 10201 -> 10203`.
 
-    Handles three sentinel-headed sections in-place:
+    Handles five sentinel-headed sections in-place:
       - `10505 -> 10523`: `city_transport_config`
       - `11356 -> 11377`: `unique_collections_config` (`gsm_collection`, `railway_collection`)
       - `11368 -> 11389`: `sqc_uber_telecom_config` (`population_pick_config`)
+      - `11400 -> 11421`: `spaceport_config` (all 37 rockets, 81 missions, factories)
+      - `11653 -> 11671`: `research_base_config` (all 32 vessels, missions, factories)
 
     Strictly scoped to direct children of `10200 -> 10201 -> 10203` and keyed
     by rev-83782 sentinel root IDs that are rewritten on pass 1, keeping
@@ -1449,11 +1502,13 @@ def _remap_global_config_sections(
     size_bits = tag & 0xC0
     base_type = tag & 0x3F
     if base_type != 0x00 or size_bits == 0:
-        return _skip_abba2_value(raw, pos), 0, 0, 0
+        return _skip_abba2_value(raw, pos), 0, 0, 0, 0
     cnt, p = _read_count(raw, pos + 1, size_bits)
     n_tc = 0
     n_uc = 0
     n_ut = 0
+    n_sp = 0
+    sp_counts = remapped_spaceport if remapped_spaceport is not None else {}
     for _ in range(cnt):
         k = struct.unpack_from("<H", raw, p)[0]
         p += 2
@@ -1507,9 +1562,21 @@ def _remap_global_config_sections(
                         raw, p, REV83782_TO_407_UBER_TELECOM_CONFIG_KEY_MAP, remapped_uber_telecom
                     )
                     n_ut += 1 + sub
+                elif ek in (
+                    SPACEPORT_CONFIG_ROOT_KEY_REV83782,
+                    RESEARCH_BASE_CONFIG_ROOT_KEY_REV83782,
+                ):
+                    new_ek = REV83782_TO_407_SPACEPORT_CONFIG_KEY_MAP[ek]
+                    struct.pack_into("<H", raw, ek_off, new_ek)
+                    tag_name = f"{ek}->{new_ek}"
+                    sp_counts[tag_name] = sp_counts.get(tag_name, 0) + 1
+                    p, sub = _remap_abba2_subtree_keys(
+                        raw, p, REV83782_TO_407_SPACEPORT_CONFIG_KEY_MAP, sp_counts
+                    )
+                    n_sp += 1 + sub
                 else:
                     p = _skip_abba2_value(raw, p)
-    return p, n_tc, n_uc, n_ut
+    return p, n_tc, n_uc, n_ut, n_sp
 
 
 def _encode_dict_header(count: int) -> bytes:
@@ -1930,6 +1997,226 @@ def _build_synthetic_decor_entry(
     return struct.pack("<H", 60) + _encode_abba2_dict(fields)
 
 
+def _compute_classic_endgame_complex_rewires(
+    pre_obj_meta: dict[str, dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, str], dict[str, dict[str, Any]], set[str]]:
+    """Auto-discover rev-83782 token/craft-hijacked Room-0 Military, Research, and
+    Spaceport places and derive their 2018 classic 4.07 rewiring plans.
+
+    Returns:
+      - `dynamic_rewires`: `{place_name: rewire_spec}` (targets, coords, image)
+      - `global_req_replace`: `{retired_stage_name: classic_stage_name}`
+      - `dynamic_chain_patches`: `{item_name: chain_patch}` (Spaceport prototype
+        materials/produce restoration + classic conveyor coin costs)
+      - `dynamic_target_buildsites`: classic non-prototype targets needing
+        `shop_department="buildsite"`, `shop_available=True`, `shop_visible=True`
+    """
+    dynamic_rewires: dict[str, dict[str, Any]] = {}
+    global_req_replace: dict[str, str] = {}
+    dynamic_chain_patches: dict[str, dict[str, Any]] = {}
+    dynamic_target_buildsites: set[str] = set()
+
+    def _is_poisoned(obj_name: str) -> bool:
+        meta = pre_obj_meta.get(obj_name)
+        if not meta:
+            return False
+        return any(
+            m.startswith("token_") or m.endswith("_craft") or m.startswith("craft_")
+            for m in meta.get("materials", ())
+        )
+
+    # Index non-poisoned Room-0 candidate targets by `(x, y)` for O(1) lookup.
+    by_xy: dict[tuple[int, int], list[str]] = {}
+    for k, m in pre_obj_meta.items():
+        x, y = m.get("x"), m.get("y")
+        if x is None or y is None or _is_poisoned(k):
+            continue
+        by_xy.setdefault((x, y), []).append(k)
+
+    # Explicit classic image fixes for Military/Spaceport places whose rev-83782
+    # `*_project_place` / `*_mission_control_center_place` sprite names were
+    # retired or diverge from classic 2018 assets.
+    explicit_place_images: dict[str, str] = {
+        "air_forces_military_base_place": "air_forces_military_base_buildsite",
+        "military_pentagon_base_place": "military_pentagon_buildsite_new",
+        "military_spaceport_place": "military_spaceport_buildsite",
+        "spaceport_mission_control_center_place": "space_research_center_place",
+    }
+    proto_tier_re = re.compile(r"^.+?([1-6])_prototype_buildsite$")
+
+    for place_name, pm in pre_obj_meta.items():
+        if pm.get("superclass") != "auto_creatable_building_place":
+            continue
+        if place_name in POST_407_DISABLED_MAP_PLACES or place_name in CLASSIC_407_MAP_PLACE_REWIRE:
+            continue
+        if pm.get("level", 1) >= DISABLED_PLACE_LEVEL:
+            continue
+        rooms = pm.get("rooms") or ()
+        if rooms and 0 not in rooms:
+            continue
+        px, py = pm.get("x"), pm.get("y")
+        if px is None or py is None or (px == 0 and py == 0):
+            continue
+        if place_name.endswith(("_template", "_templ", "_templ_up1", "_template_up1")):
+            continue
+        p_targets = pm.get("targets") or ()
+        if not p_targets:
+            continue
+        old_tgt = p_targets[0]
+        old_meta = pre_obj_meta.get(old_tgt)
+        if not old_meta:
+            continue
+        toks = [m for m in old_meta.get("materials", ()) if m.startswith("token_")]
+        if not toks:
+            continue
+        tok = toks[0]
+        if tok.startswith("token_military"):
+            comp = "MIL"
+        elif tok.startswith("token_research"):
+            comp = "RES"
+        elif tok.startswith("token_spaceport"):
+            comp = "SPC"
+        else:
+            continue
+
+        is_proto = "prototype" in place_name
+        cand: str | None = None
+        if comp == "MIL":
+            base = place_name[:-6] if place_name.endswith("_place") else place_name
+            for c in (base + "_buildsite", base, base.replace("_base", "") + "_buildsite"):
+                if c in pre_obj_meta and c != old_tgt and not _is_poisoned(c):
+                    cand = c
+                    break
+        elif comp == "RES":
+            xy_cands = by_xy.get((px, py), ())
+            if is_proto:
+                matches = [
+                    k for k in xy_cands
+                    if k != place_name and k != old_tgt and k.endswith("_prototype_buildsite")
+                ]
+            else:
+                matches = [
+                    k for k in xy_cands
+                    if k != place_name
+                    and k != old_tgt
+                    and k.endswith("_buildsite")
+                    and "craft" not in k
+                    and "launch_pad" not in k
+                    and "base_center" not in k
+                ]
+            cand = sorted(matches)[0] if matches else None
+        elif comp == "SPC":
+            xy_cands = by_xy.get((px, py), ())
+            if is_proto:
+                matches = [
+                    k for k in xy_cands
+                    if k != place_name and k != old_tgt and k.endswith("_prototype_buildsite")
+                ]
+            else:
+                matches = [
+                    k for k in xy_cands
+                    if k != place_name
+                    and k != old_tgt
+                    and k.endswith("_buildsite")
+                    and "craft" not in k
+                    and "2_buildsite" not in k
+                    and "launch_pad" not in k
+                ]
+                if not matches:
+                    stem = (
+                        place_name.replace("_craft_place", "_factory_buildsite")
+                        .replace("_launch_pad_place", "_launching_pad_buildsite")
+                        .replace("_place", "_buildsite")
+                    )
+                    if stem in pre_obj_meta and stem != old_tgt and not _is_poisoned(stem):
+                        matches = [stem]
+            cand = sorted(matches)[0] if matches else None
+
+        if not cand:
+            continue
+
+        cm = pre_obj_meta[cand]
+        # Native 4.07 `auto_creatable_building_place` ALWAYS carries exactly 1 target
+        # in `key 6` (`{1: 744, 0: 5}` across rev-83782); adding a `_real` second
+        # target suppresses auto-creation on places like `spaceport_mission_control_center_place`.
+        desired_targets = (cand,)
+        spec: dict[str, Any] = {"targets": desired_targets}
+
+        # Align shifted rev-83782 coordinates back to classic target geometry
+        # (notably `conveyor_fighters_place` -> (267,6), `conveyor_tactical_bombers_place`
+        # -> (277,6) freeing (274,-2) for `conveyor_strategic_bombers_place`, and
+        # `cargo_rocket_airframe_factory_place` -> (-42,184)).
+        cx, cy = cm.get("x"), cm.get("y")
+        if cx is not None and cy is not None and (cx != px or cy != py):
+            spec["x"] = cx
+            spec["y"] = cy
+
+        if not is_proto:
+            dynamic_target_buildsites.update(desired_targets)
+            if cand.startswith("conveyor_") and cm.get("cost_buy_game") is None:
+                dynamic_chain_patches.setdefault(cand, {})["cost_buy_game"] = 25000
+
+            if place_name in explicit_place_images:
+                spec["image"] = explicit_place_images[place_name]
+            elif cand.startswith("conveyor_"):
+                spec["image"] = cand
+            elif comp == "MIL" and place_name.endswith("_base_place"):
+                spec["image"] = place_name
+            else:
+                cp = (cand[:-10] + "_place") if cand.endswith("_buildsite") else (cand + "_place")
+                cur_img = pm.get("image") or ""
+                if cp != place_name and (
+                    "craft" in cur_img or "project" in cur_img or "launch_pad" in cur_img or cur_img == place_name
+                ):
+                    spec["image"] = cp
+
+        dynamic_rewires[place_name] = spec
+
+        # Compute classic equivalent stage for global `key 75`/`626` rewrites:
+        # - prototypes -> completed `*_prototype`
+        # - multi-stage bases/factories -> first completed stage (`stage1`), which
+        #   automatically satisfies `stage1..stageN` via `key 72` kindred tags
+        # - single-stage facilities -> `cand` directly
+        if is_proto:
+            classic_req_stage = cand[:-10] if cand.endswith("_buildsite") else cand
+        else:
+            first_prod = cm.get("produce") or ""
+            classic_req_stage = first_prod if (first_prod and first_prod in pre_obj_meta) else cand
+
+        cur_old = old_tgt
+        seen_old: set[str] = set()
+        while cur_old and cur_old not in seen_old and cur_old in pre_obj_meta:
+            seen_old.add(cur_old)
+            global_req_replace[cur_old] = classic_req_stage
+            cur_old = pre_obj_meta[cur_old].get("produce") or ""
+
+        # Restore stripped `key 11` / `key 53` (classic blueprints) + `key 69` (`produce`)
+        # on the 102 classic Spaceport prototype buildsites.
+        if comp == "SPC" and is_proto and not cm.get("materials") and not cm.get("produce"):
+            m_tier = proto_tier_re.match(cand)
+            done_proto = cand[:-10] if cand.endswith("_buildsite") else ""
+            if m_tier and done_proto and done_proto in pre_obj_meta:
+                tier = int(m_tier.group(1))
+                if tier <= 2:
+                    mat_name, mat_qty = "drawing_mining_draft", tier
+                elif tier <= 4:
+                    mat_name, mat_qty = "drawing_mining_simple", tier - 2
+                else:
+                    mat_name, mat_qty = "drawing_mining_standard", tier - 4
+                dynamic_chain_patches[cand] = {
+                    "is_buildsite": True,
+                    "produce": done_proto,
+                    "materials": ((mat_name, mat_qty),),
+                }
+
+    if dynamic_rewires:
+        for old_k, repl_v in CLASSIC_407_COMPLEX_REWIRE_DISABLED_REQ_FALLBACKS.items():
+            if repl_v in pre_obj_meta:
+                global_req_replace.setdefault(old_k, repl_v)
+
+    return dynamic_rewires, global_req_replace, dynamic_chain_patches, dynamic_target_buildsites
+
+
 def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict[str, Any]:
     """Rewrite shifted rev-83782 object property IDs (top-level & nested) for 4.07.
 
@@ -1960,7 +2247,12 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "moutain_decor_base",
         "buildsite",
         "size_x",
+        "drawing_mining_draft",
+        "drawing_mining_simple",
+        "drawing_mining_standard",
         BELTWAY_TRANSPORT_TYPE,
+        *CLASSIC_407_SUPERCLASS_REMAP.values(),
+        *CLASSIC_407_COMPLEX_REWIRE_DISABLED_REQ_FALLBACKS.values(),
     }
     for _zid, stag in BELTWAY_ROOM0_ZONE_STATIONS:
         needed_pool_strs.add(stag)
@@ -2009,18 +2301,24 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
 
     next_str_idx = len(offsets)
     appended_strings: list[str] = []
+    full_pool_indexed = False
 
     def ensure_str_idx(s_val: str) -> int:
-        nonlocal next_str_idx
+        nonlocal next_str_idx, full_pool_indexed
         existing = str_to_idx.get(s_val)
         if existing is not None:
             return existing
-        # Fall back to scanning the full pool once before appending, in case a
-        # dynamically requested string (e.g. a quest tag) was not pre-listed.
-        for pool_idx, off in enumerate(offsets):
-            if get_str(pool_idx) == s_val:
-                str_to_idx[s_val] = pool_idx
-                return pool_idx
+        # Build full string-table reverse index once on demand so dynamic
+        # rewiring never pays O(N*M) repeated linear scans.
+        if not full_pool_indexed:
+            for pool_idx in range(len(offsets)):
+                sv = get_str(pool_idx)
+                if sv not in str_to_idx:
+                    str_to_idx[sv] = pool_idx
+            full_pool_indexed = True
+            existing = str_to_idx.get(s_val)
+            if existing is not None:
+                return existing
         new_idx = next_str_idx
         next_str_idx += 1
         str_to_idx[s_val] = new_idx
@@ -2095,6 +2393,11 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         p_ox: int | None = None
         p_oy: int | None = None
         p_img = ""
+        p_prod = ""
+        p_cost_game: int | None = None
+        p_targets: list[str] = []
+        p_mats: list[str] = []
+        p_rooms: list[int] = []
         for _ in range(ocnt):
             fk = struct.unpack_from("<H", raw, scan_pos)[0]
             scan_pos += 2
@@ -2107,6 +2410,12 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 scan_pos += 5
             elif fk == 44 and ft == 0x08:
                 p_img = get_str(struct.unpack_from("<I", raw, scan_pos + 1)[0])
+                scan_pos += 5
+            elif fk == 69 and ft == 0x08:
+                p_prod = get_str(struct.unpack_from("<I", raw, scan_pos + 1)[0])
+                scan_pos += 5
+            elif fk == 17 and ft == 0x04:
+                p_cost_game = struct.unpack_from("<i", raw, scan_pos + 1)[0]
                 scan_pos += 5
             elif fk == 46 and ft == 0x04:
                 p_lv = struct.unpack_from("<i", raw, scan_pos + 1)[0]
@@ -2132,6 +2441,21 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             elif fk == 11003 and ft == 0x04:
                 p_oy = struct.unpack_from("<i", raw, scan_pos + 1)[0]
                 scan_pos += 5
+            elif fk == 6 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                p_targets.extend(s for _o, s in _collect_nested_str_offs(scan_pos, (8,)))
+                scan_pos = _skip_abba2_value(raw, scan_pos)
+            elif fk == 11 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                p_mats.extend(s for _o, s in _collect_nested_str_offs(scan_pos, (12,)))
+                scan_pos = _skip_abba2_value(raw, scan_pos)
+            elif fk == 53 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                p_mats.extend(s for _o, s in _collect_nested_str_offs(scan_pos, (50,), nested_child_key=52))
+                scan_pos = _skip_abba2_value(raw, scan_pos)
+            elif fk == 10070 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                p_rooms.extend(
+                    struct.unpack_from("<i", raw, ro)[0]
+                    for ro in _collect_nested_i32_offs(scan_pos, 10071)
+                )
+                scan_pos = _skip_abba2_value(raw, scan_pos)
             else:
                 scan_pos = _skip_abba2_value(raw, scan_pos)
         if p_tn:
@@ -2145,7 +2469,20 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 "offset_x": p_ox,
                 "offset_y": p_oy,
                 "image": p_img,
+                "produce": p_prod,
+                "cost_buy_game": p_cost_game,
+                "targets": tuple(p_targets),
+                "materials": tuple(dict.fromkeys(p_mats)),
+                "rooms": tuple(p_rooms),
             }
+
+    (
+        dynamic_complex_rewires,
+        global_req_replace,
+        dynamic_chain_patches,
+        dynamic_target_buildsites,
+    ) = _compute_classic_endgame_complex_rewires(pre_obj_meta)
+    effective_target_buildsites = CLASSIC_407_PLACE_TARGET_BUILDSITES | dynamic_target_buildsites
 
     body = bytearray()
     rk500_raw_span: tuple[int, int] | None = None
@@ -2156,6 +2493,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     transport_config_keys_remapped = 0
     unique_collections_keys_remapped = 0
     uber_telecom_config_keys_remapped = 0
+    spaceport_config_keys_remapped = 0
+    spacecraft_prototype_links_rewired = 0
     received_gift_config_injected = 0
     beltway_transport_config_injected = 0
     beltway_hubs_remapped = 0
@@ -2164,6 +2503,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     unsupported_shop_hidden = 0
     classic_shop_restored = 0
     classic_map_places_rewired = 0
+    endgame_complex_places_rewired = 0
+    global_reqs_rewired = 0
+    classic_superclasses_remapped = 0
+    earth_overlay_contracts_patched = 0
     classic_decor_hides_rewired = 0
     post_407_places_disabled = 0
     classic_rail_materials_restored = 0
@@ -2178,6 +2521,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     remapped_transport: dict[str, int] = {}
     remapped_collections: dict[str, int] = {}
     remapped_uber_telecom: dict[str, int] = {}
+    remapped_spaceport: dict[str, int] = {}
 
     injected_kv = struct.pack("<HBi", BUILDING_PLACE_REQUIRE_MODE_KEY, 0x04, BUILDING_PLACE_REQUIRE_MODE_AND)
     shop_avail_true_kv = struct.pack("<HBB", SHOP_AVAILABLE_407_KEY, 0x01, 1)
@@ -2213,12 +2557,18 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             continue
         if root_key == GLOBAL_CONFIG_ROOT_KEY:
             gc_val_start = pos
-            pos, n_tc, n_uc, n_ut = _remap_global_config_sections(
-                raw, pos, remapped_transport, remapped_collections, remapped_uber_telecom
+            pos, n_tc, n_uc, n_ut, n_sp = _remap_global_config_sections(
+                raw,
+                pos,
+                remapped_transport,
+                remapped_collections,
+                remapped_uber_telecom,
+                remapped_spaceport,
             )
             transport_config_keys_remapped += n_tc
             unique_collections_keys_remapped += n_uc
             uber_telecom_config_keys_remapped += n_ut
+            spaceport_config_keys_remapped += n_sp
             gc_bytes, n_gc, n_bw = _inject_global_config_additions(
                 raw,
                 gc_val_start,
@@ -2252,6 +2602,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         obj_oid: int | None = None
         has_requires = False
         has_require_mode = False
+        require_mode_val_off: int | None = None
         is_fixed_on_map = False
         shop_avail_val_off: int | None = None
         shop_vis_val_off: int | None = None
@@ -2259,8 +2610,18 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         shop_dept_str = ""
         img_val_off: int | None = None
         img_str = ""
+        progress_val_off: int | None = None
+        progress_str = ""
+        spacecraft_name_val_off: int | None = None
+        spacecraft_name_str = ""
+        linked_proto_str = ""
         i32_val_offs: dict[int, int] = {}
         creates_val_span: tuple[int, int] | None = None
+        req75_val_span: tuple[int, int] | None = None
+        req75_sub_cnt = 0
+        req626_val_span: tuple[int, int] | None = None
+        req626_sub_cnt = 0
+        req626_cur_strs: list[str] = []
         spawn_target_offs: list[tuple[int, str]] = []
         req_str_offs: list[tuple[int, str]] = []
         hide_str_offs: list[tuple[int, str]] = []
@@ -2268,6 +2629,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         room_id_offs: list[int] = []
         beltway_key_locs: list[tuple[int, int, int]] = []
         qtags_val_span: tuple[int, int] | None = None
+        qtags_str_offs: list[tuple[int, str]] = []
         qtags_strs: list[str] = []
         present_407_keys: set[int] = set()
 
@@ -2306,6 +2668,14 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             elif k == 44 and vtag == 0x08:
                 img_val_off = pos + 1
                 img_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif eff_k == 113 and vtag == 0x08:
+                progress_val_off = pos + 1
+                progress_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif eff_k == 11457 and vtag == 0x08:
+                spacecraft_name_val_off = pos + 1
+                spacecraft_name_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif k == 10551 and vtag == 0x08:
+                linked_proto_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
             elif k in (81, 82) and vtag == 0x08:
                 shop_dept_val_off = pos + 1
                 shop_dept_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
@@ -2323,25 +2693,34 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             elif k == 53 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 mat_str_offs.extend(_collect_nested_str_offs(pos, (50,), nested_child_key=52))
             elif k in (75, 76) and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
+                req75_val_span = (pos, _skip_abba2_value(raw, pos))
                 sub_cnt, _ = _read_count(raw, pos + 1, vtag & 0xC0)
+                req75_sub_cnt = sub_cnt
                 if sub_cnt > 0:
                     has_requires = True
                     req_str_offs.extend(_collect_nested_str_offs(pos, (76, 77)))
             elif k == 626 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
+                req626_val_span = (pos, _skip_abba2_value(raw, pos))
                 sub_cnt, _ = _read_count(raw, pos + 1, vtag & 0xC0)
+                req626_sub_cnt = sub_cnt
                 if sub_cnt > 0:
                     has_requires = True
-                    req_str_offs.extend(_collect_nested_str_offs(pos, (629,), nested_child_key=627))
+                    r626_offs = _collect_nested_str_offs(pos, (629,), nested_child_key=627)
+                    req_str_offs.extend(r626_offs)
+                    req626_cur_strs = [s for _o, s in r626_offs]
             elif k == 753 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 hide_str_offs.extend(_collect_nested_str_offs(pos, (755,), nested_child_key=754))
             elif k == 10070 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 room_id_offs.extend(_collect_nested_i32_offs(pos, 10071))
             elif (eff_k == 72 or (k == 72 and qtags_val_span is None)) and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 qtags_val_start = pos
-                qtags_strs = [s for _o, s in _collect_nested_str_offs(pos, (73, 74))]
+                qtags_str_offs = _collect_nested_str_offs(pos, (73, 74))
+                qtags_strs = [s for _o, s in qtags_str_offs]
                 qtags_val_span = (qtags_val_start, _skip_abba2_value(raw, pos))
             elif k == BUILDING_PLACE_REQUIRE_MODE_KEY:
                 has_require_mode = True
+                if vtag == 0x04:
+                    require_mode_val_off = pos + 1
 
             if new_k is not None:
                 struct.pack_into("<H", raw, k_off, new_k)
@@ -2359,7 +2738,29 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 pos = _skip_abba2_value(raw, pos)
 
         span_replacements: list[tuple[int, int, bytes]] = []
-        rewire_spec = CLASSIC_407_MAP_PLACE_REWIRE.get(type_name)
+        remapped_sc = CLASSIC_407_SUPERCLASS_REMAP.get(superclass)
+        if remapped_sc is not None:
+            old_sc = superclass
+            new_sc_idx = ensure_str_idx(remapped_sc)
+            sc_changed = False
+            if superclass_val_off is not None and superclass != remapped_sc:
+                struct.pack_into("<I", raw, superclass_val_off, new_sc_idx)
+                superclass = remapped_sc
+                sc_changed = True
+            if base_superclass_val_off is not None and base_superclass_str == old_sc:
+                struct.pack_into("<I", raw, base_superclass_val_off, new_sc_idx)
+                base_superclass_str = remapped_sc
+                sc_changed = True
+            for q_off, q_str in qtags_str_offs:
+                if q_str == old_sc:
+                    struct.pack_into("<I", raw, q_off, new_sc_idx)
+                    sc_changed = True
+            if sc_changed:
+                classic_superclasses_remapped += 1
+
+        static_rewire = CLASSIC_407_MAP_PLACE_REWIRE.get(type_name)
+        dyn_rewire = dynamic_complex_rewires.get(type_name) if static_rewire is None else None
+        rewire_spec = static_rewire if static_rewire is not None else dyn_rewire
         if rewire_spec is not None:
             rewired_any = False
             if "superclass" in rewire_spec:
@@ -2394,7 +2795,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if req_replace:
                 for s_off, cur_s in req_str_offs:
                     repl_s = req_replace.get(cur_s)
-                    if repl_s and repl_s in str_to_idx:
+                    if repl_s and repl_s in str_to_idx and repl_s != cur_s:
                         struct.pack_into("<I", raw, s_off, str_to_idx[repl_s])
                         rewired_any = True
             if "image" in rewire_spec and img_val_off is not None:
@@ -2412,7 +2813,41 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                         struct.pack_into("<i", raw, v_off, desired)
                         rewired_any = True
             if rewired_any:
-                classic_map_places_rewired += 1
+                if dyn_rewire is not None:
+                    endgame_complex_places_rewired += 1
+                else:
+                    classic_map_places_rewired += 1
+
+        ov_patch = CLASSIC_407_EARTH_OVERLAY_CONTRACT_PATCHES.get(type_name)
+        if (
+            global_req_replace
+            and req_str_offs
+            and type_name not in POST_407_DISABLED_MAP_PLACES
+            and not (ov_patch and ov_patch.get("clear_requires"))
+        ):
+            rewrote_global_req = False
+            for s_off, cur_s in req_str_offs:
+                repl_s = global_req_replace.get(cur_s)
+                if repl_s and repl_s != cur_s:
+                    struct.pack_into("<I", raw, s_off, ensure_str_idx(repl_s))
+                    rewrote_global_req = True
+            if rewrote_global_req:
+                global_reqs_rewired += 1
+
+        # Rewire `locked_*_prototype_place` & `unlocked_*_prototype_place` key 11457
+        # (remapped from rev-83782 key 11436) from post-2020 craft contract names
+        # (e.g. `cargo_rocket_cs12`, `atmospheric_sounders_ap16`) back to the classic
+        # 2018 spacecraft/vessel keys (`cargo_rocket1`, `atmospheric_sounder1`)
+        # referenced by `spaceport_config` (11421) and `research_base_config` (11671).
+        if (
+            spacecraft_name_val_off is not None
+            and spacecraft_name_str
+            and linked_proto_str.endswith("_prototype")
+        ):
+            classic_craft = linked_proto_str[: -len("_prototype")]
+            if classic_craft and classic_craft != spacecraft_name_str and classic_craft in str_to_idx:
+                struct.pack_into("<I", raw, spacecraft_name_val_off, str_to_idx[classic_craft])
+                spacecraft_prototype_links_rewired += 1
 
         rail_mat_map = CLASSIC_407_RAIL_MATERIAL_REWIRE.get(superclass)
         if rail_mat_map and mat_str_offs:
@@ -2437,6 +2872,23 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                         rewired_hide = True
                 if rewired_hide:
                     classic_decor_hides_rewired += 1
+        elif global_req_replace and hide_str_offs and type_name not in POST_407_DISABLED_MAP_PLACES:
+            rewired_hide = False
+            for s_off, cur_s in hide_str_offs:
+                repl_s = global_req_replace.get(cur_s)
+                if repl_s and repl_s != cur_s:
+                    struct.pack_into("<I", raw, s_off, ensure_str_idx(repl_s))
+                    rewired_hide = True
+            if rewired_hide:
+                classic_decor_hides_rewired += 1
+
+        locked_proto_626_bss: list[str] = []
+        if superclass == "locked_spacecraft_prototype_place" and hide_str_offs:
+            for _s_off, cur_s in hide_str_offs:
+                eff_h = global_req_replace.get(cur_s, cur_s)
+                bs_nm = f"{eff_h}_buildsite"
+                if bs_nm in pre_obj_meta and bs_nm not in locked_proto_626_bss:
+                    locked_proto_626_bss.append(bs_nm)
 
         if type_name in POST_407_DISABLED_MAP_PLACES:
             disabled_any = False
@@ -2481,6 +2933,32 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 unsupported_shop_hidden += 1
 
         extra_kvs: list[bytes] = []
+        # Restore classic 2018 `key 626` (`requires`) on all 51
+        # `locked_spacecraft_prototype_place` stands to list their component
+        # `*_prototype_buildsite`s so 4.07 `spaceport_utils.lua::is_require_buildsites`
+        # returns true and opens the locked `建造` -> `spacecraft_prototype_dlg` UI.
+        if locked_proto_626_bss:
+            desired_626_bytes = _encode_abba2_dict(
+                [
+                    (
+                        627,
+                        _encode_abba2_dict(
+                            [
+                                (629, struct.pack("<BI", 0x08, ensure_str_idx(bs_nm)))
+                                for bs_nm in locked_proto_626_bss
+                            ]
+                        ),
+                    )
+                ]
+            )
+            if req626_val_span is not None:
+                if req626_cur_strs != locked_proto_626_bss:
+                    span_replacements.append(
+                        (req626_val_span[0], req626_val_span[1], desired_626_bytes)
+                    )
+            elif 626 not in present_407_keys:
+                extra_kvs.append(struct.pack("<H", 626) + desired_626_bytes)
+                present_407_keys.add(626)
         if superclass == "residential_building_base":
             added_compat = False
             for k_id, kv_bytes in compat_house_defaults:
@@ -2522,7 +3000,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if restored_any:
                 classic_shop_restored += 1
 
-        if type_name in CLASSIC_407_PLACE_TARGET_BUILDSITES:
+        if type_name in effective_target_buildsites:
             patched_target_shop = False
             bs_idx = ensure_str_idx("buildsite")
             if shop_dept_val_off is not None:
@@ -2612,7 +3090,80 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if patched_bw_site:
                 beltway_back_places_patched += 1
 
-        chain_patch = CLASSIC_407_ITEM_CHAIN_PATCHES.get(type_name)
+        if ov_patch is not None:
+            patched_ov = False
+            desired_qtags = list(qtags_strs)
+            qtags_dirty = False
+            if "superclass" in ov_patch:
+                old_sc = superclass
+                new_sc = str(ov_patch["superclass"])
+                new_sc_idx = ensure_str_idx(new_sc)
+                if superclass_val_off is not None and superclass != new_sc:
+                    struct.pack_into("<I", raw, superclass_val_off, new_sc_idx)
+                    superclass = new_sc
+                    patched_ov = True
+                if base_superclass_val_off is not None and base_superclass_str != new_sc:
+                    struct.pack_into("<I", raw, base_superclass_val_off, new_sc_idx)
+                    base_superclass_str = new_sc
+                    patched_ov = True
+                if old_sc != new_sc and old_sc in desired_qtags:
+                    desired_qtags = [new_sc if t == old_sc else t for t in desired_qtags]
+                    qtags_dirty = True
+            for tag_s in ov_patch.get("add_qtags") or ():
+                tag_str = str(tag_s)
+                if tag_str not in desired_qtags:
+                    desired_qtags.append(tag_str)
+                    qtags_dirty = True
+            if qtags_dirty:
+                new_qtags_bytes = _encode_dict_header(len(desired_qtags)) + b"".join(
+                    struct.pack("<HBI", 73, 0x08, ensure_str_idx(t)) for t in desired_qtags
+                )
+                if qtags_val_span is not None:
+                    span_replacements.append((qtags_val_span[0], qtags_val_span[1], new_qtags_bytes))
+                elif 72 not in present_407_keys:
+                    extra_kvs.append(struct.pack("<H", 72) + new_qtags_bytes)
+                    present_407_keys.add(72)
+                qtags_strs = desired_qtags
+                patched_ov = True
+            if "progress" in ov_patch:
+                desired_prog = str(ov_patch["progress"])
+                prog_idx = ensure_str_idx(desired_prog)
+                if progress_val_off is not None:
+                    if progress_str != desired_prog:
+                        struct.pack_into("<I", raw, progress_val_off, prog_idx)
+                        progress_str = desired_prog
+                        patched_ov = True
+                elif 113 not in present_407_keys:
+                    extra_kvs.append(struct.pack("<HBI", 113, 0x08, prog_idx))
+                    present_407_keys.add(113)
+                    progress_str = desired_prog
+                    patched_ov = True
+            if ov_patch.get("clear_requires"):
+                if req75_val_span is not None and req75_sub_cnt > 0:
+                    span_replacements.append((req75_val_span[0], req75_val_span[1], _encode_dict_header(0)))
+                    req75_sub_cnt = 0
+                    patched_ov = True
+                if req626_val_span is not None and req626_sub_cnt > 0:
+                    span_replacements.append((req626_val_span[0], req626_val_span[1], _encode_dict_header(0)))
+                    req626_sub_cnt = 0
+                    patched_ov = True
+                has_requires = False
+            if "require_mode" in ov_patch:
+                desired_rm = int(ov_patch["require_mode"])
+                if require_mode_val_off is not None:
+                    if struct.unpack_from("<i", raw, require_mode_val_off)[0] != desired_rm:
+                        struct.pack_into("<i", raw, require_mode_val_off, desired_rm)
+                        patched_ov = True
+                elif desired_rm != 0 and not has_require_mode:
+                    extra_kvs.append(
+                        struct.pack("<HBi", BUILDING_PLACE_REQUIRE_MODE_KEY, 0x04, desired_rm)
+                    )
+                    has_require_mode = True
+                    patched_ov = True
+            if patched_ov:
+                earth_overlay_contracts_patched += 1
+
+        chain_patch = CLASSIC_407_ITEM_CHAIN_PATCHES.get(type_name) or dynamic_chain_patches.get(type_name)
         if chain_patch is not None:
             patched_chain = False
             if "produce" in chain_patch:
@@ -2731,9 +3282,13 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     struct.pack_into("<i", raw, i32_val_offs[46], 1)
                     early_preview_decors_lowered += 1
 
-        should_inject = (not has_require_mode) and (
+        explicit_rm_zero = ov_patch is not None and ov_patch.get("require_mode") == 0
+        should_inject = (not has_require_mode) and (not explicit_rm_zero) and (
             superclass == "auto_creatable_building_place"
-            or (superclass == "building_place" and has_requires)
+            or (
+                superclass in ("building_place", "unlocked_spacecraft_prototype_place")
+                and has_requires
+            )
             or bool(hide_str_offs)
         )
         if should_inject:
@@ -2846,6 +3401,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "transport_config_keys_remapped": transport_config_keys_remapped,
         "unique_collections_keys_remapped": unique_collections_keys_remapped,
         "uber_telecom_config_keys_remapped": uber_telecom_config_keys_remapped,
+        "spaceport_config_keys_remapped": spaceport_config_keys_remapped,
+        "spacecraft_prototype_links_rewired": spacecraft_prototype_links_rewired,
         "received_gift_config_injected": received_gift_config_injected,
         "beltway_transport_config_injected": beltway_transport_config_injected,
         "beltway_hubs_remapped": beltway_hubs_remapped,
@@ -2855,6 +3412,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "unsupported_shop_hidden": unsupported_shop_hidden,
         "classic_shop_restored": classic_shop_restored,
         "classic_map_places_rewired": classic_map_places_rewired,
+        "endgame_complex_places_rewired": endgame_complex_places_rewired,
+        "global_reqs_rewired": global_reqs_rewired,
+        "classic_superclasses_remapped": classic_superclasses_remapped,
+        "earth_overlay_contracts_patched": earth_overlay_contracts_patched,
         "classic_decor_hides_rewired": classic_decor_hides_rewired,
         "post_407_places_disabled": post_407_places_disabled,
         "classic_rail_materials_restored": classic_rail_materials_restored,
@@ -2869,6 +3430,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "remapped_transport_config_counts": dict(sorted(remapped_transport.items())),
         "remapped_unique_collections_counts": dict(sorted(remapped_collections.items())),
         "remapped_uber_telecom_config_counts": dict(sorted(remapped_uber_telecom.items())),
+        "remapped_spaceport_config_counts": dict(sorted(remapped_spaceport.items())),
     }
 
 
@@ -3244,6 +3806,9 @@ def adapt_city_hierarchy_for_407(
     skins_classic_textures: dict[str, str] = {
         str(k): str(v) for k, v in dp.get("skins_unwrap_classic_textures", {}).items()
     }
+    complex_objects_clones: dict[str, str] = {
+        str(dst_k): str(src_k) for dst_k, src_k in dp.get("complex_objects_clones", {}).items()
+    }
 
     # Pre-scan `drawing.complex_objects` and `drawing.auto_build_place` so
     # idempotency checks never collide with same-named keys in other sections.
@@ -3279,8 +3844,13 @@ def adapt_city_hierarchy_for_407(
                     if _abp_nm:
                         active_auto_build_places.add(_abp_nm)
             elif _scan_subsec == "complex_objects":
-                if _ln.startswith("    ") and not _ln.startswith("      ") and _ln.rstrip().endswith(":"):
-                    existing_complex_keys.add(_ln.strip()[:-1])
+                if (
+                    _ln.startswith("    ")
+                    and not _ln.startswith("      ")
+                    and ":" in _ln
+                    and not _ln.lstrip().startswith("#")
+                ):
+                    existing_complex_keys.add(_ln.strip().split(":", 1)[0].strip())
     missing_auto_build_places = [
         nm for nm in required_auto_build_places if nm not in active_auto_build_places
     ]
@@ -3288,11 +3858,17 @@ def adapt_city_hierarchy_for_407(
     for item in complex_objects_inject_if_missing:
         if item["key"] not in existing_complex_keys:
             inject_by_before.setdefault(item["before_key"], []).append(item)
+    clones_by_src: dict[str, list[str]] = {}
+    for dst_k, src_k in complex_objects_clones.items():
+        if dst_k not in existing_complex_keys:
+            clones_by_src.setdefault(src_k, []).append(dst_k)
 
     auto_build_places_added = 0
+    complex_objects_cloned = 0
     in_drawing_sec = False
     cur_drawing_subsec = ""
     cur_complex_blk_key = ""
+    in_rb_passive_comment_block = False
     draw_lines = merged.splitlines(keepends=True)
     draw_rebuilt: list[str] = []
     idx = 0
@@ -3338,6 +3914,19 @@ def adapt_city_hierarchy_for_407(
                 idx += 1
                 continue
         if in_drawing_sec and cur_drawing_subsec == "passive":
+            stripped_p = ln.strip()
+            if stripped_p.startswith("# - ") and "#research_base start" in stripped_p:
+                in_rb_passive_comment_block = True
+            if in_rb_passive_comment_block and stripped_p.startswith("# - "):
+                indent = ln[: len(ln) - len(ln.lstrip())]
+                eol = "\r\n" if ln.endswith("\r\n") else ("\n" if ln.endswith("\n") else "")
+                body_p = stripped_p[2:]
+                draw_rebuilt.append(f"{indent}{body_p}{eol}")
+                drawing_blocks_restored += 1
+                if "#research_base end" in stripped_p:
+                    in_rb_passive_comment_block = False
+                idx += 1
+                continue
             if ln.lstrip().startswith("- "):
                 p_name = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'")
                 if p_name in classic_unpassive_set:
@@ -3430,6 +4019,21 @@ def adapt_city_hierarchy_for_407(
                     skins_blocks_unwrapped += 1
                     idx = end_i
                     continue
+            if blk_key in clones_by_src:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                end_i = idx + 1
+                while end_i < n_lines and (draw_lines[end_i].startswith("      ") or draw_lines[end_i].strip() == ""):
+                    end_i += 1
+                body_lines = draw_lines[idx + 1 : end_i]
+                draw_rebuilt.extend(draw_lines[idx:end_i])
+                for dst_k in clones_by_src.pop(blk_key):
+                    if dst_k not in existing_complex_keys:
+                        draw_rebuilt.append(f"    {dst_k}:{eol}")
+                        draw_rebuilt.extend(body_lines)
+                        existing_complex_keys.add(dst_k)
+                        complex_objects_cloned += 1
+                idx = end_i
+                continue
         if in_drawing_sec and cur_drawing_subsec == "complex_objects" and cur_complex_blk_key in complex_objects_texture_swaps:
             swaps = complex_objects_texture_swaps[cur_complex_blk_key]
             for old_tex, new_tex in swaps.items():
@@ -3438,7 +4042,7 @@ def adapt_city_hierarchy_for_407(
                     drawing_blocks_restored += 1
         draw_rebuilt.append(ln)
         idx += 1
-    if unpassived_places or drawing_blocks_restored or skins_blocks_unwrapped or auto_build_places_added:
+    if unpassived_places or drawing_blocks_restored or skins_blocks_unwrapped or auto_build_places_added or complex_objects_cloned:
         merged = "".join(draw_rebuilt)
 
     encoded = merged.encode("utf-8")
@@ -3462,6 +4066,7 @@ def adapt_city_hierarchy_for_407(
         "unpassived_places": unpassived_places,
         "drawing_blocks_restored": drawing_blocks_restored,
         "skins_blocks_unwrapped": skins_blocks_unwrapped,
+        "complex_objects_cloned": complex_objects_cloned,
         "auto_build_places_added": auto_build_places_added,
         "size": len(encoded),
     }

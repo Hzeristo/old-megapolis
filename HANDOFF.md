@@ -1,6 +1,6 @@
 # Megapolis old-client handoff
 
-更新日期：2026-12-14（分支 `codex/native-patch`，基线提交 `1342abd` + 本地待提交 Phase D Scope B Room-0 全量数据驱动收口，44/44 单测与实机截图验收通过）
+更新日期：2026-12-14（分支 `codex/native-patch`，基线提交 `4a4af06` + 本地待提交 Phase D Step 1+2：Room-0 树/动物/地标全收口 + 三大终局综合体 434 处经典链/配置/原型弹窗 + 全 8 处基地地表覆盖层契约修复与四层渲染验收门禁，46/46 单测与纯离线实机验收通过）
 
 ## 目标
 
@@ -33,9 +33,9 @@
 
 ---
 
-### 4. Phase D —— Room 0 2018 经典地标数据驱动化全量收口（Scope B，2026-12-14 已闭环待提交）
+### 4. Phase D —— Room 0 2018 经典地标与三大终局综合体全量数据驱动收口（2026-12-14 已闭环待提交）
 
-已从“手搓坐标字典/覆盖 YAML”重构为**声明式外部配置 + 自动几何派生 + 离线 PNG 锚点合图校验**架构，并完成 Room 0 Scope B 全部兼容经典地标收口（**44/44 单元测试通过 + 纯离线模拟器 5 组实机截图核验通过**）：
+已从“手搓坐标字典/覆盖 YAML”重构为**声明式外部配置 + 自动几何派生 + 离线 PNG 锚点合图校验**架构，并完成 Room 0 Scope B 全部经典地标及**军事基地 + 科研基地 + 航天港**三大终局综合体全链路与地表覆盖层恢复（**46/46 单元测试通过 + 纯离线模拟器实机截图零报错验收通过**）：
 
 1. **数据驱动引擎与离线 0 像素校验器**：
    - 新增 [`rebuild/local_service/tools/preview_layout.py`](rebuild/local_service/tools/preview_layout.py)：完整解析 `textures_2.plist`（`207,064` 条 `abba\x03` 锚点 `key 19` / 尺寸 `key 20`），按 4.07 `@2x` 等距步长（`+x=(+50,+25)`、`+y=(+50,-25)`）离线合成 PNG，实证与实机渲染 **0.0 px 误差**；
@@ -46,6 +46,19 @@
    - 通用 `skins: default: subitems:` 解包器自动解包全量 7 处 `skins:` 块（含 `postal_center`、`distribution_postal_point`、`city_market`，并还原为 2018 经典贴图，Pass-2 严格 0 变更）；
    - 批量恢复经 4.07 238 工厂 + 本地贴图 + 零重叠校验通过的全部 **24 处新增 Scope B 经典点位**（15 条军工产线 `conveyor_*_place`、8 个水站/太阳能额外模块 `additional_*_module_place1..4`、7 号铁路隧道 `railroad_tunnel7_place (22, 78)`，累计 48 处合成点位 + 2 处合成老机场地坪/道路）；
    - 激活 5 个 `city_items_2.bin` 现存但漏出 `auto_build_place` 的 Room-0 装饰（`missile_base_road` 与 4 处立交桥构件），并禁用剩余 8 个指向 4.07 不支持超类的后期 Room-0 点位（`business_incubator_place`、`vikings_camp_place`、`tikal_temple_place` 等，合计 33 处 `room=99, lvl=99999`）。
+3. **Phase D Step 1+2（Room-0 全树/动物/地标 + 三大终局综合体 434 处经典 2018 重连）**：
+   - **Step 1（Room-0 零漏树/零漏装饰）**：全量核对 Room 0 树、野生动物与动画贴图，激活 `atoll_palm_2_5 (42, -194)`、`atoll_seagull`、`atoll_two_seagulls`、`eagle_owl7..9`、`rabbit5..7`、`film_set_stage1..3_anim` 与 `north_congress_place (23, 95)`（总计 18 处已激活），证实 `oasis_palm_*` / `island_palm` 已烘焙于地形无独立贴图、4 处经典地标均按对象名原生注册于 `hierarchy.yml`；克隆补全 `railroad_tunnel7_place` / `conveyor_observation_satellites_place` 与三大综合体共 **56 处** `complex_objects` 多层背景（自动剥离 `&anchor` 防重复锚点）。
+   - **Step 2（军事基地 196 + 科研基地 107 + 航天港 131 = 434 处数据驱动 2018 复原）**：
+     - Pass-0 自动扫描并重连全部 **434** 处被 rev-83782 `token_*` / `*_craft` 劫持的 Room-0 点位至 2018 经典单目标链（修复 `conveyor_fighters/tactical_bombers_place`、`cargo_rocket_airframe_factory_place` 偏移，补回 `conveyor_strategic_bombers_place (274, -2)` 形成 49 处合成点位），禁用 7 处纯 2020 工艺重做壳（总计 40 处禁用）并折叠 7 条上游前置，全局重连 **1,003** 处 `key 75`/`626` 前置（多阶段工厂指向 `stage1` 经 `key 72` 同族标签自动兼容 `stage1..N`）；
+     - 重映射 2 个后 4.07 科研基地超类（`research_prototype_buildsite_base → spaceport_prototype_buildsite_base` 169 项 + `bm_launching_pad_stage1` 1 项），恢复 102 处航天港经典原型被剥离的蓝图材料（`drawing_mining_draft/simple/standard`）与 `produce`；
+     - 实机排查并根治 `spaceport_config`（`11400→11421`）与 `research_base_config`（`11653→11671`）共 **11,816** 处 `+21` 全局配置键偏移、合同与原型站对象键 `+21` 偏移（`11392..11451`）、102 处 `locked_*/unlocked_*` 原型展台 `key 11457` 经典飞船名与 51 处 `locked_*` `key 626` 工地依赖 / `key 753` 隐藏链 + 51 处 `unlocked_*` `key 10436=1` 门槛、`city_buildsite_base` 补挂 `spaceport_prototype_buildsite_base` 及 `drawing.passive` 解除 `#research_base` 168 行注释；
+     - **全 8 处基地地表覆盖层触发契约修复（`scripts2/overlays.lua` `key 72`/`key 113`）**：外置 `earth_overlay_contract_patches` 修补 33 个控制对象——为 `space_research_center_buildsite` 补回 `spaceport_mission_control_center_buildsite` 标签、为 `research_base_center_place` 补回 `research_center_place` 并移除 rev-83782 倒挂工艺前置、为 6 座军事基地 `*_place` 与经典 `buildsite..stageN` 恢复原版 `key 72`/`key 113` 进度与建前可见性，并在 `tests/test_legacy_sync.py` 落地 `test_earth_overlay_contracts_and_four_layer_rendering_gate`；
+     - 纯离线实机验收通过：五角大楼「军事行动」、北国会「T型隧道」、导弹基地购买与 `Construction(1/5)` 经典材料、陆军基地与装甲车流水线、航天港发射井/轨道/混凝土停机坪 + 飞船 3 任务勋章（`80%/55%/15%`）、科研基地中心与跨岛光桥 0 像素接驳/混凝土停机坪 + `AP-16 大气探测器` 原型弹窗（3 真实任务 + `AP-16 研究装备` + `蓝图草稿 5000 金币`）、空军沙漠机场跑道/铁丝网/黑鸟流水线，`curr_console.log` 全部 `Overlay` 命中且 `0` 关键报错、`1,555/1,555` `/iCity/` 零 404。
+   - **待办（Step 3，按序顺延）**：Room 1 采矿工业区 `mining_tunnel1/2` 与 `mining_road1..25` 核查与收口（执行前须严格跑通四层渲染与数据契约门禁）。
+
+## 强制工程工作流门禁（所有地图/资产/玩法改动必过）
+
+详见 [`notes/ENGINEERING-LESSONS.md`](notes/ENGINEERING-LESSONS.md) §四（**四层渲染与数据契约铁律**）：① `city_earth_407.dat` 底图网格与 `% 8192 != 0`；② `scripts2/overlays.lua` ↔ `key 72`/`key 113`/`0x0175cbe2` 覆盖层触发契约（单测硬拦截）；③ `auto_build_place` + `complex_objects` 保子层/`skins:` 解包 + `preview_layout.py` 0 像素核验 + 本地贴图全链可达；④ API 28 纯离线实机 `curr_console.log`（核查 `Overlay` 与零报错）+ 逐张截图地面/建筑双重目检 + 真实存档 SHA-256 零触碰 + 后台进程零残留。
 
 ## 后续远期方向
 

@@ -201,8 +201,8 @@
 
 ## 3. 测试与验收门禁
 
-1. **开发期回归守卫（`python -m unittest discover -s tests -v`，基线 44/44 通过，随 Scope B 持续扩充）**：
+1. **开发期回归守卫（`python -m unittest discover -s tests -v`，基线 46/46 通过）**：
    - [`tests/test_authority.py`](../rebuild/local_service/tests/test_authority.py)（5 项）：档案种子、建造/生产/收取与幂等、本地时钟防回拨、NPC 档案隔离、快照落盘。
-   - [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py)（39+ 项）：覆盖全部 4.07 协议状态机、Phase A/B/C/D 玩法闭环、全部 `abba_adapter` 二进制/YAML/Earth/Quests/Lua 适配与 Pass-2 幂等性（含 GSM/收藏/铁路/环城高速配置与 Room 0 地标恢复回归）、以及 `GatewayHandler` 端到端 HTTP 路由实测。
-2. **功能终验门禁（唯一准出标准）**：
-   - 必须在隔离 API 28 模拟器（`Megapolis_X86_API28`）上以**纯离线模式（未传 `--cdn-upstream`）**运行真实 4.07 APK，并经 `curr_console.log` / `curr_console_head.log` 与 `screencap` 实机截图双重核验。
+   - [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py)（41 项）：覆盖全部 4.07 协议状态机、Phase A/B/C/D 玩法闭环、全部 `abba_adapter` 二进制/YAML/Earth/Quests/Lua 适配与 Pass-2 幂等性、`GatewayHandler` 端到端 HTTP 路由实测，以及**四层渲染与地表覆盖层契约自动守卫**（`test_earth_overlay_contracts_and_four_layer_rendering_gate`，自动核验 `city_earth_407.dat` 解包与 `% 8192 != 0`、`scripts2/overlays.lua` ↔ `key 72`/`key 113` 全变体覆盖及关键 `complex_objects` 多图层留存）。
+2. **功能终验门禁（唯一准出标准，细则见 [`ENGINEERING-LESSONS.md`](ENGINEERING-LESSONS.md) §四）**：
+   - 必须在隔离 API 28 模拟器（scratch DB，严禁触碰真实存档）上以**纯离线模式（未传 `--cdn-upstream`）**运行真实 4.07 APK，并经 `curr_console.log`（确认目标 `Overlay` 激活与零关键报错）、网关零 `/iCity/` 404 及 `emu_ui.py` 实机截图（地面背景 + 建筑主体双重目检）验收通过。

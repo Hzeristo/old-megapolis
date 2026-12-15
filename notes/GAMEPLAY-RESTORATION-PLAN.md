@@ -1,7 +1,7 @@
 # Megapolis 4.07 玩法系统修复与单机化计划
 
 更新日期：2026-12-14  
-当前状态：**Phase A（单机化）、Phase B（施工/仓库）、Phase C（全量离线贴图 + 公交/单轨/地铁/大机场）及 Phase D（2018 核心基建修复 + Room 0 Scope B 数据驱动全量经典地标收口与 0 像素对齐）均已纯离线实机闭环验收（44/44 单测通过，待用户确认提交）**  
+当前状态：**Phase A（单机化）、Phase B（施工/仓库）、Phase C（全量离线贴图 + 公交/单轨/地铁/大机场）及 Phase D（2018 核心基建 + Room 0 全量经典地标/树林 + 军事/科研/航天港三大终局综合体与全 8 处基地地表覆盖层全链路复原）均已纯离线实机闭环验收（46/46 单测通过，含四层渲染与覆盖层契约自动门禁，待用户确认提交）；Step 3（Room 1 采矿区道路/隧道）待顺延排期**  
 依赖基线：[`APK-INTEGRATION-STATUS.md`](APK-INTEGRATION-STATUS.md)（纯离线全量闭环基线）
 
 ---
@@ -53,7 +53,11 @@
 2. **Scope B 数据驱动化 Room 0 全量收口 [2026-12-14 已完成并纯离线实机截图验收]**：
    - 落地 4 条通用适配机制：外置声明式配置 [`content/classic_407_room0_overlay.json`](../rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json)、48 处合成 `*_place` 全自动从 `targets[0]` 派生几何、通用 `skins: default: subitems:` 解包（7/7 解包且还原 `postal_center` / `city_market` 经典贴图，Pass-2 零差异）、以及常驻离线等距合图校验工具 [`tools/preview_layout.py`](../rebuild/local_service/tools/preview_layout.py)；
    - 实机截图验收通过：北部老机场（`airport_back (38, 71)` + `airport_terminal_stage1 (41, 72)` + `airport_road (39, 68)` 0 像素贴合）、西部家具厂（三栋工坊松树林 `local_layer: -1` 深度正确、`painting_workshop_road` 0 像素接路、未误激活落河的 `sawmill_forest_place (32, 40)`、点击建造气泡正常）、邮局/市场解包、`railroad_tunnel7_place (22, 78)`、东海岸水/光扩展模块（8 处）及 15 条军工产线；另激活 5 处现存未注册装饰并禁用 8 处后期不支持超类 `*_place`（矿区 3 处 `mining_*_project_*` 核实均为 `buildsite_terrain_base` 原生兼容，无需改写）。
-3. **远期可选**：
+3. **Phase D Step 1+2 —— Room 0 残余树木/动物/地标与三大终局综合体 2018 全链路复原 [2026-12-14 已完成并纯离线实机截图验收]**：
+   - **Step 1**：穷举校验 Room 0 全部树木/动物/动画，激活 `atoll_palm_2_5 (42, -194)`、海鸥、猫头鹰、野兔、片场动画及 `north_congress_place (23, 95)` 共 18 处，克隆 56 处 `complex_objects`（自动去重 `&anchor`）；
+   - **Step 2**：数据驱动自动重连军事基地（196）、科研基地（107）、航天港（131）合计 **434** 处 `token_*`/`*_craft` 劫持点位至 2018 经典单目标链（0 处硬编码长字典），禁用 7 处工艺重做壳、全局重写 1,003 处 `key 75/626` 前置与 100 处 `key 753` 隐藏链、重映射 170 处科研基地超类、补全 102 处航天港经典原型蓝图与 `produce`、重映射 `spaceport_config`（`11400→11421`）与 `research_base_config`（`11653→11671`）11,816 处 `+21` 配置键及合同/展台对象键（`11392..11451`）、修复 51 处 `locked_*` 原型建造弹窗（`key 626`）与 51 处 `unlocked_*` 门槛（`key 10436=1`）并恢复 `spaceport_prototype_buildsite_base` 继承与 168 行科研原型 `passive` 注册；同步补齐 `earth_overlay_contract_patches`（33 项 `key 72`/`key 113`/占位可见性契约），恢复航天港 `cosmo`、科研基地 `researchbase` 与 6 座军事基地全部阶段地表覆盖层，并沉淀 `test_earth_overlay_contracts_and_four_layer_rendering_gate` 四层渲染门禁；纯离线实机完整验证五角大楼、北国会、导弹基地购买与经典材料、陆军基地、空军沙漠机场跑道/黑鸟流水线、航天港发射井/轨道/混凝土停机坪 + 飞船任务勋章与科研基地中心光桥接驳 + `AP-16 大气探测器` 原型建造弹窗（零报错、零 `token_*`、`1,555/1,555` `/iCity/` 零 404）。
+4. **后续待办与远期可选**：
+   - **Step 3**：Room 1 采矿工业区（`mining_tunnel1/2`、`mining_road1..25`）兼容核查与收口；
    - 整包打包迁移至 `E:` 盘；评估基于同一 SQLite 权威后端的纯 Windows 原生等距渲染前端。
 
 ---

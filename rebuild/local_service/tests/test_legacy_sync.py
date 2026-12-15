@@ -4345,6 +4345,680 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         assert relocated2 is not None
         self.assertEqual((relocated2["x"], relocated2["y"]), (41, 72))
 
+    def test_step1_decors_and_step2_endgame_complex_rewiring_and_clones(self) -> None:
+        """Verify Step 1 (Room-0 trees/decors/north_congress + clones) and Step 2
+        (data-driven Military/Research/Spaceport classic rewiring, global req
+        rewrites, superclass remaps, Spaceport prototype blueprint restoration,
+        and strict Pass-2 idempotency).
+        """
+        import struct
+        from megapolis_local_service.abba_adapter import (
+            _encode_abba2_dict,
+            _encode_array_header,
+            _encode_dict_header,
+            adapt_city_hierarchy_for_407,
+            adapt_city_items_for_407,
+            extract_catalog_from_abba2,
+        )
+
+        pool = bytearray()
+        offsets: list[int] = []
+        sidx: dict[str, int] = {}
+
+        def add_s(text: str) -> int:
+            if text in sidx:
+                return sidx[text]
+            idx = len(offsets)
+            offsets.append(len(pool))
+            pool.extend(text.encode("utf-8") + b"\x00")
+            sidx[text] = idx
+            return idx
+
+        for s in (
+            "",
+            "auto_creatable_building_place",
+            "building_place",
+            "buildsite",
+            "buildsite_terrain_base",
+            "military_base_object_base",
+            "factory_with_queue_base",
+            "spaceport_factory_base",
+            "research_prototype_buildsite_base",
+            "spaceport_prototype_buildsite_base",
+            "research_launching_pad_with_train_base",
+            "research_base_launching_pad_base",
+            "size_x",
+            "token_military1",
+            "token_research1",
+            "token_spaceport1",
+            "drawing_mining_draft",
+            "drawing_mining_simple",
+            "drawing_mining_standard",
+            "air_forces_military_base_place",
+            "air_forces_military_base_project_place",
+            "air_forces_military_base_project_buildsite",
+            "air_forces_military_base_project_stage3",
+            "air_forces_military_base_buildsite",
+            "air_forces_military_base_stage1",
+            "af_mb_anim_a",
+            "moutain_decor_base",
+            "fuselages_craft_factory_place",
+            "fuselages_craft_factory_buildsite",
+            "fuselages_craft_factory_stage3",
+            "fuselages_factory_place",
+            "fuselages_factory_buildsite",
+            "fuselages_factory_stage1",
+            "fuselage_ap16_prototype_place",
+            "fuselage_ap16_prototype_buildsite",
+            "fuselage_ap16_prototype",
+            "fuselage1_prototype_buildsite",
+            "fuselage1_prototype",
+            "bm_launching_pad_stage1",
+            "rocket_body_cs12_prototype_place",
+            "rocket_body_cs12_prototype_buildsite",
+            "rocket_body_cs12_prototype",
+            "rocket_body1_prototype_buildsite",
+            "rocket_body1_prototype",
+            "research_warehouse_place",
+            "research_warehouse_buildsite",
+            "research_warehouse_stage3",
+            "atmospheric_sounders_launching_pad_stage1",
+            "spaceport_prototype_null",
+            "conveyor_tactical_bombers_place",
+            "bomber_factory_buildsite",
+            "conveyor_tactical_bombers",
+            "conveyor_strategic_bombers",
+        ):
+            add_s(s)
+
+        enc_s = lambda s: struct.pack("<BI", 0x08, add_s(s))
+        enc_i = lambda v: struct.pack("<Bi", 0x04, int(v))
+        enc_b = lambda v: struct.pack("<BB", 0x01, 1 if v else 0)
+        enc_rooms0 = lambda: _encode_abba2_dict([(10071, enc_i(0))])
+        enc_mats = lambda items: _encode_abba2_dict(
+            [(52, _encode_abba2_dict([(50, enc_s(m)), (51, enc_i(q))])) for m, q in items]
+        )
+        enc_creates = lambda tgts: _encode_abba2_dict([(8, enc_s(t)) for t in tgts])
+        enc_req = lambda rs: _encode_abba2_dict([(77, enc_s(r)) for r in rs])
+        enc_qtags = lambda ts: _encode_abba2_dict([(74, enc_s(t)) for t in ts])
+
+        def mk_obj(name: str, sc: str, x: int, y: int, *, w: int = 4, h: int = 4, img: str = "", level: int = 21,
+                   targets: tuple[str, ...] = (), mats: tuple[tuple[str, int], ...] = (), produce: str = "",
+                   reqs: tuple[str, ...] = ()) -> bytes:
+            fields: list[tuple[int, bytes]] = [
+                (58, enc_s(name)),
+                (59, enc_s(sc)),
+                (88, enc_s(sc)),
+                (44, enc_s(img or name)),
+                (46, enc_i(level)),
+                (65, enc_i(x)),
+                (66, enc_i(y)),
+                (97, enc_i(w)),
+                (43, enc_i(h)),
+                (70, enc_i(0)),
+                (73, enc_qtags((name, sc))),
+                (10070, enc_rooms0()),
+            ]
+            if targets:
+                fields.append((6, enc_creates(targets)))
+            if mats:
+                fields.append((53, enc_mats(mats)))
+            if produce:
+                fields.append((69, enc_s(produce)))
+            if reqs:
+                fields.append((76, enc_req(reqs)))
+            return _encode_abba2_dict(fields)
+
+        objects = [
+            # Military base + ambient anim referencing retired stage
+            mk_obj("air_forces_military_base_place", "auto_creatable_building_place", 240, 18,
+                   img="air_forces_military_base_project_place", targets=("air_forces_military_base_project_buildsite",)),
+            mk_obj("air_forces_military_base_project_buildsite", "buildsite_terrain_base", 240, 18,
+                   mats=(("token_military1", 10),), produce="air_forces_military_base_project_stage3"),
+            mk_obj("air_forces_military_base_project_stage3", "buildsite_terrain_base", 240, 18),
+            mk_obj("air_forces_military_base_buildsite", "military_base_object_base", 240, 18,
+                   produce="air_forces_military_base_stage1"),
+            mk_obj("air_forces_military_base_stage1", "military_base_object_base", 240, 18),
+            mk_obj("af_mb_anim_a", "moutain_decor_base", 240, 18, reqs=("air_forces_military_base_project_stage3",)),
+            # Shifted tactical bomber conveyor + strategic bomber synthetic target
+            mk_obj("conveyor_tactical_bombers_place", "auto_creatable_building_place", 274, -1, w=7, h=4,
+                   targets=("bomber_factory_buildsite",)),
+            mk_obj("bomber_factory_buildsite", "buildsite_terrain_base", 274, -1, w=7, h=4,
+                   mats=(("token_military1", 50),)),
+            mk_obj("conveyor_tactical_bombers", "factory_with_queue_base", 277, 6, w=7, h=4),
+            mk_obj("conveyor_strategic_bombers", "factory_with_queue_base", 274, -2, w=4, h=7),
+            # Research Base factory + prototype (superclass remap!) + disabled warehouse + fallback req
+            mk_obj("fuselages_craft_factory_place", "auto_creatable_building_place", -132, -52,
+                   targets=("fuselages_craft_factory_buildsite",), reqs=("research_warehouse_stage3",)),
+            mk_obj("fuselages_craft_factory_buildsite", "buildsite_terrain_base", -132, -52,
+                   mats=(("token_research1", 55),), produce="fuselages_craft_factory_stage3"),
+            mk_obj("fuselages_craft_factory_stage3", "buildsite_terrain_base", -132, -52),
+            mk_obj("fuselages_factory_buildsite", "spaceport_factory_base", -132, -52,
+                   mats=(("drawing_mining_draft", 1),), produce="fuselages_factory_stage1"),
+            mk_obj("fuselages_factory_stage1", "spaceport_factory_base", -132, -52),
+            mk_obj("fuselage_ap16_prototype_place", "auto_creatable_building_place", -133, -41, w=1, h=1,
+                   targets=("fuselage_ap16_prototype_buildsite",)),
+            mk_obj("fuselage_ap16_prototype_buildsite", "spaceport_prototype_buildsite_base", -133, -41, w=1, h=1,
+                   mats=(("token_research1", 5),), produce="fuselage_ap16_prototype"),
+            mk_obj("fuselage_ap16_prototype", "spaceport_prototype_buildsite_base", -133, -41, w=1, h=1),
+            mk_obj("fuselage1_prototype_buildsite", "research_prototype_buildsite_base", -133, -41, w=1, h=1,
+                   mats=(("drawing_mining_draft", 1),), produce="fuselage1_prototype"),
+            mk_obj("fuselage1_prototype", "research_prototype_buildsite_base", -133, -41, w=1, h=1),
+            mk_obj("bm_launching_pad_stage1", "research_launching_pad_with_train_base", -74, -59),
+            mk_obj("research_warehouse_place", "auto_creatable_building_place", -162, -105,
+                   targets=("research_warehouse_buildsite",)),
+            mk_obj("research_warehouse_buildsite", "buildsite_terrain_base", -162, -105,
+                   mats=(("token_research1", 20),), produce="research_warehouse_stage3"),
+            mk_obj("research_warehouse_stage3", "buildsite_terrain_base", -162, -105),
+            mk_obj("atmospheric_sounders_launching_pad_stage1", "research_base_launching_pad_base", -176, -59),
+            # Spaceport prototype (stripped materials & produce!)
+            mk_obj("rocket_body_cs12_prototype_place", "auto_creatable_building_place", -56, 187, w=1, h=1,
+                   targets=("rocket_body_cs12_prototype_buildsite",)),
+            mk_obj("rocket_body_cs12_prototype_buildsite", "spaceport_prototype_buildsite_base", -56, 187, w=1, h=1,
+                   mats=(("token_spaceport1", 13),), produce="rocket_body_cs12_prototype"),
+            mk_obj("rocket_body_cs12_prototype", "spaceport_prototype_buildsite_base", -56, 187, w=1, h=1),
+            mk_obj("rocket_body1_prototype_buildsite", "spaceport_prototype_buildsite_base", -56, 187, w=1, h=1,
+                   img="spaceport_prototype_null"),
+            mk_obj("rocket_body1_prototype", "spaceport_prototype_buildsite_base", -56, 187, w=1, h=1,
+                   img="spaceport_prototype_null"),
+            # Locked & unlocked spacecraft prototype display stands + classic contract
+            _encode_abba2_dict(
+                [
+                    (58, enc_s("locked_cargo_rocket_cs12_prototype_place")),
+                    (59, enc_s("locked_spacecraft_prototype_place")),
+                    (88, enc_s("locked_spacecraft_prototype_place")),
+                    (46, enc_i(42)),
+                    (65, enc_i(-45)),
+                    (66, enc_i(194)),
+                    (10436, enc_i(1)),
+                    (10551, enc_s("cargo_rocket1_prototype")),
+                    (11436, enc_s("cargo_rocket_cs12")),
+                    (753, _encode_abba2_dict([(754, _encode_abba2_dict([(755, enc_s("rocket_body_cs12_prototype"))]))])),
+                    (626, _encode_abba2_dict([(627, _encode_abba2_dict([(629, enc_s("space_research_center_buildsite"))]))])),
+                    (10070, enc_rooms0()),
+                ]
+            ),
+            _encode_abba2_dict(
+                [
+                    (58, enc_s("unlocked_cargo_rocket_cs12_prototype_place")),
+                    (59, enc_s("unlocked_spacecraft_prototype_place")),
+                    (88, enc_s("unlocked_spacecraft_prototype_place")),
+                    (46, enc_i(1)),
+                    (65, enc_i(-45)),
+                    (66, enc_i(195)),
+                    (10551, enc_s("cargo_rocket1_prototype")),
+                    (11436, enc_s("cargo_rocket_cs12")),
+                    (76, enc_req(("rocket_body_cs12_prototype",))),
+                    (10070, enc_rooms0()),
+                ]
+            ),
+            _encode_abba2_dict(
+                [
+                    (58, enc_s("cargo_rocket_item1_contract")),
+                    (59, enc_s("contract_base")),
+                    (11392, _encode_abba2_dict([(11393, enc_s("rocket_body1"))])),
+                    (11394, enc_s("cargo_rocket1")),
+                    (11395, enc_s("cargo_rocket_production_slot")),
+                    (11450, struct.pack("<BB", 0x01, 0)),
+                    (11451, enc_s("")),
+                ]
+            ),
+        ]
+
+        sp_cfg = _encode_abba2_dict(
+            [
+                (
+                    11419,
+                    _encode_abba2_dict(
+                        [
+                            (
+                                11420,
+                                _encode_abba2_dict(
+                                    [
+                                        (11421, enc_s("cargo_rocket1")),
+                                        (11424, _encode_abba2_dict([(11425, enc_s("space_mission0_unlock"))])),
+                                        (11426, _encode_abba2_dict([(11427, enc_s("rocket_body1_prototype"))])),
+                                    ]
+                                ),
+                            )
+                        ]
+                    ),
+                )
+            ]
+        )
+        rb_cfg = _encode_abba2_dict(
+            [
+                (
+                    11419,
+                    _encode_abba2_dict(
+                        [
+                            (
+                                11420,
+                                _encode_abba2_dict(
+                                    [
+                                        (11421, enc_s("atmospheric_sounder1")),
+                                        (11426, _encode_abba2_dict([(11427, enc_s("fuselage1_prototype"))])),
+                                    ]
+                                ),
+                            )
+                        ]
+                    ),
+                )
+            ]
+        )
+        rk10200 = _encode_abba2_dict(
+            [
+                (
+                    10201,
+                    _encode_abba2_dict(
+                        [
+                            (10202, enc_s("sqsocial")),
+                            (10203, _encode_abba2_dict([(10204, enc_s("prod")), (11400, sp_cfg), (11653, rb_cfg)])),
+                        ]
+                    ),
+                )
+            ]
+        )
+
+        rk500 = _encode_abba2_dict(
+            [
+                (1, _encode_array_header(0x09, len(pool)) + bytes(pool)),
+                (2, _encode_array_header(0x09, len(offsets) * 4) + b"".join(struct.pack("<I", o) for o in offsets)),
+            ]
+        )
+        root_entries = [(500, rk500), (10200, rk10200)] + [(60, o) for o in objects]
+        raw_abba = b"abba" + struct.pack("<I", 2) + _encode_abba2_dict(root_entries)
+
+        src = Path(self.temp_dir.name) / "step2_src.bin"
+        dst1 = Path(self.temp_dir.name) / "step2_407.bin"
+        dst2 = Path(self.temp_dir.name) / "step2_407_p2.bin"
+        src.write_bytes(raw_abba)
+
+        rep1 = adapt_city_items_for_407(src, dst1)
+        self.assertEqual(rep1["endgame_complex_places_rewired"], 5)
+        self.assertEqual(rep1["classic_superclasses_remapped"], 3)  # fuselage1 buildsite/done + bm_launching_pad_stage1
+        self.assertEqual(rep1["post_407_places_disabled"], 1)  # research_warehouse_place
+        self.assertEqual(rep1["global_reqs_rewired"], 3)  # af_mb_anim_a + fuselages_craft_factory_place + unlocked_cs12
+        self.assertEqual(rep1["classic_decor_hides_rewired"], 1)  # locked_cargo_rocket_cs12_prototype_place
+        self.assertEqual(rep1["spacecraft_prototype_links_rewired"], 2)  # locked + unlocked cs12 -> cargo_rocket1
+        self.assertGreater(rep1["spaceport_config_keys_remapped"], 10)
+        self.assertEqual(rep1["remapped_spaceport_config_counts"].get("11400->11421"), 1)
+        self.assertEqual(rep1["remapped_spaceport_config_counts"].get("11653->11671"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("11392"), 1)
+        self.assertEqual(rep1["remapped_counts"].get("11436"), 2)
+        self.assertEqual(rep1["synthetic_map_places_injected"], 1)  # conveyor_strategic_bombers_place
+
+        # Verify locked/unlocked prototype stands decoded fields (k=11457, k=626, k=10436)
+        from megapolis_local_service.abba_adapter import (
+            _locate_string_table,
+            _read_count,
+            _skip_abba2_value,
+        )
+        out_b = dst1.read_bytes()
+        ps2, offs2 = _locate_string_table(out_b)
+        def _gs2(idx: int) -> str:
+            st = ps2 + offs2[idx]
+            en = out_b.find(b"\x00", st)
+            return out_b[st:en].decode("utf-8")
+        def _rd2(p0: int):
+            tg = out_b[p0]
+            if (tg & 0x3F) == 0 and (tg & 0xC0) != 0:
+                c0, pp = _read_count(out_b, p0 + 1, tg & 0xC0)
+                res = {}
+                for _ in range(c0):
+                    kk = struct.unpack_from("<H", out_b, pp)[0]; pp += 2
+                    vv, pp = _rd2(pp)
+                    res[kk] = vv
+                return res, pp
+            if tg == 0x04: return struct.unpack_from("<i", out_b, p0 + 1)[0], p0 + 5
+            if tg == 0x08: return _gs2(struct.unpack_from("<I", out_b, p0 + 1)[0]), p0 + 5
+            return None, _skip_abba2_value(out_b, p0)
+        rc2, pp2 = _read_count(out_b, 9, out_b[8] & 0xC0)
+        dec_objs = {}
+        for _ in range(rc2):
+            rk2 = struct.unpack_from("<H", out_b, pp2)[0]; pp2 += 2
+            if rk2 == 60:
+                dd, pp2 = _rd2(pp2)
+                dec_objs[dd[58]] = dd
+            else:
+                pp2 = _skip_abba2_value(out_b, pp2)
+        self.assertEqual(dec_objs["locked_cargo_rocket_cs12_prototype_place"][11457], "cargo_rocket1")
+        self.assertEqual(dec_objs["locked_cargo_rocket_cs12_prototype_place"][753][754][755], "rocket_body1_prototype")
+        self.assertEqual(dec_objs["locked_cargo_rocket_cs12_prototype_place"][626][627][629], "rocket_body1_prototype_buildsite")
+        self.assertEqual(dec_objs["unlocked_cargo_rocket_cs12_prototype_place"][11457], "cargo_rocket1")
+        self.assertEqual(dec_objs["unlocked_cargo_rocket_cs12_prototype_place"][10436], 1)
+        self.assertEqual(dec_objs["cargo_rocket_item1_contract"][11413][11414], "rocket_body1")
+        self.assertEqual(dec_objs["cargo_rocket_item1_contract"][11415], "cargo_rocket1")
+
+        cat = extract_catalog_from_abba2(dst1)
+        self.assertEqual(cat["fuselage1_prototype_buildsite"]["superclass"], "spaceport_prototype_buildsite_base")
+        self.assertEqual(cat["fuselage1_prototype"]["superclass"], "spaceport_prototype_buildsite_base")
+        self.assertEqual(cat["bm_launching_pad_stage1"]["superclass"], "research_base_launching_pad_base")
+        self.assertEqual(cat["rocket_body1_prototype_buildsite"]["produce"], "rocket_body1_prototype")
+        self.assertEqual(cat["rocket_body1_prototype_buildsite"]["materials"], {"drawing_mining_draft": 1})
+        self.assertEqual(cat["conveyor_tactical_bombers"]["cost_buy_game"], 25000)
+        self.assertEqual(cat["conveyor_strategic_bombers"]["cost_buy_game"], 25000)
+        self.assertEqual(cat["research_warehouse_place"]["level"], 99999)
+        self.assertEqual(cat["research_warehouse_place"]["room_ids"], [99])
+
+        # Pass-2 strict idempotency on items
+        rep2 = adapt_city_items_for_407(dst1, dst2)
+        self.assertEqual(rep2["endgame_complex_places_rewired"], 0)
+        self.assertEqual(rep2["classic_superclasses_remapped"], 0)
+        self.assertEqual(rep2["global_reqs_rewired"], 0)
+        self.assertEqual(rep2["classic_decor_hides_rewired"], 0)
+        self.assertEqual(rep2["spacecraft_prototype_links_rewired"], 0)
+        self.assertEqual(rep2["spaceport_config_keys_remapped"], 0)
+        self.assertEqual(rep2["require_mode_injected"], 0)
+        self.assertEqual(rep2["post_407_places_disabled"], 0)
+        self.assertEqual(rep2["classic_item_chains_patched"], 0)
+        self.assertEqual(rep2["synthetic_map_places_injected"], 0)
+
+        # Verify hierarchy Step-1 activation + complex_objects_clones + spaceport_prototype alias + RB passive block
+        h_src = Path(self.temp_dir.name) / "step2_h.yml"
+        d_src = Path(self.temp_dir.name) / "step2_d.yml"
+        h_dst1 = Path(self.temp_dir.name) / "step2_h407.yml"
+        h_dst2 = Path(self.temp_dir.name) / "step2_h407_p2.yml"
+        h_src.write_text(
+            "hierarchy:\n  house_base:\n    - \"log_hut\"\n  city_buildsite_base:\n    # - \"spaceport_prototype_buildsite_base:15190\" #spaceport\n",
+            encoding="utf-8",
+        )
+        d_src.write_text(
+            "drawing:\n"
+            "  auto_build_place:\n"
+            "    - \"existing_place\"\n"
+            "  passive:\n"
+            "    # - fuselage1_prototype_buildsite #research_base start\n"
+            "    # - fuselage1_prototype #research_base end\n"
+            "  complex_objects:\n"
+            "    bm_launch_pad_stage1: &bm_launching_pad_comp\n"
+            "      subitems:\n"
+            "        - bg_1:\n"
+            "            stage_textures:\n"
+            "              - \"bm_launching_pad_buildsite_left_bottom\"\n"
+            "    railroad_tunnel7_buildsite:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            "              - \"railroad_tunnel7_buildsite_v1\"\n"
+            "        - bg:\n"
+            "            stage_textures:\n"
+            "              - \"railroad_tunnel7_buildsite_bg\"\n",
+            encoding="utf-8",
+        )
+        hr1 = adapt_city_hierarchy_for_407(h_src, d_src, h_dst1)
+        h_txt = h_dst1.read_text(encoding="utf-8")
+        self.assertEqual(hr1["complex_objects_cloned"], 2)
+        self.assertIn('    - "spaceport_prototype_buildsite_base"\n', h_txt)
+        self.assertIn("    - fuselage1_prototype_buildsite #research_base start\n", h_txt)
+        self.assertIn("    - fuselage1_prototype #research_base end\n", h_txt)
+        self.assertIn("    bm_launching_pad_buildsite:\n      subitems:\n", h_txt)
+        self.assertEqual(h_txt.count("&bm_launching_pad_comp"), 1)
+        self.assertIn("    railroad_tunnel7_place:\n      subitems:\n", h_txt)
+        self.assertIn('    - "atoll_palm_2_5"\n', h_txt)
+        self.assertIn('    - "north_congress_place"\n', h_txt)
+        self.assertIn('    - "conveyor_strategic_bombers_place"\n', h_txt)
+
+        hr2 = adapt_city_hierarchy_for_407(h_dst1, h_dst1, h_dst2)
+        self.assertEqual(hr2["complex_objects_cloned"], 0)
+        self.assertEqual(hr2["auto_build_places_added"], 0)
+        self.assertEqual(hr2["compat_aliases_injected"], 0)
+        self.assertEqual(hr2["drawing_blocks_restored"], 0)
+
+    def test_earth_overlay_contracts_and_four_layer_rendering_gate(self) -> None:
+        """Four-Layer Rendering & Earth Overlay Contract Gate (synthetic + real static root)."""
+        import re
+        import struct
+        import zipfile
+        from megapolis_local_service.abba_adapter import (
+            _encode_abba2_dict,
+            _encode_array_header,
+            _locate_string_table,
+            _read_count,
+            _skip_abba2_value,
+            adapt_city_items_for_407,
+        )
+
+        # Part A: Synthetic ABBA2 contract verification for all overlay patch primitives
+        str_list: list[str] = [""]
+        str_map: dict[str, int] = {"": 0}
+        pool = bytearray(b"\x00")
+        offsets: list[int] = [0]
+
+        def sid(s: str) -> int:
+            if s not in str_map:
+                str_map[s] = len(str_list)
+                str_list.append(s)
+                offsets.append(len(pool))
+                pool.extend(s.encode("utf-8") + b"\x00")
+            return str_map[s]
+
+        def enc_s(s: str) -> bytes:
+            return struct.pack("<BI", 0x08, sid(s))
+
+        def enc_i(v: int) -> bytes:
+            return struct.pack("<Bi", 0x04, v)
+
+        def enc_qtags(tags: tuple[str, ...]) -> bytes:
+            return _encode_abba2_dict([(74, enc_s(t)) for t in tags])
+
+        def enc_req(reqs: tuple[str, ...]) -> bytes:
+            return _encode_abba2_dict([(77, enc_s(r)) for r in reqs])
+
+        def enc_req626(reqs: tuple[str, ...]) -> bytes:
+            return _encode_abba2_dict([(627, _encode_abba2_dict([(629, enc_s(r)) for r in reqs]))])
+
+        def enc_rooms0() -> bytes:
+            return _encode_abba2_dict([(10071, enc_i(0))])
+
+        objects = [
+            _encode_abba2_dict(
+                [
+                    (58, enc_s("space_research_center_buildsite")),
+                    (59, enc_s("space_research_center_base")),
+                    (73, enc_qtags(("space_research_center", "space_research_center_buildsite"))),
+                    (114, enc_s("stage0")),
+                    (10070, enc_rooms0()),
+                ]
+            ),
+            _encode_abba2_dict(
+                [
+                    (58, enc_s("research_base_center_place")),
+                    (59, enc_s("auto_creatable_building_place")),
+                    (88, enc_s("auto_creatable_building_place")),
+                    (46, enc_i(34)),
+                    (73, enc_qtags(("research_base_center_place", "auto_creatable_building_place"))),
+                    (76, enc_req(("atmospheric_sounders_assembly_craft_factory_stage3",))),
+                    (626, enc_req626(("atmospheric_sounders_assembly_craft_factory_stage3",))),
+                    (10070, enc_rooms0()),
+                ]
+            ),
+            _encode_abba2_dict(
+                [
+                    (58, enc_s("air_forces_military_base_place")),
+                    (59, enc_s("auto_creatable_building_place")),
+                    (88, enc_s("auto_creatable_building_place")),
+                    (46, enc_i(21)),
+                    (73, enc_qtags(("air_forces_military_base_project", "air_forces_military_base_place", "auto_creatable_building_place"))),
+                    (76, enc_req(("self_propelled_artillery3_prototype",))),
+                    (10070, enc_rooms0()),
+                ]
+            ),
+            _encode_abba2_dict(
+                [
+                    (58, enc_s("air_forces_military_base_stage4")),
+                    (59, enc_s("military_base_object_base")),
+                    (73, enc_qtags(("air_forces_military_base", "air_forces_military_base_stage4"))),
+                    (114, enc_s("stage1")),
+                    (10070, enc_rooms0()),
+                ]
+            ),
+            _encode_abba2_dict(
+                [
+                    (58, enc_s("submarines_base_buildsite")),
+                    (59, enc_s("military_base_object_base")),
+                    (73, enc_qtags(("submarines_base", "submarines_base_buildsite"))),
+                    (10070, enc_rooms0()),
+                ]
+            ),
+            _encode_abba2_dict(
+                [
+                    (58, enc_s("military_spaceport_stage3")),
+                    (59, enc_s("military_base_object_base")),
+                    (73, enc_qtags(("military_spaceport", "military_spaceport_stage3"))),
+                    (10070, enc_rooms0()),
+                ]
+            ),
+        ]
+        rk500 = _encode_abba2_dict(
+            [
+                (1, _encode_array_header(0x09, len(pool)) + bytes(pool)),
+                (2, _encode_array_header(0x09, len(offsets) * 4) + b"".join(struct.pack("<I", o) for o in offsets)),
+            ]
+        )
+        raw_abba = b"abba" + struct.pack("<I", 2) + _encode_abba2_dict([(500, rk500)] + [(60, o) for o in objects])
+        src = Path(self.temp_dir.name) / "ov_src.bin"
+        dst = Path(self.temp_dir.name) / "ov_407.bin"
+        src.write_bytes(raw_abba)
+        rep = adapt_city_items_for_407(src, dst)
+        self.assertEqual(rep["earth_overlay_contracts_patched"], 6)
+
+        def decode_abba_objs(bin_path: Path) -> dict[str, dict[int, list]]:
+            buf = bin_path.read_bytes()
+            ps, offs = _locate_string_table(buf)
+
+            def gs(idx: int) -> str:
+                st = ps + offs[idx]
+                en = buf.find(b"\x00", st)
+                return buf[st:en].decode("utf-8", "replace") if en != -1 else ""
+
+            def dec(p0: int):
+                tg = buf[p0]
+                if tg == 0x08:
+                    return gs(struct.unpack_from("<I", buf, p0 + 1)[0]), p0 + 5
+                if tg == 0x04:
+                    return struct.unpack_from("<i", buf, p0 + 1)[0], p0 + 5
+                if (tg & 0x3F) == 0 and (tg & 0xC0) != 0:
+                    c0, pp = _read_count(buf, p0 + 1, tg & 0xC0)
+                    d: dict[int, list] = {}
+                    for _ in range(c0):
+                        kk = struct.unpack_from("<H", buf, pp)[0]
+                        pp += 2
+                        vv, pp = dec(pp)
+                        d.setdefault(kk, []).append(vv)
+                    return d, pp
+                return None, _skip_abba2_value(buf, p0)
+
+            rc, pp = _read_count(buf, 9, buf[8] & 0xC0)
+            out_objs: dict[str, dict[int, list]] = {}
+            for _ in range(rc):
+                rk = struct.unpack_from("<H", buf, pp)[0]
+                pp += 2
+                if rk == 60:
+                    dd, pp = dec(pp)
+                    if isinstance(dd, dict) and 58 in dd:
+                        out_objs[dd[58][0]] = dd
+                else:
+                    pp = _skip_abba2_value(buf, pp)
+            return out_objs
+
+        dec_syn = decode_abba_objs(dst)
+        self.assertIn("spaceport_mission_control_center_buildsite", dec_syn["space_research_center_buildsite"][72][0][73])
+        self.assertIn("research_center_place", dec_syn["research_base_center_place"][72][0][73])
+        self.assertEqual(dec_syn["research_base_center_place"][75][0], {})
+        self.assertEqual(dec_syn["research_base_center_place"][626][0], {})
+        self.assertEqual(dec_syn["air_forces_military_base_place"][59][0], "building_place")
+        self.assertEqual(dec_syn["air_forces_military_base_place"][113][0], "place")
+        self.assertIn("air_forces_military_base", dec_syn["air_forces_military_base_place"][72][0][73])
+        self.assertNotIn(10436, dec_syn["air_forces_military_base_place"])
+        self.assertEqual(dec_syn["air_forces_military_base_stage4"][113][0], "stage4")
+        self.assertEqual(dec_syn["submarines_base_buildsite"][113][0], "stage0")
+        self.assertEqual(dec_syn["military_spaceport_stage3"][113][0], "stage3")
+
+        # Part B: Real workspace 4-layer rendering & scripts2/overlays.lua contract gate
+        static_root = Path(__file__).resolve().parents[1] / "data" / "rev83782-test-static-root"
+        earth_407 = static_root / "city_earth_407.dat"
+        items_407 = static_root / "city_items_2_407.bin"
+        hier_407 = static_root / "city_hierarchy_407.yml"
+        obj_zip = static_root / "iCity" / "ui" / "object_images.city@2x.zip"
+        if not (earth_407.is_file() and items_407.is_file() and hier_407.is_file() and obj_zip.is_file()):
+            return
+
+        # Layer 1: city_earth_407.dat unwrapped variants + % 8192 != 0 guard
+        earth_raw = earth_407.read_bytes()
+        self.assertNotEqual(len(earth_raw) % 8192, 0)
+        earth_doc = json.loads(earth_raw.decode("utf-8"))
+        earth_ovs: dict[str, tuple[int, list[str]]] = {}
+        for ridx, rm in enumerate(earth_doc["descriptor"]["rooms"]):
+            for oname, ov in rm.get("overlays", {}).items():
+                variants = ov.get("variants", {})
+                for vname, rows in variants.items():
+                    self.assertIsInstance(rows, list, f"earth overlay {oname}.{vname} must be unwrapped row list")
+                earth_ovs[oname] = (ridx, sorted(variants.keys()))
+
+        # Layer 2: scripts2/overlays.lua <-> city_items_2_407.bin key 72 & key 113 full contract
+        with zipfile.ZipFile(obj_zip) as zf:
+            ov_lua = zf.read("scripts2/overlays.lua").decode("utf-8", errors="replace")
+        in_fn = None
+        lua_staged: dict[str, list[str]] = {}
+        lua_static: dict[str, list[str]] = {}
+        for line in ov_lua.splitlines():
+            if "function get_overlays()" in line:
+                in_fn = "staged"
+                continue
+            if "function get_static_overlays()" in line:
+                in_fn = "static"
+                continue
+            if line.strip() == "end":
+                in_fn = None
+                continue
+            if in_fn:
+                m = re.match(r"^\s*([a-zA-Z0-9_]+)\s*=\s*\{([^}]+)\}", line)
+                if m:
+                    tags = re.findall(r"'([^']+)'", m.group(2))
+                    (lua_staged if in_fn == "staged" else lua_static)[m.group(1)] = tags
+
+        dec_real = decode_abba_objs(items_407)
+        by_tag: dict[str, list[str]] = {}
+        for tn, props in dec_real.items():
+            for d72 in props.get(72, ()):
+                if isinstance(d72, dict):
+                    for t in d72.get(73, ()):
+                        by_tag.setdefault(t, []).append(tn)
+
+        # Verify Spaceport & Research Base static overlays survive both _place and auto-created buildsite
+        self.assertIn("space_research_center_buildsite", by_tag.get("spaceport_mission_control_center_buildsite", ()))
+        self.assertIn("research_base_center_place", by_tag.get("research_center_place", ()))
+        self.assertIn("research_center_buildsite", by_tag.get("research_center", ()))
+        self.assertEqual(dec_real["research_base_center_place"][75][0], {})
+
+        # Verify ALL permanent Room-0 + Room-1 staged overlays cover 100% of earth variants on classic objects
+        must_cover_staged = (
+            "groundbase", "mmbase", "airbase", "navybase", "submarinbase", "spacebase",
+            "competbraz", "izberg", "geiser", "knights_of_the_sky",
+            "new_atlantis_1_2", "new_atlantis_3", "new_atlantis_4", "quarry",
+        )
+        for ov_name in must_cover_staged:
+            tags = lua_staged[ov_name]
+            _ridx, variants = earth_ovs[ov_name]
+            matched = {o for t in tags for o in by_tag.get(t, ()) if "_project" not in o}
+            progs = {dec_real[o][113][0] for o in matched if 113 in dec_real[o]}
+            missing = [v for v in variants if v not in progs]
+            self.assertEqual(missing, [], f"overlay {ov_name!r} missing key 113 progress variants on classic chain: {missing}")
+
+        # Layer 3: key multi-layer complex_objects entries preserved in city_hierarchy_407.yml
+        h_text = hier_407.read_text(encoding="utf-8", errors="replace")
+        for req_key in (
+            "    airport_back:\n",
+            "    airport_terminal_stage1:\n",
+            "    first_furniture_workshop_place:\n",
+            "    second_furniture_workshop_place:\n",
+            "    painting_workshop_place:\n",
+            "    conveyor_tactical_bombers:\n",
+            "    conveyor_tactical_bombers_place:\n",
+        ):
+            self.assertIn(req_key, h_text)
+
 
 if __name__ == "__main__":
     unittest.main()

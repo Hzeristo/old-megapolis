@@ -346,6 +346,36 @@
       "note": "Reads numeric type_id:count input_fill for multi-stage airport airplane upgrades."
     },
     {
+      "addr": "0x015b0340",
+      "name": "spaceport_config::read_from",
+      "category": "abba",
+      "note": "Reads Spaceport (root 11421) and Research Base (root 11671) config sections inside 10200->10201->10203; child keys 11422..11476 = rev-83782 11401..11455 + 21."
+    },
+    {
+      "addr": "0x015b2ea8",
+      "name": "spaceport_config::get_root_key",
+      "category": "abba",
+      "note": "Returns 4.07 ABBA2 root key 11421 (rev-83782 11400 + 21) for spaceport_config."
+    },
+    {
+      "addr": "0x015bbd78",
+      "name": "sqc_city_spaceport_contract_info::read_from",
+      "category": "abba",
+      "note": "Shared by research_base_contract_info; reads +21 shifted contract keys 11413(11414), 11415, 11416, 11471, 11472."
+    },
+    {
+      "addr": "0x015bc074",
+      "name": "sqc_city_spacecraft_prototype_place_info::read_from",
+      "category": "abba",
+      "note": "Calls sqc_city_buildingplace_info::read_from then reads key 11457 (rev-83782 11436 + 21) rocket/vessel name for spaceport_config lookup."
+    },
+    {
+      "addr": "0x015bcc3c",
+      "name": "research_base_config::get_root_key",
+      "category": "abba",
+      "note": "Returns 4.07 ABBA2 root key 11671 (rev-83782 11653 + 18) for research_base_config."
+    },
+    {
       "addr": "0x015c16a4",
       "name": "sqc_city_bus_config::get_region_distance",
       "category": "transport",

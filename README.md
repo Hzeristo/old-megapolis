@@ -39,10 +39,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\stop_game.ps1
 4.07 零 `libaCity.so` 改写全链路已全面闭环，详细进度见 [`HANDOFF.md`](HANDOFF.md)：
 
 - **100% 离线资产冷备**：本地冷备国际服公开 CDN（`live-rev83782-sidechannel`）52/52 核心静态文件及 `textures.plist` 全量 **`217,359` 文件 / `13.90 GB`**（含全部 `647/647` 原生 `SQA\x01` `.nqm` 3D 模型、全房间地表覆盖层与 8 大商店页签，零外网零 404）；
-- **单机权威后端与全玩法闭环**：Python 标准库 + SQLite 严格分层架构（44+ 项单元测试），完整覆盖真实墙钟倒计时、多阶段工地与材料仓库、经典工厂与航班合同、全 5 房间扩地持久化、免费银行直充、30 单机 NPC 每日赠礼与无条件入库、公交/单轨/地铁/大机场交通体系、GSM 通信与 42 枢纽环城高速（含环城地图弹窗）、2018 经典商店/任务线与成就跨重启持久化；
-- **桌面壳与自动化工具**：RTX `-gpu host` + `scrcpy 5.0.1` + 鼠标滚轮缩放 + 零改 SO 全简体中文；配备离线符号索引 [`re_query.py`](rebuild/local_service/tools/re_query.py) 与 ADB 视觉验收工具 [`emu_ui.py`](rebuild/local_service/tools/emu_ui.py)；
-- **当前推进中**：Phase D Room 0 经典 2018 地标数据驱动化全量收口（Scope B，去手搓化派生 + 离线 `textures_2.plist` 像素级合图校验）。
+- **单机权威后端与全玩法闭环**：Python 标准库 + SQLite 严格分层架构（46 项单元测试，含四层渲染与地表覆盖层契约守卫），完整覆盖真实墙钟倒计时、多阶段工地与材料仓库、经典工厂与航班合同、全 5 房间扩地持久化、免费银行直充、30 单机 NPC 每日赠礼与无条件入库、公交/单轨/地铁/大机场交通体系、GSM 通信与 42 枢纽环城高速（含环城地图弹窗）、2018 经典商店/任务线与成就跨重启持久化；
+- **桌面壳与自动化工具**：RTX `-gpu host` + `scrcpy 5.0.1` + 鼠标滚轮缩放 + 零改 SO 全简体中文；配备离线符号索引 [`re_query.py`](rebuild/local_service/tools/re_query.py)、离线锚点合图校验 [`preview_layout.py`](rebuild/local_service/tools/preview_layout.py) 与 ADB 视觉验收工具 [`emu_ui.py`](rebuild/local_service/tools/emu_ui.py)；
+- **当前进度**：Phase D Room 0 经典地标/树林与军事/科研/航天港三大终局综合体（含全 8 处基地地表覆盖层）已完成纯离线实机闭环，下一步顺延 Step 3（Room 1 采矿工业区）。
 
-## 验收规则
+## 验收与强制工作流门禁
 
-真实 APK 在隔离 Android 模拟器中的纯离线运行日志（`curr_console.log`）与实机截图（`screencap`）是唯一功能验收依据；单元测试与接口检查仅用于开发期回归定位，且严禁将现役 `live-rev83782-sidechannel` 资产冒充为 2018 冻结 `.108` 快照。
+所有地图/静态资产/玩法改动必须依次通过 [`notes/ENGINEERING-LESSONS.md`](notes/ENGINEERING-LESSONS.md) §四定义的**四层渲染与数据契约门禁**（① 底图网格与瓦片冷备 → ② `scripts2/overlays.lua` 触发契约单测硬拦截 → ③ `auto_build_place`/`complex_objects`/贴图全链可达 → ④ 真实 APK 在隔离 API 28 模拟器的纯离线 `curr_console.log` 与 `screencap` 地面/建筑双重目检），严禁把单测通过或「仅建筑出图」等同于整区渲染合格，且严禁将现役 `live-rev83782-sidechannel` 资产冒充为 2018 冻结 `.108` 快照。

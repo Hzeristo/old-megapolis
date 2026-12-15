@@ -179,15 +179,6 @@
       "targets": ["plasma_arc_ec"]
     },
     {
-      "group": "classic_core",
-      "type_name": "research_equipment_factory_place",
-      "type_id": 900019,
-      "oid": -900019,
-      "image": "research_equipment_factory_place",
-      "level": 1,
-      "targets": ["research_equipment_factory_buildsite", "research_equipment_factory_buildsite_real"]
-    },
-    {
       "group": "military_factories",
       "type_name": "air_forces_military_factory_place",
       "type_id": 900020,
@@ -442,6 +433,16 @@
       "oid": -900064,
       "level": 1,
       "targets": ["railroad_tunnel7_buildsite"]
+    },
+    {
+      "group": "military_conveyors",
+      "type_name": "conveyor_strategic_bombers_place",
+      "type_id": 900065,
+      "oid": -900065,
+      "image": "conveyor_strategic_bombers_place",
+      "level": 1,
+      "targets": ["conveyor_strategic_bombers"],
+      "ensure_target_cost_buy_game": 25000
     }
   ],
   "synthetic_map_decors": [
@@ -471,8 +472,21 @@
     }
   ],
   "activate_existing_auto_build_places": [
+    "atoll_palm_2_5",
+    "atoll_seagull",
+    "atoll_two_seagulls",
+    "eagle_owl7",
+    "eagle_owl8",
+    "eagle_owl9",
+    "film_set_stage1_anim",
+    "film_set_stage2_anim",
+    "film_set_stage3_anim",
     "missile_base_road",
+    "north_congress_place",
     "overpass_crossing3_place",
+    "rabbit5",
+    "rabbit6",
+    "rabbit7",
     "railway_crossing3_place",
     "transport_overpass_stub",
     "transport_overpass_stub2"
@@ -484,9 +498,169 @@
     "former_galleon_place",
     "lifting_system_place",
     "ministry_water_bioresources_place",
+    "research_warehouse_place",
+    "satellites_factory_place",
+    "spaceport_factory_astro_mineral_place",
+    "spaceport_factory_navigation_place",
+    "spaceport_factory_orbital_complex_place",
+    "spaceport_factory_supplies_place",
+    "spaceport_warehouse_place",
     "tikal_temple_place",
     "vikings_camp_place"
   ],
+  "complex_rewire_disabled_req_fallbacks": {
+    "research_warehouse_stage3": "atmospheric_sounders_launching_pad_stage1",
+    "spaceport_warehouse_stage3": "space_research_center_buildsite",
+    "satellites_factory_stage3": "cargo_rocket_engine_factory_stage1",
+    "spaceport_factory_supplies_stage3": "rocket_engine2_prototype",
+    "spaceport_factory_navigation_stage3": "rocket_accelerator2_prototype",
+    "spaceport_factory_orbital_complex_stage3": "rocket_accelerator4_prototype",
+    "spaceport_factory_astro_mineral_stage3": "shuttle_engine3_prototype"
+  },
+  "earth_overlay_contract_patches": {
+    "space_research_center_buildsite": {
+      "add_qtags": ["spaceport_mission_control_center_buildsite"]
+    },
+    "space_research_center_buildsite_real": {
+      "add_qtags": ["spaceport_mission_control_center_buildsite"]
+    },
+    "research_base_center_place": {
+      "add_qtags": ["research_center_place"],
+      "clear_requires": true
+    },
+    "ground_forces_military_base_place": {
+      "add_qtags": ["ground_forces_military_base"],
+      "progress": "place"
+    },
+    "ground_forces_military_base_buildsite": {
+      "progress": "stage0"
+    },
+    "ground_forces_military_base_stage1": {
+      "progress": "stage1"
+    },
+    "ground_forces_military_base_stage2": {
+      "progress": "stage2"
+    },
+    "ground_forces_military_base_stage3": {
+      "progress": "stage3"
+    },
+    "ground_forces_military_base_stage4": {
+      "progress": "stage4"
+    },
+    "ground_forces_military_base_stage5": {
+      "progress": "stage5"
+    },
+    "ground_forces_military_base_stage6": {
+      "progress": "stage6"
+    },
+    "missile_military_base_place": {
+      "superclass": "building_place",
+      "require_mode": 0,
+      "add_qtags": ["missile_military_base"],
+      "progress": "place"
+    },
+    "missile_military_base_buildsite": {
+      "progress": "stage0"
+    },
+    "missile_military_base_stage1": {
+      "progress": "stage1"
+    },
+    "missile_military_base_stage2": {
+      "progress": "stage2"
+    },
+    "missile_military_base_stage3": {
+      "progress": "stage3"
+    },
+    "missile_military_base_stage4": {
+      "progress": "stage4"
+    },
+    "air_forces_military_base_place": {
+      "superclass": "building_place",
+      "require_mode": 0,
+      "add_qtags": ["air_forces_military_base"],
+      "progress": "place"
+    },
+    "air_forces_military_base_buildsite": {
+      "progress": "stage0"
+    },
+    "air_forces_military_base_stage1": {
+      "progress": "stage1"
+    },
+    "air_forces_military_base_stage2": {
+      "progress": "stage2"
+    },
+    "air_forces_military_base_stage3": {
+      "progress": "stage3"
+    },
+    "air_forces_military_base_stage4": {
+      "progress": "stage4"
+    },
+    "air_forces_military_base_stage5": {
+      "progress": "stage5"
+    },
+    "air_forces_military_base_stage6": {
+      "progress": "stage6"
+    },
+    "air_forces_military_base_stage7": {
+      "progress": "stage7"
+    },
+    "military_navy_base_place": {
+      "superclass": "building_place",
+      "require_mode": 0
+    },
+    "military_navy_base_buildsite": {
+      "progress": "stage0"
+    },
+    "military_navy_base_stage1": {
+      "progress": "stage1"
+    },
+    "military_navy_base_stage2": {
+      "progress": "stage2"
+    },
+    "military_navy_base_stage3": {
+      "progress": "stage3"
+    },
+    "military_navy_base_stage4": {
+      "progress": "stage4"
+    },
+    "military_navy_base_stage5": {
+      "progress": "stage5"
+    },
+    "submarines_base_place": {
+      "superclass": "building_place",
+      "require_mode": 0
+    },
+    "submarines_base_buildsite": {
+      "progress": "stage0"
+    },
+    "submarines_base_stage1": {
+      "progress": "stage1"
+    },
+    "submarines_base_stage2": {
+      "progress": "stage2"
+    },
+    "submarines_base_stage3": {
+      "progress": "stage3"
+    },
+    "military_spaceport_place": {
+      "superclass": "building_place",
+      "require_mode": 0,
+      "add_qtags": ["military_spaceport"],
+      "progress": "place"
+    },
+    "military_spaceport_buildsite": {
+      "progress": "stage0"
+    },
+    "military_spaceport_stage1": {
+      "progress": "stage1"
+    },
+    "military_spaceport_stage2": {
+      "progress": "stage2"
+    },
+    "military_spaceport_stage3": {
+      "progress": "stage3"
+    }
+  },
   "drawings_patches": {
     "unpassive_places": [
       "first_furniture_workshop_place",
@@ -539,6 +713,64 @@
       "postal_center_sp4_retrofuture_skin_bg": "postal_center_bg",
       "city_market_sp4_retrofuture_skin": "city_market",
       "city_market_sp4_retrofuture_skin_top": "city_market_top"
+    },
+    "complex_objects_clones": {
+      "railroad_tunnel7_place": "railroad_tunnel7_buildsite",
+      "conveyor_observation_satellites_place": "conveyor_observation_satellites",
+      "bm_launch_pad_place": "bm_launch_pad_buildsite",
+      "bm_launching_pad_buildsite": "bm_launch_pad_stage1",
+      "bm_launching_pad_stage1": "bm_launch_pad_stage2",
+      "atmospheric_sounders_launching_pad_stage1": "atmospheric_sounders_launch_pad_stage2",
+      "deepwater_technology_launching_pad_stage1": "deepwater_technology_launch_pad_stage2",
+      "research_vessels_launching_pad_stage1": "research_base_vessels_launch_pad_stage2",
+      "atmospheric_sounders_assembly_factory_stage3": "atmospheric_sounders_assembly_craft_factory_stage3",
+      "interstellar_liners_assembly_factory_stage3": "interstellar_liners_assembly_craft_stage3",
+      "spacecraft_assembly_factory_stage3": "spacecraft_assembly_factory2_stage3",
+      "conveyor_attack_helicopters": "helicopter_factory_stage3",
+      "conveyor_attack_helicopters_place": "helicopter_factory_stage3",
+      "conveyor_tactical_bombers": "bomber_factory_stage3",
+      "conveyor_tactical_bombers_place": "bomber_factory_stage3",
+      "military_pentagon_base_place": "military_pentagon_place",
+      "assembly_craft_factory_research_vessels_place": "assembly_plant_research_vessels_place",
+      "atmospheric_sounders_assembly_craft_factory_place": "atmospheric_sounders_assembly_factory_place",
+      "atmospheric_sounders_launch_pad_place": "atmospheric_sounders_launching_pad_place",
+      "bm_assembly_craft_factory_place": "bm_assembly_factory_place",
+      "bm_engine_craft_factory_place": "bm_engine_factory_place",
+      "boring_bit_craft_factory_place": "boring_bit_factory_place",
+      "caterpillar_craft_factory_place": "caterpillar_factory_place",
+      "craft_factory_bows_place": "plant_bows_place",
+      "deep_sea_vehicle_assembly_craft_factory_place": "deep_sea_vehicle_assembly_factory_place",
+      "deepwater_technology_launch_pad_place": "deepwater_technology_launching_pad_place",
+      "engine_body_craft_factory_place": "engine_body_factory_place",
+      "engine_craft_factory_place": "engine_plant_place",
+      "forebody_craft_factory_place": "forebody_factory_place",
+      "fuselages_craft_factory_place": "fuselages_factory_place",
+      "manipulator_craft_factory_place": "manipulator_factory_place",
+      "moldboard_craft_factory_place": "moldboard_factory_place",
+      "research_base_center_place": "research_center_place",
+      "research_equipment_craft_factory_place": "research_equipment_factory_place",
+      "screw_craft_factory_place": "screw_factory_place",
+      "superstructures_craft_factory_place": "superstructures_plant_place",
+      "tail_section_craft_factory_place": "tail_section_factory_place",
+      "cargo_rocket_launch_pad_place": "cargo_rocket_launching_pad_place",
+      "interstellar_liners_assembly_craft_place": "interstellar_liners_assembly_factory_place",
+      "interstellar_liners_body_craft_place": "interstellar_liners_body_factory_place",
+      "interstellar_liners_bows_craft_place": "interstellar_liners_bows_factory_place",
+      "interstellar_liners_engine_craft_place": "interstellar_liners_engine_factory_place",
+      "interstellar_liners_launch_pad_place": "interstellar_liners_launching_pad_place",
+      "interstellar_liners_reactors_craft_place": "interstellar_liners_reactors_factory_place",
+      "manned_rocket_air_lock_craft_place": "manned_rocket_air_lock_factory_place",
+      "manned_rocket_booster_craft_place": "manned_rocket_booster_factory_place",
+      "manned_rocket_crew_vehicle_craft_place": "manned_rocket_crew_vehicle_factory_place",
+      "manned_rocket_head_craft_place": "manned_rocket_head_factory_place",
+      "manned_rocket_launch_pad_place": "manned_rocket_launching_pad_place",
+      "space_shuttle_assembly_craft_place": "space_shuttle_assembly_factory_place",
+      "space_shuttle_body_craft_place": "space_shuttle_body_factory_place",
+      "space_shuttle_cabin_craft_place": "space_shuttle_cabin_factory_place",
+      "space_shuttle_engine_craft_place": "space_shuttle_engine_factory_place",
+      "space_shuttle_launch_pad_place": "space_shuttle_launching_pad_place",
+      "space_shuttle_underbody_craft_place": "space_shuttle_underbody_factory_place",
+      "spacecraft_launch_pad_place": "spacecraft_launching_pad_place"
     }
   }
 }

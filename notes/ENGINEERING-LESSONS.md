@@ -90,6 +90,29 @@
   2. 修改 `complex_objects` 纹理时严禁手写简化块整段覆盖（此前手写 `first/second_furniture_workshop_place` 4 行覆盖块直接把原生的 `- forest:` 松树林子层删没了）；且背景子层（`- forest:` / `- road:`）必须使用 **`local_layer: -1` / `-3`**（而非与 `- main:` 相同的 `layer: -2`），否则后出现的 `- forest:` 会在同层画家顺序中反向盖住木屋主体；
   3. 对极少数原坐标被改写或删除的对象（如 `airport_terminal_stage1`、`airport_back`、`airport_road`），**严禁肉眼估坐标直接上模拟器**——必须先读取 `textures_2.plist` 的精确像素锚点（`key 19`）与尺寸（`key 20`），使用常驻离线工具 [`rebuild/local_service/tools/preview_layout.py`](../rebuild/local_service/tools/preview_layout.py) 按 4.07 `@2x` 等距步长（`+x=(+50,+25)`、`+y=(+50,-25)`，`top_left = origin(x,y) - anchor`）验证 **0 像素缝隙**，再进模拟器复验；同时须注意：旧版废弃装饰（如 `sawmill_forest_place (32,40)`）在纯绿底离线预览下看不出地形水体，实机落图会直接站进河道，务必结合 `city_earth.dat` 实机验收（其贴图 `sawmill_forest_place_v1` 本就是 `sawmill_place (32,37)` 的子层，不可单独激活）。
 
+### 1.13 三大终局综合体（军事/科研/航天港）`auto_creatable` 单目标铁律与 `+21` 配置键偏移
+- **`auto_creatable_building_place` `key 6` 严格只能有 1 个目标**：全表统计 rev-83782 `auto_creatable_building_place` 的 `key 6` 目标数分布为 `{1: 744, 0: 5}`；若同时写入 `cand` 与 `cand + "_real"` 两个目标，4.07 C++ 会直接抑制自动创建（实测曾导致 `spaceport_mission_control_center_place` 与多处原型工地不自动生成）。同时目标带 `cost_buy_game > 0`（如 `space_research_center_buildsite`、`fuselages_factory_buildsite`）时为原版点击购买地基而非免费自动生成。
+- **多阶段建筑前置重连用 `stage1` 即可全阶段兼容**：4.07 所有经典多阶段建筑的 `key 72`（同族标签）均向下包含更早阶段，因此将 rev-83782 退役的 `*_project_stage3` / `*_craft_factory_stage3` 前置统一改写为经典 `stage1`，既能在 1 阶完工即解锁下游，又在升级至 `stage2..N` 后持续满足条件。
+- **航天港/科研基地原型气泡全灰 `55% ✔` 四重根因（`0x015b0340` / `0x015bc074` / `spacecraft_prototype_bubble.lua`）**：
+  1. `rk=10200 -> 10201 -> 10203` 内 `spaceport_config`（`11400→11421`）与 `research_base_config`（`11653→11671`）及其 49 个子键（`11401..11455`）整体相对 4.07 偏移 `-21`，同时航天港/科研合同与展台对象属性键（`11392..11451`）亦偏移 `-21`；未重映射时 `spaceport_config::read_from` 加载失败，Lua `spacecraft_prototype_bubble.lua:79` 抛空指针异常使 3 个任务槽停在 JSON 默认设计稿 `55% ✔`；
+  2. 全部 102 处 `locked_*/unlocked_*_prototype_place` 的 `key 11436→11457` 被 rev-83782 改为后 2020 工艺名（如 `cargo_rocket_cs12` / `atmospheric_sounders_ap16`），须按其自带 `key 10551` 剥离 `_prototype` 还原为经典名（`cargo_rocket1` / `atmospheric_sounder1`）才能命中 `spaceport_config`；
+  3. 51 处 `locked_*` 展台的 `key 626` 被 rev-83782 挪去 `key 11426`，导致 4.07 `spaceport_utils.lua::is_require_buildsites()` 返回 `false` 错进已解锁气泡而非「建造」原型弹窗，须还原为经典组件 `*_prototype_buildsite` OR 组，同时为 51 处 `unlocked_*` 注入 `key 10436=1`（防止 1 级提前在地图上生成成品飞船/探测器）并把 `key 753` 隐藏列表重连至经典完成态原型；
+  4. `city_hierarchy.yml` 第 13616 行被注释的 `spaceport_prototype_buildsite_base` 须挂回 `city_buildsite_base:`，且 `drawing.passive` 中 `#research_base start..end` 168 行须解注释；另外模拟器直推静态文件时**目标目录是 `/sdcard/Android/data/com.socialquantum.acity/` 根目录而非 `files/` 子目录**（`curr_console.log` 亦落盘于该根目录，排查 Lua 报错首查此文件）。
+
+### 1.14 地表覆盖层触发契约（`scripts2/overlays.lua` `key 72`/`key 113`）与四类渲染缺图总谱
+- **现象**：2026-12-14 完成三大终局综合体 434 处建筑链恢复且本地缓存 100% 完整后，实机截图仍显示航天基地穿梭机、科研基地 `AP-16`/跨岛光桥与多数军事基地直接坐落在纯绿草地上，网关日志中仅见 `earth_0_g_*`（陆军基地），`cosmo`/`researchbase`/`airbase`/`mmbase`/`spacebase` 地面瓦片全未请求。
+- **根因（跨文件触发契约断裂，`object_images.city@2x.zip :: scripts2/overlays.lua` + `city_items_2.bin` + `0x0175cbe2`）**：
+  1. 4.07 客户端在进城与对象变更时执行 `scripts2/overlays.lua :: init_overlays()` / `check_overlays_changed()`，按 `quest_tags`（`key 72`）查找控制对象，并把 `object_info.progress`（`key 113`，rev-83782 为 `114`）传给 `field:update_earth_overlay(name, variant)`；一旦查不到匹配对象即调用 `remove_overlay(name)` 退回纯草地；
+  2. **航天基地 `cosmo`（`earth_0_m_*` / `cosmos_back.png`，1,692 瓦片）**：`overlays.lua` 匹配 `spaceport_mission_control_center_{place,buildsite,stage1,stage2}`；`spaceport_mission_control_center_place` 改链自动生成 `space_research_center_buildsite` 后，后者 `key 72` 未保留 `spaceport_mission_control_center_buildsite`，生成瞬间即触发 `Overlay "cosmo" removed`；
+  3. **科研基地 `researchbase`（`earth_0_j_*` / `research_base_bg.png`，1,465 瓦片）**：`overlays.lua` 匹配 `research_center` / `research_center_place`；但 rev-83782 将入口改名为 `research_base_center_place`（缺少 `research_center_place` 标签）且挂上了后置工艺工厂前置，导致 `0x0175cbe2`（`key 10436 = 1` AND 模式）把整个占位点隐藏，永远触发 `Overlay "researchbase" removed`；
+  4. **全部 6 座军事基地（`groundbase` / `mmbase` / `airbase` / `navybase` / `submarinbase` / `spacebase`）**：rev-83782 双重破坏——① 将 6 处 `*_place` 的 `key 72` 改为 `*_project`、剥离 `key 113="place"` 并改为带 `key 75` 前置的 `auto_creatable_building_place`（使 `airbase` 433 瓦片 / `spacebase` 28 瓦片等 `variants.place` 初始地面在建前彻底隐身）；② 将经典链的 `key 113` 进度标签偷搬到后 2020 `*_project_*` 壳子上，导致 `submarines_base` 与 `military_spaceport` 全阶段 `key 113` 为空（永不出地面）、`missile_military_base` `stage1..4` 卡死 `stage0`、`ground_forces`/`air_forces`/`navy` 后期阶段退回 `stage1`。
+- **历史四类缺图对照（避免再把不同层级的症状混为一谈）**：
+  - 国际机场停机坪 → **第 1 层 `city_earth.dat` 解析格式**（`variants.*.map` 包装 + `8192` 整倍数读取 bug，见 §1.6）；
+  - 三大终局综合体地面 → **第 2 层 `scripts2/overlays.lua` 触发契约**（`key 72` 标签 + `key 113` 阶段名 + `0x0175cbe2` 占位可见性，见本节）；
+  - 北部老机场地面/航站楼 → **第 3 层 `auto_build_place` 对象注册 + `skins:` 解包 + 坐标锚点**（见 §1.12）；
+  - 家具厂松树林 → **第 3 层 `drawings.yml :: complex_objects` 子图层与 `local_layer` 深度顺序**（见 §1.12）。
+- **解法**：在 [`classic_407_room0_overlay.json`](../rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json) 外置 `earth_overlay_contract_patches` 并由 [`abba_adapter.py`](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) 统一修补全部 33 个控制对象（补回 `key 72`/`key 113`、清除 `research_base_center_place` 倒挂前置、将 5 座锁定军事基地 `*_place` 恢复为 `building_place` + `require_mode=0`），并在 [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py) 固化自动巡检测试 `test_earth_overlay_contracts_and_four_layer_rendering_gate`。纯离线实机验收确认 `curr_console.log` 全部打印 `Overlay "cosmo"/"researchbase"/"airbase"/"mmbase"/"groundbase"/"spacebase" changed`，航天港发射井/轨道、科研中心光桥接驳与空军沙漠机场跑道/铁丝网均 0 误差渲染、`1,555/1,555` `/iCity/` 零 404。
+
 ---
 
 ## 二、4.07 协议与权威状态机踩坑经验
@@ -200,7 +223,32 @@
 
 ---
 
-## 四、验收方法论
+## 四、强制开发与验收工作流门禁（四层渲染与数据契约铁律）
 
-- **严禁把单测通过等同于客户端跑通**：`unittest`（当前 44 项）只做回归防线；任何协议、静态资产、字体、渲染或存档改动，都必须落到 **API 28 模拟器纯离线启动 + `curr_console.log` 零关键报错 + `emu_ui.py` 实机截图目视核验**。
-- **原始快照永不就地覆盖**：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换都可重复、可审计、可回滚。
+凡涉及**静态资产适配、新房间/新区块恢复、地标改链、坐标调整、贴图/地表改动或存档迁移**，均须按以下四层门禁依次过关，缺一不可：
+
+### 4.1 门禁 1 —— 底图与地表网格层（`city_earth_407.dat` + `earth_*`）
+- 核对目标房间 `city_earth_407.dat` 与瓦片同源同坐标系、全部 `overlays.<name>.variants.<v>` 已解包为纯行数组且文件字节数 `% 8192 != 0`；
+- 核对目标区域基础地砖与全部覆盖层瓦片（`earth_<room>_*` / `mind_*` / `tourist_*` / `winter_*` / `night_*` / `neighborhood_*`）已在 `data/cdn_rev83782_asset_cache/iCity/` 本地冷备（缺失数为 0）。
+
+### 4.2 门禁 2 —— 动态地表覆盖层触发契约层（`scripts2/overlays.lua` ↔ `key 72` / `key 113`）
+- 凡改动任何房间的 `*_place` / `*_buildsite` / `*_stage*` 指向、超类、前置或名称，**必须**对照 `object_images.city@2x.zip :: scripts2/overlays.lua` 全表检查该房间全部覆盖层：
+  1. **静态覆盖层**（`get_static_overlays()`）：不仅 `*_place` 要匹配 `key 72`，其自动创建后的 `*_buildsite` 及后续阶段同样必须保留匹配标签，严禁自动升级后断链触发 `remove_overlay`；
+  2. **多阶段覆盖层**（`get_overlays()`）：`city_earth_407.dat` 声明的每个变体（`place`、`stage0..N`）都必须能在**非废弃经典链**（非 `*_project_*`）对象的 `key 113`（`progress`）上完整覆盖；
+  3. **建前占位可见性**：若覆盖层拥有 `variants.place` 或依赖 `*_place` 点亮，须核对 `0x0175cbe2`（`key 10436` + `key 75` + `superclass`），避免 `auto_creatable_building_place` + `key 10436=1` 在前置未满足时连同 `*_place` 与地面一起隐身；
+  4. **单测硬拦截**：必须运行 `unittest` 中的 `test_earth_overlay_contracts_and_four_layer_rendering_gate`（当前 46 项测试全绿）作为前置门禁。
+
+### 4.3 门禁 3 —— 地图对象、多图层与贴图可达性层（`auto_build_place` + `drawings.yml` + `textures.plist`）
+- 新恢复或改链对象必须同时满足：① 处于 `city_hierarchy_407.yml` 对应房间 `auto_build_place*`；② 超类属于 4.07 `sqc_city_class_factory` 238 个支持类（或已映射兼容别名）；③ `auto_creatable_building_place` 的 `key 6` 严格单目标；
+- 严禁手写简化块整段覆盖 `complex_objects`（必须保住原生 `- forest:` / `- road:` / `- bg:` 子层，背景层用 `local_layer: -1/-3`）；被重命名对象通过 `complex_objects_clones` 克隆并自动剥离 `&anchor`；后 2019 `skins: default: subitems:` 统一走通用解包；
+- 坐标与尺寸优先从现存 `*_buildsite` 自动派生，无现存坐标者必须先经 [`tools/preview_layout.py`](../rebuild/local_service/tools/preview_layout.py) 基于 `textures_2.plist` 锚点验证 0 像素误差再上模拟器；
+- 展开新激活对象的全链（`key 6` / `key 69` / `custom_images` / `complex_objects` / `stage_animations`），确认对应 `.png`/`.png4`/`.plist`/`.nqm`/`.sqf` 均在 `textures.plist` 有索引且 100% 命中本地缓存（`.nqm`/`.sqf` 保持原生 `SQA\x01`，仅 `.zip` 转 PKZIP）。
+
+### 4.4 门禁 4 —— 纯离线实机日志与反“睁眼说瞎话”视觉终验层（唯一准出标准）
+- **严禁把单测通过等同于客户端跑通**：所有改动必须落到隔离 API 28 模拟器（使用 scratch 副本 DB，**严禁触碰真实存档 `megapolis-live-verify.db` 并事后核验 SHA-256**）的**纯离线模式**运行真实 4.07 APK；
+- **必查日志清单**（`/sdcard/Android/data/com.socialquantum.acity/curr_console.log` + 网关 `*.jsonl`）：
+  - 目标房间/区域的 `Overlay "<name>" changed: <variant>` 全部命中，无意外 `Overlay "<name>" removed`；
+  - 零 Lua 运行时报错（`attempt to` / `nil`）、零 `ERROR read data`、零 `[archive] invalid signature`、零 `failed load earth`、网关 `/iCity/` 404 = `0`；
+- **必查视觉清单**（`emu_ui.py` 实机截图逐张目视检查，绝不草率放行）：
+  - 不只看建筑主体贴图，**必须同时核查地面/道路/树林/水域衔接与底座对齐**——只要看到大型基地或地标直接站在大片纯绿草地上，立刻反查 `city_earth_407.dat` 对应坐标矩形是否存在覆盖层，绝不把「建筑贴图加载了」误判为「整区渲染正常」；
+- **原始快照永不就地覆盖，验收结束必须优雅清理全部后台进程**（`Port8765=0`、`EmuProcs=0`）：`data/cdn_rev83782_snapshot/` 保持只读，`rev83782-test-static-root/` 存放全部转换与适配产物，保证每一步变换可重复、可审计、可回滚。
