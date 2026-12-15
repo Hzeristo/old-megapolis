@@ -6558,6 +6558,286 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             ["compactor", "grass_grid", "powder_extinguishers"],
         )
 
+    def test_fortune_spin_deterministic_persistence_and_set_completion(self) -> None:
+        from megapolis_local_service.models import sqc_roll_in_range
+
+        pid = "apk_spin_test"
+        self.authority.ensure_profile(pid)
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards(pid, gold_delta=20)
+        start_gold = self.authority.get_city(pid)["profile"]["gold"]
+
+        # Predict exact first roll using the 4.07 bit-exact MD5+XOR formula
+        expected_roll = sqc_roll_in_range(1, 1000, 0, pid)
+        spec = self.authority.catalog_registry.spin_spec(10012626)
+        self.assertIsNotNone(spec)
+        expected_items = {
+            e["item"]
+            for e in spec["entries"]
+            if e["min_value"] <= expected_roll <= e["max_value"]
+        }
+        self.assertEqual(len(expected_items), 2)  # <building> + <building>_pseudo
+
+        batch = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": "1",
+                    "command": "spin",
+                    "item_id": "10012626",
+                    "discount": "0",
+                    "head_with_barn": "1",
+                }
+            ],
+        )
+        self.assertTrue(batch["barn_sync_required"])
+        outcome = batch["applied"][0]
+        self.assertEqual(outcome["status"], "spun")
+        self.assertEqual(outcome["roll"], expected_roll)
+        self.assertEqual(outcome["roll_counter"], 1)
+        self.assertEqual(outcome["spent_gold"], 1)
+        self.assertEqual(set(outcome["rewards"].keys()), expected_items)
+
+        # Verify command ack XML emits roll_counter="1", deducted gold, and <barn> prizes
+        ack_xml = command_ack_to_xml(
+            pid,
+            batch["server_time"],
+            city=batch["city"],
+            include_barn=bool(batch["barn_sync_required"]),
+        )
+        ack_root = ET.fromstring(ack_xml)
+        self.assertEqual(ack_root.attrib.get("roll_counter"), "1")
+        self.assertEqual(ack_root.attrib.get("gold"), str(start_gold - 1))
+        barn_tags = {child.tag for child in ack_root.find("barn")}
+        self.assertTrue(expected_items.issubset(barn_tags))
+
+        # Verify persistence across full reload (`city_to_xml`)
+        reloaded = self.authority.get_city(pid)
+        self.assertEqual(reloaded["profile"]["roll_counter"], 1)
+        self.assertEqual(reloaded["profile"]["gold"], start_gold - 1)
+        for item_name in expected_items:
+            self.assertEqual(reloaded["inventory"].get(item_name), 1)
+        full_root = ET.fromstring(city_to_xml(reloaded))
+        self.assertEqual(full_root.attrib.get("roll_counter"), "1")
+
+        # Second spin uses roll_counter=1 -> becomes 2
+        expected_roll_2 = sqc_roll_in_range(1, 1000, 1, pid)
+        batch2 = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": "2", "command": "spin", "item_id": "10012626", "discount": "0"}],
+        )
+        self.assertEqual(batch2["applied"][0]["roll"], expected_roll_2)
+        self.assertEqual(batch2["applied"][0]["roll_counter"], 2)
+
+    def test_quest_reward_buildings_show_reward_promotion_barn_sync_and_backfill(self) -> None:
+        from megapolis_local_service.abba_adapter import adapt_city_quests_for_407
+
+        # Build a minimal synthetic quests YAML mirroring `quest10076550` (disabled wrapper)
+        # + `quest10076562` (airport finale with menara_tower in show_reward)
+        # + `quest10076470` (`complete_on_time` vs `complete_with_expired`)
+        # + `badge_set_sample` (`complete_goal_1` negative pseudo consumption)
+        raw_quests = "\n".join(
+            [
+                "airport_quest: &airport_quest",
+                "  <<: *quest_event",
+                "  event: airport_event",
+                "quest10076550:",
+                "  id: 10076550",
+                "  super_class: \"city_event_base\"",
+                "  require:",
+                "  - {type: user, klass: level, count: 999999}",
+                "  - {type: social, klass: [], client: flash}",
+                "  goal:",
+                "  - {type: quest, action: \"completed\", klass: id, count: 10076562}",
+                "  reward:",
+                "    complete:",
+                "    - roll: 0",
+                "      items:",
+                "      - menara_tower: {min_quantity: 1}",
+                "quest10076562:",
+                "  <<: *airport_quest",
+                "  id: 10076562",
+                "  require:",
+                "  - {type: user, klass: level, count: 999999}",
+                "  - {type: parent, klass: id, count: 10076561}",
+                "  reward:",
+                "    complete:",
+                "    - roll: 0",
+                "      items:",
+                "      - exp: {min_quantity: 250}",
+                "      - coins: {min_quantity: 10000}",
+                "  show_reward:",
+                "    complete:",
+                "    - roll: 0",
+                "      items:",
+                "      - exp: {min_quantity: 250}",
+                "      - coins: {min_quantity: 10000}",
+                "      - menara_tower: {min_quantity: 1}",
+                "quest10076470:",
+                "  id: 10076470",
+                "  reward:",
+                "    complete:",
+                "    - roll: 0",
+                "      items: []",
+                "    complete_on_time:",
+                "    - roll: 0",
+                "      items:",
+                "      - menara_tower: {min_quantity: 1}",
+                "    complete_with_expired:",
+                "    - roll: 0",
+                "      items:",
+                "      - don_mariano_house: {min_quantity: 1}",
+                "badge_abandoned_castles_set:",
+                "  <<: *badge_hidden",
+                "  id: 20729",
+                "  reward:",
+                "    complete:",
+                "    - roll: 0",
+                "      items:",
+                "      - menara_tower: {min_quantity: 1}",
+                "      - menara_tower_unlock: {min_quantity: 1}",
+                "    complete_goal_1:",
+                "    - roll: 0",
+                "      items:",
+                "      - don_mariano_house_pseudo: {min_quantity: -1}",
+                "",
+            ]
+        )
+        src_q = Path(self.temp_dir.name) / "raw_quests.yml"
+        dst_q = Path(self.temp_dir.name) / "adapted_quests.yml"
+        src_q.write_text(raw_quests, encoding="utf-8")
+        rep = adapt_city_quests_for_407(src_q, dst_q)
+        self.assertGreaterEqual(rep["promoted_show_rewards"], 1)
+        self.assertNotEqual(rep["size"] % 8192, 0)
+
+        db_q = Path(self.temp_dir.name) / "quest_rewards.db"
+        with LocalAuthority(db_q, city_quests_path=dst_q) as auth:
+            pid = "apk_quest_bldg"
+            auth.ensure_profile(pid)
+
+            # 1. Completing 10076562 grants menara_tower into <barn> and sets barn_sync_required=True
+            res = auth.apply_legacy_batch(
+                pid, [{"cmd_id": "1", "command": "quest_complete", "quest_id": "10076562"}]
+            )
+            self.assertTrue(res["barn_sync_required"])
+            self.assertEqual(res["city"]["inventory"].get("menara_tower"), 1)
+
+            # Verify `<barn><menara_tower id="<type_id>"/>` emits 4.07 type_id (100111625)
+            # so `sqc_city_object_base::local_proc_move_from_barn` finds the item locally!
+            barn_xml = ET.fromstring(
+                command_ack_to_xml(
+                    pid,
+                    res["server_time"],
+                    city=res["city"],
+                    include_barn=True,
+                    type_id_resolver=auth.type_id_for,
+                )
+            )
+            mt_elem = barn_xml.find("barn/menara_tower")
+            self.assertIsNotNone(mt_elem)
+            self.assertEqual(mt_elem.attrib.get("id"), "100111625")
+
+            # Place menara_tower from Warehouse onto map via receive_item_from_barn using type_id
+            place_res = auth.apply_legacy_batch(
+                pid,
+                [
+                    {
+                        "cmd_id": "2",
+                        "command": "receive_item_from_barn",
+                        "item_id": "100111625",
+                        "x": "48",
+                        "y": "48",
+                        "rotation": "0",
+                    }
+                ],
+            )
+            self.assertEqual(place_res["applied"][0]["status"], "placed_from_barn")
+            self.assertNotIn("menara_tower", place_res["city"]["inventory"])
+            self.assertTrue(any(o["type_name"] == "menara_tower" for o in place_res["city"]["objects"]))
+
+            # 2. complete_on_time vs complete_with_expired
+            res_exp = auth.apply_legacy_batch(
+                pid,
+                [{"cmd_id": "3", "command": "quest_complete", "quest_id": "10076470", "expired": "1"}],
+            )
+            self.assertTrue(res_exp["barn_sync_required"])
+            self.assertEqual(res_exp["city"]["inventory"].get("don_mariano_house"), 1)
+
+            # 3. Fortune Set completion badge grants grand prize AND consumes *_pseudo via complete_goal_1
+            with auth.repo.transaction():
+                auth.repo.add_barn_item(pid, "don_mariano_house_pseudo", 1)
+            res_set = auth.apply_legacy_batch(
+                pid, [{"cmd_id": "4", "command": "quest_complete", "quest_id": "20729"}]
+            )
+            self.assertTrue(res_set["barn_sync_required"])
+            self.assertNotIn("don_mariano_house_pseudo", res_set["city"]["inventory"])
+            self.assertEqual(res_set["city"]["inventory"].get("menara_tower"), 1)
+            self.assertIn("menara_tower_unlock", res_set["city"]["profile"]["unlocked_items"])
+
+            # 4. Idempotent backfill for an older save that completed 10076562 without menara_tower
+            pid_old = "apk_old_save_backfill"
+            auth.ensure_profile(pid_old)
+            with auth.repo.transaction():
+                auth.repo.complete_quest(pid_old, "10076562", 1000)
+                auth.repo.record_legacy_cmd(
+                    pid_old,
+                    1,
+                    102,
+                    "quest_complete",
+                    1000,
+                    1000,
+                    {"quest_id": "10076562", "rewards": {"coins": 10000, "exp": 250}, "status": "quest_completed"},
+                )
+            bf_city = auth.ensure_profile(pid_old)
+            self.assertEqual(bf_city["inventory"].get("menara_tower"), 1)
+            # Consume it and ensure subsequent ensure_profile NEVER re-grants it
+            with auth.repo.transaction():
+                self.assertTrue(auth.repo.consume_barn_item(pid_old, "menara_tower", 1))
+            bf_city2 = auth.ensure_profile(pid_old)
+            self.assertNotIn("menara_tower", bf_city2["inventory"])
+
+    def test_currency_never_enters_barn_and_contract_coins_not_stored_as_barn_item(self) -> None:
+        # 1. contract_spec must never put "coins" into produce_barn_items even when reward_coins > 0
+        cat = self.authority.catalog_registry
+        cat.legacy_objects["test_flight_dual_coins"] = {
+            "superclass": "contract_base",
+            "cost_sell_game": 50000,
+            "stage_length": 60000,
+            "action_rules": [
+                {
+                    "pick": [
+                        {"item": "coins", "qty": 50000},
+                        {"item": "exp", "qty": 10},
+                        {"item": "brick", "qty": 1},
+                    ]
+                }
+            ],
+        }
+        spec = cat.contract_spec("test_flight_dual_coins")
+        self.assertEqual(spec["reward_coins"], 50000)
+        self.assertNotIn("coins", spec["produce_barn_items"])
+        self.assertEqual(spec["produce_barn_items"], {"brick": 1})
+
+        # 2. add_barn_item and city_to_xml reject currency keys, and migration cleans stale rows
+        pid = "apk_currency_barn_guard"
+        self.authority.ensure_profile(pid)
+        with self.authority.repo.transaction():
+            self.assertEqual(self.authority.repo.add_barn_item(pid, "coins", 9999), 0)
+            self.authority.repo._conn.execute(
+                "INSERT OR REPLACE INTO inventory(profile_id, item_type, quantity, barn_id, updated_at) "
+                "VALUES (?, 'coins', 492500, 9000019, 0)",
+                (pid,),
+            )
+        city = self.authority.get_city(pid)
+        self.assertNotIn("coins", city["inventory"])
+        self.assertNotIn("<coins ", city_to_xml(city))
+        # Re-opening DB cleans the stale row permanently
+        self.authority.repo._migrate_schema()
+        stale = self.authority.repo._conn.execute(
+            "SELECT quantity FROM inventory WHERE profile_id = ? AND item_type = 'coins'", (pid,)
+        ).fetchone()
+        self.assertIsNone(stale)
+
 
 if __name__ == "__main__":
     unittest.main()

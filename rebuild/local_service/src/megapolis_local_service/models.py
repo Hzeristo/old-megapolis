@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -226,6 +227,12 @@ MILITARY_ORDER_COOLDOWN_SEC = 1800
 MILITARY_ORDER_SKIP_GOLD = 2
 DEFAULT_SHED_CAPACITY = 50
 
+# Currency/stat keys that belong on `<country>` attributes and must NEVER be
+# stored in SQLite `inventory` or serialized inside `<barn>`.
+CURRENCY_BARN_KEYS: frozenset[str] = frozenset(
+    {"coins", "gold", "exp", "respect", "population", "level"}
+)
+
 DEFAULT_COINS = 41300
 DEFAULT_GOLD = 3
 DEFAULT_LEVEL = 1
@@ -405,3 +412,26 @@ def parse_conveyor_queue(raw: Any) -> list[tuple[int, int]]:
 def format_conveyor_queue(queue: list[tuple[int, int]]) -> str:
     """Format conveyor queue slots into 4.07 wire string (`type_id:state,...`)."""
     return ",".join(f"{int(tid)}:{int(st)}" for tid, st in queue if int(tid) > 0)
+
+
+def sqc_roll_in_range(min_val: int, max_val: int, roll_counter: int, user_id: str) -> int:
+    """Bit-exact replica of 4.07 `libaCity.so` deterministic drop roll (`0x0198a8e0` + `0x0198ab80`).
+
+    Verified from ARM32 disassembly:
+    1. Build ASCII string `f"randomizer_init_v_1_0_0.{user_id}.{roll_counter}"`.
+    2. Compute standard lowercase hex MD5 digest (32 chars).
+    3. Parse four 8-hex-char chunks as unsigned 32-bit integers (`0x021d9f54`)
+       and XOR all four together.
+    4. Return `(xor_val % (max_val - min_val + 1)) + min_val` using unsigned
+       32-bit remainder (`__aeabi_uidivmod` @ `0x0220ce20`).
+    """
+    lo = int(min_val)
+    hi = int(max_val)
+    if hi <= lo:
+        return lo
+    seed = f"randomizer_init_v_1_0_0.{user_id}.{max(0, int(roll_counter))}".encode("utf-8")
+    digest_hex = hashlib.md5(seed).hexdigest()
+    acc = 0
+    for off in range(0, 32, 8):
+        acc ^= int(digest_hex[off : off + 8], 16)
+    return (acc % (hi - lo + 1)) + lo

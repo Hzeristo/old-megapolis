@@ -5,7 +5,7 @@ from typing import Any
 
 from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
-from ..models import CommandContext, safe_int
+from ..models import CURRENCY_BARN_KEYS, CommandContext, safe_int
 from ..repository import CityRepository
 
 
@@ -53,7 +53,9 @@ def handle_quest_complete(
     if not newly_completed:
         return {"status": "quest_already_completed", "quest_id": qid}
 
-    rewards = catalog.quest_rewards(qid)
+    expired = str(cmd.get("expired") or "").strip().lower() in {"1", "true"}
+    rewards, consumptions = catalog.quest_reward_spec(qid, expired=expired)
+    barn_changed = False
     if rewards:
         coins_delta = int(rewards.get("coins") or 0)
         gold_delta = int(rewards.get("gold") or 0)
@@ -75,9 +77,8 @@ def handle_quest_complete(
                 respect_delta=respect_delta,
                 population_value=pop_val,
             )
-        currency_keys = {"coins", "gold", "exp", "respect", "population"}
         for iname, qty in rewards.items():
-            if iname in currency_keys or qty <= 0:
+            if iname in CURRENCY_BARN_KEYS or qty <= 0:
                 continue
             if (
                 iname.startswith("unlock_")
@@ -87,7 +88,19 @@ def handle_quest_complete(
                 repo.add_unlocked_item(ctx.profile_id, iname)
             else:
                 repo.add_barn_item(ctx.profile_id, iname, qty, now_sec=ctx.now_sec)
-    return {"status": "quest_completed", "quest_id": qid, "rewards": rewards}
+                barn_changed = True
+    if consumptions:
+        for iname, qty in consumptions.items():
+            if iname in CURRENCY_BARN_KEYS or qty <= 0:
+                continue
+            if repo.consume_barn_item(ctx.profile_id, iname, qty, now_sec=ctx.now_sec):
+                barn_changed = True
+    result: dict[str, Any] = {"status": "quest_completed", "quest_id": qid, "rewards": rewards}
+    if consumptions:
+        result["consumed"] = consumptions
+    if barn_changed:
+        result["barn_sync_required"] = True
+    return result
 
 
 def handle_quest_reject(

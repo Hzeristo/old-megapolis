@@ -11,6 +11,7 @@ from xml.etree import ElementTree as ET
 from .models import (
     BUS_REGIONS,
     BUS_REGION_COUNTRIES,
+    CURRENCY_BARN_KEYS,
     DEFAULT_COINS,
     DEFAULT_EXP,
     DEFAULT_GOLD,
@@ -140,7 +141,8 @@ class CityRepository:
                     last_daily_gift_day TEXT NOT NULL DEFAULT '',
                     unlocked_items_json TEXT NOT NULL DEFAULT '[]',
                     rewarded_level INTEGER NOT NULL DEFAULT 0,
-                    shed_capacity INTEGER NOT NULL DEFAULT 50
+                    shed_capacity INTEGER NOT NULL DEFAULT 50,
+                    roll_counter INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS objects (
                     profile_id TEXT NOT NULL,
@@ -295,6 +297,13 @@ class CityRepository:
                     PRIMARY KEY(profile_id, slot_index),
                     FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
                 );
+                CREATE TABLE IF NOT EXISTS applied_migrations (
+                    profile_id TEXT NOT NULL,
+                    migration_key TEXT NOT NULL,
+                    applied_at INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(profile_id, migration_key),
+                    FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
+                );
                 """
             )
             self._migrate_schema()
@@ -326,12 +335,16 @@ class CityRepository:
                 ("unlocked_items_json", "TEXT NOT NULL DEFAULT '[]'"),
                 ("rewarded_level", "INTEGER NOT NULL DEFAULT 0"),
                 ("shed_capacity", f"INTEGER NOT NULL DEFAULT {DEFAULT_SHED_CAPACITY}"),
+                ("roll_counter", "INTEGER NOT NULL DEFAULT 0"),
             ]
             for col, spec in profile_additions:
                 if col not in profile_cols:
                     self._conn.execute(f"ALTER TABLE profiles ADD COLUMN {col} {spec}")
             self._conn.execute(
                 "UPDATE profiles SET rewarded_level = level WHERE rewarded_level = 0"
+            )
+            self._conn.execute(
+                "DELETE FROM inventory WHERE item_type IN ('coins', 'gold', 'exp', 'respect', 'population', 'level')"
             )
 
             object_cols = {
@@ -663,6 +676,21 @@ class CityRepository:
         )
         return clamped
 
+    def increment_roll_counter(self, profile_id: str, delta: int = 1) -> int:
+        """Advance `<country roll_counter="..."/>` used by 4.07 deterministic drop rolls."""
+        profile = self.require_profile(profile_id)
+        new_val = max(0, int(profile["roll_counter"] or 0) + max(0, int(delta)))
+        return self.set_roll_counter(profile_id, new_val)
+
+    def set_roll_counter(self, profile_id: str, value: int) -> int:
+        """Set `<country roll_counter="..."/>` to an authoritative non-negative value."""
+        new_val = max(0, int(value))
+        self._conn.execute(
+            "UPDATE profiles SET roll_counter = ? WHERE profile_id = ?",
+            (new_val, profile_id),
+        )
+        return new_val
+
     def upgrade_shed_capacity(self, profile_id: str, new_capacity: int) -> int:
         profile = self.require_profile(profile_id)
         current = int(profile["shed_capacity"] or DEFAULT_SHED_CAPACITY)
@@ -993,9 +1021,93 @@ class CityRepository:
                     (pop_inc, profile_id, oid),
                 )
                 migrated += 1
+        if catalog is not None and hasattr(catalog, "is_building_reward"):
+            migrated += self._backfill_missed_quest_reward_buildings(profile_id, catalog)
         if migrated or removed:
             self.bump_version(profile_id)
         return {"migrated": migrated, "removed": removed}
+
+    def _backfill_missed_quest_reward_buildings(self, profile_id: str, catalog: Any) -> int:
+        """One-shot idempotent backfill for completed quests whose building reward was previously omitted.
+
+        Only fires for quests that (a) have `status='completed'`, (b) were
+        recorded in `legacy_cmd_log` via `quest_complete` WITHOUT the building
+        reward in `result_json["rewards"]`, (c) are absent from both `inventory`
+        and `objects`, and (d) have not yet been recorded in `applied_migrations`.
+        """
+        completed_rows = self._conn.execute(
+            "SELECT quest_id FROM quests WHERE profile_id = ? AND status = 'completed'",
+            (profile_id,),
+        ).fetchall()
+        if not completed_rows:
+            return 0
+        applied_keys = {
+            str(r["migration_key"])
+            for r in self._conn.execute(
+                "SELECT migration_key FROM applied_migrations WHERE profile_id = ?",
+                (profile_id,),
+            ).fetchall()
+        }
+        logged_rewards_by_qid: dict[str, set[str]] = {}
+        for lr in self._conn.execute(
+            "SELECT result_json FROM legacy_cmd_log WHERE profile_id = ? AND command = 'quest_complete'",
+            (profile_id,),
+        ).fetchall():
+            try:
+                payload = json.loads(lr["result_json"] or "{}")
+            except json.JSONDecodeError:
+                continue
+            lqid = str(payload.get("quest_id") or "").strip()
+            if not lqid:
+                continue
+            rew_map = payload.get("rewards")
+            keys = set(rew_map.keys()) if isinstance(rew_map, dict) else set()
+            logged_rewards_by_qid.setdefault(lqid, set()).update(keys)
+        if not logged_rewards_by_qid:
+            return 0
+
+        existing_map_types = {
+            str(r["type_name"])
+            for r in self._conn.execute(
+                "SELECT DISTINCT type_name FROM objects WHERE profile_id = ?",
+                (profile_id,),
+            ).fetchall()
+        }
+        existing_barn_types = {
+            str(r["item_type"])
+            for r in self._conn.execute(
+                "SELECT item_type FROM inventory WHERE profile_id = ? AND quantity > 0",
+                (profile_id,),
+            ).fetchall()
+        }
+        profile = self.require_profile(profile_id)
+        now_sec = int(profile["logical_time"] or 0)
+        granted = 0
+        for row in completed_rows:
+            qid = str(row["quest_id"] or "").strip()
+            if not qid or qid not in logged_rewards_by_qid:
+                continue
+            logged_keys = logged_rewards_by_qid[qid]
+            cur_rewards = catalog.quest_rewards(qid)
+            for iname, qty in cur_rewards.items():
+                if qty <= 0 or not catalog.is_building_reward(iname):
+                    continue
+                if iname in logged_keys:
+                    continue
+                mkey = f"quest_reward_backfill:{qid}:{iname}"
+                if mkey in applied_keys:
+                    continue
+                if iname not in existing_barn_types and iname not in existing_map_types:
+                    self.add_barn_item(profile_id, iname, qty, now_sec=now_sec)
+                    existing_barn_types.add(iname)
+                    granted += 1
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO applied_migrations(profile_id, migration_key, applied_at) "
+                    "VALUES (?, ?, ?)",
+                    (profile_id, mkey, now_sec),
+                )
+                applied_keys.add(mkey)
+        return granted
 
     def upsert_object(
         self,
@@ -1101,16 +1213,19 @@ class CityRepository:
     def add_barn_item(
         self, profile_id: str, item_type: str, delta: int, *, now_sec: int = 0
     ) -> int:
+        clean_type = str(item_type or "").strip()
+        if not clean_type or clean_type in CURRENCY_BARN_KEYS:
+            return 0
         if delta <= 0:
-            row = self.get_barn_item(profile_id, item_type)
+            row = self.get_barn_item(profile_id, clean_type)
             return int(row["quantity"]) if row else 0
-        existing = self.get_barn_item(profile_id, item_type)
+        existing = self.get_barn_item(profile_id, clean_type)
         if existing is None:
             barn_id = self.allocate_barn_id(profile_id)
             self._conn.execute(
                 "INSERT INTO inventory(profile_id, item_type, quantity, barn_id, updated_at) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (profile_id, item_type, delta, barn_id, now_sec),
+                (profile_id, clean_type, delta, barn_id, now_sec),
             )
             return delta
         new_qty = int(existing["quantity"]) + delta
@@ -1118,7 +1233,7 @@ class CityRepository:
         self._conn.execute(
             "UPDATE inventory SET quantity = ?, barn_id = ?, updated_at = ? "
             "WHERE profile_id = ? AND item_type = ?",
-            (new_qty, barn_id, now_sec or int(existing["updated_at"] or 0), profile_id, item_type),
+            (new_qty, barn_id, now_sec or int(existing["updated_at"] or 0), profile_id, clean_type),
         )
         return new_qty
 
@@ -1152,9 +1267,12 @@ class CityRepository:
         ).fetchall()
         out: list[dict[str, Any]] = []
         for idx, row in enumerate(rows, start=DEFAULT_NEXT_BARN_ID):
+            tname = str(row["item_type"] or "").strip()
+            if not tname or tname in CURRENCY_BARN_KEYS:
+                continue
             out.append(
                 {
-                    "type_name": row["item_type"],
+                    "type_name": tname,
                     "quantity": int(row["quantity"]),
                     "id": int(row["barn_id"] or idx),
                     "updated_at": int(row["updated_at"] or 0),
@@ -2060,6 +2178,7 @@ class CityRepository:
                 "last_daily_gift_day": str(profile["last_daily_gift_day"] or ""),
                 "bus_region": DEFAULT_PLAYER_BUS_REGION,
                 "shed_capacity": int(profile["shed_capacity"] or DEFAULT_SHED_CAPACITY),
+                "roll_counter": int(profile["roll_counter"] or 0),
             },
             "room_id": target_room,
             "room_state": current_room_state,

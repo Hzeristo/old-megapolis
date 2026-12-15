@@ -5784,6 +5784,7 @@ def extract_catalog_from_abba2(
             "send_gambling_train",
             "create_mining_trains",
             "send_mining_trains",
+            "spin",
         }
     )
 
@@ -6098,7 +6099,8 @@ def extract_catalog_from_abba2(
     def _should_keep_action_rules(entry: dict[str, Any]) -> bool:
         sc = str(entry.get("superclass") or "")
         return (
-            "transport" in sc
+            sc == "city_set_base"
+            or "transport" in sc
             or "contract" in sc
             or "research" in sc
             or "spaceport" in sc
@@ -6746,6 +6748,107 @@ def _strip_dummy_level_gate(block_lines: list[str]) -> tuple[list[str], bool]:
     return block_lines[:s] + new_slice + block_lines[e:], True
 
 
+def _parse_complete_items_map(block_text: str, section: str) -> dict[str, int]:
+    """Parse `{item_name: qty}` from `  <section>: -> complete: -> items:` in a quest block."""
+    sec_re = re.compile(rf"^  {re.escape(section)}:\s*\r?\n((?:    .*(?:\r?\n|$))*)", re.MULTILINE)
+    m_sec = sec_re.search(block_text)
+    if not m_sec:
+        return {}
+    out: dict[str, int] = {}
+    in_complete = False
+    in_items = False
+    item_dict_re = re.compile(r"-\s*([A-Za-z0-9_]+):\s*\{([^}]*)\}")
+    item_num_re = re.compile(r"-\s*([A-Za-z0-9_]+):\s*(-?\d+)")
+    qty_re = re.compile(r"(?:min_quantity|quantity|count)\s*:\s*(-?\d+)")
+    for line in m_sec.group(1).splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        s = line.strip()
+        if indent == 4 and s.endswith(":") and not s.startswith("-"):
+            in_complete = s == "complete:"
+            in_items = False
+            continue
+        if not in_complete:
+            continue
+        if s == "items:":
+            in_items = True
+            continue
+        if s.startswith("- roll:"):
+            in_items = False
+            continue
+        if in_items and s.startswith("- "):
+            md = item_dict_re.match(s)
+            if md:
+                mq = qty_re.search(md.group(2))
+                if mq:
+                    out[md.group(1)] = out.get(md.group(1), 0) + int(mq.group(1))
+                continue
+            mn = item_num_re.match(s)
+            if mn:
+                out[mn.group(1)] = out.get(mn.group(1), 0) + int(mn.group(2))
+        elif in_items:
+            in_items = False
+    return out
+
+
+def _inject_reward_complete_items(
+    block_lines: list[str], additions: dict[str, int]
+) -> tuple[list[str], bool]:
+    """Append `{item: qty}` entries into `  reward: -> complete: -> items:` of a quest block."""
+    if not additions:
+        return block_lines, False
+    in_reward = False
+    in_complete = False
+    items_idx: int | None = None
+    insert_idx: int | None = None
+    item_indent = "      "
+    for idx, line in enumerate(block_lines):
+        if re.match(r"^  reward:\s*$", line):
+            in_reward = True
+            in_complete = False
+            continue
+        if in_reward and re.match(r"^  [a-zA-Z0-9_]+:", line):
+            break
+        if not in_reward:
+            continue
+        if re.match(r"^    complete:\s*$", line):
+            in_complete = True
+            continue
+        if in_complete and re.match(r"^    [a-zA-Z0-9_]+:", line):
+            break
+        if not in_complete:
+            continue
+        stripped = line.strip()
+        if stripped in {"items:", "items: []"}:
+            items_idx = idx
+            insert_idx = idx + 1
+            if stripped == "items:":
+                item_indent = line[: len(line) - len(line.lstrip(" "))]
+            continue
+        if items_idx is not None:
+            if stripped.startswith("- "):
+                item_indent = line[: len(line) - len(line.lstrip(" "))]
+                insert_idx = idx + 1
+            elif stripped and not stripped.startswith("#"):
+                break
+    if items_idx is None or insert_idx is None:
+        return block_lines, False
+    new_lines = list(block_lines)
+    if new_lines[items_idx].strip() == "items: []":
+        prefix = new_lines[items_idx][: len(new_lines[items_idx]) - len(new_lines[items_idx].lstrip(" "))]
+        new_lines[items_idx] = f"{prefix}items:"
+        item_indent = prefix
+    inject_rows = [
+        f"{item_indent}- {iname}: {{min_quantity: {int(qty)}}}"
+        for iname, qty in additions.items()
+        if iname and int(qty) > 0
+    ]
+    if not inject_rows:
+        return block_lines, False
+    return new_lines[:insert_idx] + inject_rows + new_lines[insert_idx:], True
+
+
 def _block_targets_unsupported_superclass(
     block_text: str,
     catalog: dict[str, dict[str, Any]] | None,
@@ -6814,7 +6917,36 @@ def adapt_city_quests_for_407(
     gated_obsolete_promo = 0
     revived_roots = 0
     revived_airport_followups = 0
+    promoted_show_rewards = 0
     airport_anchor_adapted = False
+
+    # Pre-scan disabled/flash-only `city_event_base` wrapper quests (e.g.
+    # `quest10076550` -> `quest10076562` granting `menara_tower`) so any revived
+    # child quest whose `show_reward.complete` promises the wrapper's building
+    # receives that building directly inside its own `reward.complete.items`.
+    _curr_keys = {"coins", "gold", "exp", "respect", "population", "level"}
+    _goal_qid_re = re.compile(r"type:\s*quest[^}\n]*\bcount:\s*(\d+)")
+    disabled_wrapper_rewards: dict[int, dict[str, int]] = {}
+    for _key, start, end in spans:
+        blk_text = "\n".join(lines[start:end])
+        if "city_event_base" not in blk_text:
+            continue
+        is_disabled = (
+            "count: 999999" in blk_text
+            or "count: 99999" in blk_text
+            or "client: flash" in blk_text
+        )
+        if not is_disabled:
+            continue
+        wrap_rew = _parse_complete_items_map(blk_text, "reward")
+        non_curr = {k: v for k, v in wrap_rew.items() if k not in _curr_keys and v > 0}
+        if not non_curr:
+            continue
+        for target_qid_str in _goal_qid_re.findall(blk_text):
+            target_qid = int(target_qid_str)
+            bucket = disabled_wrapper_rewards.setdefault(target_qid, {})
+            for k, v in non_curr.items():
+                bucket[k] = max(bucket.get(k, 0), v)
 
     out_lines: list[str] = []
     for key, start, end in spans:
@@ -6850,6 +6982,29 @@ def adapt_city_quests_for_407(
             new_blk, changed = _strip_dummy_level_gate(blk)
             if changed:
                 revived_airport_followups += 1
+            new_text = "\n".join(new_blk)
+            qid_m = _QUEST_ID_RE.search(new_text)
+            qid = int(qid_m.group(1)) if qid_m else -1
+            if qid > 0:
+                rc = _parse_complete_items_map(new_text, "reward")
+                sc = _parse_complete_items_map(new_text, "show_reward")
+                wrap_items = disabled_wrapper_rewards.get(qid, {})
+                missing: dict[str, int] = {}
+                for iname, qty in sc.items():
+                    if (
+                        iname in _curr_keys
+                        or qty <= 0
+                        or iname in rc
+                        or f"{iname}_unlock" in rc
+                        or f"unlock_{iname}" in rc
+                    ):
+                        continue
+                    if not wrap_items or iname in wrap_items:
+                        missing[iname] = qty
+                if missing:
+                    new_blk, injected = _inject_reward_complete_items(new_blk, missing)
+                    if injected:
+                        promoted_show_rewards += 1
             out_lines.extend(new_blk)
             continue
 
@@ -6899,6 +7054,25 @@ def adapt_city_quests_for_407(
                     gated_unsupported_class += 1
             out_lines.extend(new_blk)
         else:
+            # Also promote building rewards for any other active quest whose
+            # `city_event_base` wrapper was disabled/flash-only.
+            if qid in disabled_wrapper_rewards and "count: 99999" not in blk_text and "client: flash" not in blk_text:
+                rc = _parse_complete_items_map(blk_text, "reward")
+                sc = _parse_complete_items_map(blk_text, "show_reward")
+                missing = {
+                    iname: qty
+                    for iname, qty in disabled_wrapper_rewards[qid].items()
+                    if iname not in _curr_keys
+                    and qty > 0
+                    and iname not in rc
+                    and f"{iname}_unlock" not in rc
+                    and f"unlock_{iname}" not in rc
+                    and (not sc or iname in sc)
+                }
+                if missing:
+                    blk, injected = _inject_reward_complete_items(blk, missing)
+                    if injected:
+                        promoted_show_rewards += 1
             out_lines.extend(blk)
 
     encoded = ("\n".join(out_lines) + "\n").encode("utf-8")
@@ -6918,6 +7092,7 @@ def adapt_city_quests_for_407(
         "gated_obsolete_promo": gated_obsolete_promo,
         "revived_roots": revived_roots,
         "revived_airport_followups": revived_airport_followups,
+        "promoted_show_rewards": promoted_show_rewards,
         "airport_anchor_adapted": airport_anchor_adapted,
         "size": dst.stat().st_size,
     }

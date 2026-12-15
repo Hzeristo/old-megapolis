@@ -7,6 +7,7 @@ from xml.etree.ElementTree import Element, SubElement, fromstring, tostring
 
 from .models import (
     COMMON_SOLO_GIFT_MATERIALS,
+    CURRENCY_BARN_KEYS,
     DEFAULT_PLAYER_BUS_REGION,
     DEFAULT_SHED_CAPACITY,
     FRIEND_STATION_FLAGS,
@@ -15,13 +16,19 @@ from .models import (
 )
 
 
-def _populate_barn_items(barn: Element, city: dict[str, Any]) -> None:
+def _populate_barn_items(
+    barn: Element,
+    city: dict[str, Any],
+    type_id_resolver: Callable[[str], int | None] | None = None,
+) -> None:
     """Populate `<barn>` using exact 4.07 XML format (`libaCity.so` 0x1a25488).
 
-    4.07 reads each child element tag as the material/building `type_name` and
-    reads attributes `id`, `quantity`, and `updated_at` (`0x19d4280..0x19d4428`).
-    Always clears existing children first so emptying the barn never leaves
-    stale template items behind.
+    Verified from `libaCity.so` (`0x01a25488..0x01a25560` & `0x014a8d1c` ->
+    `0x01a25a82`): 4.07 reads each child element tag as `type_name`, stores
+    attribute `id` into `[barn_item + 8]` (`m_type_id`), and `local_proc_move_from_barn`
+    matches `[barn_item + 8]` against the item's numeric `type_id`. Passing
+    a synthetic `90000xx` ID causes "not enough items in barn" when placing
+    buildings from Warehouse. Always resolve `type_id` when available!
     """
     for child in list(barn):
         barn.remove(child)
@@ -30,10 +37,11 @@ def _populate_barn_items(barn: Element, city: dict[str, Any]) -> None:
         for idx, item in enumerate(barn_items, start=9000001):
             type_name = str(item.get("type_name") or "").strip()
             qty = int(item.get("quantity") or 0)
-            if not type_name or qty <= 0:
+            if not type_name or type_name in CURRENCY_BARN_KEYS or qty <= 0:
                 continue
+            resolved_tid = type_id_resolver(type_name) if type_id_resolver is not None else None
             attrs = {
-                "id": str(item.get("id") or idx),
+                "id": str(resolved_tid) if resolved_tid is not None else str(item.get("id") or idx),
                 "quantity": str(qty),
             }
             updated_at = int(item.get("updated_at") or 0)
@@ -43,8 +51,13 @@ def _populate_barn_items(barn: Element, city: dict[str, Any]) -> None:
         return
     for idx, (item_type, quantity) in enumerate((city.get("inventory") or {}).items(), start=9000001):
         qty = int(quantity or 0)
-        if item_type and qty > 0:
-            SubElement(barn, str(item_type), {"id": str(idx), "quantity": str(qty)})
+        if item_type and str(item_type) not in CURRENCY_BARN_KEYS and qty > 0:
+            resolved_tid = type_id_resolver(str(item_type)) if type_id_resolver is not None else None
+            SubElement(
+                barn,
+                str(item_type),
+                {"id": str(resolved_tid) if resolved_tid is not None else str(idx), "quantity": str(qty)},
+            )
 
 
 def _encode_wire_input_fill(
@@ -379,6 +392,7 @@ _RESERVED_COUNTRY_ATTRS: frozenset[str] = frozenset(
         "unlocked_items",
         "bus_region",
         "settings",
+        "roll_counter",
         "is_response_to_command",
     }
 )
@@ -443,6 +457,7 @@ def _apply_profile_attrs(country: Element, profile: dict[str, Any], city: dict[s
     shed_cap = int(profile.get("shed_capacity") or DEFAULT_SHED_CAPACITY)
     if shed_cap > DEFAULT_SHED_CAPACITY:
         country.set("shed_capacity", str(shed_cap))
+    country.set("roll_counter", str(max(0, int(profile.get("roll_counter") or 0))))
     # Note: intentionally omit synthetic `room_information` JSON on `<country>`.
     # In 4.07 (`libaCity.so` 0x17581e0..0x1758a70), a partial `room_information`
     # map overrides `sqc_field_bounds` before `<field bounds=...>` fallback runs,
@@ -494,7 +509,7 @@ def city_to_xml(
         barn = country.find("barn")
         if barn is None:
             barn = SubElement(country, "barn")
-        _populate_barn_items(barn, city)
+        _populate_barn_items(barn, city, type_id_resolver=type_id_resolver)
         _populate_quests(country, city)
         _populate_gifts(country, city)
         _populate_friends(country, city.get("friends") or [])
@@ -548,7 +563,7 @@ def city_to_xml(
         fill_contract_checker=fill_contract_checker,
     )
     barn = SubElement(country, "barn")
-    _populate_barn_items(barn, city)
+    _populate_barn_items(barn, city, type_id_resolver=type_id_resolver)
     _populate_quests(country, city)
     _populate_gifts(country, city)
     _populate_friends(country, city.get("friends") or [])
@@ -612,7 +627,7 @@ def command_ack_to_xml(
         _apply_profile_attrs(country, city["profile"], city)
     if include_barn and city is not None:
         barn = SubElement(country, "barn")
-        _populate_barn_items(barn, city)
+        _populate_barn_items(barn, city, type_id_resolver=type_id_resolver)
     if include_military_orders and city is not None:
         _populate_military_orders(country, city, force=True)
     _populate_payments(country, payments)

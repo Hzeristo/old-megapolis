@@ -8,6 +8,7 @@ from typing import Any
 from .models import (
     BANK_SKU_REWARDS,
     COMMON_SOLO_GIFT_MATERIALS,
+    CURRENCY_BARN_KEYS,
     DEFAULT_BUS_CREW_SLOTS,
     GOLD_TO_COINS_TABLE,
     MILITARY_ORDER_SKIP_GOLD,
@@ -713,6 +714,52 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
         "stage_length": 1200000,
         "drill_resource": "drill_oil_res",
     },
+    "abandoned_castles_set": {
+        "superclass": "city_set_base",
+        "type_id": 10012626,
+        "level": 10,
+        "shop_available": True,
+        "shop_department": "sets",
+        "action_rules": [
+            {
+                "spin": [
+                    {"item": "gold", "qty": -1},
+                    {"item": "don_mariano_house", "qty": 1, "max_value": 166, "roll": 1000},
+                    {"item": "don_mariano_house_pseudo", "qty": 1, "max_value": 166, "roll": 1000},
+                    {"item": "stamerienas_palace", "qty": 1, "min_value": 167, "max_value": 332, "roll": 1000},
+                    {"item": "stamerienas_palace_pseudo", "qty": 1, "min_value": 167, "max_value": 332, "roll": 1000},
+                    {"item": "prince_halim_palace", "qty": 1, "min_value": 333, "max_value": 498, "roll": 1000},
+                    {"item": "prince_halim_palace_pseudo", "qty": 1, "min_value": 333, "max_value": 498, "roll": 1000},
+                    {"item": "preil_palace", "qty": 1, "min_value": 499, "max_value": 664, "roll": 1000},
+                    {"item": "preil_palace_pseudo", "qty": 1, "min_value": 499, "max_value": 664, "roll": 1000},
+                    {"item": "podgoretskiy_palace", "qty": 1, "min_value": 665, "max_value": 830, "roll": 1000},
+                    {"item": "podgoretskiy_palace_pseudo", "qty": 1, "min_value": 665, "max_value": 830, "roll": 1000},
+                    {"item": "lord_manor", "qty": 1, "min_value": 831, "max_value": 1000, "roll": 1000},
+                    {"item": "lord_manor_pseudo", "qty": 1, "min_value": 831, "max_value": 1000, "roll": 1000},
+                ]
+            }
+        ],
+    },
+    "don_mariano_house": {
+        "superclass": "leisure_set_item_base",
+        "type_id": 10012627,
+        "level": 10,
+        "cost_sell_game": 100,
+        "shop_department": "leisures",
+        "width": 2,
+        "height": 1,
+    },
+    "menara_tower": {
+        "superclass": "leisure_base",
+        "type_id": 100111625,
+        "level": 1,
+        "cost_sell_game": 326000,
+        "shop_department": "leisures",
+        "width": 3,
+        "height": 2,
+        "max_population_increase": 21400,
+        "build_exp": 2000,
+    },
 }
 
 _SKU_MEGA_RE = re.compile(r"(?:^|\.)(\d+)mega(?:\.|$)", re.IGNORECASE)
@@ -1032,7 +1079,14 @@ class CatalogRegistry:
                 if cand_path.is_file():
                     resolved_quests_path = cand_path
                     break
-        self._quest_rewards: dict[str, dict[str, int]] = self._load_quest_rewards(resolved_quests_path)
+        self._quest_reward_specs: dict[str, dict[str, dict[str, int]]] = (
+            self._load_quest_reward_specs(resolved_quests_path)
+        )
+        self._quest_rewards: dict[str, dict[str, int]] = {
+            qid: {k: v for k, v in sections.get("complete", {}).items() if v > 0}
+            for qid, sections in self._quest_reward_specs.items()
+            if any(v > 0 for v in sections.get("complete", {}).values())
+        }
 
     @staticmethod
     def _load_v1_catalog(catalog_path: str | Path | None) -> dict[str, Any]:
@@ -1392,11 +1446,13 @@ class CatalogRegistry:
                     qty = int(e.get("qty") or 0) if isinstance(e.get("qty"), int) else 0
                     if qty <= 0 or not iname or int(e.get("roll") or 0) > 0:
                         continue
-                    if iname == "coins" and reward_coins == 0:
-                        reward_coins = qty
+                    if iname == "coins":
+                        if reward_coins == 0:
+                            reward_coins = qty
+                        continue
                     elif iname == "exp":
                         reward_exp = qty
-                    elif iname in {"gold", "population", "level"}:
+                    elif iname in CURRENCY_BARN_KEYS:
                         continue
                     elif (
                         self.superclass(iname) == "city_unlocker_object_base"
@@ -1703,7 +1759,90 @@ class CatalogRegistry:
     def is_material(self, type_name: str) -> bool:
         info = self.get_item(type_name)
         dept = str(info.get("shop_department") or "")
-        return dept in {"materials", "act_of_expanding", "buildmaterials_certificate"}
+        return dept in {"materials", "act_of_expanding", "buildmaterials_certificate", "craft_materials"}
+
+    def is_building_reward(self, type_name: str) -> bool:
+        """Return True when `type_name` is a placeable building reward (not currency/material/unlocker/pseudo)."""
+        clean = str(type_name or "").strip()
+        if not clean or clean in CURRENCY_BARN_KEYS or clean == "auto":
+            return False
+        if clean.startswith("unlock_") or "_unlock" in clean or clean.endswith("_pseudo"):
+            return False
+        info = self.get_item(clean)
+        if not info:
+            return False
+        sc = str(info.get("superclass") or "")
+        if sc in {
+            "city_unlocker_object_base",
+            "set_pseudo_item_base",
+            "pseudo_object_base",
+            "project_token",
+            "craft_line_material_base",
+        }:
+            return False
+        if self.is_material(clean) or self.is_room_resource(clean):
+            return False
+        dept = str(info.get("shop_department") or "")
+        return dept not in {"materials", "act_of_expanding", "buildmaterials_certificate", "auto", "craft_materials"}
+
+    def spin_spec(self, type_name_or_id: str | int) -> dict[str, Any] | None:
+        """Return authoritative Fortune Set wheel spin cost and weighted roll buckets.
+
+        Parsed from `action_rules[0]["spin"]` exported from `city_items_2_407.bin`
+        for all 208 `city_set_base` objects.
+        """
+        resolved = self.resolve_type_name(type_name_or_id)
+        if not resolved:
+            return None
+        info = self.get_item(resolved)
+        raw_rules = info.get("action_rules")
+        if not isinstance(raw_rules, list):
+            return None
+        spin_deltas: list[dict[str, Any]] = []
+        for tier in raw_rules:
+            if isinstance(tier, dict) and isinstance(tier.get("spin"), list):
+                spin_deltas = tier["spin"]
+                break
+        if not spin_deltas:
+            return None
+        cost_gold = 0
+        cost_coins = 0
+        roll_max = 0
+        entries: list[dict[str, Any]] = []
+        for raw in spin_deltas:
+            if not isinstance(raw, dict):
+                continue
+            iname = str(raw.get("item") or "").strip()
+            if not iname:
+                continue
+            qty = int(raw.get("qty") or 1) if isinstance(raw.get("qty"), int) else 1
+            roll = int(raw.get("roll") or 0)
+            if roll <= 0:
+                if iname == "gold" and qty < 0:
+                    cost_gold += -qty
+                elif iname == "coins" and qty < 0:
+                    cost_coins += -qty
+                continue
+            roll_max = max(roll_max, roll)
+            min_val = int(raw.get("min_value") or 1)
+            max_val = int(raw.get("max_value") or roll)
+            entries.append(
+                {
+                    "item": iname,
+                    "qty": qty,
+                    "min_value": min_val,
+                    "max_value": max_val,
+                    "roll": roll,
+                }
+            )
+        return {
+            "type_name": resolved,
+            "type_id": self.type_id_for(resolved),
+            "cost_gold": cost_gold,
+            "cost_coins": cost_coins,
+            "roll_max": roll_max,
+            "entries": entries,
+        }
 
     def common_gift_materials(self) -> list[str]:
         """Return valid construction materials & deeds available in the active catalog."""
@@ -1782,39 +1921,92 @@ class CatalogRegistry:
         """Return `{item_name: positive_qty}` rewards for completing `quest_id`."""
         return dict(self._quest_rewards.get(str(quest_id).strip(), {}))
 
+    def quest_reward_spec(
+        self, quest_id: str | int, *, expired: bool = False
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        """Return `(positive_rewards, barn_consumptions)` for completing `quest_id`.
+
+        Combines:
+        - `reward.complete` (always)
+        - `reward.complete_with_expired` (when `expired=True`) or `reward.complete_on_time` (when `expired=False`)
+        - `reward.complete_goal_*` (both positive rewards and negative barn consumptions,
+          e.g. Fortune Set completion badges consuming the 6 `*_pseudo` tokens).
+        """
+        sections = self._quest_reward_specs.get(str(quest_id).strip())
+        if not sections:
+            return {}, {}
+        positives: dict[str, int] = {}
+        consumptions: dict[str, int] = {}
+        active_sections = ["complete"]
+        if expired:
+            active_sections.append("complete_with_expired")
+        else:
+            active_sections.append("complete_on_time")
+        for sec_name in sections:
+            if sec_name.startswith("complete_goal_"):
+                active_sections.append(sec_name)
+        for sec_name in active_sections:
+            for iname, qty in (sections.get(sec_name) or {}).items():
+                if qty > 0:
+                    positives[iname] = positives.get(iname, 0) + qty
+                elif qty < 0:
+                    consumptions[iname] = consumptions.get(iname, 0) + (-qty)
+        return positives, consumptions
+
     @staticmethod
-    def _load_quest_rewards(city_quests_path: str | Path | None) -> dict[str, dict[str, int]]:
-        """Lightweight stdlib parser for `reward -> complete -> items` in `city_quests_407.yml`."""
+    def _load_quest_reward_specs(
+        city_quests_path: str | Path | None,
+    ) -> dict[str, dict[str, dict[str, int]]]:
+        """Lightweight stdlib parser for `reward` subsections in `city_quests_407.yml`.
+
+        Captures `complete`, `complete_on_time`, `complete_with_expired`, and
+        `complete_goal_*` (including negative `min_quantity` deltas).
+        """
         if city_quests_path is None:
             return {}
         path = Path(city_quests_path)
         if not path.is_file():
             return {}
         text = path.read_text(encoding="utf-8", errors="replace")
-        rewards_by_id: dict[str, dict[str, int]] = {}
+        specs_by_id: dict[str, dict[str, dict[str, int]]] = {}
         id_re = re.compile(r"^\s+id:\s*(\d+)", re.MULTILINE)
         reward_re = re.compile(r"^  reward:\s*\r?\n((?:    .*(?:\r?\n|$))*)", re.MULTILINE)
-        complete_re = re.compile(r"^    complete:\s*\r?\n((?:    (?:  |-).*(?:\r?\n|$))*)", re.MULTILINE)
         item_dict_re = re.compile(r"-\s*([A-Za-z0-9_]+):\s*\{([^}]*)\}")
-        item_num_re = re.compile(r"-\s*([A-Za-z0-9_]+):\s*(\d+)")
+        item_num_re = re.compile(r"-\s*([A-Za-z0-9_]+):\s*(-?\d+)")
         qty_re = re.compile(r"(?:min_quantity|quantity|count)\s*:\s*(-?\d+)")
 
-        for block in re.split(r"\n(?=[A-Za-z0-9_]+:\r?\n)", text):
+        for block in re.split(r"\n(?=[A-Za-z0-9_]+:(?:\s*&[^\s]+)?\r?\n)", text):
             m_id = id_re.search(block)
             if not m_id:
                 continue
             m_rew = reward_re.search(block)
             if not m_rew:
                 continue
-            m_comp = complete_re.search(m_rew.group(1))
-            if not m_comp:
-                continue
-            items: dict[str, int] = {}
+            sections: dict[str, dict[str, int]] = {}
+            cur_sec: str | None = None
             in_items = False
-            for line in m_comp.group(1).splitlines():
+            for line in m_rew.group(1).splitlines():
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                indent = len(line) - len(line.lstrip(" "))
                 stripped = line.strip()
+                if indent == 4 and stripped.endswith(":") and not stripped.startswith("-"):
+                    sec_name = stripped[:-1].strip().strip("'\"")
+                    cur_sec = (
+                        sec_name
+                        if sec_name in {"complete", "complete_on_time", "complete_with_expired"}
+                        or sec_name.startswith("complete_goal_")
+                        else None
+                    )
+                    in_items = False
+                    continue
+                if cur_sec is None:
+                    continue
                 if stripped == "items:":
                     in_items = True
+                    continue
+                if stripped.startswith("- roll:"):
+                    in_items = False
                     continue
                 if not in_items:
                     continue
@@ -1826,16 +2018,27 @@ class CatalogRegistry:
                     m_qty = qty_re.search(m_dict.group(2))
                     if m_qty:
                         qty = int(m_qty.group(1))
-                        if qty > 0:
+                        if qty != 0:
                             iname = m_dict.group(1)
-                            items[iname] = items.get(iname, 0) + qty
+                            sec_map = sections.setdefault(cur_sec, {})
+                            sec_map[iname] = sec_map.get(iname, 0) + qty
                     continue
                 m_num = item_num_re.match(stripped)
                 if m_num:
                     qty = int(m_num.group(2))
-                    if qty > 0:
+                    if qty != 0:
                         iname = m_num.group(1)
-                        items[iname] = items.get(iname, 0) + qty
-            if items:
-                rewards_by_id[m_id.group(1)] = items
-        return rewards_by_id
+                        sec_map = sections.setdefault(cur_sec, {})
+                        sec_map[iname] = sec_map.get(iname, 0) + qty
+            if sections:
+                specs_by_id[m_id.group(1)] = sections
+        return specs_by_id
+
+    @staticmethod
+    def _load_quest_rewards(city_quests_path: str | Path | None) -> dict[str, dict[str, int]]:
+        specs = CatalogRegistry._load_quest_reward_specs(city_quests_path)
+        return {
+            qid: {k: v for k, v in sections.get("complete", {}).items() if v > 0}
+            for qid, sections in specs.items()
+            if any(v > 0 for v in sections.get("complete", {}).values())
+        }

@@ -10,12 +10,14 @@ from ..models import (
     CONVEYOR_STATE_NEW,
     CONVEYOR_STATE_READY,
     CONVEYOR_STATE_WORK,
+    CURRENCY_BARN_KEYS,
     CommandContext,
     MILITARY_ORDER_COOLDOWN_SEC,
     MILITARY_ORDER_SLOTS,
     format_conveyor_queue,
     parse_conveyor_queue,
     safe_int,
+    sqc_roll_in_range,
 )
 from ..repository import CityRepository
 
@@ -1316,6 +1318,95 @@ def handle_force_resource_tick(
     }
 
 
+def handle_spin(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`spin` — Fortune Set building lottery wheel (`sqc_spin_command`, `0x00d114c4`).
+
+    Uses the exact deterministic PRNG (`sqc_roll_in_range`, `libaCity.so`
+    `0x0198a8e0` + `0x0198ab80`) keyed by `(profile_id, roll_counter)` so the
+    server persists the identical winning building + `*_pseudo` collection token
+    that the client's wheel animation lands on, increments `roll_counter`, and
+    syncs `<barn>` + updated `gold` / `roll_counter` back on the command ack.
+    """
+    raw_item = cmd.get("item_id") or cmd.get("type") or cmd.get("set")
+    spec = catalog.spin_spec(raw_item or "")
+    if spec is None:
+        return {"status": "unknown_spin_set", "item_id": raw_item}
+
+    cost_gold = max(0, int(spec.get("cost_gold") or 0))
+    cost_coins = max(0, int(spec.get("cost_coins") or 0))
+    if cost_gold or cost_coins:
+        repo.deduct_currency(ctx.profile_id, coins=cost_coins, gold=cost_gold, clamp=True)
+
+    profile = repo.require_profile(ctx.profile_id)
+    cur_roll_counter = max(0, int(profile["roll_counter"] or 0))
+    raw_client_rc = str(cmd.get("roll_counter") or "").strip()
+    if raw_client_rc.isdigit():
+        client_rc = int(raw_client_rc)
+        if client_rc > cur_roll_counter:
+            cur_roll_counter = client_rc
+    roll_max = int(spec.get("roll_max") or 0)
+    roll_val = 0
+    new_roll_counter = cur_roll_counter
+    awarded: dict[str, int] = {}
+
+    if roll_max > 0:
+        roll_val = sqc_roll_in_range(1, roll_max, cur_roll_counter, ctx.profile_id)
+        new_roll_counter = repo.set_roll_counter(ctx.profile_id, cur_roll_counter + 1)
+        coins_gain = 0
+        gold_gain = 0
+        exp_gain = 0
+        for entry in spec.get("entries") or []:
+            lo = int(entry.get("min_value") or 1)
+            hi = int(entry.get("max_value") or roll_max)
+            if not (lo <= roll_val <= hi):
+                continue
+            iname = str(entry.get("item") or "").strip()
+            qty = int(entry.get("qty") or 1)
+            if not iname or qty <= 0:
+                continue
+            if iname == "coins":
+                coins_gain += qty
+            elif iname == "gold":
+                gold_gain += qty
+            elif iname == "exp":
+                exp_gain += qty
+            elif iname in CURRENCY_BARN_KEYS:
+                continue
+            elif (
+                iname.startswith("unlock_")
+                or "_unlock" in iname
+                or catalog.superclass(iname) == "city_unlocker_object_base"
+            ):
+                repo.add_unlocked_item(ctx.profile_id, iname)
+            else:
+                repo.add_barn_item(ctx.profile_id, iname, qty, now_sec=ctx.now_sec)
+            awarded[iname] = awarded.get(iname, 0) + qty
+        if coins_gain or gold_gain or exp_gain:
+            repo.add_profile_rewards(
+                ctx.profile_id,
+                coins_delta=coins_gain,
+                gold_delta=gold_gain,
+                exp_delta=exp_gain,
+            )
+
+    return {
+        "status": "spun",
+        "set_type": spec["type_name"],
+        "roll": roll_val,
+        "roll_counter": new_roll_counter,
+        "spent_gold": cost_gold,
+        "spent_coins": cost_coins,
+        "rewards": awarded,
+        "barn_sync_required": True,
+    }
+
+
 def register_endgame_ops(
     registry: dict[str, Any],
     pick_dispatcher: Callable[
@@ -1340,5 +1431,6 @@ def register_endgame_ops(
             "lock_resource": handle_lock_resource,
             "unlock_resource": handle_unlock_resource,
             "force_resource_tick": handle_force_resource_tick,
+            "spin": handle_spin,
         }
     )
