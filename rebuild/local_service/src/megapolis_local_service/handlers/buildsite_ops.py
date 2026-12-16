@@ -5,6 +5,7 @@ from typing import Any
 from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
 from ..models import (
+    WAREHOUSE_TYPE_NAMES,
     CommandContext,
     format_complex_fill,
     parse_bool_flag,
@@ -168,16 +169,22 @@ def upgrade_buildsite_stage(
         )
 
     new_level = int(row["level"] or 1) + 1
+    update_kwargs: dict[str, Any] = {
+        "type_name": next_type,
+        "level": new_level,
+        "object_state": new_state,
+        "input_fill": None,
+        "process_end_ms": process_end_ms,
+    }
+    promoted_warehouse = next_type in WAREHOUSE_TYPE_NAMES
+    if promoted_warehouse:
+        update_kwargs["output_fill"] = repo.effective_shed_capacity(ctx.profile_id)
     repo.update_object(
         ctx.profile_id,
         item_id,
-        type_name=next_type,
-        level=new_level,
-        object_state=new_state,
-        input_fill=None,
-        process_end_ms=process_end_ms,
+        **update_kwargs,
     )
-    return {
+    out: dict[str, Any] = {
         "status": "upgraded",
         "item_id": item_id,
         "from_type": cur_type,
@@ -186,6 +193,10 @@ def upgrade_buildsite_stage(
         "exp_gain": exp_gain,
         "max_population_delta": max_pop_immediate,
     }
+    if promoted_warehouse:
+        out["shed_capacity"] = update_kwargs["output_fill"]
+        out["field_sync_required"] = True
+    return out
 
 
 def _attach_and_maybe_upgrade(
@@ -242,6 +253,8 @@ def handle_apply(
     }
     if upgraded:
         result["upgrade"] = upgraded
+        if upgraded.get("field_sync_required"):
+            result["field_sync_required"] = True
     return result
 
 
@@ -277,6 +290,8 @@ def handle_apply_barn(
     }
     if upgraded:
         result["upgrade"] = upgraded
+        if upgraded.get("field_sync_required"):
+            result["field_sync_required"] = True
     return result
 
 
@@ -310,6 +325,8 @@ def handle_apply_item(
     }
     if upgraded:
         result["upgrade"] = upgraded
+        if upgraded.get("field_sync_required"):
+            result["field_sync_required"] = True
     return result
 
 
@@ -360,6 +377,8 @@ def handle_buy_all_materials(
     }
     if upgraded:
         result["upgrade"] = upgraded
+        if upgraded.get("field_sync_required"):
+            result["field_sync_required"] = True
     return result
 
 
@@ -518,14 +537,47 @@ def handle_receive_item_from_barn(
     }
 
 
-def handle_move_to_shed(
+def handle_complete_staff(
     repo: CityRepository,
-    _catalog: CatalogRegistry,
+    catalog: CatalogRegistry,
     _clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
-    """`move_to_shed` — store an existing field object into barn/storehouse."""
+    """`complete_staff` (`sqc_complete_staff_command`) — complete a staff buildsite stage."""
+    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    required = catalog.required_materials(str(row["type_name"]))
+    attached = parse_complex_fill(row["input_fill"])
+    total_coins = 0
+    total_gold = 0
+    for mat, req_cnt in required.items():
+        missing = max(0, req_cnt - attached.get(mat, 0))
+        if missing > 0:
+            mc, mg = catalog.material_cost(mat)
+            total_coins += mc * missing
+            total_gold += mg * missing
+    if total_coins or total_gold:
+        repo.deduct_currency(ctx.profile_id, coins=total_coins, gold=total_gold, clamp=True)
+    return upgrade_buildsite_stage(repo, catalog, ctx, row, require_materials=False)
+
+
+def handle_move_to_shed(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`move_to_shed` — store a built field building into the native building storehouse (`shed`).
+
+    Enforces 4.07 native constraints (`libaCity.so` 0x14aa380..0x14aa970):
+    - Object must exist and not be under construction (`object_state != '1'`).
+    - Current room must have a built `warehouse` / `warehouse_new` (`sqc_warehouse`).
+    - Warehouse itself cannot be stored inside itself.
+    - Total stored items must be below `effective_shed_capacity` (relaxed to 999+).
+    """
     item_id = str(cmd.get("item_id") or "").strip()
     if not item_id:
         return {"status": "ignored_no_item_id"}
@@ -533,9 +585,107 @@ def handle_move_to_shed(
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     type_name = str(row["type_name"])
+    state = str(row["object_state"])
+    if state == "1":
+        return {
+            "status": "rejected_invalid_state",
+            "item_id": item_id,
+            "state": state,
+            "needs_resync": True,
+        }
+    if type_name in WAREHOUSE_TYPE_NAMES:
+        return {
+            "status": "rejected_disallow_move_to_shed",
+            "item_id": item_id,
+            "type_name": type_name,
+            "needs_resync": True,
+        }
+    room_id = int(row["room_id"] or 0)
+    if not repo.has_built_warehouse(ctx.profile_id, room_id):
+        return {
+            "status": "rejected_no_warehouse",
+            "item_id": item_id,
+            "room_id": room_id,
+            "needs_resync": True,
+        }
+    cap = repo.effective_shed_capacity(ctx.profile_id)
+    if repo.shed_total_count(ctx.profile_id) >= cap:
+        return {
+            "status": "rejected_warehouse_full",
+            "item_id": item_id,
+            "capacity": cap,
+            "needs_resync": True,
+        }
+
     repo.delete_object(ctx.profile_id, item_id)
-    new_qty = repo.add_barn_item(ctx.profile_id, type_name, 1, now_sec=ctx.now_sec)
-    return {"status": "moved_to_shed", "item_id": item_id, "type_name": type_name, "quantity": new_qty}
+    new_qty = repo.add_shed_item(ctx.profile_id, type_name, 1, now_sec=ctx.now_sec)
+    max_pop_inc = max(0, int(catalog.get_item(type_name).get("max_population_increase") or 0))
+    if max_pop_inc > 0:
+        profile = repo.require_profile(ctx.profile_id)
+        new_max_pop = max(0, int(profile["max_population"]) - max_pop_inc)
+        cur_pop = int(profile["population"])
+        pop_val = min(cur_pop, new_max_pop) if cur_pop > new_max_pop else None
+        repo.add_profile_rewards(
+            ctx.profile_id,
+            max_population_delta=-max_pop_inc,
+            population_value=pop_val,
+        )
+    return {
+        "status": "moved_to_shed",
+        "item_id": item_id,
+        "type_name": type_name,
+        "quantity": new_qty,
+    }
+
+
+def handle_move_from_shed(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`move_from_shed` (`city_move_from_shed_command`: `item_id`=`type_id`, `x`, `y`, `rotation`).
+
+    Removes 1 copy of the building from `shed_items` and places it back onto `<field>`
+    in its already-built state (no cost, no construction timer, no duplicate build XP).
+    """
+    raw_type = (
+        str(cmd.get("klass") or cmd.get("type") or cmd.get("item_type") or cmd.get("item_id") or "").strip()
+    )
+    type_name = catalog.resolve_type_name(raw_type)
+    if not type_name:
+        return {"status": "ignored_no_item"}
+    if not repo.consume_shed_item(ctx.profile_id, type_name, 1, now_sec=ctx.now_sec):
+        return {
+            "status": "rejected_missing_shed_item",
+            "type_name": type_name,
+            "needs_resync": True,
+        }
+    x = safe_int(cmd.get("x"))
+    y = safe_int(cmd.get("y"))
+    rotation = parse_bool_flag(cmd.get("rotation"))
+    requested_id = str(cmd.get("new_id") or "").strip() or None
+    obj_id = insert_legacy_object(
+        repo,
+        catalog,
+        ctx,
+        type_name,
+        x,
+        y,
+        rotation,
+        requested_id=requested_id,
+        charge_cost=False,
+        from_shed=True,
+    )
+    return {
+        "status": "placed_from_shed",
+        "object_id": obj_id,
+        "type_name": type_name,
+        "x": x,
+        "y": y,
+        "field_sync_required": True,
+    }
 
 
 def register_buildsite_ops(registry: dict[str, Any]) -> None:
@@ -550,11 +700,13 @@ def register_buildsite_ops(registry: dict[str, Any]) -> None:
             "complete_build": handle_complete_build,
             "replace": handle_complete_build,
             "complete_build_without_materials": handle_complete_build_without_materials,
+            "complete_staff": handle_complete_staff,
             "create_to_barn": handle_create_to_barn,
             "create_material": handle_create_to_barn,
             "sell_barn": handle_sell_barn,
             "receive_item_from_barn": handle_receive_item_from_barn,
             "move_from_barn": handle_receive_item_from_barn,
             "move_to_shed": handle_move_to_shed,
+            "move_from_shed": handle_move_from_shed,
         }
     )

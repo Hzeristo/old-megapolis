@@ -33,6 +33,7 @@ from .models import (
     TRANSPORT_STATE_REPAIRING,
     TRANSPORT_STATE_WAIT,
     TRANSPORT_STATE_WORK,
+    WAREHOUSE_TYPE_NAMES,
     ServiceError,
     compute_level_curve,
     level_exp_bounds,
@@ -141,7 +142,7 @@ class CityRepository:
                     last_daily_gift_day TEXT NOT NULL DEFAULT '',
                     unlocked_items_json TEXT NOT NULL DEFAULT '[]',
                     rewarded_level INTEGER NOT NULL DEFAULT 0,
-                    shed_capacity INTEGER NOT NULL DEFAULT 50,
+                    shed_capacity INTEGER NOT NULL DEFAULT 999,
                     roll_counter INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS objects (
@@ -207,6 +208,14 @@ class CityRepository:
                     barn_id INTEGER,
                     updated_at INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY(profile_id, item_type),
+                    FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS shed_items (
+                    profile_id TEXT NOT NULL,
+                    type_name TEXT NOT NULL,
+                    quantity INTEGER NOT NULL DEFAULT 0,
+                    updated_at INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(profile_id, type_name),
                     FOREIGN KEY(profile_id) REFERENCES profiles(profile_id) ON DELETE CASCADE
                 );
                 CREATE TABLE IF NOT EXISTS npc_relations (
@@ -691,15 +700,103 @@ class CityRepository:
         )
         return new_val
 
-    def upgrade_shed_capacity(self, profile_id: str, new_capacity: int) -> int:
+    def effective_shed_capacity(self, profile_id: str) -> int:
         profile = self.require_profile(profile_id)
-        current = int(profile["shed_capacity"] or DEFAULT_SHED_CAPACITY)
+        return max(int(profile["shed_capacity"] or 0), DEFAULT_SHED_CAPACITY)
+
+    def sync_warehouse_capacities(self, profile_id: str, capacity: int) -> None:
+        cap = max(DEFAULT_SHED_CAPACITY, int(capacity))
+        placeholders = ",".join("?" for _ in WAREHOUSE_TYPE_NAMES)
+        self._conn.execute(
+            f"UPDATE objects SET output_fill = ? "
+            f"WHERE profile_id = ? AND type_name IN ({placeholders})",
+            (cap, profile_id, *sorted(WAREHOUSE_TYPE_NAMES)),
+        )
+
+    def upgrade_shed_capacity(self, profile_id: str, new_capacity: int) -> int:
+        current = self.effective_shed_capacity(profile_id)
         target = max(current, int(new_capacity))
         self._conn.execute(
             "UPDATE profiles SET shed_capacity = ? WHERE profile_id = ?",
             (target, profile_id),
         )
+        self.sync_warehouse_capacities(profile_id, target)
         return target
+
+    def has_built_warehouse(self, profile_id: str, room_id: int) -> bool:
+        placeholders = ",".join("?" for _ in WAREHOUSE_TYPE_NAMES)
+        row = self._conn.execute(
+            f"SELECT 1 FROM objects "
+            f"WHERE profile_id = ? AND room_id = ? AND type_name IN ({placeholders}) "
+            f"AND object_state != '1' LIMIT 1",
+            (profile_id, int(room_id), *sorted(WAREHOUSE_TYPE_NAMES)),
+        ).fetchone()
+        return row is not None
+
+    def list_shed_items(self, profile_id: str) -> dict[str, int]:
+        rows = self._conn.execute(
+            "SELECT type_name, quantity FROM shed_items "
+            "WHERE profile_id = ? AND quantity > 0 ORDER BY type_name",
+            (profile_id,),
+        ).fetchall()
+        return {str(r["type_name"]): int(r["quantity"]) for r in rows if int(r["quantity"] or 0) > 0}
+
+    def shed_total_count(self, profile_id: str) -> int:
+        row = self._conn.execute(
+            "SELECT COALESCE(SUM(quantity), 0) AS total FROM shed_items "
+            "WHERE profile_id = ? AND quantity > 0",
+            (profile_id,),
+        ).fetchone()
+        return int(row["total"]) if row is not None else 0
+
+    def add_shed_item(
+        self, profile_id: str, type_name: str, delta: int = 1, *, now_sec: int = 0
+    ) -> int:
+        clean = str(type_name or "").strip()
+        if not clean or delta <= 0:
+            return 0
+        row = self._conn.execute(
+            "SELECT quantity, updated_at FROM shed_items WHERE profile_id = ? AND type_name = ?",
+            (profile_id, clean),
+        ).fetchone()
+        if row is None:
+            self._conn.execute(
+                "INSERT INTO shed_items(profile_id, type_name, quantity, updated_at) VALUES (?, ?, ?, ?)",
+                (profile_id, clean, int(delta), int(now_sec)),
+            )
+            return int(delta)
+        new_qty = int(row["quantity"]) + int(delta)
+        self._conn.execute(
+            "UPDATE shed_items SET quantity = ?, updated_at = ? WHERE profile_id = ? AND type_name = ?",
+            (new_qty, int(now_sec or row["updated_at"] or 0), profile_id, clean),
+        )
+        return new_qty
+
+    def consume_shed_item(
+        self, profile_id: str, type_name: str, quantity: int = 1, *, now_sec: int = 0
+    ) -> bool:
+        clean = str(type_name or "").strip()
+        need = int(quantity)
+        if not clean or need <= 0:
+            return False
+        row = self._conn.execute(
+            "SELECT quantity, updated_at FROM shed_items WHERE profile_id = ? AND type_name = ?",
+            (profile_id, clean),
+        ).fetchone()
+        if row is None or int(row["quantity"]) < need:
+            return False
+        remaining = int(row["quantity"]) - need
+        if remaining <= 0:
+            self._conn.execute(
+                "DELETE FROM shed_items WHERE profile_id = ? AND type_name = ?",
+                (profile_id, clean),
+            )
+        else:
+            self._conn.execute(
+                "UPDATE shed_items SET quantity = ?, updated_at = ? WHERE profile_id = ? AND type_name = ?",
+                (remaining, int(now_sec or row["updated_at"] or 0), profile_id, clean),
+            )
+        return True
 
     # ------------------------------------------------------------------
     # Room Resources & Pentagon Military Orders
@@ -2099,6 +2196,7 @@ class CityRepository:
         self.ensure_room_states(profile_id)
         target_room = int(profile["active_room_id"] or 0) if room_id is None else int(room_id)
         now_ms = int(profile["logical_time"]) * 1000
+        effective_shed_cap = max(int(profile["shed_capacity"] or 0), DEFAULT_SHED_CAPACITY)
         objects = [
             self.object_to_dict(row, now_ms=now_ms)
             for row in self._conn.execute(
@@ -2106,7 +2204,11 @@ class CityRepository:
                 (profile_id, target_room),
             ).fetchall()
         ]
+        for obj in objects:
+            if obj["type_name"] in WAREHOUSE_TYPE_NAMES:
+                obj["output_fill"] = max(int(obj.get("output_fill") or 0), effective_shed_cap)
         barn_items = self.list_barn_items(profile_id)
+        shed_items = self.list_shed_items(profile_id)
         inventory = {item["type_name"]: item["quantity"] for item in barn_items}
         relations = [
             dict(row)
@@ -2192,7 +2294,7 @@ class CityRepository:
                 "unlocked_items": unlocked_items,
                 "last_daily_gift_day": str(profile["last_daily_gift_day"] or ""),
                 "bus_region": DEFAULT_PLAYER_BUS_REGION,
-                "shed_capacity": int(profile["shed_capacity"] or DEFAULT_SHED_CAPACITY),
+                "shed_capacity": effective_shed_cap,
                 "roll_counter": int(profile["roll_counter"] or 0),
             },
             "room_id": target_room,
@@ -2201,6 +2303,7 @@ class CityRepository:
             "objects": objects,
             "inventory": inventory,
             "barn": barn_items,
+            "shed": shed_items,
             "gifts": gifts,
             "friends": friends,
             "npc_relations": relations,

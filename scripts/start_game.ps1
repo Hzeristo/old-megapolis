@@ -19,6 +19,7 @@ param(
     [switch]$OnlineCdn,
     [switch]$Headless,
     [switch]$ColdBoot,
+    [switch]$UseQuickBoot,
     [switch]$ReinstallApk,
     [switch]$SkipLaunchApp
 )
@@ -76,12 +77,17 @@ if (-not $env:ANDROID_AVD_HOME) {
 }
 
 function Start-MegapolisEmulator {
-    param([bool]$UseColdBoot)
+    param([bool]$DisableSnapshot)
     $emuArgs = @("-avd", $AvdName, "-gpu", $Gpu, "-memory", "$MemoryMB")
     if ($Mute -or (-not $Desktop)) { $emuArgs += "-no-audio" }
-    if ($UseColdBoot) { $emuArgs += "-no-snapshot-load" }
+    # Default to -no-snapshot on Android 9 x86 + gfxstream=1: QuickBoot snapshot
+    # restore corrupts host FramebufferTarget (black screen), jumps the guest clock
+    # (triggering OMX.google.h264.encoder SoftAVC ubsan: mul-overflow -> scrcpy
+    # IllegalStateException), and accumulates SurfaceFlinger VirtualDisplay leaks.
+    # /sdcard and /data still persist directly to userdata-qemu.img.qcow2.
+    if ($DisableSnapshot) { $emuArgs += "-no-snapshot" }
     if ($Headless) { $emuArgs += "-no-window" }
-    Write-Output "Launching AVD '$AvdName' (gpu=$Gpu, memory=${MemoryMB}MB, headless=$Headless, audio=$(-not ($Mute -or (-not $Desktop))), coldBoot=$UseColdBoot)..."
+    Write-Output "Launching AVD '$AvdName' (gpu=$Gpu, memory=${MemoryMB}MB, headless=$Headless, audio=$(-not ($Mute -or (-not $Desktop))), noSnapshot=$DisableSnapshot)..."
     Start-Process -FilePath $emulator -ArgumentList $emuArgs -WindowStyle Hidden | Out-Null
 
     Write-Output "Waiting for ADB device and Android boot completion..."
@@ -133,8 +139,10 @@ $deviceLines = @($devicesOut | Select-String -Pattern "^(\S+)\s+device$")
 $hasDevice = $deviceLines.Count -gt 0
 $launchedEmulator = $false
 
+$disableSnapshot = (-not $UseQuickBoot) -or [bool]$ColdBoot
+
 if (-not $hasDevice) {
-    Start-MegapolisEmulator -UseColdBoot ([bool]$ColdBoot)
+    Start-MegapolisEmulator -DisableSnapshot $disableSnapshot
     $launchedEmulator = $true
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -148,8 +156,8 @@ if (-not $hasDevice) {
 $serial = if ($deviceLines.Count -gt 0) { $deviceLines[0].Matches[0].Groups[1].Value } else { "emulator-5554" }
 
 # 2.5. Auto-heal Android 9 x86 SurfaceFlinger VirtualDisplay Native Heap leak (~12 MB/min under scrcpy)
-#      accumulated across QuickBoot snapshots, or undersized RAM snapshots.
-if (-not $ColdBoot -and $SurfaceFlingerMaxMB -gt 0) {
+#      when reusing a warm emulator or QuickBoot snapshot, or if RAM is below target.
+if ($SurfaceFlingerMaxMB -gt 0) {
     $health = Get-EmulatorHealth -DeviceSerial $serial
     $sfMB = $health.SurfaceFlingerMB
     $totalMB = $health.TotalMB
@@ -167,7 +175,7 @@ if (-not $ColdBoot -and $SurfaceFlingerMaxMB -gt 0) {
             if ($rem -eq 0) { break }
             Start-Sleep -Milliseconds 500
         }
-        Start-MegapolisEmulator -UseColdBoot $true
+        Start-MegapolisEmulator -DisableSnapshot $true
         $prevEap = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         $devicesOut = & $adb devices 2>&1
@@ -301,7 +309,7 @@ if ($Desktop) {
         "--window-title=Megapolis 4.07",
         "--no-audio",
         "--max-fps=60",
-        "--video-bit-rate=16M",
+        "--video-bit-rate=12M",
         "--stay-awake"
     )
     if ($Fullscreen) {

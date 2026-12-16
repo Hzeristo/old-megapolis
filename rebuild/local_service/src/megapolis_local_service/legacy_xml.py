@@ -12,8 +12,41 @@ from .models import (
     DEFAULT_SHED_CAPACITY,
     FRIEND_STATION_FLAGS,
     ROOM_DEFAULTS,
+    WAREHOUSE_TYPE_NAMES,
     parse_complex_fill,
 )
+
+
+def _format_shed_attr(
+    shed: dict[str, int] | None,
+    type_id_resolver: Callable[[str], int | None] | None = None,
+) -> str:
+    """Serialize building storehouse (`shed`) items into 4.07 `/country/@shed` wire format.
+
+    Verified from `libaCity.so` (`0x01480220..0x01480302`): 4.07 splits `/country/@shed`
+    by `,`, then each token by `:`, calling `atoi(left)` -> `type_id` and `atoi(right)` -> `count`.
+    """
+    if not isinstance(shed, dict) or not shed:
+        return ""
+    parts: list[str] = []
+    for raw_key, raw_qty in sorted(shed.items()):
+        qty = int(raw_qty or 0)
+        if qty <= 0:
+            continue
+        key = str(raw_key or "").strip()
+        if not key:
+            continue
+        if key.isdigit():
+            wire_id = key
+        elif type_id_resolver is not None:
+            resolved = type_id_resolver(key)
+            if resolved is None:
+                continue
+            wire_id = str(resolved)
+        else:
+            continue
+        parts.append(f"{wire_id}:{qty}")
+    return ",".join(parts)
 
 
 def _populate_barn_items(
@@ -93,6 +126,7 @@ def _populate_field_objects(
     objects: list[dict[str, Any]],
     type_id_resolver: Callable[[str], int | None] | None = None,
     fill_contract_checker: Callable[[str], bool] | None = None,
+    shed_capacity: int = DEFAULT_SHED_CAPACITY,
 ) -> None:
     for child in list(field):
         field.remove(child)
@@ -114,7 +148,11 @@ def _populate_field_objects(
             attrs["level"] = str(level)
         if obj.get("rotation"):
             attrs["rotation"] = "true"
-        if obj.get("output_fill") is not None:
+        if type_name in WAREHOUSE_TYPE_NAMES:
+            raw_wh_cap = obj.get("output_fill")
+            wh_cap = max(int(raw_wh_cap or 0), int(shed_capacity or DEFAULT_SHED_CAPACITY))
+            attrs["output_fill"] = str(wh_cap)
+        elif obj.get("output_fill") is not None:
             raw_out = str(obj["output_fill"])
             if not (uses_fill_contract and not obj.get("contract_id") and raw_out in {"", "0"}):
                 attrs["output_fill"] = raw_out
@@ -393,12 +431,22 @@ _RESERVED_COUNTRY_ATTRS: frozenset[str] = frozenset(
         "bus_region",
         "settings",
         "roll_counter",
+        "shed",
+        "shed_capacity",
+        "support_shed_functionality",
+        "support_shed_at_shop",
         "is_response_to_command",
     }
 )
 
 
-def _apply_profile_attrs(country: Element, profile: dict[str, Any], city: dict[str, Any] | None = None) -> None:
+def _apply_profile_attrs(
+    country: Element,
+    profile: dict[str, Any],
+    city: dict[str, Any] | None = None,
+    *,
+    type_id_resolver: Callable[[str], int | None] | None = None,
+) -> None:
     country.set("owner_id", str(profile["profile_id"]))
     country.set("user_id", str(profile["profile_id"]))
     country.set("level", str(profile.get("level", 1)))
@@ -454,9 +502,16 @@ def _apply_profile_attrs(country: Element, profile: dict[str, Any], city: dict[s
             mp_str = str(int(resources["military_points"] or 0))
             country.set("military_points", mp_str)
             country.set("owner_military_points", mp_str)
-    shed_cap = int(profile.get("shed_capacity") or DEFAULT_SHED_CAPACITY)
+    shed_cap = max(int(profile.get("shed_capacity") or 0), DEFAULT_SHED_CAPACITY)
     if shed_cap > DEFAULT_SHED_CAPACITY:
         country.set("shed_capacity", str(shed_cap))
+    # Native 4.07 building storehouse (`warehouse` / `warehouse_new`) switches:
+    # `sqc_city_tools_toolbar::update_buttons_state` (`0x16c25ce -> 0xc67110`)
+    # gates the Edit Toolbar's `warehouse_button` directly on `/country/@support_shed_functionality`,
+    # and `fill_shed_content` (`0x1480220`) parses `/country/@shed` (`type_id:count,...`).
+    country.set("support_shed_functionality", "true")
+    country.set("support_shed_at_shop", "true")
+    country.set("shed", _format_shed_attr((city or {}).get("shed"), type_id_resolver))
     country.set("roll_counter", str(max(0, int(profile.get("roll_counter") or 0))))
     # Note: intentionally omit synthetic `room_information` JSON on `<country>`.
     # In 4.07 (`libaCity.so` 0x17581e0..0x1758a70), a partial `room_information`
@@ -478,9 +533,10 @@ def city_to_xml(
     payments: list[dict[str, str]] | None = None,
 ) -> str:
     profile = city["profile"]
+    effective_shed_cap = max(int(profile.get("shed_capacity") or 0), DEFAULT_SHED_CAPACITY)
     if template_xml:
         country = fromstring(template_xml.decode("utf-8"))
-        _apply_profile_attrs(country, profile, city)
+        _apply_profile_attrs(country, profile, city, type_id_resolver=type_id_resolver)
         if is_response_to_command:
             country.set("is_response_to_command", "true")
         field = country.find("field")
@@ -505,6 +561,7 @@ def city_to_xml(
                 city["objects"],
                 type_id_resolver=type_id_resolver,
                 fill_contract_checker=fill_contract_checker,
+                shed_capacity=effective_shed_cap,
             )
         barn = country.find("barn")
         if barn is None:
@@ -539,7 +596,7 @@ def city_to_xml(
             "bonus": "",
         },
     )
-    _apply_profile_attrs(country, profile, city)
+    _apply_profile_attrs(country, profile, city, type_id_resolver=type_id_resolver)
     if is_response_to_command:
         country.set("is_response_to_command", "true")
     field = SubElement(
@@ -561,6 +618,7 @@ def city_to_xml(
         city.get("objects", []),
         type_id_resolver=type_id_resolver,
         fill_contract_checker=fill_contract_checker,
+        shed_capacity=effective_shed_cap,
     )
     barn = SubElement(country, "barn")
     _populate_barn_items(barn, city, type_id_resolver=type_id_resolver)
@@ -624,7 +682,7 @@ def command_ack_to_xml(
         },
     )
     if city is not None and "profile" in city:
-        _apply_profile_attrs(country, city["profile"], city)
+        _apply_profile_attrs(country, city["profile"], city, type_id_resolver=type_id_resolver)
     if include_barn and city is not None:
         barn = SubElement(country, "barn")
         _populate_barn_items(barn, city, type_id_resolver=type_id_resolver)

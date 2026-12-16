@@ -5,7 +5,7 @@ from typing import Any
 
 from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
-from ..models import CommandContext, parse_bool_flag, safe_int
+from ..models import WAREHOUSE_TYPE_NAMES, CommandContext, parse_bool_flag, safe_int
 from ..repository import CityRepository
 from .expand_room_ops import apply_expand, apply_room_unlocker
 
@@ -21,27 +21,33 @@ def insert_legacy_object(
     *,
     requested_id: str | None = None,
     charge_cost: bool = True,
+    from_shed: bool = False,
 ) -> str:
     info = catalog.get_item(type_name)
     obj_id = repo.allocate_object_id(ctx.profile_id, requested_id)
 
-    if charge_cost and type_name != "free_road":
+    if charge_cost and not from_shed and type_name != "free_road":
         cost_coins = max(0, int(info.get("cost_buy_game") or 0))
         cost_gold = max(0, int(info.get("cost_buy_real") or 0))
         if cost_coins or cost_gold:
             repo.deduct_currency(ctx.profile_id, coins=cost_coins, gold=cost_gold, clamp=True)
 
     superclass = catalog.superclass(type_name)
-    build_ms = max(0, int(info.get("time_build_length") or 0))
+    build_ms = 0 if from_shed else max(0, int(info.get("time_build_length") or 0))
     max_pop_inc = max(0, int(info.get("max_population_increase") or 0))
     pop_inc = max(0, int(info.get("population_increase") or 0))
-    build_exp = max(0, int(info.get("build_exp") or 0)) if type_name != "free_road" else 0
+    build_exp = 0 if (from_shed or type_name == "free_road") else max(0, int(info.get("build_exp") or 0))
 
     max_pop_immediate = 0
     if build_ms > 0 and superclass not in {"road_object_base", "terrain_base"}:
         state = "1"
         process_end_ms = ctx.cmd_now_ms + build_ms
         output_fill = None
+    elif type_name in WAREHOUSE_TYPE_NAMES:
+        state = "2"
+        process_end_ms = 0
+        output_fill = repo.effective_shed_capacity(ctx.profile_id)
+        max_pop_immediate = max_pop_inc
     elif catalog.is_leisure(type_name):
         state = "5"
         process_end_ms = 0

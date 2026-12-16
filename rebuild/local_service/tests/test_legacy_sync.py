@@ -5566,7 +5566,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             [
                 {"cmd_id": 1, "command": "multi_pick_object", "owner_picker_id": tel_id, "picker_up_ids": f"{bw_id},{tel_id}", "uxtime": self.clock[0]},
                 {"cmd_id": 2, "command": "change_tax", "item_id": "0", "new_tax": "18", "uxtime": self.clock[0]},
-                {"cmd_id": 3, "command": "upgrade_shed", "capacity": "80", "gold": "2", "uxtime": self.clock[0]},
+                {"cmd_id": 3, "command": "upgrade_shed", "capacity": "1005", "gold": "2", "uxtime": self.clock[0]},
                 {"cmd_id": 4, "command": "upgrade_capacity", "item_id": wh_id, "gold": "1", "uxtime": self.clock[0]},
                 {"cmd_id": 5, "command": "complete_collection", "klass": "gsm_collection", "quantity": "1", "uxtime": self.clock[0]},
                 {"cmd_id": 6, "command": "lock_resource", "item_id": wh_id, "resource": "oil_res", "uxtime": self.clock[0]},
@@ -5577,14 +5577,14 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(r["applied"][0]["coins_gain"], bw_coins + tel_coins)
         self.assertEqual(r["city"]["profile"]["coins"], coins_before + bw_coins + tel_coins)
         self.assertEqual(r["city"]["profile"]["tax"], 18)
-        self.assertEqual(r["city"]["profile"]["shed_capacity"], 80)
+        self.assertEqual(r["city"]["profile"]["shed_capacity"], 1005)
         self.assertEqual(r["applied"][3]["capacity"], 2)
         self.assertIn("gsm_collection_completed", r["city"]["profile"]["unlocked_items"])
         self.assertEqual(r["city"]["resources"].get("oil_res"), 1)
 
         xml_root = ET.fromstring(city_to_xml(r["city"], type_id_resolver=self.authority.type_id_for))
         self.assertEqual(xml_root.attrib.get("tax"), "18")
-        self.assertEqual(xml_root.attrib.get("shed_capacity"), "80")
+        self.assertEqual(xml_root.attrib.get("shed_capacity"), "1005")
 
     def test_room0_endgame_spaceport_full_3stage_pipeline_and_persistence(self) -> None:
         """Spaceport 3-stage pipeline: parts factory -> assembly (barn consume) -> launching pad + mission unlock."""
@@ -6995,6 +6995,226 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         obj = self.authority.repo.get_object(pid, "770001")
         assert obj is not None
         self.assertEqual((int(obj["x"]), int(obj["y"])), (30, 50))
+
+    def test_native_building_storehouse_shed_lifecycle_and_relaxed_capacity(self) -> None:
+        """Native 4.07 building storehouse (`warehouse_new` + `/country/@shed`) full lifecycle.
+
+        Verifies:
+        - `<country>` emits `support_shed_functionality="true"`, `support_shed_at_shop="true"`,
+          and `/country/@shed` (`type_id:count,...`).
+        - Building constraint preserved: `move_to_shed` rejected without a built warehouse.
+        - Building `warehouse_buildsite_new -> warehouse_staff_buildsite_new -> warehouse_new`
+          via `buy_all_materials` + `hire_bot` sets relaxed capacity (`output_fill=999`).
+        - State constraint preserved: `object_state="1"` (under construction) rejected.
+        - Built house & leisure move cleanly into `shed_items` (NOT `<barn>`), adjust
+          `max_population`, persist cleanly, and return via `move_from_shed` (`item_id=type_id`)
+          already finished with zero cost, zero construction timer, and zero duplicate XP.
+        - Legacy profiles with `shed_capacity=50` auto-relax to `DEFAULT_SHED_CAPACITY` (999).
+        """
+        from megapolis_local_service.models import DEFAULT_SHED_CAPACITY
+
+        pid = "apk_native_shed_lifecycle"
+        self.authority.ensure_profile(pid)
+        with self.authority.repo.transaction():
+            # Simulate a legacy save with the old shed_capacity=50 row.
+            self.authority.repo._conn.execute(
+                "UPDATE profiles SET shed_capacity = 50 WHERE profile_id = ?",
+                (pid,),
+            )
+            self.authority.repo.add_profile_rewards(
+                pid, coins_delta=200_000, gold_delta=50, max_population_delta=5000
+            )
+            house_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, house_id, type_name="log_hut", x=48, y=48, object_state="2", room_id=0
+            )
+            building_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, building_id, type_name="log_hut", x=49, y=48, object_state="1", room_id=0
+            )
+            leisure_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, leisure_id, type_name="burger_joint", x=50, y=48, object_state="5", room_id=0
+            )
+
+        # 1. Initial XML carries native shed switches and empty shed attribute.
+        city0 = self.authority.get_city(pid)
+        self.assertEqual(city0["profile"]["shed_capacity"], DEFAULT_SHED_CAPACITY)
+        xml0 = ET.fromstring(city_to_xml(city0, type_id_resolver=self.authority.type_id_for))
+        self.assertEqual(xml0.attrib.get("support_shed_functionality"), "true")
+        self.assertEqual(xml0.attrib.get("support_shed_at_shop"), "true")
+        self.assertEqual(xml0.attrib.get("shed"), "")
+
+        # 2. Warehouse prerequisite constraint: move_to_shed rejected when no warehouse exists.
+        r_no_wh = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 1, "command": "move_to_shed", "item_id": house_id, "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(r_no_wh["applied"][0]["status"], "rejected_no_warehouse")
+        self.assertTrue(r_no_wh["needs_resync"])
+        self.assertIsNotNone(self.authority.repo.get_object(pid, house_id))
+
+        # 3. Build warehouse_buildsite_new -> warehouse_staff_buildsite_new -> warehouse_new
+        r_create_wh = self.authority.apply_legacy_batch(
+            pid,
+            [{
+                "cmd_id": 2,
+                "command": "create",
+                "klass": "warehouse_buildsite_new",
+                "x": "46",
+                "y": "46",
+                "rotation": "0",
+                "uxtime": self.clock[0],
+            }],
+        )
+        wh_id = r_create_wh["applied"][0]["object_id"]
+        r_stage1 = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 3, "command": "buy_all_materials", "item_id": wh_id, "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(r_stage1["applied"][0]["status"], "upgraded")
+        self.assertEqual(r_stage1["applied"][0]["upgrade"]["to_type"], "warehouse_staff_buildsite_new")
+
+        # Complete staff stage via hire_bot for both roles (`security`, `storekeeper`)
+        r_staff1 = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 4, "command": "hire_bot", "item_id": wh_id, "position": "security", "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(r_staff1["applied"][0]["status"], "bot_hired")
+        r_staff2 = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 5, "command": "hire_bot", "item_id": wh_id, "position": "storekeeper", "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(r_staff2["applied"][0]["status"], "upgraded")
+        self.assertEqual(r_staff2["applied"][0]["upgrade"]["to_type"], "warehouse_new")
+        self.assertTrue(r_staff2["field_sync_required"])
+
+        xml_wh = ET.fromstring(city_to_xml(r_staff2["city"], type_id_resolver=self.authority.type_id_for))
+        wh_el = xml_wh.find(f"./field/warehouse_new[@id='{wh_id}']")
+        self.assertIsNotNone(wh_el)
+        assert wh_el is not None
+        self.assertEqual(wh_el.attrib.get("output_fill"), str(DEFAULT_SHED_CAPACITY))
+
+        # 4. State constraint & self-store block preserved
+        r_constraints = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 6, "command": "move_to_shed", "item_id": building_id, "uxtime": self.clock[0]},
+                {"cmd_id": 7, "command": "move_to_shed", "item_id": wh_id, "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(r_constraints["applied"][0]["status"], "rejected_invalid_state")
+        self.assertEqual(r_constraints["applied"][1]["status"], "rejected_disallow_move_to_shed")
+
+        # 5. Move finished house & leisure into shed (verify stored in shed, NOT barn, max_pop drops)
+        max_pop_before = self.authority.repo.require_profile(pid)["max_population"]
+        leisure_max_pop = int(self.authority.catalog_registry.get_item("burger_joint").get("max_population_increase") or 0)
+        self.assertGreater(leisure_max_pop, 0)
+        r_store = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 8, "command": "move_to_shed", "item_id": house_id, "uxtime": self.clock[0]},
+                {"cmd_id": 9, "command": "move_to_shed", "item_id": leisure_id, "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(r_store["applied"][0]["status"], "moved_to_shed")
+        self.assertEqual(r_store["applied"][1]["status"], "moved_to_shed")
+        self.assertIsNone(self.authority.repo.get_object(pid, house_id))
+        self.assertIsNone(self.authority.repo.get_object(pid, leisure_id))
+        self.assertEqual(r_store["city"]["shed"], {"burger_joint": 1, "log_hut": 1})
+        self.assertNotIn("log_hut", r_store["city"]["inventory"])
+        self.assertNotIn("burger_joint", r_store["city"]["inventory"])
+        self.assertEqual(
+            r_store["city"]["profile"]["max_population"],
+            max(0, max_pop_before - leisure_max_pop),
+        )
+
+        # Verify wire `/country/@shed` format (`type_id:count,...`) in BOTH full XML & lightweight ACK
+        house_tid = self.authority.type_id_for("log_hut")
+        leisure_tid = self.authority.type_id_for("burger_joint")
+        assert house_tid is not None and leisure_tid is not None
+        ack_root = ET.fromstring(
+            command_ack_to_xml(
+                pid,
+                r_store["server_time"],
+                city=r_store["city"],
+                include_field=False,
+                type_id_resolver=self.authority.type_id_for,
+            )
+        )
+        self.assertEqual(ack_root.attrib.get("support_shed_functionality"), "true")
+        shed_tokens = set((ack_root.attrib.get("shed") or "").split(","))
+        self.assertEqual(shed_tokens, {f"{house_tid}:1", f"{leisure_tid}:1"})
+
+        # 6. Place both back via `move_from_shed` using 4.07 wire `item_id=<type_id>`:
+        #    zero cost, zero build XP, immediate finished state (`2` for house, `5` for leisure),
+        #    max_population restored, and `field_sync_required=True`.
+        coins_before = r_store["city"]["profile"]["coins"]
+        exp_before = r_store["city"]["profile"]["exp"]
+        r_place = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {
+                    "cmd_id": 10,
+                    "command": "move_from_shed",
+                    "item_id": str(house_tid),
+                    "x": "51",
+                    "y": "49",
+                    "rotation": "1",
+                    "uxtime": self.clock[0],
+                },
+                {
+                    "cmd_id": 11,
+                    "command": "move_from_shed",
+                    "item_id": str(leisure_tid),
+                    "x": "52",
+                    "y": "49",
+                    "rotation": "0",
+                    "uxtime": self.clock[0],
+                },
+            ],
+        )
+        self.assertEqual(r_place["applied"][0]["status"], "placed_from_shed")
+        self.assertEqual(r_place["applied"][1]["status"], "placed_from_shed")
+        self.assertTrue(r_place["field_sync_required"])
+        self.assertEqual(r_place["city"]["shed"], {})
+        self.assertEqual(r_place["city"]["profile"]["coins"], coins_before)
+        self.assertEqual(r_place["city"]["profile"]["exp"], exp_before)
+        self.assertEqual(r_place["city"]["profile"]["max_population"], max_pop_before)
+
+        placed_house = self.authority.repo.get_object(pid, r_place["applied"][0]["object_id"])
+        placed_leisure = self.authority.repo.get_object(pid, r_place["applied"][1]["object_id"])
+        assert placed_house is not None and placed_leisure is not None
+        self.assertEqual(str(placed_house["object_state"]), "2")
+        self.assertEqual(int(placed_house["process_end_ms"]), 0)
+        self.assertEqual(int(placed_house["rotation"]), 1)
+        self.assertEqual(str(placed_leisure["object_state"]), "5")
+
+        # 7. Placing again when shed is empty is rejected cleanly.
+        r_empty = self.authority.apply_legacy_batch(
+            pid,
+            [{
+                "cmd_id": 12,
+                "command": "move_from_shed",
+                "item_id": str(house_tid),
+                "x": "53",
+                "y": "49",
+                "rotation": "0",
+                "uxtime": self.clock[0],
+            }],
+        )
+        self.assertEqual(r_empty["applied"][0]["status"], "rejected_missing_shed_item")
+        self.assertTrue(r_empty["needs_resync"])
+
+        # 8. Upgrading shed capacity updates both profile and warehouse_new's output_fill.
+        r_upg = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 13, "command": "upgrade_shed", "capacity": str(DEFAULT_SHED_CAPACITY + 1), "gold": "1", "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(r_upg["city"]["profile"]["shed_capacity"], DEFAULT_SHED_CAPACITY + 1)
+        wh_after = self.authority.repo.get_object(pid, wh_id)
+        assert wh_after is not None
+        self.assertEqual(int(wh_after["output_fill"]), DEFAULT_SHED_CAPACITY + 1)
 
 
 if __name__ == "__main__":

@@ -715,9 +715,61 @@ def handle_hire_bot(
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
-    """`hire_bot` (`0x1c6ef2c`, `0x150cc84`) — hire an AI crew member for a transport vehicle."""
+    """`hire_bot` (`0x1c6ef2c`, `0x150cc84`) — hire an AI crew member for a transport vehicle
+    or a field staff buildsite (e.g. `warehouse_staff_buildsite_new`).
+    """
     station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
     if row is None:
+        item_id = str(cmd.get("item_id") or "").strip()
+        field_row = repo.get_object(ctx.profile_id, item_id) if item_id else None
+        if field_row is not None:
+            from .buildsite_ops import _attach_and_maybe_upgrade
+
+            req = catalog.required_materials(str(field_row["type_name"]))
+            if req:
+                raw_pos = str(cmd.get("position") or "").strip()
+                mat = ""
+                if raw_pos in req:
+                    mat = raw_pos
+                elif raw_pos.isdigit():
+                    pidx = int(raw_pos)
+                    keys = list(req.keys())
+                    if 0 <= pidx < len(keys):
+                        mat = keys[pidx]
+                    else:
+                        resolved = catalog.resolve_type_name(raw_pos)
+                        if resolved in req:
+                            mat = resolved
+                elif raw_pos:
+                    resolved = catalog.resolve_type_name(raw_pos)
+                    if resolved in req:
+                        mat = resolved
+                if not mat:
+                    mat = next(iter(req.keys()))
+                mc, mg = catalog.material_cost(mat)
+                gold_cost = max(0, safe_int(cmd.get("gold"), mg or 1))
+                spent_coins, spent_gold = repo.deduct_currency(
+                    ctx.profile_id, coins=mc, gold=gold_cost, clamp=True
+                )
+                attached, all_ready, upgraded = _attach_and_maybe_upgrade(
+                    repo, catalog, ctx, field_row, {mat: 1}
+                )
+                out: dict[str, Any] = {
+                    "status": "upgraded"
+                    if upgraded and upgraded.get("status") == "upgraded"
+                    else "bot_hired",
+                    "item_id": item_id,
+                    "position": mat,
+                    "attached": attached,
+                    "ready_to_upgrade": all_ready,
+                    "spent_coins": spent_coins,
+                    "spent_gold": spent_gold,
+                }
+                if upgraded:
+                    out["upgrade"] = upgraded
+                    if upgraded.get("field_sync_required"):
+                        out["field_sync_required"] = True
+                return out
         return {
             "status": "vehicle_not_found",
             "station_id": station_id,

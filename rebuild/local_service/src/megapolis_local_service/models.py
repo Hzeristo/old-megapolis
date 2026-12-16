@@ -225,7 +225,11 @@ CONVEYOR_STATE_READY = 3
 MILITARY_ORDER_SLOTS = 9
 MILITARY_ORDER_COOLDOWN_SEC = 1800
 MILITARY_ORDER_SKIP_GOLD = 2
-DEFAULT_SHED_CAPACITY = 50
+# Relaxed single-player building storehouse (`warehouse` / `warehouse_new`)
+# capacity: fits cleanly in 4.07 ` %d / %d ` UI counters while allowing full
+# district redesign without hitting the original 5-10 slot micro-transaction cap.
+DEFAULT_SHED_CAPACITY = 999
+WAREHOUSE_TYPE_NAMES: frozenset[str] = frozenset({"warehouse", "warehouse_new"})
 
 # Currency/stat keys that belong on `<country>` attributes and must NEVER be
 # stored in SQLite `inventory` or serialized inside `<barn>`.
