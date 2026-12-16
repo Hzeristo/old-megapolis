@@ -895,7 +895,7 @@ class CityRepository:
     _LEGACY_CLASSIC_INFRA_MIGRATIONS: tuple[tuple[tuple[str, ...], str, int, int, tuple[str, ...]], ...] = (
         (("hpc_hydroelectric_buildsite", "hpc_hydroelectric_stage"), "hps_buildsite", 25, 48, ("hps_buildsite", "hps_hydroelectric", "hps_stage")),
         (("water_sys_buildsite", "water_sys_stage"), "water_system_buildsite", 36, 47, ("water_system_buildsite", "water_system_stage")),
-        (("wwtp_new_buildsite", "wwtp_new_stage"), "wwtp_buildsite", 32, 49, ("wwtp_buildsite", "wwtp_stage")),
+        (("wwtp_new_buildsite", "wwtp_new_stage"), "wwtp_buildsite", 30, 50, ("wwtp_buildsite", "wwtp_stage")),
         (("water_stat_buildsite", "water_stat_stage"), "water_station_buildsite", 88, 24, ("water_station_buildsite", "water_station_stage")),
         (("solar_farm_new_buildsite", "solar_farm_new_stage"), "solar_farm_buildsite", 90, 32, ("solar_farm_buildsite", "solar_farm_stage")),
         (("tidal_power_stat_buildsite", "tidal_power_stat_stage"), "tidal_power_station_buildsite", 83, 12, ("tidal_power_station_buildsite", "tidal_power_station_stage")),
@@ -935,6 +935,21 @@ class CityRepository:
             72,
             41,
             74,
+        ),
+        (
+            (
+                "wwtp_buildsite",
+                "wwtp_buildsite_real",
+                "wwtp_buildsite_sale",
+                "wwtp_stage1",
+                "wwtp_stage2",
+                "wwtp_stage3",
+                "wwtp_stage4",
+            ),
+            32,
+            49,
+            30,
+            50,
         ),
     )
 

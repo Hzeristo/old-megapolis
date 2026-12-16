@@ -810,6 +810,26 @@
         "key": "chrismas_liner_place",
         "before_key": "chrismas_liner_buildsite",
         "block": "    chrismas_liner_place:\n      subitems:\n        - plane:\n            stage_textures:\n              - \"airport_gamble_plane_buildsite_v1\"\n            animated_stages:\n              - 0\n            3d_model: \"chrismas_liner_buildsite_3d#plane_2\"\n"
+      },
+      {
+        "key": "conveyor_attack_helicopters",
+        "before_key": "conveyor_strategic_bombers_place",
+        "block": "    conveyor_attack_helicopters:\n      subitems:\n        - t1:\n            stage_textures:\n              - \"conveyor_attack_helicopters_1\"\n            layer: -1\n        - t2:\n            stage_textures:\n              - \"conveyor_attack_helicopters_2\"\n            layer: -1\n        - top:\n            stage_textures:\n              - \"conveyor_attack_helicopters_top\"\n        - anim_1:\n            stage_textures:\n              - \"no_img\"\n            not_selectable: true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"conveyor_attack_helicopters\"\n"
+      },
+      {
+        "key": "conveyor_attack_helicopters_place",
+        "before_key": "conveyor_strategic_bombers_place",
+        "block": "    conveyor_attack_helicopters_place:\n      subitems:\n        - t1:\n            stage_textures:\n              - \"conveyor_attack_helicopters_1\"\n            layer: -1\n        - t2:\n            stage_textures:\n              - \"conveyor_attack_helicopters_2\"\n            layer: -1\n        - top:\n            stage_textures:\n              - \"conveyor_attack_helicopters_top\"\n"
+      },
+      {
+        "key": "conveyor_tactical_bombers",
+        "before_key": "conveyor_strategic_bombers_place",
+        "block": "    conveyor_tactical_bombers:\n      subitems:\n        - t1:\n            stage_textures:\n              - \"conveyor_tactical_bombers_1\"\n            layer: -1\n        - t2:\n            stage_textures:\n              - \"conveyor_tactical_bombers_2\"\n            layer: -1\n        - top:\n            stage_textures:\n              - \"conveyor_tactical_bombers_top\"\n        - anim_1:\n            stage_textures:\n              - \"no_img\"\n            not_selectable: true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"conveyor_tactical_bombers_2\"\n"
+      },
+      {
+        "key": "conveyor_tactical_bombers_place",
+        "before_key": "conveyor_strategic_bombers_place",
+        "block": "    conveyor_tactical_bombers_place:\n      subitems:\n        - t1:\n            stage_textures:\n              - \"conveyor_tactical_bombers_1\"\n            layer: -1\n        - t2:\n            stage_textures:\n              - \"conveyor_tactical_bombers_2\"\n            layer: -1\n        - top:\n            stage_textures:\n              - \"conveyor_tactical_bombers_top\"\n"
       }
     ],
     "skins_unwrap_classic_textures": {
@@ -834,10 +854,9 @@
       "atmospheric_sounders_assembly_factory_stage3": "atmospheric_sounders_assembly_craft_factory_stage3",
       "interstellar_liners_assembly_factory_stage3": "interstellar_liners_assembly_craft_stage3",
       "spacecraft_assembly_factory_stage3": "spacecraft_assembly_factory2_stage3",
-      "conveyor_attack_helicopters": "helicopter_factory_stage3",
-      "conveyor_attack_helicopters_place": "helicopter_factory_stage3",
-      "conveyor_tactical_bombers": "bomber_factory_stage3",
-      "conveyor_tactical_bombers_place": "bomber_factory_stage3",
+      "road_junction_buildsite": "road_junction_project_stage2",
+      "road_junction_buildsite_real": "road_junction_project_stage2",
+      "road_junction": "road_junction_project_stage3",
       "military_pentagon_base_place": "military_pentagon_place",
       "assembly_craft_factory_research_vessels_place": "assembly_plant_research_vessels_place",
       "atmospheric_sounders_assembly_craft_factory_place": "atmospheric_sounders_assembly_factory_place",

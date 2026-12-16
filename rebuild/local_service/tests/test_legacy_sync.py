@@ -6838,6 +6838,164 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         ).fetchone()
         self.assertIsNone(stale)
 
+    def test_water_system_and_wwtp_alignment_anchors_and_coord_migration(self) -> None:
+        import struct
+
+        from megapolis_local_service.abba_adapter import (
+            CLASSIC_407_MAP_PLACE_REWIRE,
+            CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES,
+            patch_textures_plist_anchors,
+        )
+
+        # 1. Water Supply System stays at classic (36, 47) 1x5; WWTP chain aligns to (30, 50) 3x4
+        ws_place = CLASSIC_407_MAP_PLACE_REWIRE["water_sys_place"]
+        self.assertEqual((ws_place["x"], ws_place["y"], ws_place["width"], ws_place["height"]), (36, 47, 1, 5))
+        wwtp_place = CLASSIC_407_MAP_PLACE_REWIRE["wwtp_new_place"]
+        self.assertEqual((wwtp_place["x"], wwtp_place["y"], wwtp_place["width"], wwtp_place["height"]), (30, 50, 3, 4))
+        for nm in (
+            "wwtp_buildsite",
+            "wwtp_buildsite_real",
+            "wwtp_buildsite_sale",
+            "wwtp_stage1",
+            "wwtp_stage2",
+            "wwtp_stage3",
+            "wwtp_stage4",
+        ):
+            self.assertEqual(
+                (CLASSIC_407_MAP_PLACE_REWIRE[nm]["x"], CLASSIC_407_MAP_PLACE_REWIRE[nm]["y"]),
+                (30, 50),
+                f"{nm} must align to (30, 50)",
+            )
+
+        # 2. patch_textures_plist_anchors idempotently patches all rev-83782 rework anchors
+        # (Water System, WWTP, Water Station & Solar Farm modules, Overpass crossings, Military factories)
+        def _mk_rec(name: str, ax: int, ay: int) -> bytes:
+            nb = name.encode("utf-8") + b"\x00"
+            body = (
+                bytes((0x40, 2))
+                + struct.pack("<HB", 12, 0x47)
+                + bytes((len(nb),))
+                + nb
+                + struct.pack("<HB", 19, 0x49)
+                + bytes((8,))
+                + struct.pack("<ii", ax, ay)
+            )
+            return struct.pack("<H", len(body)) + body
+
+        self.assertGreaterEqual(len(CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES), 50)
+        # Ensure untouched native `additional_water_station_module3_0_v1` is NOT overwritten
+        self.assertNotIn("additional_water_station_module3_0_v1", CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES)
+        for key in (
+            "water_system_stage4_new_v1",
+            "wwtp_stage3_0_2_animation",
+            "additional_water_station_module1_0_v1",
+            "additional_water_station_module4_3_v1",
+            "additional_solar_farm_module1_null_v1",
+            "additional_solar_farm_module4_2_v1",
+            "overpass_crossing3_place_v1",
+            "railway_crossing_place2_v1",
+            "military_and_space_factory_buildsite_v1",
+            "submarines_factory_stage3_1",
+            "military_navy_factory_stage4_anim3_d_animation",
+        ):
+            self.assertIn(key, CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES)
+
+        plist_path = self.root / "rework_anchors_textures_2.plist"
+        plist_bytes = b"abba\x03\x00\x00\x00" + b"".join(
+            _mk_rec(tex_name, ex + 100, ey - 50)
+            for tex_name, (ex, ey) in CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES.items()
+        )
+        plist_path.write_bytes(plist_bytes)
+        r1 = patch_textures_plist_anchors(plist_path)
+        self.assertEqual(r1["matched"], len(CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES))
+        self.assertEqual(r1["patched"], len(CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES))
+        self.assertEqual(r1["size"], len(plist_bytes))
+        r2 = patch_textures_plist_anchors(plist_path)
+        self.assertEqual(r2["patched"], 0)
+        # Verify restored bytes contain exact expected anchor pairs
+        out_raw = plist_path.read_bytes()
+        for tex_name, (ex, ey) in CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES.items():
+            idx = out_raw.find(tex_name.encode("utf-8") + b"\x00")
+            self.assertGreater(idx, 0, tex_name)
+            anc_off = idx + len(tex_name) + 1 + 4  # key19(2) + ft(1) + len(1)
+            self.assertEqual(struct.unpack_from("<ii", out_raw, anc_off), (ex, ey), tex_name)
+
+        # 3. Overlay uses classic individual Air Forces conveyor blocks (no shifted factory clones)
+        #    and clones road_junction_project_stage2/3 for classic road_junction stages.
+        from megapolis_local_service.abba_adapter import _ROOM0_OVERLAY, adapt_city_hierarchy_for_407
+
+        drawings_cfg = _ROOM0_OVERLAY["drawings_patches"]
+        clones = drawings_cfg["complex_objects_clones"]
+        for bad_k in (
+            "conveyor_attack_helicopters",
+            "conveyor_attack_helicopters_place",
+            "conveyor_tactical_bombers",
+            "conveyor_tactical_bombers_place",
+        ):
+            self.assertNotIn(bad_k, clones)
+        self.assertEqual(clones["road_junction_buildsite"], "road_junction_project_stage2")
+        self.assertEqual(clones["road_junction_buildsite_real"], "road_junction_project_stage2")
+        self.assertEqual(clones["road_junction"], "road_junction_project_stage3")
+
+        inj_keys = {e["key"] for e in drawings_cfg["complex_objects_inject_if_missing"]}
+        for k in (
+            "conveyor_attack_helicopters",
+            "conveyor_attack_helicopters_place",
+            "conveyor_tactical_bombers",
+            "conveyor_tactical_bombers_place",
+        ):
+            self.assertIn(k, inj_keys)
+
+        # Verify adapt_city_hierarchy_for_407 emits both injected conveyors and road_junction clones
+        h_in = self.root / "h_rework.yml"
+        d_in = self.root / "d_rework.yml"
+        h_out = self.root / "h_rework_out.yml"
+        h_in.write_text("root:\n  a: 1\n", encoding="utf-8")
+        d_in.write_text(
+            "drawing:\n"
+            "  complex_objects:\n"
+            "    road_junction_project_stage2:\n"
+            "      subitems:\n"
+            "        - ramp:\n"
+            "            stage_textures:\n"
+            "              - \"overpass_in5\"\n"
+            "    road_junction_project_stage3:\n"
+            "      subitems:\n"
+            "        - top:\n"
+            "            stage_textures:\n"
+            "              - \"road_junction_top\"\n"
+            "    conveyor_strategic_bombers_place:\n"
+            "      subitems:\n"
+            "        - t1:\n"
+            "            stage_textures:\n"
+            "              - \"conveyor_strategic_bombers_1\"\n",
+            encoding="utf-8",
+        )
+        adapt_city_hierarchy_for_407(h_in, d_in, h_out)
+        merged_txt = h_out.read_text(encoding="utf-8")
+        for expected in (
+            "    conveyor_attack_helicopters:\n",
+            "    conveyor_attack_helicopters_place:\n",
+            "    conveyor_tactical_bombers:\n",
+            "    conveyor_tactical_bombers_place:\n",
+            "\"conveyor_tactical_bombers_top\"",
+            "    road_junction_buildsite:\n",
+            "    road_junction_buildsite_real:\n",
+            "    road_junction:\n",
+        ):
+            self.assertIn(expected, merged_txt)
+
+        # 4. Legacy saved wwtp_* at (32, 49) relocates to (30, 50) via migration
+        pid = "apk_wwtp_coord_migrate"
+        self.authority.ensure_profile(pid)
+        with self.authority.repo.transaction():
+            self.authority.repo.upsert_object(pid, "770001", type_name="wwtp_stage2", x=32, y=49, room_id=0)
+            res = self.authority.repo.migrate_legacy_unsupported_objects(pid)
+        self.assertGreaterEqual(res["migrated"], 1)
+        obj = self.authority.repo.get_object(pid, "770001")
+        assert obj is not None
+        self.assertEqual((int(obj["x"]), int(obj["y"])), (30, 50))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,8 @@ param(
     [string]$AvdName = "Megapolis_X86_API28",
     [ValidateSet("host", "swiftshader_indirect", "auto")]
     [string]$Gpu = "host",
+    [int]$MemoryMB = 4096,
+    [int]$SurfaceFlingerMaxMB = 300,
     [int]$Port = 8765,
     [string]$DbPath = "",
     [string]$AndroidSdk = "D:\Android\Sdk",
@@ -68,26 +70,22 @@ if ($OnlineCdn) { $gwParams["OnlineCdn"] = $true }
 & $startGateway @gwParams
 
 # 2. Ensure Android emulator is running and booted
-$prevEap = $ErrorActionPreference
-$ErrorActionPreference = "Continue"
-& $adb start-server 2>&1 | Out-Null
-$devicesOut = & $adb devices 2>&1
-$ErrorActionPreference = $prevEap
-$deviceLines = @($devicesOut | Select-String -Pattern "^(\S+)\s+device$")
-$hasDevice = $deviceLines.Count -gt 0
-$launchedEmulator = $false
+if (-not $env:ANDROID_AVD_HOME) {
+    $defaultAvdHome = Join-Path (Split-Path -Parent $AndroidSdk) "Avd"
+    if (Test-Path $defaultAvdHome) { $env:ANDROID_AVD_HOME = $defaultAvdHome }
+}
 
-if (-not $hasDevice) {
-    $emuArgs = @("-avd", $AvdName, "-gpu", $Gpu)
+function Start-MegapolisEmulator {
+    param([bool]$UseColdBoot)
+    $emuArgs = @("-avd", $AvdName, "-gpu", $Gpu, "-memory", "$MemoryMB")
     if ($Mute -or (-not $Desktop)) { $emuArgs += "-no-audio" }
-    if ($ColdBoot) { $emuArgs += "-no-snapshot-load" }
+    if ($UseColdBoot) { $emuArgs += "-no-snapshot-load" }
     if ($Headless) { $emuArgs += "-no-window" }
-    Write-Output "Launching AVD '$AvdName' (gpu=$Gpu, headless=$Headless, audio=$(-not ($Mute -or (-not $Desktop))), coldBoot=$ColdBoot)..."
+    Write-Output "Launching AVD '$AvdName' (gpu=$Gpu, memory=${MemoryMB}MB, headless=$Headless, audio=$(-not ($Mute -or (-not $Desktop))), coldBoot=$UseColdBoot)..."
     Start-Process -FilePath $emulator -ArgumentList $emuArgs -WindowStyle Hidden | Out-Null
-    $launchedEmulator = $true
 
     Write-Output "Waiting for ADB device and Android boot completion..."
-    $prevEap = $ErrorActionPreference
+    $prevEapLocal = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     & $adb wait-for-device 2>&1 | Out-Null
     $booted = $false
@@ -99,11 +97,45 @@ if (-not $hasDevice) {
         }
         Start-Sleep -Seconds 2
     }
-    $ErrorActionPreference = $prevEap
+    $ErrorActionPreference = $prevEapLocal
     if (-not $booted) {
         throw "Emulator failed to finish booting within 180s."
     }
     Write-Output "Emulator booted."
+}
+
+function Get-EmulatorHealth {
+    param([string]$DeviceSerial)
+    $sfMB = -1
+    $totalMB = -1
+    $freeMB = -1
+    $prevEapLocal = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $sfOut = (& $adb -s $DeviceSerial shell "dumpsys meminfo surfaceflinger 2>/dev/null" 2>$null | Out-String)
+    if ($sfOut -match '(?m)^\s*TOTAL:\s+(\d+)') {
+        $sfMB = [int][math]::Round(([double]$Matches[1]) / 1024.0)
+    }
+    $freeOut = (& $adb -s $DeviceSerial shell "free -m 2>/dev/null" 2>$null | Out-String)
+    if ($freeOut -match '(?m)^Mem:\s+(\d+)\s+(\d+)\s+(\d+)') {
+        $totalMB = [int]$Matches[1]
+        $freeMB = [int]$Matches[3]
+    }
+    $ErrorActionPreference = $prevEapLocal
+    return @{ SurfaceFlingerMB = $sfMB; TotalMB = $totalMB; FreeMB = $freeMB }
+}
+
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $adb start-server 2>&1 | Out-Null
+$devicesOut = & $adb devices 2>&1
+$ErrorActionPreference = $prevEap
+$deviceLines = @($devicesOut | Select-String -Pattern "^(\S+)\s+device$")
+$hasDevice = $deviceLines.Count -gt 0
+$launchedEmulator = $false
+
+if (-not $hasDevice) {
+    Start-MegapolisEmulator -UseColdBoot ([bool]$ColdBoot)
+    $launchedEmulator = $true
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     $devicesOut = & $adb devices 2>&1
@@ -114,6 +146,40 @@ if (-not $hasDevice) {
 }
 
 $serial = if ($deviceLines.Count -gt 0) { $deviceLines[0].Matches[0].Groups[1].Value } else { "emulator-5554" }
+
+# 2.5. Auto-heal Android 9 x86 SurfaceFlinger VirtualDisplay Native Heap leak (~12 MB/min under scrcpy)
+#      accumulated across QuickBoot snapshots, or undersized RAM snapshots.
+if (-not $ColdBoot -and $SurfaceFlingerMaxMB -gt 0) {
+    $health = Get-EmulatorHealth -DeviceSerial $serial
+    $sfMB = $health.SurfaceFlingerMB
+    $totalMB = $health.TotalMB
+    $freeMB = $health.FreeMB
+    $needsColdHeal = ($sfMB -ge $SurfaceFlingerMaxMB) -or ($totalMB -gt 0 -and $totalMB -lt ($MemoryMB - 512))
+    if ($needsColdHeal) {
+        Write-Output "Emulator memory guardrail triggered (surfaceflinger=${sfMB}MB [limit ${SurfaceFlingerMaxMB}MB], totalRAM=${totalMB}MB [target ${MemoryMB}MB], free=${freeMB}MB). Auto cold-booting to reclaim RAM..."
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & $adb -s $serial shell am force-stop com.socialquantum.acity 2>$null | Out-Null
+        & $adb -s $serial emu kill 2>$null | Out-Null
+        $ErrorActionPreference = $prevEap
+        for ($w = 0; $w -lt 40; $w++) {
+            $rem = @(Get-Process -Name "qemu-system-*", "emulator*" -ErrorAction SilentlyContinue).Count
+            if ($rem -eq 0) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        Start-MegapolisEmulator -UseColdBoot $true
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $devicesOut = & $adb devices 2>&1
+        $ErrorActionPreference = $prevEap
+        $deviceLines = @($devicesOut | Select-String -Pattern "^(\S+)\s+device$")
+        $serial = if ($deviceLines.Count -gt 0) { $deviceLines[0].Matches[0].Groups[1].Value } else { "emulator-5554" }
+        $health = Get-EmulatorHealth -DeviceSerial $serial
+        Write-Output "Cold-boot healed: totalRAM=$($health.TotalMB)MB, free=$($health.FreeMB)MB, surfaceflinger=$($health.SurfaceFlingerMB)MB."
+    } elseif ($sfMB -ge 0) {
+        Write-Output "Emulator memory OK: totalRAM=${totalMB}MB, free=${freeMB}MB, surfaceflinger=${sfMB}MB (auto-heal threshold ${SurfaceFlingerMaxMB}MB)."
+    }
+}
 
 # 3. Forward localhost port to host gateway
 $prevEap = $ErrorActionPreference

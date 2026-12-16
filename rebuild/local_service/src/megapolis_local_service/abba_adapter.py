@@ -245,26 +245,60 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
         "image": "water_system_place",
         "level": 1,
         "clear_requires": True,
-        # Exact `(36, 47)` matches `water_system_buildsite` so purchasing the
-        # buildsite immediately replaces and hides `water_sys_place`; paired with
-        # `CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES["water_system_place_v1"]`
-        # (`(-89, 181) -> (-189, 181)`) so the legacy 2012 water tower sprite
-        # clears `wwtp_place_v1 (32, 49)` and sits flush on the grassy tower pad.
+        # Exact 2018 `(36, 47, 1x5)` matches `water_system_buildsite..stage4`,
+        # `road_links (1, 4) -> (37, 51)` flush with city highway `(38, 51)`,
+        # untouched `water_system_place_v1 (-89, 181)`, `*_no_ff`, and
+        # `water_system_stage2_new_0_2_animation (-145, 184)`.
         "x": 36,
         "y": 47,
         "width": 1,
         "height": 5,
     },
+    # Classic Water Treatment Station (WWTP): rev-83782 shifted all `wwtp_*_v1`
+    # sprite anchors to `(30, 50)` for `#ПП Энергия города` (tucked cleanly
+    # between `hps (25, 48)` and `water_system (36, 47)`). Aligning the entire
+    # classic `wwtp_new_place` + `wwtp_buildsite..stage4` chain to `(30, 50)`
+    # (`3x4`, zero footprint overlap with `hps (25..28)` or `water_system (36)`)
+    # eliminates overlap with `water_system` across every stage and matches
+    # all native `wwtp_*_v1` + `wwtp_stage4` anchors to 0 pixels.
     "wwtp_new_place": {
         "superclass": "building_place",
         "targets": ("wwtp_buildsite", "wwtp_buildsite_real"),
         "image": "wwtp_place",
         "level": 1,
         "clear_requires": True,
-        "x": 32,
-        "y": 49,
+        "x": 30,
+        "y": 50,
         "width": 3,
         "height": 4,
+    },
+    "wwtp_buildsite": {
+        "x": 30,
+        "y": 50,
+    },
+    "wwtp_buildsite_real": {
+        "x": 30,
+        "y": 50,
+    },
+    "wwtp_buildsite_sale": {
+        "x": 30,
+        "y": 50,
+    },
+    "wwtp_stage1": {
+        "x": 30,
+        "y": 50,
+    },
+    "wwtp_stage2": {
+        "x": 30,
+        "y": 50,
+    },
+    "wwtp_stage3": {
+        "x": 30,
+        "y": 50,
+    },
+    "wwtp_stage4": {
+        "x": 30,
+        "y": 50,
     },
     "water_stat_place": {
         "superclass": "building_place",
@@ -7101,12 +7135,79 @@ def adapt_city_quests_for_407(
 # Anchor corrections applied in-place to `iCity/textures_2_png.plist` (`abba\x03`,
 # key 19 = 8-byte `<ii` anchor). Preserves exact record lengths and file size.
 CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES: dict[str, tuple[int, int]] = {
-    # Legacy 2012 `water_system_place_v1` had anchor `(-89, 181)`, which overlaps
-    # `wwtp_place_v1 (32, 49)` when `water_sys_place` sits at `(36, 47)`. Shifting
-    # `anchor_x` by -100px (`-89 -> -189`) places the vine water tower cleanly on
-    # the right-hand grassy tower pad of `(36, 47, 1x5)` while keeping `(36, 47)`
-    # aligned with `water_system_buildsite` for native replacement on purchase.
-    "water_system_place_v1": (-189, 181),
+    # Restore all 6 classic 2018 Water Supply System `(36, 47)` static sprite
+    # anchors overwritten when rev-83782 shifted `water_sys_*` to `(34, 48)`.
+    # Verified to 0px against untouched 2018 `water_system_stage2/3_new_v1_no_ff`,
+    # `water_system_stage2_new_0_2_animation (-145, 184)`,
+    # `water_system_buildsite` welder animation `(-104, 61)`, river bank intake,
+    # and `road_links (1, 4) -> (37, 51)` flush with city highway `(38, 51)`.
+    # Also explicitly restores `water_system_place_v1` to its native `(-89, 181)`.
+    "water_system_place_v1": (-89, 181),
+    "water_system_buildsite_v1": (19, 87),
+    "water_system_stage1_new_v1": (18, 87),
+    "water_system_stage2_new_v1": (18, 146),
+    "water_system_stage3_new_v1": (25, 241),
+    "water_system_stage4_new_v1": (24, 241),
+    # Re-center the 2 legacy WWTP `has_animation` rotating pool bridges that
+    # rev-83782 left at pre-shift anchors when moving `wwtp_place_v1` &
+    # `wwtp_stage3_v1` to `(30, 50)` (`(-50, -27)` matches `wwtp_stage4_1_d_animation`).
+    "wwtp_place_0_2_animation": (-149, -14),
+    "wwtp_stage3_0_2_animation": (-160, 75),
+    # Restore all 15 classic 2018 Water Station additional module static anchors
+    # shifted to `water_stat @ (88, 24)` during rev-83782 `#ПП Энергия города`
+    # (`module3_0_v1` was left untouched at `(11, 52)`). Verified to 0px against
+    # `city_earth_407.dat`, main water station pipe joints, and untouched 2018
+    # `additional_water_station_module{1..4}_{1,3}_0_2_animation` anchors.
+    "additional_water_station_module1_0_v1": (-29, 67),
+    "additional_water_station_module1_1_v1": (-25, 111),
+    "additional_water_station_module1_2_v1": (-6, 103),
+    "additional_water_station_module1_3_v1": (6, 112),
+    "additional_water_station_module2_0_v1": (-56, 65),
+    "additional_water_station_module2_1_v1": (-43, 64),
+    "additional_water_station_module2_2_v1": (-28, 78),
+    "additional_water_station_module2_3_v1": (-5, 68),
+    "additional_water_station_module3_1_v1": (-26, 87),
+    "additional_water_station_module3_2_v1": (3, 69),
+    "additional_water_station_module3_3_v1": (2, 101),
+    "additional_water_station_module4_0_v1": (-13, 43),
+    "additional_water_station_module4_1_v1": (19, 84),
+    "additional_water_station_module4_2_v1": (1, 79),
+    "additional_water_station_module4_3_v1": (4, 77),
+    # Restore all 16 classic 2018 Solar Farm additional module static anchors
+    # shifted to `solar_farm_new @ (90, 32)` during rev-83782 `#ПП Энергия города`.
+    # Verified to 0px against `city_earth_407.dat` footprints & underground cables.
+    "additional_solar_farm_module1_null_v1": (-59, 35),
+    "additional_solar_farm_module1_0_v1": (-33, 95),
+    "additional_solar_farm_module1_1_v1": (-68, 89),
+    "additional_solar_farm_module1_2_v1": (-33, 125),
+    "additional_solar_farm_module2_null_v1": (-44, 55),
+    "additional_solar_farm_module2_0_v1": (-40, 150),
+    "additional_solar_farm_module2_1_v1": (-59, 134),
+    "additional_solar_farm_module2_2_v1": (-27, 174),
+    "additional_solar_farm_module3_null_v1": (-19, 60),
+    "additional_solar_farm_module3_0_v1": (-44, 116),
+    "additional_solar_farm_module3_1_v1": (51, 118),
+    "additional_solar_farm_module3_2_v1": (51, 141),
+    "additional_solar_farm_module4_null_v1": (-23, 27),
+    "additional_solar_farm_module4_0_v1": (-2, 51),
+    "additional_solar_farm_module4_1_v1": (126, 50),
+    "additional_solar_farm_module4_2_v1": (127, 43),
+    # Restore 2 Transport Overpass crossing decors shifted to
+    # `transport_overpass_project_stage4 @ (25, 72)` back to `(21, 96)` / `(22, 96)`.
+    "overpass_crossing3_place_v1": (-21, 40),
+    "railway_crossing_place2_v1": (22, 34),
+    # Restore 9 Military Base rework sprites/animations absorbed into
+    # `satellite_factory @ (286, -46)`, `deep_sea_vehicle_factory_project @ (-49, -207)`,
+    # and `coastal_ship_factory @ (149, -98)` back to their classic 2018 factory coords.
+    "military_and_space_factory_buildsite_v1": (-113, 57),
+    "military_and_space_factory_buildsite_bg": (50, 86),
+    "military_and_space_factory_buildsite_0_2": (-57, 170),
+    "submarines_factory_stage3_1": (347, 494),
+    "submarines_factory_stage3_2": (-661, 498),
+    "military_navy_factory_stage4_anim_sqf": (359, 470),
+    "military_navy_factory_stage4_anim1_d_animation": (-898, 836),
+    "military_navy_factory_stage4_anim2_d_animation": (-350, 562),
+    "military_navy_factory_stage4_anim3_d_animation": (95, 68),
 }
 
 
@@ -7252,6 +7353,13 @@ def main() -> None:
         default=None,
         help="Optional: adapt rev-83782 city_quests.yml for 4.07 era purity (block 2024 redesign/goal_rewards, revive 2016-2018 classic quests)",
     )
+    parser.add_argument(
+        "--patch-textures-plist",
+        action="append",
+        type=Path,
+        default=[],
+        help="Optional (repeatable): patch key 19 texture anchors in-place inside an abba\\x03 textures plist",
+    )
     args = parser.parse_args()
     report = adapt_city_items_for_407(args.src, args.dst)
     print(json.dumps(report, indent=2))
@@ -7295,6 +7403,9 @@ def main() -> None:
             catalog=extracted_catalog,
         )
         print(json.dumps(q_report, indent=2))
+    for plist_path in args.patch_textures_plist:
+        p_report = patch_textures_plist_anchors(plist_path)
+        print(json.dumps(p_report, indent=2))
 
 
 if __name__ == "__main__":
