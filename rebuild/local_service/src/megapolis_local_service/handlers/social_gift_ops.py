@@ -7,6 +7,7 @@ from typing import Any
 from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
 from ..models import (
+    ASK_FRIENDS_REPLY_COUNT,
     DAILY_NPC_GIFT_COUNT,
     SOLO_NPC_BY_ID,
     SOLO_NPC_BY_USER_ID,
@@ -19,7 +20,7 @@ from ..repository import CityRepository
 from .buildsite_ops import _attach_and_maybe_upgrade, _resolve_target_buildsite
 
 
-MAX_UNCLAIMED_GIFTS = 100
+MAX_UNCLAIMED_GIFTS = 500
 
 
 def _day_key(now_sec: int) -> str:
@@ -326,25 +327,49 @@ def handle_ask_material_gift(
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
-    """Respond to player asking NPC friends for a material (1 reply per NPC per day)."""
-    raw_mat = cmd.get("klass") or cmd.get("material") or cmd.get("type") or cmd.get("type_id")
+    """Respond to `ask_friends` / `ask_material_gift` (1 reply per NPC per day).
+
+    Verified live from 4.07 (`sqc_ask_material_gift_command`, libaCity.so 0x1c6b848):
+    clicking the orange "Request" button on a buildsite material sends
+    `command=ask_friends&item_id=<material_type_id>` with no explicit friend list.
+    Deliver up to `ASK_FRIENDS_REPLY_COUNT` replies from un-asked NPCs today and
+    sync `<gifts>` back in the ACK XML so received gifts appear immediately.
+    """
+    raw_mat = (
+        cmd.get("klass")
+        or cmd.get("material")
+        or cmd.get("type")
+        or cmd.get("type_id")
+        or cmd.get("item_id")
+    )
     mat_name = catalog.resolve_type_name(raw_mat)
     if not mat_name:
         return {"status": "ignored_no_material"}
 
     repo.ensure_solo_npcs(ctx.profile_id)
     today = _day_key(ctx.now_sec)
+    room_left = max(0, MAX_UNCLAIMED_GIFTS - len(repo.list_gifts(ctx.profile_id)))
+    if room_left <= 0:
+        return {
+            "status": "ask_material_inbox_full",
+            "material": mat_name,
+            "delivered": 0,
+        }
+
     raw_friends = str(cmd.get("ask_friends") or cmd.get("friends") or cmd.get("user_id") or "").strip()
-    targets: list[str] = []
+    explicit_targets: list[str] = []
     for tok in raw_friends.split(","):
         nid = _resolve_npc_id(tok)
-        if nid and nid not in targets:
-            targets.append(nid)
-    if not targets:
-        targets = [npc["npc_id"] for npc in SOLO_NPC_ROSTER[:5]]
+        if nid and nid not in explicit_targets:
+            explicit_targets.append(nid)
+
+    candidate_pool = explicit_targets if explicit_targets else [npc["npc_id"] for npc in SOLO_NPC_ROSTER]
+    max_deliver = min(ASK_FRIENDS_REPLY_COUNT, room_left)
 
     delivered = 0
-    for nid in targets[:5]:
+    for nid in candidate_pool:
+        if delivered >= max_deliver:
+            break
         if repo.record_npc_ask(ctx.profile_id, nid, today, ctx.now_sec):
             npc = SOLO_NPC_BY_ID[nid]
             repo.add_gift(
@@ -356,11 +381,15 @@ def handle_ask_material_gift(
                 created_at=ctx.now_sec,
             )
             delivered += 1
-    return {
+    out: dict[str, Any] = {
         "status": "ask_material_fulfilled" if delivered else "ask_material_cooldown",
         "material": mat_name,
         "delivered": delivered,
     }
+    if delivered > 0:
+        out["gifts_sync_required"] = True
+        out["field_sync_required"] = True
+    return out
 
 
 def handle_send_gift_to_npc(
@@ -408,6 +437,7 @@ def register_social_gift_ops(registry: dict[str, Any]) -> None:
             "add_to_wish_list": handle_add_to_wishes,
             "remove_from_wishes": handle_remove_from_wishes,
             "remove_from_wish_list": handle_remove_from_wishes,
+            "ask_friends": handle_ask_material_gift,
             "ask_material_gift": handle_ask_material_gift,
             "send_shop_gift": handle_send_gift_to_npc,
             "gift_from_barn": handle_send_gift_to_npc,

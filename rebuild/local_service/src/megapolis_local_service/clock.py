@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from typing import Callable
+from typing import Any, Callable
 
 from .catalog import CatalogRegistry
 from .models import (
@@ -120,7 +120,7 @@ class ClockAndTimerEngine:
 
     def settle_object(
         self, profile_id: str, row: sqlite3.Row, *, now_ms: int | None = None
-    ) -> None:
+    ) -> list[dict[str, Any]] | None:
         type_name = str(row["type_name"])
         info = self.catalog.get_item(type_name)
         state = str(row["object_state"])
@@ -156,7 +156,10 @@ class ClockAndTimerEngine:
                     object_state="2",
                     process_end_ms=0,
                 )
-            return
+            from .handlers.expand_room_ops import unlock_zones_for_object
+
+            obj_room = int(row["room_id"] if "room_id" in row.keys() and row["room_id"] is not None else 0)
+            return unlock_zones_for_object(self.repo, self.catalog, profile_id, obj_room, type_name)
 
         if self.catalog.is_house(type_name) and state == "3":
             pop_inc = max(1, int(info.get("population_increase") or 10))

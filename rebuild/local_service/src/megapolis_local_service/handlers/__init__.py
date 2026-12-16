@@ -112,6 +112,7 @@ class LegacyCommandRouter:
             needs_resync = False
             field_sync_required = False
             barn_sync_required = False
+            gifts_sync_required = False
             military_orders_sync_required = False
             max_cmd_id = int(profile["last_cmd_id"])
 
@@ -150,6 +151,8 @@ class LegacyCommandRouter:
                     field_sync_required = True
                 if outcome.get("barn_sync_required") or str(cmd.get("head_with_barn") or "").strip().lower() in {"1", "true"}:
                     barn_sync_required = True
+                if outcome.get("gifts_sync_required"):
+                    gifts_sync_required = True
                 if outcome.get("military_orders_sync_required") or str(cmd.get("military_orders") or "").strip().lower() in {"1", "true"}:
                     military_orders_sync_required = True
                 if isinstance(outcome.get("payment_result"), dict):
@@ -180,6 +183,7 @@ class LegacyCommandRouter:
                 "needs_resync": needs_resync,
                 "field_sync_required": field_sync_required,
                 "barn_sync_required": barn_sync_required,
+                "gifts_sync_required": gifts_sync_required,
                 "military_orders_sync_required": military_orders_sync_required,
                 "city": city,
             }

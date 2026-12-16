@@ -31,8 +31,8 @@ def load_solo_npc_roster(path: Path = NPC_ROSTER_PATH) -> tuple[dict[str, Any], 
     return _FALLBACK_SOLO_NPC_ROSTER
 
 
-# 30 single-player NPC mayors served to Megapolis 4.07 profiles (`apk_*`).
-# Numeric `user_id` values (`900001..900030`) guarantee compatibility with both
+# 100 single-player NPC mayors served to Megapolis 4.07 profiles (`apk_*`).
+# Numeric `user_id` values (`900001..900100`) guarantee compatibility with both
 # numeric and string friend-ID checks in `libaCity.so`.
 SOLO_NPC_ROSTER: tuple[dict[str, Any], ...] = load_solo_npc_roster()
 SOLO_NPC_BY_ID: dict[str, dict[str, Any]] = {entry["npc_id"]: entry for entry in SOLO_NPC_ROSTER}
@@ -71,11 +71,11 @@ ROOM_DEFAULTS: dict[int, dict[str, Any]] = {
         "unlock_level": 33,
         "unlocked_default": False,
         "zero_x": 41,
-        "zero_y": 43,
+        "zero_y": 41,
         "size_x": 50,
-        "size_y": 52,
+        "size_y": 50,
         "grow_type": "right_corner",
-        "bounds": {"size_x": {"x": 41, "y": 43, "width": 9, "height": 9}},
+        "bounds": {"size_x": {"x": 41, "y": 41, "width": 9, "height": 9}},
     },
     4: {
         "name": "Las Megas",
@@ -95,13 +95,266 @@ ROOM_DEFAULTS: dict[int, dict[str, Any]] = {
         "unlock_level": 25,
         "unlocked_default": False,
         "zero_x": 50,
-        "zero_y": 40,
+        "zero_y": 41,
         "size_x": 59,
-        "size_y": 49,
+        "size_y": 50,
         "grow_type": "top_corner",
-        "bounds": {"size_x": {"x": 50, "y": 40, "width": 9, "height": 9}},
+        "bounds": {"size_x": {"x": 50, "y": 41, "width": 9, "height": 9}},
     },
 }
+
+# Authoritative 4.07 territory zone anchor & growth formulas extracted from
+# `city_items_2.bin` (`rk=10200 -> 10582`, parsed by `sqc_base_rooms_coordinates_serializer`
+# `0x01a4a908` and evaluated by `sqc_city_info::increase_field_rect` `0x01530330`):
+#   x = x0 + int(fx * size),  y = y0 + int(fy * size)  (C truncation toward zero).
+ROOM_ZONE_COORDINATES: dict[int, dict[str, dict[str, Any]]] = {
+    0: {
+        "size_x": {"zone_id": 1, "x0": 49, "y0": 49, "fx": -0.5, "fy": -0.5, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_2": {"zone_id": 2, "x0": 24, "y0": 49, "fx": -1.0, "fy": -0.5, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_3": {"zone_id": 3, "x0": 24, "y0": 24, "fx": -1.0, "fy": -1.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_4": {"zone_id": 4, "x0": 52, "y0": 7, "fx": 0.0, "fy": -1.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_5": {"zone_id": 5, "x0": 31, "y0": 97, "fx": 0.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_6": {"zone_id": 6, "x0": 118, "y0": 30, "fx": 0.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_7": {"zone_id": 7, "x0": 22, "y0": 97, "fx": -1.0, "fy": 0.0, "max_x": 39, "max_y": 39, "default_x": 9, "default_y": 9},
+        "size_x_8": {"zone_id": 8, "x0": -33, "y0": 50, "fx": -1.0, "fy": -1.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_9": {"zone_id": 9, "x0": 83, "y0": -129, "fx": -1.0, "fy": -1.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_10": {"zone_id": 10, "x0": 43, "y0": 220, "fx": -1.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_11": {"zone_id": 11, "x0": 146, "y0": -296, "fx": -1.0, "fy": -1.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_12": {"zone_id": 12, "x0": 182, "y0": -260, "fx": 0.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+    },
+    1: {
+        "size_x": {"zone_id": 1, "x0": 124, "y0": 0, "fx": -1.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_2": {"zone_id": 2, "x0": 40, "y0": 0, "fx": -1.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_3": {"zone_id": 3, "x0": 40, "y0": 84, "fx": -1.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_4": {"zone_id": 4, "x0": 114, "y0": 99, "fx": -1.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+    },
+    2: {
+        "size_x": {"zone_id": 1, "x0": 50, "y0": 50, "fx": -1.0, "fy": -1.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_2": {"zone_id": 2, "x0": 105, "y0": 204, "fx": -1.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_3": {"zone_id": 3, "x0": 246, "y0": 74, "fx": -1.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+    },
+    4: {
+        "size_x": {"zone_id": 1, "x0": 50, "y0": 0, "fx": -1.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_2": {"zone_id": 2, "x0": 71, "y0": -44, "fx": 0.0, "fy": 0.0, "max_x": 11, "max_y": 11, "default_x": 11, "default_y": 11},
+        "size_x_3": {"zone_id": 3, "x0": 76, "y0": -75, "fx": 0.0, "fy": 0.0, "max_x": 15, "max_y": 15, "default_x": 15, "default_y": 15},
+        "size_x_4": {"zone_id": 4, "x0": 109, "y0": -86, "fx": 0.0, "fy": 0.0, "max_x": 17, "max_y": 17, "default_x": 17, "default_y": 17},
+        "size_x_5": {"zone_id": 5, "x0": 96, "y0": -52, "fx": 0.0, "fy": 0.0, "max_x": 19, "max_y": 19, "default_x": 19, "default_y": 19},
+        "size_x_6": {"zone_id": 6, "x0": 132, "y0": -56, "fx": 0.0, "fy": 0.0, "max_x": 25, "max_y": 25, "default_x": 25, "default_y": 25},
+        "size_x_7": {"zone_id": 7, "x0": 96, "y0": -120, "fx": 0.0, "fy": 0.0, "max_x": 17, "max_y": 17, "default_x": 17, "default_y": 17},
+        "size_x_8": {"zone_id": 8, "x0": 94, "y0": 29, "fx": 0.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+    },
+    5: {
+        "size_x": {"zone_id": 1, "x0": 50, "y0": 50, "fx": 0.0, "fy": -1.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_2": {"zone_id": 2, "x0": 0, "y0": -39, "fx": -1.0, "fy": 0.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+        "size_x_3": {"zone_id": 3, "x0": 151, "y0": -148, "fx": -1.0, "fy": -1.0, "max_x": 41, "max_y": 41, "default_x": 9, "default_y": 9},
+    },
+}
+
+# Authoritative 4.07 territory sub-zone unlock rules matching
+# `city_options_407.yml -> roads -> "<room>" -> zone_road_objects` and
+# `city_hierarchy_407.yml -> room_zone_unlocks`.
+ROOM_ZONE_UNLOCK_RULES: dict[tuple[int, str], dict[str, Any]] = {
+    # Room 0 (Megapolis)
+    (0, "size_x_2"): {
+        "expand_class": "city2_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("road_junction", "road_junction_project_stage3"),
+        "extra_objects": (),
+    },
+    (0, "size_x_3"): {
+        "expand_class": "city3_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("marine_station",),
+        "extra_objects": (),
+    },
+    (0, "size_x_4"): {
+        "expand_class": "city4_expand13_real",
+        "initial_size": 13,
+        "unlock_types": ("underwater_tunnel_step5_stage2",),
+        "extra_objects": (
+            {"type_name": "business_sculpture", "x": 57, "y": 1, "rotation": 0},
+            {"type_name": "business_coast_park", "x": 57, "y": 4, "rotation": 0},
+        ),
+    },
+    (0, "size_x_5"): {
+        "expand_class": "city5_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("transport_overpass", "transport_overpass_project_stage4"),
+        "extra_objects": (),
+    },
+    (0, "size_x_6"): {
+        "expand_class": "city6_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("heliport_stage2", "heliport_stage3", "heliport_stage4"),
+        "extra_objects": (),
+    },
+    (0, "size_x_7"): {
+        "expand_class": "city7_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("logistics_center_stage2",),
+        "extra_objects": (),
+    },
+    (0, "size_x_8"): {
+        "expand_class": "city8_expand9_real",
+        "initial_size": 9,
+        "unlock_types": (
+            "beyond_river_station_final",
+            "beyond_river_station_stage1",
+            "beyond_river_station_stage2",
+        ),
+        "extra_objects": (),
+    },
+    (0, "size_x_9"): {
+        "expand_class": "city9_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("tunnel_inlet_out", "tunnel_inlet_out_project_stage4"),
+        "extra_objects": (),
+    },
+    (0, "size_x_10"): {
+        "expand_class": "city10_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("bridge_leviathan_stage1", "bridge_leviathan_project_stage4"),
+        "extra_objects": (),
+    },
+    (0, "size_x_11"): {
+        "expand_class": "city11_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("factory_eco_plast_stage3",),
+        "extra_objects": (),
+    },
+    (0, "size_x_12"): {
+        "expand_class": "city12_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("factory_eco_plast_stage3",),
+        "extra_objects": (),
+    },
+    # Room 1 (Mining Industry)
+    (1, "size_x_2"): {
+        "expand_class": "city2_room1_expand9_real",
+        "initial_size": 9,
+        "unlock_types": (
+            "bridge_kutang",
+            "bridge_everest",
+            "bridge_mont_blanc",
+            "bridge_kutang_project_stage3",
+            "bridge_everest_project_stage3",
+            "bridge_mont_blanc_project_stage3",
+        ),
+        "extra_objects": (),
+    },
+    (1, "size_x_3"): {
+        "expand_class": "city3_room1_expand9_real",
+        "initial_size": 9,
+        "unlock_types": (
+            "bridge_everest",
+            "bridge_diamir",
+            "bridge_everest_project_stage3",
+            "bridge_diamir_project_stage3",
+        ),
+        "extra_objects": (),
+    },
+    (1, "size_x_4"): {
+        "expand_class": "city4_room1_expand9_real",
+        "initial_size": 9,
+        "unlock_types": (
+            "mining_tunnel2",
+            "mining_tunnel1",
+            "bridge_diamir",
+            "mining_tunnel2_project_stage3",
+            "bridge_diamir_project_stage3",
+        ),
+        "extra_objects": (),
+    },
+    # Room 2 (Tourist Island)
+    (2, "size_x_2"): {
+        "expand_class": "city2_room2_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("floating_ferry_terminal_stage2",),
+        "extra_objects": (),
+    },
+    (2, "size_x_3"): {
+        "expand_class": "city3_room2_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("water_aerodrome_amphibian_stage2",),
+        "extra_objects": (),
+    },
+    # Room 4 (Las Megas)
+    (4, "size_x_2"): {
+        "expand_class": "city2_room4_expand11_real",
+        "initial_size": 11,
+        "unlock_types": ("bridge_constellation",),
+        "extra_objects": (),
+    },
+    (4, "size_x_3"): {
+        "expand_class": "city3_room4_expand15_real",
+        "initial_size": 15,
+        "unlock_types": ("vega_bridge",),
+        "extra_objects": (),
+    },
+    (4, "size_x_4"): {
+        "expand_class": "city4_room4_expand17_real",
+        "initial_size": 17,
+        "unlock_types": ("genesis_bridge",),
+        "extra_objects": (),
+    },
+    (4, "size_x_5"): {
+        "expand_class": "city5_room4_expand19_real",
+        "initial_size": 19,
+        "unlock_types": ("salamander_bridge",),
+        "extra_objects": (),
+    },
+    (4, "size_x_6"): {
+        "expand_class": "city6_room4_expand25_real",
+        "initial_size": 25,
+        "unlock_types": ("bridge_zephyr",),
+        "extra_objects": (),
+    },
+    (4, "size_x_7"): {
+        "expand_class": "city7_room4_expand17_real",
+        "initial_size": 17,
+        "unlock_types": ("bridge_zaragoza_stage1",),
+        "extra_objects": (),
+    },
+    (4, "size_x_8"): {
+        "expand_class": "city8_room4_expand9_real",
+        "initial_size": 9,
+        "unlock_types": (
+            "gambling_game_center_drive_stage1",
+            "gambling_game_center_drive_stage2",
+            "gambling_game_center_drive_stage3",
+            "gambling_game_center_drive_stage4",
+        ),
+        "extra_objects": (),
+    },
+    # Room 5 (Rocky Mountains)
+    (5, "size_x_2"): {
+        "expand_class": "city2_room5_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("left_bridge_span_alman_stage1",),
+        "extra_objects": (),
+    },
+    (5, "size_x_3"): {
+        "expand_class": "city3_room5_expand9_real",
+        "initial_size": 9,
+        "unlock_types": ("innovative_thermal_accumulator_stage3",),
+        "extra_objects": (),
+    },
+}
+
+
+def compute_zone_rect(coord: dict[str, Any], size: int) -> dict[str, int]:
+    """Compute exact 4.07 territory rect (`x = x0 + int(fx * size)`, `y = y0 + int(fy * size)`)."""
+    sz = max(1, int(size))
+    x0 = int(coord.get("x0") or 0)
+    y0 = int(coord.get("y0") or 0)
+    fx = float(coord.get("fx") or 0.0)
+    fy = float(coord.get("fy") or 0.0)
+    return {
+        "x": x0 + int(fx * sz),
+        "y": y0 + int(fy * sz),
+        "width": sz,
+        "height": sz,
+    }
 
 # Native Megapolis 4.07 Bank SKU rewards (`libaCity.so` 0x2a79400..0x2a79ed8).
 # Values are `(coins_delta, gold_delta)`.
@@ -168,7 +421,8 @@ COMMON_SOLO_GIFT_MATERIALS: tuple[str, ...] = (
     "act_of_expanding",
 )
 
-DAILY_NPC_GIFT_COUNT = 20
+DAILY_NPC_GIFT_COUNT = 60
+ASK_FRIENDS_REPLY_COUNT = 10
 
 # Phase C transport constants (verified from city_hierarchy.yml L26526..26638,
 # city_items_2.bin rk=10200 key 10505 (`bus` distance matrix 10265 & default

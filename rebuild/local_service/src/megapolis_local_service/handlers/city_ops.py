@@ -7,7 +7,7 @@ from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
 from ..models import WAREHOUSE_TYPE_NAMES, CommandContext, parse_bool_flag, safe_int
 from ..repository import CityRepository
-from .expand_room_ops import apply_expand, apply_room_unlocker
+from .expand_room_ops import apply_expand, apply_room_unlocker, unlock_zones_for_object
 
 
 def insert_legacy_object(
@@ -198,7 +198,7 @@ def handle_clean(
 
 def handle_mass_tick(
     repo: CityRepository,
-    _catalog: CatalogRegistry,
+    catalog: CatalogRegistry,
     clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
@@ -207,17 +207,24 @@ def handle_mass_tick(
     ids = [tok.strip() for tok in raw_ids.split(",") if tok.strip()]
     settled: list[str] = []
     not_ready: list[str] = []
+    unlocked_zones: list[dict[str, Any]] = []
     for item_id in ids:
         row = repo.get_object(ctx.profile_id, item_id)
         if row is None:
             continue
         process_end_ms = int(row["process_end_ms"] or 0)
         if 0 < process_end_ms <= ctx.cmd_now_ms:
-            clock.settle_object(ctx.profile_id, row)
+            newly_unlocked = clock.settle_object(ctx.profile_id, row) or []
             settled.append(item_id)
+            if newly_unlocked:
+                unlocked_zones.extend(newly_unlocked)
         elif process_end_ms > ctx.cmd_now_ms:
             not_ready.append(item_id)
-    return {"status": "ticked", "settled": settled, "not_ready": not_ready}
+    out: dict[str, Any] = {"status": "ticked", "settled": settled, "not_ready": not_ready}
+    if unlocked_zones:
+        out["unlocked_zones"] = unlocked_zones
+        out["field_sync_required"] = True
+    return out
 
 
 def handle_create(
@@ -274,7 +281,11 @@ def handle_create(
         rotation,
         requested_id=requested_id or None,
     )
-    return {
+    created_row = repo.get_object(ctx.profile_id, obj_id)
+    unlocked_zones: list[dict[str, Any]] = []
+    if created_row is not None and str(created_row["object_state"]) != "1":
+        unlocked_zones = unlock_zones_for_object(repo, catalog, ctx.profile_id, ctx.room_id, type_name)
+    out: dict[str, Any] = {
         "status": "created",
         "object_id": obj_id,
         "type_name": type_name,
@@ -282,6 +293,9 @@ def handle_create(
         "y": y,
         "field_sync_required": True,
     }
+    if unlocked_zones:
+        out["unlocked_zones"] = unlocked_zones
+    return out
 
 
 def handle_mass_create(
@@ -360,7 +374,7 @@ def handle_sell(
 
 def handle_force_build(
     repo: CityRepository,
-    _catalog: CatalogRegistry,
+    catalog: CatalogRegistry,
     clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
@@ -375,8 +389,12 @@ def handle_force_build(
     if gold_cost:
         repo.deduct_currency(ctx.profile_id, gold=gold_cost, clamp=True)
     if str(row["object_state"]) == "1":
-        clock.settle_object(ctx.profile_id, row)
-        return {"status": "force_built", "item_id": item_id}
+        unlocked_zones = clock.settle_object(ctx.profile_id, row) or []
+        out: dict[str, Any] = {"status": "force_built", "item_id": item_id}
+        if unlocked_zones:
+            out["unlocked_zones"] = unlocked_zones
+            out["field_sync_required"] = True
+        return out
     return {"status": "force_build_noop", "item_id": item_id, "state": str(row["object_state"])}
 
 

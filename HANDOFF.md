@@ -45,6 +45,7 @@
 
 ## 文档地图
 
+- 待修复 Bug 清单：[`notes/KNOWN-BUGS.md`](notes/KNOWN-BUGS.md)
 - 启动与运维脚本：[`scripts/README.md`](scripts/README.md)
 - 工程组件规格书：[`notes/COMPONENT-SPEC.md`](notes/COMPONENT-SPEC.md)
 - 工程守则与避坑速查：[`notes/ENGINEERING-LESSONS.md`](notes/ENGINEERING-LESSONS.md)

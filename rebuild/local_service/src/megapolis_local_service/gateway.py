@@ -262,6 +262,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                         template_xml=self.default_city_template,
                         include_field=bool(result["needs_resync"] or result.get("field_sync_required")),
                         include_barn=bool(result.get("barn_sync_required")),
+                        include_gifts=bool(result.get("gifts_sync_required")),
                         include_military_orders=bool(result.get("military_orders_sync_required")),
                         type_id_resolver=self.authority.type_id_for,
                         fill_contract_checker=self.authority.uses_fill_contract_attrs,
@@ -295,6 +296,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                                 result["needs_resync"] or result.get("field_sync_required")
                             ),
                             include_barn=bool(result.get("barn_sync_required")),
+                            include_gifts=bool(result.get("gifts_sync_required")),
                             include_military_orders=bool(result.get("military_orders_sync_required")),
                             type_id_resolver=self.authority.type_id_for,
                             fill_contract_checker=self.authority.uses_fill_contract_attrs,

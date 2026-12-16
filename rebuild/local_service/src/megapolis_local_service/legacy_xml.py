@@ -641,6 +641,7 @@ def command_ack_to_xml(
     template_xml: bytes | None = None,
     include_field: bool = False,
     include_barn: bool = False,
+    include_gifts: bool = False,
     include_military_orders: bool = False,
     type_id_resolver: Callable[[str], int | None] | None = None,
     fill_contract_checker: Callable[[str], bool] | None = None,
@@ -686,6 +687,8 @@ def command_ack_to_xml(
     if include_barn and city is not None:
         barn = SubElement(country, "barn")
         _populate_barn_items(barn, city, type_id_resolver=type_id_resolver)
+    if include_gifts and city is not None:
+        _populate_gifts(country, city)
     if include_military_orders and city is not None:
         _populate_military_orders(country, city, force=True)
     _populate_payments(country, payments)

@@ -73,6 +73,16 @@ POST_407_UNSUPPORTED_SHOP_SUPERCLASSES: frozenset[str] = frozenset(
     }
 )
 
+# Individual post-4.07 feature items that reuse a generic 4.07 superclass
+# (such as `buildsite_terrain_base`) and thus escape superclass filtering, but
+# have no C++ implementation in 4.07 `libaCity.so` (e.g. `booster_lab` —
+# rev-83782 Booster Laboratory, `feature: booster_cs3`).
+POST_407_UNSUPPORTED_SHOP_ITEMS: frozenset[str] = frozenset(
+    {
+        "booster_lab",
+    }
+)
+
 # Canonical 2018 classic Lv.1–Lv.9 starter houses & city buildings that Social
 # Quantum delisted in rev-83782 (stripping `key 82` shop_available & `key 10069`)
 # when replacing them with post-4.07 `residential_building_base` /
@@ -1240,15 +1250,40 @@ CLASSIC_407_OPTIONS_REQUIRE_REWIRE: dict[str, str] = {
 # `city_hierarchy.yml` updated from rev-83782 `*_project_*` back to classic 4.07.
 CLASSIC_407_HIERARCHY_ZONE_UNLOCK_REWIRE: dict[str, str] = {
     "road_junction_project_buildsite": "road_junction_place",
-    "transport_overpass_project_buildsite": "transport_overpass_buildsite",
-    "tunnel_inlet_out_project_buildsite": "tunnel_inlet_out_buildsite",
-    "bridge_leviathan_project_buildsite": "bridge_leviathan_buildsite",
+    "transport_overpass_project_buildsite": "transport_overpass_place",
+    "tunnel_inlet_out_project_buildsite": "tunnel_inlet_out_place",
+    "bridge_leviathan_project_buildsite": "bridge_leviathan_place",
     "bridge_kutang_project_place": "bridge_kutang_place",
     "bridge_mont_blanc_project_place": "bridge_mont_blanc_place",
     "bridge_everest_project_place": "bridge_everest_place",
     "bridge_diamir_project_place": "bridge_diamir_place",
     "mining_tunnel1_project_place": "mining_tunnel1_place",
     "mining_tunnel2_project_place": "mining_tunnel2_place",
+}
+
+# Classic 4.07 landmark `type_id`s missing from rev-83782 `city_options.yml`
+# `roads -> "<room_id>" -> zone_road_objects -> "<zone_idx>" -> objects:` lists
+# (rev-83782 replaced classic buildsites with `*_project_stage3/4` IDs, causing
+# 4.07's `sqc_city_object_base::vfunc[95]` (`0x01498f98`) to miss classic built
+# landmarks like `road_junction` (`11515`) when unlocking territory sub-zones).
+CLASSIC_407_ZONE_ROAD_OBJECT_EXTRAS: dict[tuple[str, str], tuple[tuple[int, str], ...]] = {
+    ("0", "1"): ((11515, "road_junction"),),
+    ("0", "8"): ((72113, "tunnel_inlet_out"),),
+    ("0", "9"): ((10030040, "bridge_leviathan_stage1"),),
+    ("1", "1"): (
+        (23204, "bridge_kutang"),
+        (23212, "bridge_everest"),
+        (23208, "bridge_mont_blanc"),
+    ),
+    ("1", "2"): (
+        (23212, "bridge_everest"),
+        (23200, "bridge_diamir"),
+    ),
+    ("1", "3"): (
+        (23220, "mining_tunnel2"),
+        (23216, "mining_tunnel1"),
+        (23200, "bridge_diamir"),
+    ),
 }
 
 # Hierarchy aliases merged into `city_hierarchy_407.yml` so previously placed
@@ -1475,10 +1510,25 @@ GLOBAL_CONFIG_ROOT_KEY = 10200
 GLOBAL_CONFIG_SOCNET_KEY = 10201
 GLOBAL_CONFIG_ENV_KEY = 10203
 TRANSPORT_CONFIG_ROOT_KEY_REV83782 = 10505
+ROOMS_COORDINATES_ROOT_KEY_REV83782 = 10564
+ROOMS_COORDINATES_ROOT_KEY_407 = 10582
 UNIQUE_COLLECTIONS_CONFIG_ROOT_KEY_REV83782 = 11356
 UBER_TELECOM_CONFIG_ROOT_KEY_REV83782 = 11368
 SPACEPORT_CONFIG_ROOT_KEY_REV83782 = 11400
 RESEARCH_BASE_CONFIG_ROOT_KEY_REV83782 = 11653
+
+# Verified `rooms_coordinates` key-ID shift inside global config (`10200 -> 10201 -> 10203`):
+# `sqc_base_rooms_coordinates_serializer::vfunc[3]` (`libaCity.so` 0x01a4a908..0x01a4ac78)
+# reads `10582..10590` (root/room/room_id/zone/zone_id/x0/y0/fx/fy, rev-83782 `10564..10572` + 18),
+# `11013..11014` (`max_x`/`max_y`, unchanged), and `11125..11126` (`default_size_y`/`default_size_x`,
+# rev-83782 `11115..11116` + 10). Without remapping, 4.07 misses all 120 zone coordinate records and
+# falls back to its 15-entry hardcoded table (`0x0177459c`), breaking expansion geometry for Room 0
+# zones 10+ and Room 1/2/4/5 sub-zones.
+REV83782_TO_407_ROOMS_COORDINATES_KEY_MAP: dict[int, int] = {
+    **{k: k + 18 for k in range(10564, 10573)},
+    11115: 11125,
+    11116: 11126,
+}
 
 # Verified key-ID shifts inside global config (`10200 -> 10201 -> 10203`) for
 # unique collections (`gsm_collection` + `railway_collection`) and Uber Telecom
@@ -1830,11 +1880,13 @@ def _remap_global_config_sections(
     remapped_collections: dict[str, int],
     remapped_uber_telecom: dict[str, int],
     remapped_spaceport: dict[str, int] | None = None,
-) -> tuple[int, int, int, int, int]:
+    remapped_rooms_coordinates: dict[str, int] | None = None,
+) -> tuple[int, int, int, int, int, int]:
     """Remap shifted rev-83782 global config sections inside `10200 -> 10201 -> 10203`.
 
-    Handles five sentinel-headed sections in-place:
+    Handles six sentinel-headed sections in-place:
       - `10505 -> 10523`: `city_transport_config`
+      - `10564 -> 10582`: `rooms_coordinates` (all room/zone anchor & expansion formulas)
       - `11356 -> 11377`: `unique_collections_config` (`gsm_collection`, `railway_collection`)
       - `11368 -> 11389`: `sqc_uber_telecom_config` (`population_pick_config`)
       - `11400 -> 11421`: `spaceport_config` (all 37 rockets, 81 missions, factories)
@@ -1848,13 +1900,15 @@ def _remap_global_config_sections(
     size_bits = tag & 0xC0
     base_type = tag & 0x3F
     if base_type != 0x00 or size_bits == 0:
-        return _skip_abba2_value(raw, pos), 0, 0, 0, 0
+        return _skip_abba2_value(raw, pos), 0, 0, 0, 0, 0
     cnt, p = _read_count(raw, pos + 1, size_bits)
     n_tc = 0
+    n_rc = 0
     n_uc = 0
     n_ut = 0
     n_sp = 0
     sp_counts = remapped_spaceport if remapped_spaceport is not None else {}
+    rc_counts = remapped_rooms_coordinates if remapped_rooms_coordinates is not None else {}
     for _ in range(cnt):
         k = struct.unpack_from("<H", raw, p)[0]
         p += 2
@@ -1890,6 +1944,15 @@ def _remap_global_config_sections(
                         raw, p, REV83782_TO_407_TRANSPORT_CONFIG_KEY_MAP, remapped_transport
                     )
                     n_tc += 1 + sub
+                elif ek == ROOMS_COORDINATES_ROOT_KEY_REV83782:
+                    new_ek = REV83782_TO_407_ROOMS_COORDINATES_KEY_MAP[ek]
+                    struct.pack_into("<H", raw, ek_off, new_ek)
+                    tag_name = f"{ek}->{new_ek}"
+                    rc_counts[tag_name] = rc_counts.get(tag_name, 0) + 1
+                    p, sub = _remap_abba2_subtree_keys(
+                        raw, p, REV83782_TO_407_ROOMS_COORDINATES_KEY_MAP, rc_counts
+                    )
+                    n_rc += 1 + sub
                 elif ek == UNIQUE_COLLECTIONS_CONFIG_ROOT_KEY_REV83782:
                     new_ek = REV83782_TO_407_UNIQUE_COLLECTIONS_KEY_MAP[ek]
                     struct.pack_into("<H", raw, ek_off, new_ek)
@@ -1922,7 +1985,7 @@ def _remap_global_config_sections(
                     n_sp += 1 + sub
                 else:
                     p = _skip_abba2_value(raw, p)
-    return p, n_tc, n_uc, n_ut, n_sp
+    return p, n_tc, n_uc, n_ut, n_sp, n_rc
 
 
 def _encode_dict_header(count: int) -> bytes:
@@ -3292,6 +3355,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     keys_remapped = 0
     nested_keys_remapped = 0
     transport_config_keys_remapped = 0
+    rooms_coordinates_keys_remapped = 0
     unique_collections_keys_remapped = 0
     uber_telecom_config_keys_remapped = 0
     spaceport_config_keys_remapped = 0
@@ -3323,6 +3387,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     remapped_by_id: dict[int, int] = {}
     remapped_nested: dict[str, int] = {}
     remapped_transport: dict[str, int] = {}
+    remapped_rooms_coordinates: dict[str, int] = {}
     remapped_collections: dict[str, int] = {}
     remapped_uber_telecom: dict[str, int] = {}
     remapped_spaceport: dict[str, int] = {}
@@ -3361,15 +3426,17 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             continue
         if root_key == GLOBAL_CONFIG_ROOT_KEY:
             gc_val_start = pos
-            pos, n_tc, n_uc, n_ut, n_sp = _remap_global_config_sections(
+            pos, n_tc, n_uc, n_ut, n_sp, n_rc = _remap_global_config_sections(
                 raw,
                 pos,
                 remapped_transport,
                 remapped_collections,
                 remapped_uber_telecom,
                 remapped_spaceport,
+                remapped_rooms_coordinates,
             )
             transport_config_keys_remapped += n_tc
+            rooms_coordinates_keys_remapped += n_rc
             unique_collections_keys_remapped += n_uc
             uber_telecom_config_keys_remapped += n_ut
             spaceport_config_keys_remapped += n_sp
@@ -3842,10 +3909,16 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             if cm_idx is not None and shop_dept_val_off is not None and shop_dept_str == "craft_line_materials":
                 struct.pack_into("<I", raw, shop_dept_val_off, cm_idx)
 
-        if superclass in POST_407_UNSUPPORTED_SHOP_SUPERCLASSES:
+        if (
+            superclass in POST_407_UNSUPPORTED_SHOP_SUPERCLASSES
+            or type_name in POST_407_UNSUPPORTED_SHOP_ITEMS
+        ):
             hid_any = False
             if shop_avail_val_off is not None and raw[shop_avail_val_off] != 0:
                 raw[shop_avail_val_off] = 0
+                hid_any = True
+            if shop_vis_val_off is not None and raw[shop_vis_val_off] != 0:
+                raw[shop_vis_val_off] = 0
                 hid_any = True
             if (
                 empty_str_idx is not None
@@ -4442,6 +4515,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "keys_remapped": keys_remapped,
         "nested_keys_remapped": nested_keys_remapped,
         "transport_config_keys_remapped": transport_config_keys_remapped,
+        "rooms_coordinates_keys_remapped": rooms_coordinates_keys_remapped,
         "unique_collections_keys_remapped": unique_collections_keys_remapped,
         "uber_telecom_config_keys_remapped": uber_telecom_config_keys_remapped,
         "spaceport_config_keys_remapped": spaceport_config_keys_remapped,
@@ -4474,6 +4548,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "remapped_counts": {str(k): v for k, v in sorted(remapped_by_id.items())},
         "remapped_nested_counts": dict(sorted(remapped_nested.items())),
         "remapped_transport_config_counts": dict(sorted(remapped_transport.items())),
+        "remapped_rooms_coordinates_counts": dict(sorted(remapped_rooms_coordinates.items())),
         "remapped_unique_collections_counts": dict(sorted(remapped_collections.items())),
         "remapped_uber_telecom_config_counts": dict(sorted(remapped_uber_telecom.items())),
         "remapped_spaceport_config_counts": dict(sorted(remapped_spaceport.items())),
@@ -5543,13 +5618,43 @@ def adapt_city_options_for_407(
     req_re = re.compile(r'^(\s*require:\s*)(["\']?)([A-Za-z0-9_]+)(\2)(.*)$')
     r1_tpl_re = re.compile(r'^(\s*-\s*<<:\s*\*?)free_railroad_template(1[6-9]|2[0-3])\b(.*)$')
     r1_feat_re = re.compile(r'^(\s*-\s*)(["\']?)mining_transport(\2)(.*)$')
+    zro_obj_id_re = re.compile(r'^(\s*)-\s*(\d+)\b')
     beltway_requires_rewired = 0
     room1_rail_templates_restored = 0
     room1_rail_features_restored = 0
+    zone_road_objects_restored = 0
     in_railroad_sec = False
     in_railroad_room1 = False
+    in_roads_sec = False
+    cur_roads_room: str | None = None
+    in_zro_sec = False
+    cur_zro_zone: str | None = None
+    in_zro_objects = False
+    zro_objects_indent = ""
+    zro_seen_ids: set[int] = set()
     rebuilt_lines: list[str] = []
+
+    def _flush_zro_extras(default_eol: str = "\n") -> None:
+        nonlocal in_zro_objects, zro_objects_indent, zro_seen_ids, zone_road_objects_restored
+        if not in_zro_objects:
+            return
+        extras = CLASSIC_407_ZONE_ROAD_OBJECT_EXTRAS.get((cur_roads_room or "", cur_zro_zone or ""), ())
+        indent = zro_objects_indent or "          "
+        for tid, label in extras:
+            if tid not in zro_seen_ids:
+                rebuilt_lines.append(f"{indent}- {tid} # {label} (classic 4.07){default_eol}")
+                zro_seen_ids.add(tid)
+                zone_road_objects_restored += 1
+        in_zro_objects = False
+        zro_objects_indent = ""
+        zro_seen_ids = set()
+
     for line in text.splitlines(keepends=True):
+        eol = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
+        body = line[: len(line) - len(eol)] if eol else line
+        stripped = body.lstrip()
+        indent_len = len(body) - len(stripped)
+
         if line.startswith("railroad:"):
             in_railroad_sec = True
             in_railroad_room1 = False
@@ -5560,9 +5665,47 @@ def adapt_city_options_for_407(
             room_key = line.strip().split(":", 1)[0].strip().strip('"').strip("'")
             in_railroad_room1 = room_key == "1"
 
-        stripped = line.lstrip()
-        eol = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
-        body = line[: len(line) - len(eol)] if eol else line
+        # Track `roads: -> "<room>": -> zone_road_objects: -> "<zone>": -> objects:`
+        if in_zro_objects:
+            if stripped and not stripped.startswith("#"):
+                m_oid = zro_obj_id_re.match(body)
+                if m_oid and indent_len >= 8:
+                    zro_objects_indent = m_oid.group(1)
+                    zro_seen_ids.add(int(m_oid.group(2)))
+                else:
+                    _flush_zro_extras(eol or "\n")
+
+        if line.startswith("roads:"):
+            in_roads_sec = True
+            cur_roads_room = None
+            in_zro_sec = False
+            cur_zro_zone = None
+        elif in_roads_sec and line and not line[0].isspace() and not line.startswith("#") and ":" in line:
+            _flush_zro_extras(eol or "\n")
+            in_roads_sec = False
+            cur_roads_room = None
+            in_zro_sec = False
+            cur_zro_zone = None
+        elif in_roads_sec and stripped and not stripped.startswith("#"):
+            if indent_len == 2 and ":" in stripped:
+                _flush_zro_extras(eol or "\n")
+                cur_roads_room = stripped.split(":", 1)[0].strip().strip('"').strip("'")
+                in_zro_sec = False
+                cur_zro_zone = None
+            elif indent_len == 4 and ":" in stripped:
+                _flush_zro_extras(eol or "\n")
+                sec_name = stripped.split(":", 1)[0].strip()
+                in_zro_sec = sec_name == "zone_road_objects"
+                cur_zro_zone = None
+            elif in_zro_sec and indent_len == 6 and ":" in stripped:
+                _flush_zro_extras(eol or "\n")
+                cur_zro_zone = stripped.split(":", 1)[0].strip().strip('"').strip("'")
+            elif in_zro_sec and cur_zro_zone is not None and indent_len == 8 and stripped.startswith("objects:"):
+                _flush_zro_extras(eol or "\n")
+                in_zro_objects = True
+                zro_objects_indent = ""
+                zro_seen_ids = set()
+
         if not stripped.startswith("#"):
             if "require:" in stripped:
                 m = req_re.match(body)
@@ -5582,6 +5725,7 @@ def adapt_city_options_for_407(
                     line = f"{m_feat.group(1)}{m_feat.group(2)}train_transport{m_feat.group(3)}{m_feat.group(4)}{eol}"
                     room1_rail_features_restored += 1
         rebuilt_lines.append(line)
+    _flush_zro_extras("\n")
     out = "".join(rebuilt_lines)
 
     has_templates = any(line.startswith("quest_goals_hints_templates:") for line in out.splitlines())
@@ -5601,6 +5745,7 @@ def adapt_city_options_for_407(
         "beltway_requires_rewired": beltway_requires_rewired,
         "room1_rail_templates_restored": room1_rail_templates_restored,
         "room1_rail_features_restored": room1_rail_features_restored,
+        "zone_road_objects_restored": zone_road_objects_restored,
         "size": dst.stat().st_size,
     }
 
@@ -6420,12 +6565,73 @@ def extract_global_configs_from_abba2(
         if isinstance(md.get(MILITARY_ORDERS_SKIP_COOLDOWN_PRICE_KEY), int):
             mil_cfg["skip_cooldown_price"] = int(md[MILITARY_ORDERS_SKIP_COOLDOWN_PRICE_KEY])
 
+    # Extract authoritative `rooms_coordinates` (key 10582 in 4.07 / 10564 in rev-83782)
+    # so server-side territory expansion uses the exact `(x0, y0, fx, fy)` formula as
+    # `sqc_city_info::increase_field_rect` (`0x01530330`).
+    rooms_coordinates: dict[str, dict[str, dict[str, Any]]] = {}
+    rc_raw = prod_cfg.get(ROOMS_COORDINATES_ROOT_KEY_407)
+    rc_shift = 18
+    def_shift = 10
+    if rc_raw is None:
+        rc_raw = prod_cfg.get(ROOMS_COORDINATES_ROOT_KEY_REV83782)
+        rc_shift = 0
+        def_shift = 0
+    if isinstance(rc_raw, list):
+        k_room_entry = 10565 + rc_shift
+        k_room_id = 10566 + rc_shift
+        k_zone_entry = 10567 + rc_shift
+        k_zone_id = 10568 + rc_shift
+        k_x0 = 10569 + rc_shift
+        k_y0 = 10570 + rc_shift
+        k_fx = 10571 + rc_shift
+        k_fy = 10572 + rc_shift
+        k_def_y = 11115 + def_shift
+        k_def_x = 11116 + def_shift
+
+        def _decode_f32(val: Any) -> float:
+            if isinstance(val, (bytes, bytearray)) and len(val) == 4:
+                return round(float(struct.unpack("<f", val)[0]), 4)
+            if isinstance(val, (int, float)):
+                return round(float(val), 4)
+            return 0.0
+
+        for rk_e, rval in rc_raw:
+            if rk_e != k_room_entry or not isinstance(rval, list):
+                continue
+            rd = {k: v for k, v in rval}
+            if k_room_id not in rd:
+                continue
+            rid = int(rd[k_room_id])
+            zones_out: dict[str, dict[str, Any]] = {}
+            for zk_e, zval in rval:
+                if zk_e != k_zone_entry or not isinstance(zval, list):
+                    continue
+                zd = {k: v for k, v in zval}
+                if k_zone_id not in zd:
+                    continue
+                zid = int(zd[k_zone_id])
+                zkey = "size_x" if zid == 1 else f"size_x_{zid}"
+                zones_out[zkey] = {
+                    "zone_id": zid,
+                    "x0": int(zd.get(k_x0) or 0),
+                    "y0": int(zd.get(k_y0) or 0),
+                    "fx": _decode_f32(zd.get(k_fx)),
+                    "fy": _decode_f32(zd.get(k_fy)),
+                    "max_x": int(zd.get(11013) or 41),
+                    "max_y": int(zd.get(11014) or 41),
+                    "default_x": int(zd.get(k_def_x) or 9),
+                    "default_y": int(zd.get(k_def_y) or 9),
+                }
+            if zones_out:
+                rooms_coordinates[str(rid)] = zones_out
+
     return {
         "spaceport_config": parse_spaceport_like(prod_cfg.get(11421)),
         "research_base_config": parse_spaceport_like(prod_cfg.get(11671)),
         "room_resources": room_resources,
         "action_costs": action_costs,
         "military_orders_config": mil_cfg,
+        "rooms_coordinates": rooms_coordinates,
     }
 
 
@@ -6900,7 +7106,9 @@ def _block_targets_unsupported_superclass(
             for m in _QUEST_GOAL_KLASS_RE.finditer(line):
                 klass = m.group(1)
                 entry = catalog.get(klass)
-                if entry and str(entry.get("superclass") or "") in POST_407_UNSUPPORTED_SHOP_SUPERCLASSES:
+                if klass in POST_407_UNSUPPORTED_SHOP_ITEMS or (
+                    entry and str(entry.get("superclass") or "") in POST_407_UNSUPPORTED_SHOP_SUPERCLASSES
+                ):
                     return True
     return False
 

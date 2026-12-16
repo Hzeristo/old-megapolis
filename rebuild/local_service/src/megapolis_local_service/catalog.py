@@ -12,7 +12,10 @@ from .models import (
     DEFAULT_BUS_CREW_SLOTS,
     GOLD_TO_COINS_TABLE,
     MILITARY_ORDER_SKIP_GOLD,
+    ROOM_ZONE_COORDINATES,
+    ROOM_ZONE_UNLOCK_RULES,
     TRANSPORT_XML_NODES,
+    compute_zone_rect,
 )
 
 
@@ -281,6 +284,196 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
         "room_ids": [1],
         "shop_department": "expand",
         "shop_available": True,
+    },
+    "city_expand17_level": {
+        "superclass": "expand_base",
+        "type_id": 11601,
+        "level": 10,
+        "cost_buy_real": 7,
+        "expand_zone": "size_x",
+        "expand_size": 17,
+        "room_ids": [0],
+        "shop_department": "expand",
+    },
+    "city2_expand9_real": {
+        "superclass": "expand_base",
+        "type_id": 10627,
+        "level": 1,
+        "expand_zone": "size_x_2",
+        "expand_size": 9,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city2_expand11_acts": {
+        "superclass": "expand_base",
+        "type_id": 40223,
+        "level": 1,
+        "expand_zone": "size_x_2",
+        "expand_size": 11,
+        "expand_acts": 2,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city2_expand11_real": {
+        "superclass": "expand_base",
+        "type_id": 10628,
+        "level": 1,
+        "cost_buy_real": 3,
+        "expand_zone": "size_x_2",
+        "expand_size": 11,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city3_expand9_real": {
+        "superclass": "expand_base",
+        "type_id": 10644,
+        "level": 1,
+        "expand_zone": "size_x_3",
+        "expand_size": 9,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city3_expand11_real": {
+        "superclass": "expand_base",
+        "type_id": 10645,
+        "level": 1,
+        "cost_buy_real": 3,
+        "expand_zone": "size_x_3",
+        "expand_size": 11,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city4_expand13_real": {
+        "superclass": "expand_base",
+        "type_id": 10661,
+        "level": 1,
+        "expand_zone": "size_x_4",
+        "expand_size": 13,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city4_expand15_real": {
+        "superclass": "expand_base",
+        "type_id": 10662,
+        "level": 1,
+        "cost_buy_real": 3,
+        "expand_zone": "size_x_4",
+        "expand_size": 15,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city7_expand9_real": {
+        "superclass": "expand_base",
+        "type_id": 40727,
+        "level": 1,
+        "expand_zone": "size_x_7",
+        "expand_size": 9,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city7_expand11_acts": {
+        "superclass": "expand_base",
+        "type_id": 40744,
+        "level": 1,
+        "expand_zone": "size_x_7",
+        "expand_size": 11,
+        "expand_acts": 2,
+        "room_ids": [0],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city2_room1_expand9_real": {
+        "superclass": "expand_base",
+        "type_id": 11756,
+        "level": 1,
+        "expand_zone": "size_x_2",
+        "expand_size": 9,
+        "room_ids": [1],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "city2_room1_expand11_real": {
+        "superclass": "expand_base",
+        "type_id": 11757,
+        "level": 1,
+        "cost_buy_real": 3,
+        "expand_zone": "size_x_2",
+        "expand_size": 11,
+        "room_ids": [1],
+        "shop_department": "expand",
+        "shop_available": True,
+    },
+    "road_junction_buildsite": {
+        "superclass": "road_junction_buildsite_terrain_base",
+        "type_id": 11510,
+        "level": 1,
+        "produce": "road_junction",
+        "materials": {"asphalt": 1},
+    },
+    "road_junction": {
+        "superclass": "terrain_base",
+        "type_id": 11515,
+        "level": 1,
+        "build_exp": 149,
+        "max_population_increase": 52900,
+    },
+    "logistics_center_buildsite": {
+        "superclass": "logistics_center_factory_base",
+        "type_id": 18374,
+        "level": 1,
+        "produce": "logistics_center_stage2",
+        "materials": {"brick": 1},
+    },
+    "logistics_center_stage2": {
+        "superclass": "logistics_center_factory_base",
+        "type_id": 18378,
+        "level": 1,
+        "build_exp": 285,
+        "max_population_increase": 150000,
+    },
+    "underwater_tunnel_buildsite": {
+        "superclass": "underwater_tunnel_base",
+        "type_id": 13639,
+        "level": 1,
+        "produce": "underwater_tunnel_step5_stage2",
+        "materials": {"project": 1},
+    },
+    "underwater_tunnel_step5_stage2": {
+        "superclass": "underwater_tunnel_base",
+        "type_id": 13650,
+        "level": 1,
+        "build_exp": 200,
+    },
+    "business_sculpture": {
+        "superclass": "terrain_base",
+        "type_id": 13660,
+        "level": 1,
+    },
+    "business_coast_park": {
+        "superclass": "terrain_base",
+        "type_id": 13661,
+        "level": 1,
+    },
+    "bridge_kutang_buildsite": {
+        "superclass": "railroad_bridge_object_base",
+        "type_id": 23202,
+        "level": 1,
+        "produce": "bridge_kutang",
+        "materials": {"steel_girder": 1},
+    },
+    "bridge_kutang": {
+        "superclass": "railroad_bridge_object_base",
+        "type_id": 23204,
+        "level": 1,
+        "build_exp": 150,
     },
     "tourist_island_ulock_game": {
         "superclass": "city_unlocker_object_base",
@@ -1136,6 +1329,25 @@ class CatalogRegistry:
             }
         )
         self._room_seeds: dict[int, list[dict[str, Any]]] = self._load_room_seeds(city_options_path)
+        self._rooms_coordinates: dict[int, dict[str, dict[str, Any]]] = {}
+        for rid, zones in ROOM_ZONE_COORDINATES.items():
+            self._rooms_coordinates[int(rid)] = {zk: dict(zv) for zk, zv in zones.items()}
+        raw_rc = self.global_configs.get("rooms_coordinates")
+        if isinstance(raw_rc, dict):
+            for raw_rid, zones in raw_rc.items():
+                if not str(raw_rid).lstrip("-").isdigit() or not isinstance(zones, dict):
+                    continue
+                rid_int = int(raw_rid)
+                dest = self._rooms_coordinates.setdefault(rid_int, {})
+                for zk, zv in zones.items():
+                    if isinstance(zv, dict):
+                        dest[str(zk)] = dict(zv)
+        self._unlock_zones_by_object: dict[tuple[int, str], list[tuple[str, dict[str, Any]]]] = {}
+        for (rid, zkey), rule in ROOM_ZONE_UNLOCK_RULES.items():
+            for tname in rule.get("unlock_types") or ():
+                self._unlock_zones_by_object.setdefault((int(rid), str(tname)), []).append(
+                    (str(zkey), rule)
+                )
         resolved_quests_path = city_quests_path
         if resolved_quests_path is None and city_options_path is not None:
             opts_dir = Path(city_options_path).parent
@@ -1794,6 +2006,27 @@ class CatalogRegistry:
             "cost_coins": cost_coins,
             "level": level_req,
         }
+
+    def zone_coordinate(self, room_id: int, zone: str) -> dict[str, Any] | None:
+        zones = self._rooms_coordinates.get(int(room_id))
+        if not zones:
+            return None
+        coord = zones.get(str(zone))
+        return dict(coord) if coord is not None else None
+
+    def zone_rect_for_size(self, room_id: int, zone: str, size: int) -> dict[str, int] | None:
+        coord = self.zone_coordinate(room_id, zone)
+        if coord is None:
+            return None
+        return compute_zone_rect(coord, size)
+
+    def zone_unlock_rule(self, room_id: int, zone: str) -> dict[str, Any] | None:
+        return ROOM_ZONE_UNLOCK_RULES.get((int(room_id), str(zone)))
+
+    def zones_unlocked_by_object(
+        self, room_id: int, type_name: str
+    ) -> list[tuple[str, dict[str, Any]]]:
+        return list(self._unlock_zones_by_object.get((int(room_id), str(type_name)), ()))
 
     def room_for_unlocker(self, type_name: str) -> tuple[int, str] | None:
         return _UNLOCKER_TO_ROOM.get(type_name)

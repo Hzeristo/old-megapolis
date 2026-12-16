@@ -879,22 +879,29 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(r_coins["city"]["profile"]["gold"], start_gold + 240)
 
     def test_solo_npcs_daily_gifts_wish_list_claim_and_next_day_refresh(self) -> None:
+        from megapolis_local_service.models import (
+            ASK_FRIENDS_REPLY_COUNT,
+            DAILY_NPC_GIFT_COUNT,
+            SOLO_NPC_ROSTER,
+        )
+
         pid = "apk_social_test"
         city_d1 = self.authority.open_legacy_session(pid)
-        self.assertEqual(len(city_d1["friends"]), 30)
-        self.assertEqual(len(city_d1["gifts"]), 20)
+        self.assertEqual(len(SOLO_NPC_ROSTER), 100)
+        self.assertEqual(len(city_d1["friends"]), 100)
+        self.assertEqual(len(city_d1["gifts"]), DAILY_NPC_GIFT_COUNT)
 
         # Re-opening on the same calendar day does NOT duplicate daily gifts.
         city_d1_again = self.authority.open_legacy_session(pid)
-        self.assertEqual(len(city_d1_again["gifts"]), 20)
+        self.assertEqual(len(city_d1_again["gifts"]), DAILY_NPC_GIFT_COUNT)
 
-        # XML includes all 30 NPC friends and 20 received gifts.
+        # XML includes all 100 NPC friends and daily received gifts.
         xml_str = city_to_xml(city_d1, self.template, type_id_resolver=self.authority.type_id_for)
         root = ET.fromstring(xml_str)
-        self.assertEqual(len(root.findall("./friends/friend")), 30)
-        self.assertEqual(len(root.findall("./gifts/received/*")), 20)
+        self.assertEqual(len(root.findall("./friends/friend")), 100)
+        self.assertEqual(len(root.findall("./gifts/received/*")), DAILY_NPC_GIFT_COUNT)
 
-        # Claim 1 gift via `apply_gift` and remaining 19 via `all_gifts_to_barn`.
+        # Claim 1 gift via `apply_gift` and remaining via `all_gifts_to_barn`.
         first_gid = city_d1["gifts"][0]["gift_id"]
         r_claim = self.authority.apply_legacy_batch(
             pid,
@@ -905,10 +912,10 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             ],
         )
         self.assertEqual(len(r_claim["city"]["gifts"]), 0)
-        self.assertEqual(sum(r_claim["city"]["inventory"].values()), 20)
+        self.assertEqual(sum(r_claim["city"]["inventory"].values()), DAILY_NPC_GIFT_COUNT)
         self.assertEqual(r_claim["city"]["profile"]["wish_list"], ["steel_girder"])
 
-        # Asking NPCs for a material delivers requested gifts once per NPC per day.
+        # Explicit friend list ask (`ask_material_gift`) delivers once per NPC per day.
         r_ask = self.authority.apply_legacy_batch(
             pid,
             [
@@ -930,14 +937,60 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         )
         self.assertEqual(r_ask["applied"][0]["delivered"], 3)
         self.assertEqual(r_ask["applied"][1]["delivered"], 0)
+        self.assertTrue(r_ask["gifts_sync_required"])
         self.assertEqual(len(r_ask["city"]["gifts"]), 3)
 
-        # Next calendar day (+86400s): 20 fresh gifts delivered, weighted toward wish_list (`steel_girder`).
+        # Native 4.07 wire `ask_friends` with numeric `item_id=<type_id>` and no explicit
+        # friend list picks the next un-asked NPCs (ASK_FRIENDS_REPLY_COUNT per click)
+        # across consecutive material requests on the same day, syncing `<gifts>` in ACK.
+        steel_tid = self.authority.type_id_for("steel_girder")
+        brick_tid = self.authority.type_id_for("brick")
+        assert steel_tid is not None and brick_tid is not None
+        r_ask_wire = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 6, "command": "ask_friends", "item_id": str(steel_tid), "uxtime": self.clock[0]},
+                {"cmd_id": 7, "command": "ask_friends", "item_id": str(brick_tid), "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(r_ask_wire["applied"][0]["status"], "ask_material_fulfilled")
+        self.assertEqual(r_ask_wire["applied"][0]["delivered"], ASK_FRIENDS_REPLY_COUNT)
+        self.assertEqual(r_ask_wire["applied"][1]["status"], "ask_material_fulfilled")
+        self.assertEqual(r_ask_wire["applied"][1]["delivered"], ASK_FRIENDS_REPLY_COUNT)
+        self.assertTrue(r_ask_wire["gifts_sync_required"])
+        self.assertTrue(r_ask_wire["field_sync_required"])
+        expected_after_asks = 3 + 2 * ASK_FRIENDS_REPLY_COUNT
+        self.assertEqual(len(r_ask_wire["city"]["gifts"]), expected_after_asks)
+
+        ack_xml = command_ack_to_xml(
+            pid,
+            r_ask_wire["server_time"],
+            city=r_ask_wire["city"],
+            include_field=False,
+            include_gifts=bool(r_ask_wire["gifts_sync_required"]),
+            type_id_resolver=self.authority.type_id_for,
+        )
+        ack_root = ET.fromstring(ack_xml)
+        self.assertEqual(len(ack_root.findall("./gifts/received/*")), expected_after_asks)
+        self.assertEqual(len(ack_root.findall("./gifts/received/brick")), ASK_FRIENDS_REPLY_COUNT)
+
+        # Legacy 30-NPC save backfill: removing npc_31..npc_100 and re-opening refills all 100.
+        with self.authority.repo.transaction():
+            self.authority.repo._conn.execute(
+                "DELETE FROM npc_relations WHERE profile_id = ? AND npc_id NOT IN ("
+                + ",".join(f"'npc_{i:02d}'" for i in range(1, 31))
+                + ")",
+                (pid,),
+            )
+        city_backfilled = self.authority.open_legacy_session(pid)
+        self.assertEqual(len(city_backfilled["friends"]), 100)
+
+        # Next calendar day (+86400s): fresh daily gifts delivered, weighted toward wish_list (`steel_girder`).
         self.clock[0] += 86400
         city_d2 = self.authority.open_legacy_session(pid)
-        self.assertEqual(len(city_d2["gifts"]), 23)
+        self.assertEqual(len(city_d2["gifts"]), expected_after_asks + DAILY_NPC_GIFT_COUNT)
         steel_gifts = [g for g in city_d2["gifts"] if g["item_type"] == "steel_girder"]
-        self.assertGreaterEqual(len(steel_gifts), 5)
+        self.assertGreaterEqual(len(steel_gifts), 15 + ASK_FRIENDS_REPLY_COUNT)
 
     def test_xml_contract_omits_room_information_and_populates_friends_and_available_gifts(self) -> None:
         pid = "apk_xml_contract"
@@ -955,7 +1008,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             self.assertIn(attr, field.attrib)
 
         friends = root.findall("./friends/friend")
-        self.assertEqual(len(friends), 30)
+        self.assertEqual(len(friends), 100)
         seen_names: set[str] = set()
         for friend in friends:
             fname = friend.attrib.get("first_name", "")
@@ -1911,6 +1964,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "airport_plane1_buildsite",
             "airport_plane_city_factory_base",
             "buildsite",
+            "booster_lab",
+            "buildsite_terrain_base",
+            "extra",
         ]
         pool = bytearray()
         offsets: list[int] = []
@@ -1944,11 +2000,15 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         rk_plane = enc_dict(
             [(58, enc_str(6)), (59, enc_str(7)), (82, enc_str(8)), (83, enc_bool(True))]
         )
+        # 4. Post-4.07 Booster Laboratory stub (`booster_lab`) reusing generic `buildsite_terrain_base`
+        rk_booster = enc_dict(
+            [(58, enc_str(9)), (59, enc_str(10)), (82, enc_str(11)), (83, enc_bool(True))]
+        )
 
         raw_abba = (
             b"abba"
             + struct.pack("<I", 2)
-            + enc_dict([(500, rk500), (1, rk_honeycomb), (2, rk_brick), (3, rk_plane)])
+            + enc_dict([(500, rk500), (1, rk_honeycomb), (2, rk_brick), (3, rk_plane), (4, rk_booster)])
         )
         src = Path(self.temp_dir.name) / "shop_purity_src.bin"
         dst1 = Path(self.temp_dir.name) / "shop_purity_407.bin"
@@ -1956,12 +2016,14 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         src.write_bytes(raw_abba)
 
         rep1 = adapt_city_items_for_407(src, dst1)
-        self.assertEqual(rep1["unsupported_shop_hidden"], 1)
+        self.assertEqual(rep1["unsupported_shop_hidden"], 2)
         self.assertEqual(rep1["classic_shop_restored"], 1)
 
         cat = extract_catalog_from_abba2(dst1, adapted_407=True)
         self.assertFalse(cat["apartments_honeycomb_stage1"].get("shop_available"))
         self.assertFalse(cat["apartments_honeycomb_stage1"].get("shop_department"))
+        self.assertFalse(cat["booster_lab"].get("shop_available"))
+        self.assertFalse(cat["booster_lab"].get("shop_department"))
         self.assertTrue(cat["brick_house_new_art"].get("shop_available"))
         self.assertEqual(cat["brick_house_new_art"].get("shop_department"), "houses")
         self.assertTrue(cat["airport_plane1_buildsite"].get("shop_available"))
@@ -1970,7 +2032,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         # Deterministic re-run from raw source yields identical bytes, and shop purity
         # mutations do not double-apply on an already-adapted binary.
         rep_det = adapt_city_items_for_407(src, dst2)
-        self.assertEqual(rep_det["unsupported_shop_hidden"], 1)
+        self.assertEqual(rep_det["unsupported_shop_hidden"], 2)
         self.assertEqual(rep_det["classic_shop_restored"], 1)
         self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
 
@@ -3649,9 +3711,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(hz1["zone_unlocks_rewired"], 4)
         hz_out = hz_dst1.read_text(encoding="utf-8")
         self.assertIn("build_place_class: road_junction_place", hz_out)
-        self.assertIn("build_place_class: transport_overpass_buildsite", hz_out)
-        self.assertIn("build_place_class: tunnel_inlet_out_buildsite", hz_out)
-        self.assertIn("build_place_class: bridge_leviathan_buildsite", hz_out)
+        self.assertIn("build_place_class: transport_overpass_place", hz_out)
+        self.assertIn("build_place_class: tunnel_inlet_out_place", hz_out)
+        self.assertIn("build_place_class: bridge_leviathan_place", hz_out)
         hz2 = adapt_city_hierarchy_for_407(hz_dst1, dz_src, hz_dst2)
         self.assertEqual(hz2["zone_unlocks_rewired"], 0)
         self.assertEqual(hz_out, hz_dst2.read_text(encoding="utf-8"))
@@ -7215,6 +7277,257 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         wh_after = self.authority.repo.get_object(pid, wh_id)
         assert wh_after is not None
         self.assertEqual(int(wh_after["output_fill"]), DEFAULT_SHED_CAPACITY + 1)
+
+    def test_territory_zone_unlock_conditions_and_exact_geometry(self) -> None:
+        import json
+        import xml.etree.ElementTree as ET
+
+        pid = "apk_zone_unlock_wiring"
+        self.authority.open_legacy_session(pid)
+        self.authority.repo.add_profile_rewards(pid, coins_delta=500000, gold_delta=500)
+
+        # 1. Locked sub-zone expand MUST be rejected without deducting megabucks.
+        gold_before = self.authority.repo.require_profile(pid)["gold"]
+        r_locked = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 1, "command": "create", "klass": "city2_expand11_real", "uxtime": self.clock[0]},
+                {"cmd_id": 2, "command": "create", "klass": "city3_expand9_real", "uxtime": self.clock[0]},
+                {"cmd_id": 3, "command": "create", "klass": "city_expand13_real", "uxtime": self.clock[0]},
+                {"cmd_id": 4, "command": "create", "klass": "city_expand17_level", "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(r_locked["applied"][0]["status"], "rejected_zone_locked")
+        self.assertEqual(r_locked["applied"][1]["status"], "rejected_zone_locked")
+        self.assertEqual(r_locked["applied"][2]["status"], "rejected_expand_out_of_order")
+        self.assertEqual(r_locked["applied"][3]["status"], "rejected_level_too_low")
+        self.assertTrue(r_locked["needs_resync"])
+        self.assertEqual(self.authority.repo.require_profile(pid)["gold"], gold_before)
+
+        # 2. Build `road_junction_buildsite` -> `road_junction`: auto-unlocks `size_x_2` at exact (15, 45, 9x9).
+        r_rj_create = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 5, "command": "create", "klass": "road_junction_buildsite", "x": "19", "y": "59", "uxtime": self.clock[0]}],
+        )
+        rj_id = r_rj_create["applied"][0]["object_id"]
+        self.assertNotIn("size_x_2", r_rj_create["city"]["room_state"]["bounds"])
+
+        r_rj_done = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 6, "command": "buy_all_materials", "item_id": rj_id, "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(r_rj_done["applied"][0]["status"], "upgraded")
+        self.assertTrue(r_rj_done["field_sync_required"])
+        self.assertEqual(
+            r_rj_done["city"]["room_state"]["bounds"]["size_x_2"],
+            {"x": 15, "y": 45, "width": 9, "height": 9},
+        )
+
+        # 3. Client follow-up `create(city2_expand9_real)` is idempotent with zero cost,
+        #    and `city2_expand11_acts` expands `size_x_2` to exact (13, 44, 11x11).
+        self.authority.repo.add_barn_item(pid, "act_of_expanding", 2, now_sec=self.clock[0])
+        gold_before_exp = self.authority.repo.require_profile(pid)["gold"]
+        r_exp = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 7, "command": "create", "klass": "city2_expand9_real", "uxtime": self.clock[0]},
+                {"cmd_id": 8, "command": "create", "klass": "city2_expand11_acts", "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(r_exp["applied"][0]["status"], "already_expanded")
+        self.assertEqual(r_exp["applied"][0]["gold_spent"], 0)
+        self.assertEqual(r_exp["applied"][1]["status"], "expanded")
+        self.assertEqual(r_exp["applied"][1]["deeds_spent"], 2)
+        self.assertEqual(r_exp["applied"][1]["rect"], {"x": 13, "y": 44, "width": 11, "height": 11})
+        self.assertEqual(self.authority.repo.require_profile(pid)["gold"], gold_before_exp)
+
+        # 4. Completing `underwater_tunnel_buildsite` unlocks `size_x_4` at exact (52, -6, 13x13)
+        #    and spawns `business_sculpture` (57,1) & `business_coast_park` (57,4).
+        r_ut_create = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 9, "command": "create", "klass": "underwater_tunnel_buildsite", "x": "55", "y": "8", "uxtime": self.clock[0]}],
+        )
+        ut_id = r_ut_create["applied"][0]["object_id"]
+        r_ut_done = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 10, "command": "buy_all_materials", "item_id": ut_id, "uxtime": self.clock[0]}],
+        )
+        self.assertEqual(
+            r_ut_done["city"]["room_state"]["bounds"]["size_x_4"],
+            {"x": 52, "y": -6, "width": 13, "height": 13},
+        )
+        self.assertIsNotNone(self.authority.repo.find_object_at(pid, 57, 1, type_name="business_sculpture", room_id=0))
+        self.assertIsNotNone(self.authority.repo.find_object_at(pid, 57, 4, type_name="business_coast_park", room_id=0))
+
+        # 5. Existing-save reconciliation: pre-built `logistics_center_stage2` unlocks `size_x_7`
+        #    at exact (13, 97, 9x9) upon next `open_legacy_session` and serializes to `<field bounds>`.
+        lc_id = self.authority.repo.allocate_object_id(pid)
+        self.authority.repo.upsert_object(
+            pid, lc_id, room_id=0, type_name="logistics_center_stage2", x=0, y=83, level=2, object_state="3"
+        )
+        reloaded = self.authority.open_legacy_session(pid)
+        self.assertEqual(
+            reloaded["room_state"]["bounds"]["size_x_7"],
+            {"x": 13, "y": 97, "width": 9, "height": 9},
+        )
+        xml_str = city_to_xml(reloaded, self.template, type_id_resolver=self.authority.type_id_for)
+        field = ET.fromstring(xml_str).find("./field")
+        assert field is not None
+        xml_bounds = json.loads(field.attrib["bounds"])
+        self.assertEqual(xml_bounds["size_x_7"], {"x": 13, "y": 97, "width": 9, "height": 9})
+
+        # 6. Room 1 (Mining Industry): building `bridge_kutang` unlocks `size_x_2` at (31, 0, 9x9),
+        #    and `city2_room1_expand11_real` grows it to exact (29, 0, 11x11).
+        self.authority.repo.mark_room_unlocked(pid, 1)
+        r_r1_enter = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 1, "command": "change_room", "room_id": "1", "uxtime": self.clock[0]},
+                {"cmd_id": 2, "command": "create", "klass": "city2_room1_expand11_real", "room_id": "1", "uxtime": self.clock[0]},
+            ],
+        )
+        self.assertEqual(r_r1_enter["applied"][1]["status"], "rejected_zone_locked")
+        r_bk = self.authority.apply_legacy_batch(
+            pid,
+            [{"cmd_id": 3, "command": "create", "klass": "bridge_kutang_buildsite", "x": "42", "y": "5", "uxtime": self.clock[0]}],
+            room_id=1,
+        )
+        bk_id = r_bk["applied"][0]["object_id"]
+        r_bk_done = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 4, "command": "buy_all_materials", "item_id": bk_id, "uxtime": self.clock[0]},
+                {"cmd_id": 5, "command": "create", "klass": "city2_room1_expand11_real", "room_id": "1", "uxtime": self.clock[0]},
+            ],
+            room_id=1,
+        )
+        self.assertEqual(r_bk_done["applied"][0]["status"], "upgraded")
+        self.assertEqual(r_bk_done["applied"][1]["status"], "expanded")
+        self.assertEqual(
+            r_bk_done["city"]["room_state"]["bounds"]["size_x_2"],
+            {"x": 29, "y": 0, "width": 11, "height": 11},
+        )
+
+    def test_abba_rooms_coordinates_and_zone_road_objects_adaptation(self) -> None:
+        import struct
+
+        from megapolis_local_service.abba_adapter import (
+            ROOMS_COORDINATES_ROOT_KEY_407,
+            ROOMS_COORDINATES_ROOT_KEY_REV83782,
+            _encode_abba2_dict,
+            adapt_city_items_for_407,
+            adapt_city_options_for_407,
+            extract_global_configs_from_abba2,
+        )
+
+        # 1. Build a minimal synthetic rev-83782 ABBA v2 payload containing `10200 -> 10201 -> 10203 -> 10564`.
+        strings = ["", "sqsocial", "prod"]
+        pool = bytearray()
+        offs: list[int] = []
+        for s in strings:
+            offs.append(len(pool))
+            pool.extend(s.encode("utf-8") + b"\x00")
+        offs_bytes = b"".join(struct.pack("<I", o) for o in offs)
+        rk500_val = _encode_abba2_dict(
+            [
+                (1, struct.pack("<BB", 0x49, len(pool)) + bytes(pool)),
+                (2, struct.pack("<BB", 0x49, len(offs_bytes)) + offs_bytes),
+            ]
+        )
+
+        def _i32(v: int) -> bytes:
+            return struct.pack("<Bi", 0x04, v)
+
+        def _f32_bin(v: float) -> bytes:
+            return struct.pack("<BBf", 0x49, 4, v)
+
+        def _str(idx: int) -> bytes:
+            return struct.pack("<BI", 0x08, idx)
+
+        zone2_entry = _encode_abba2_dict(
+            [
+                (10568, _i32(2)),
+                (10569, _i32(24)),
+                (10570, _i32(49)),
+                (10571, _f32_bin(-1.0)),
+                (10572, _f32_bin(-0.5)),
+                (11013, _i32(41)),
+                (11014, _i32(41)),
+                (11115, _i32(9)),
+                (11116, _i32(9)),
+            ]
+        )
+        room0_entry = _encode_abba2_dict([(10566, _i32(0)), (10567, zone2_entry)])
+        rc_dict = _encode_abba2_dict([(10565, room0_entry)])
+        env_dict = _encode_abba2_dict([(10204, _str(2)), (ROOMS_COORDINATES_ROOT_KEY_REV83782, rc_dict)])
+        soc_dict = _encode_abba2_dict([(10202, _str(1)), (10203, env_dict)])
+        gc_dict = _encode_abba2_dict([(10201, soc_dict)])
+        root_dict = _encode_abba2_dict([(500, rk500_val), (10200, gc_dict)])
+        raw_bin = b"abba" + struct.pack("<I", 2) + root_dict
+
+        src_bin = Path(self.temp_dir.name) / "rc_raw.bin"
+        dst1_bin = Path(self.temp_dir.name) / "rc_407.bin"
+        dst2_bin = Path(self.temp_dir.name) / "rc_407_p2.bin"
+        src_bin.write_bytes(raw_bin)
+
+        rep1 = adapt_city_items_for_407(src_bin, dst1_bin)
+        self.assertGreaterEqual(rep1["rooms_coordinates_keys_remapped"], 11)
+        self.assertEqual(rep1["remapped_rooms_coordinates_counts"].get(f"{ROOMS_COORDINATES_ROOT_KEY_REV83782}->{ROOMS_COORDINATES_ROOT_KEY_407}"), 1)
+        self.assertEqual(rep1["remapped_rooms_coordinates_counts"].get("11115->11125"), 1)
+        self.assertEqual(rep1["remapped_rooms_coordinates_counts"].get("11116->11126"), 1)
+
+        cfgs = extract_global_configs_from_abba2(dst1_bin, adapted_407=True)
+        z2 = cfgs["rooms_coordinates"]["0"]["size_x_2"]
+        self.assertEqual((z2["x0"], z2["y0"], z2["fx"], z2["fy"]), (24, 49, -1.0, -0.5))
+        self.assertEqual((z2["max_x"], z2["default_x"], z2["default_y"]), (41, 9, 9))
+
+        rep2 = adapt_city_items_for_407(dst1_bin, dst2_bin)
+        self.assertEqual(rep2["rooms_coordinates_keys_remapped"], 0)
+
+        # 2. `adapt_city_options_for_407` injects missing classic 4.07 `zone_road_objects` IDs idempotently.
+        opt_src = Path(self.temp_dir.name) / "opt_zro_raw.yml"
+        opt_dst1 = Path(self.temp_dir.name) / "opt_zro_407.yml"
+        opt_dst2 = Path(self.temp_dir.name) / "opt_zro_407_p2.yml"
+        opt_src.write_text(
+            'roads:\n'
+            '  "0":\n'
+            '    zone_road_objects:\n'
+            '      "1":\n'
+            '        field_create_object_class: "city2_expand9_real"\n'
+            '        objects:\n'
+            '          - 100009 # road_junction_project_stage3\n'
+            '      "8":\n'
+            '        field_create_object_class: "city9_expand9_real"\n'
+            '        objects:\n'
+            '          - 100462 # tunnel_inlet_out_project_stage4\n'
+            '      "9":\n'
+            '        field_create_object_class: "city10_expand9_real"\n'
+            '        objects:\n'
+            '          - 100200 # bridge_leviathan_project_stage4\n'
+            '  "1":\n'
+            '    zone_road_objects:\n'
+            '      "1":\n'
+            '        field_create_object_class: "city2_room1_expand9_real"\n'
+            '        objects:\n'
+            '          - 110187\n'
+            '      "2":\n'
+            '        field_create_object_class: "city3_room1_expand9_real"\n'
+            '        objects:\n'
+            '          - 110386\n'
+            '      "3":\n'
+            '        field_create_object_class: "city4_room1_expand9_real"\n'
+            '        objects:\n'
+            '          - 110256\n',
+            encoding="utf-8",
+        )
+        or1 = adapt_city_options_for_407(opt_src, opt_dst1)
+        self.assertEqual(or1["zone_road_objects_restored"], 11)
+        txt1 = opt_dst1.read_text(encoding="utf-8")
+        for expected_id in ("11515", "72113", "10030040", "23204", "23212", "23208", "23200", "23220", "23216"):
+            self.assertIn(f"- {expected_id} #", txt1)
+        or2 = adapt_city_options_for_407(opt_dst1, opt_dst2)
+        self.assertEqual(or2["zone_road_objects_restored"], 0)
+        self.assertEqual(txt1, opt_dst2.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ from ..models import (
 )
 from ..repository import CityRepository
 from .city_ops import insert_legacy_object
+from .expand_room_ops import unlock_zones_for_object
 
 
 def _resolve_target_buildsite(
@@ -196,6 +197,12 @@ def upgrade_buildsite_stage(
     if promoted_warehouse:
         out["shed_capacity"] = update_kwargs["output_fill"]
         out["field_sync_required"] = True
+    if new_state != "1":
+        obj_room_id = int(row["room_id"] if "room_id" in row.keys() and row["room_id"] is not None else ctx.room_id)
+        unlocked_zones = unlock_zones_for_object(repo, catalog, ctx.profile_id, obj_room_id, next_type)
+        if unlocked_zones:
+            out["unlocked_zones"] = unlocked_zones
+            out["field_sync_required"] = True
     return out
 
 

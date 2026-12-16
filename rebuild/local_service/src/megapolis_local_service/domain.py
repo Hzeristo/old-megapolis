@@ -6,7 +6,7 @@ from typing import Any, Callable
 from .catalog import BUILTIN_LEGACY_CATALOG, CatalogRegistry
 from .clock import ClockAndTimerEngine
 from .handlers import LegacyCommandRouter
-from .handlers.expand_room_ops import ensure_room_seeded
+from .handlers.expand_room_ops import ensure_room_seeded, reconcile_room_zone_unlocks
 from .handlers.social_gift_ops import ensure_daily_npc_gifts
 from .models import (
     DEFAULT_COINS,
@@ -138,11 +138,16 @@ class LocalAuthority:
                 ensure_daily_npc_gifts(self.repo, self.catalog_registry, profile_id, now_sec)
             profile = self.repo.require_profile(profile_id)
             self.repo.sync_level_room_unlocks(profile_id, int(profile["level"]))
+            for rid in ROOM_DEFAULTS:
+                st = self.repo.get_room_state(profile_id, rid)
+                if st["unlocked"]:
+                    reconcile_room_zone_unlocks(self.repo, self.catalog_registry, profile_id, rid)
             if room_id is not None:
                 rid = int(room_id)
                 st = self.repo.get_room_state(profile_id, rid)
                 if st["unlocked"]:
                     ensure_room_seeded(self.repo, self.catalog_registry, profile_id, rid)
+                    reconcile_room_zone_unlocks(self.repo, self.catalog_registry, profile_id, rid)
                     self.repo.set_active_room(profile_id, rid)
             return self.repo.build_city_payload(profile_id, room_id=room_id)
 

@@ -1659,6 +1659,13 @@ class CityRepository:
             (str(day_key), profile_id),
         )
 
+    def count_npc_relations(self, profile_id: str) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS c FROM npc_relations WHERE profile_id = ?",
+            (profile_id,),
+        ).fetchone()
+        return int(row["c"]) if row is not None else 0
+
     def ensure_solo_npcs(self, profile_id: str) -> None:
         existing = {
             row["npc_id"]
