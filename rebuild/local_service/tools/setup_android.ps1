@@ -1,6 +1,6 @@
 param(
     [string]$AndroidRoot = "D:\Android",
-    [string]$AvdName = "megapolis_api28",
+    [string]$AvdName = "Megapolis_X86_API28",
     [switch]$Start
 )
 
@@ -27,7 +27,7 @@ $packages = @(
     "platform-tools",
     "emulator",
     "platforms;android-28",
-    "system-images;android-28;google_apis;x86_64"
+    "system-images;android-28;google_apis;x86"
 )
 & $sdkManager.FullName "--sdk_root=$sdkRoot" $packages
 if($LASTEXITCODE -ne 0) { throw "sdkmanager failed with exit code $LASTEXITCODE" }
@@ -37,12 +37,33 @@ $licenseInput | & $sdkManager.FullName "--sdk_root=$sdkRoot" "--licenses" | Out-
 
 $existing = & $avdManager.FullName "list" "avd" | Select-String -SimpleMatch "Name: $AvdName"
 if(-not $existing) {
-    "no" | & $avdManager.FullName "create" "avd" "-n" $AvdName "-k" "system-images;android-28;google_apis;x86_64" "--device" "pixel_2" "--force"
+    "no" | & $avdManager.FullName "create" "avd" "-n" $AvdName "-k" "system-images;android-28;google_apis;x86" "--device" "pixel_2" "--force"
     if($LASTEXITCODE -ne 0) { throw "avdmanager failed with exit code $LASTEXITCODE" }
+}
+
+# Ensure AVD has 4 GB RAM + host GPU enabled (prevents OOM under 4.07 static load + scrcpy VirtualDisplay)
+$avdConfig = Join-Path $avdRoot "$AvdName.avd\config.ini"
+if (Test-Path $avdConfig) {
+    $cfgTxt = Get-Content -Path $avdConfig -Raw
+    foreach ($kv in @(
+        @("hw.ramSize", "4G"),
+        @("vm.heapSize", "512M"),
+        @("hw.gpu.enabled", "yes"),
+        @("hw.gpu.mode", "host")
+    )) {
+        $k, $v = $kv[0], $kv[1]
+        $pat = "(?m)^" + [regex]::Escape($k) + "=.*$"
+        if ($cfgTxt -match $pat) {
+            $cfgTxt = [regex]::Replace($cfgTxt, $pat, "$k=$v")
+        } else {
+            $cfgTxt = $cfgTxt.TrimEnd("`r", "`n") + "`r`n$k=$v`r`n"
+        }
+    }
+    [System.IO.File]::WriteAllText($avdConfig, $cfgTxt, (New-Object System.Text.UTF8Encoding($false)))
 }
 
 & $sdkRoot\platform-tools\adb.exe start-server
 & $emulator.FullName "-list-avds"
 if($Start) {
-    Start-Process -FilePath $emulator.FullName -ArgumentList @("-avd", $AvdName, "-no-snapshot", "-gpu", "swiftshader_indirect") -WindowStyle Hidden
+    Start-Process -FilePath $emulator.FullName -ArgumentList @("-avd", $AvdName, "-memory", "4096", "-no-snapshot", "-gpu", "host") -WindowStyle Hidden
 }

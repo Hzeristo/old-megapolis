@@ -4,7 +4,7 @@
 
 - `analysis/apk-dump/Megapolis_4.07_22480/native-binary-dump/NATIVE-BINARY-DUMP.md`
 - `analysis/apk-dump/Megapolis_4.07_22480/native-binary-dump/NATIVE-XREF-CALLGRAPH.md`
-- `notes/APK-INTEGRATION-STATUS.md`
+- `HANDOFF.md` & `notes/ENGINEERING-LESSONS.md`
 - `rebuild/local_service/data/` 下的本地模拟器运行日志（该目录被忽略，不进入 Git）
 
 每个重建函数或 binary patch 必须关联：

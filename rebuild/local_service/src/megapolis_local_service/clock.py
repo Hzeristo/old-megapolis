@@ -1,0 +1,354 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from typing import Callable
+
+from .catalog import CatalogRegistry
+from .models import (
+    CONVEYOR_STATE_NEW,
+    CONVEYOR_STATE_READY,
+    CONVEYOR_STATE_WORK,
+    TRANSPORT_STATE_READY,
+    TRANSPORT_STATE_REPAIRING,
+    TRANSPORT_STATE_WAIT,
+    TRANSPORT_STATE_WORK,
+    format_conveyor_queue,
+    parse_conveyor_queue,
+    safe_int,
+)
+from .repository import CityRepository
+
+
+class ClockAndTimerEngine:
+    """Monotonic authoritative wall clock & lazy object timer settlement."""
+
+    def __init__(
+        self,
+        repo: CityRepository,
+        catalog: CatalogRegistry,
+        clock_source: Callable[[], int] | None = None,
+    ):
+        self.repo = repo
+        self.catalog = catalog
+        self.clock_source: Callable[[], int] = clock_source or (lambda: int(time.time()))
+
+    def now_seconds(self) -> int:
+        return int(self.clock_source())
+
+    def sync_profile_clock(self, profile_id: str) -> int:
+        """Advance `logical_time` monotonically and settle all expired timers."""
+        row = self.repo.get_profile(profile_id)
+        if row is None:
+            return self.now_seconds()
+        observed = self.now_seconds()
+        effective = max(observed, int(row["logical_time"]))
+        if effective > int(row["logical_time"]):
+            self.repo.set_logical_time(profile_id, effective)
+        self.settle_due_objects(profile_id, effective * 1000)
+        self.settle_due_transport_vehicles(profile_id, effective)
+        self.accrue_passive_buildings(profile_id, effective)
+        return effective
+
+    def settle_due_transport_vehicles(self, profile_id: str, now_sec: int) -> int:
+        rows = self.repo.list_due_transport_vehicles(profile_id, now_sec)
+        for row in rows:
+            self.settle_transport_vehicle(profile_id, row)
+        return len(rows)
+
+    def settle_transport_vehicle_if_due(
+        self, profile_id: str, row: sqlite3.Row, now_sec: int
+    ) -> sqlite3.Row:
+        state = int(row["state"])
+        proc_end = int(row["process_end_at"] or 0)
+        rep_end = int(row["repair_end_at"] or 0)
+        due = (state == TRANSPORT_STATE_WORK and 0 < proc_end <= now_sec) or (
+            state == TRANSPORT_STATE_REPAIRING and 0 < rep_end <= now_sec
+        )
+        if due:
+            self.settle_transport_vehicle(profile_id, row)
+            refreshed = self.repo.get_transport_vehicle(
+                profile_id,
+                str(row["station_id"]),
+                int(row["vehicle_id"]),
+                xml_node=str(row["xml_node"]),
+            )
+            if refreshed is not None:
+                return refreshed
+        return row
+
+    def settle_transport_vehicle(self, profile_id: str, row: sqlite3.Row) -> None:
+        state = int(row["state"])
+        xml_node = str(row["xml_node"])
+        station_id = str(row["station_id"])
+        vehicle_id = int(row["vehicle_id"])
+        if state == TRANSPORT_STATE_WORK:
+            self.repo.update_transport_vehicle(
+                profile_id,
+                xml_node,
+                station_id,
+                vehicle_id,
+                state=TRANSPORT_STATE_READY,
+                process_end_at=0,
+            )
+        elif state == TRANSPORT_STATE_REPAIRING:
+            self.repo.update_transport_vehicle(
+                profile_id,
+                xml_node,
+                station_id,
+                vehicle_id,
+                state=TRANSPORT_STATE_WAIT,
+                repair_end_at=0,
+                race=0,
+            )
+
+    def settle_due_objects(self, profile_id: str, now_ms: int) -> int:
+        rows = self.repo.list_due_objects(profile_id, now_ms)
+        for row in rows:
+            self.settle_object(profile_id, row, now_ms=now_ms)
+        return len(rows)
+
+    def settle_if_due(self, profile_id: str, row: sqlite3.Row, now_ms: int) -> sqlite3.Row:
+        process_end_ms = int(row["process_end_ms"] or 0)
+        if 0 < process_end_ms <= now_ms:
+            self.settle_object(profile_id, row, now_ms=now_ms)
+            refreshed = self.repo.get_object(profile_id, row["object_id"])
+            if refreshed is not None:
+                return refreshed
+        return row
+
+    def settle_object(
+        self, profile_id: str, row: sqlite3.Row, *, now_ms: int | None = None
+    ) -> None:
+        type_name = str(row["type_name"])
+        info = self.catalog.get_item(type_name)
+        state = str(row["object_state"])
+        object_id = str(row["object_id"])
+        eff_now_ms = int(now_ms if now_ms is not None else self.now_seconds() * 1000)
+
+        if state == "1":
+            # Timed construction completed.
+            max_pop_inc = max(0, int(info.get("max_population_increase") or 0))
+            if max_pop_inc:
+                self.repo.add_profile_rewards(profile_id, max_population_delta=max_pop_inc)
+            if self.catalog.is_leisure(type_name):
+                self.repo.update_object(
+                    profile_id,
+                    object_id,
+                    object_state="5",
+                    output_fill=max_pop_inc or 250,
+                    process_end_ms=0,
+                )
+            elif self.catalog.is_house(type_name):
+                pop_inc = max(1, int(info.get("population_increase") or 10))
+                self.repo.update_object(
+                    profile_id,
+                    object_id,
+                    object_state="2",
+                    output_fill=pop_inc,
+                    process_end_ms=0,
+                )
+            else:
+                self.repo.update_object(
+                    profile_id,
+                    object_id,
+                    object_state="2",
+                    process_end_ms=0,
+                )
+            return
+
+        if self.catalog.is_house(type_name) and state == "3":
+            pop_inc = max(1, int(info.get("population_increase") or 10))
+            self.repo.update_object(
+                profile_id,
+                object_id,
+                object_state="2",
+                output_fill=pop_inc,
+                process_end_ms=0,
+            )
+            return
+
+        if self.catalog.is_leisure(type_name) and state in {"3", "4"}:
+            out_fill = int(row["output_fill"] or info.get("max_population_increase") or 250)
+            self.repo.update_object(
+                profile_id,
+                object_id,
+                object_state="5",
+                output_fill=out_fill,
+                process_end_ms=0,
+            )
+            return
+
+        # Military production conveyor (`factory_with_queue_base`):
+        # Advance completed WORK(2) slot to READY(3) and cascade offline elapsed
+        # time through queued NEW(1) slots in serial order.
+        if self.catalog.is_conveyor_factory(type_name):
+            extra = json.loads(row["extra_attrs_json"] or "{}")
+            queue = parse_conveyor_queue(extra.get("queue"))
+            if queue:
+                cursor_ms = int(row["process_end_ms"] or eff_now_ms)
+                updated: list[tuple[int, int]] = []
+                new_end_ms = 0
+                working_active = False
+                for tid, qst in queue:
+                    if qst == CONVEYOR_STATE_WORK:
+                        updated.append((tid, CONVEYOR_STATE_READY))
+                    elif qst == CONVEYOR_STATE_NEW and not working_active:
+                        cname = self.catalog.resolve_type_name(tid)
+                        dur_ms = max(1000, int(self.catalog.contract_spec(cname)["duration_ms"]))
+                        finish_ms = cursor_ms + dur_ms
+                        if finish_ms <= eff_now_ms:
+                            updated.append((tid, CONVEYOR_STATE_READY))
+                            cursor_ms = finish_ms
+                        else:
+                            updated.append((tid, CONVEYOR_STATE_WORK))
+                            new_end_ms = finish_ms
+                            working_active = True
+                    else:
+                        updated.append((tid, qst))
+                extra["queue"] = format_conveyor_queue(updated)
+                if working_active:
+                    new_state = "3"
+                elif any(st == CONVEYOR_STATE_READY for _, st in updated):
+                    new_state = "4"
+                else:
+                    new_state = "2"
+                self.repo.update_object(
+                    profile_id,
+                    object_id,
+                    object_state=new_state,
+                    process_end_ms=new_end_ms,
+                    extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+                )
+                return
+
+        # Petroleum pumping station (`pumping_station_object_base`):
+        # Credit pumped oil into destination room resource (`petroleum_res`).
+        if self.catalog.is_pumping_station(type_name) and state == "3":
+            extra = json.loads(row["extra_attrs_json"] or "{}")
+            oil_count = max(0, safe_int(extra.get("oil_count"), 0))
+            if oil_count > 0:
+                pump_res = self.catalog.pumping_spec(type_name)["pump_resource"]
+                self.repo.add_resource(profile_id, pump_res, oil_count)
+            extra.pop("oil_count", None)
+            extra.pop("throughput", None)
+            self.repo.update_object(
+                profile_id,
+                object_id,
+                object_state="2",
+                process_end_ms=0,
+                extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+            )
+            return
+
+        # Factory contracts & airplane flights in progress (`state == '3'`)
+        # transition to ready-to-collect (`state == '4'`, verified live on 4.07
+        # APK & `scripts2/megapolis_big_airport.lua`; `state == '5'` is
+        # abandoned/expired on contract factories and triggers `clean`).
+        if state == "3" and (row["contract_id"] or self.catalog.is_contract_factory(type_name)):
+            self.repo.update_object(
+                profile_id,
+                object_id,
+                object_state="4",
+                process_end_ms=0,
+            )
+            return
+
+        self.repo.update_object(
+            profile_id,
+            object_id,
+            object_state="2",
+            process_end_ms=0,
+        )
+
+    def accrue_passive_buildings(self, profile_id: str, now_sec: int) -> int:
+        """Lazily accrue passive revenue/passengers/oil on built Room-0 endgame hubs."""
+        rows = self.repo.list_all_objects(profile_id)
+        updated = 0
+        for row in rows:
+            if str(row["object_state"]) != "2":
+                continue
+            type_name = str(row["type_name"])
+            is_bw = self.catalog.is_beltway(type_name)
+            is_tel = self.catalog.is_uber_telecom(type_name)
+            is_reg = self.catalog.is_regional_station(type_name)
+            is_drill = self.catalog.is_drilling_station(type_name)
+            if not (is_bw or is_tel or is_reg or is_drill):
+                continue
+
+            extra = json.loads(row["extra_attrs_json"] or "{}")
+            last_ts = safe_int(extra.get("last_accrual_time"), 0)
+            if last_ts <= 0:
+                last_ts = safe_int(extra.get("last_pick_time"), 0)
+            if last_ts <= 0:
+                extra["last_pick_time"] = str(now_sec)
+                extra["last_accrual_time"] = str(now_sec)
+                self.repo.update_object(
+                    profile_id,
+                    str(row["object_id"]),
+                    extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+                )
+                continue
+
+            elapsed = now_sec - last_ts
+            if elapsed <= 0:
+                continue
+
+            changed = False
+            if is_bw:
+                spec = self.catalog.beltway_spec(type_name)
+                cur = max(0, safe_int(extra.get("coins_left"), 0))
+                gain = int(elapsed * spec["rate_per_sec"])
+                if gain > 0:
+                    new_val = min(spec["coins_limit"], cur + gain)
+                    if new_val != cur:
+                        extra["coins_left"] = str(new_val)
+                        changed = True
+                    extra["last_accrual_time"] = str(now_sec)
+            elif is_tel:
+                spec = self.catalog.telecom_spec(type_name)
+                cur_coins = max(0, safe_int(extra.get("coins_left"), 0))
+                cur_pop = max(0, safe_int(extra.get("population_left"), 0))
+                gain_coins = int(elapsed * spec["rate_per_sec"])
+                if gain_coins > 0:
+                    new_coins = min(spec["coins_limit"], cur_coins + gain_coins)
+                    new_pop = min(spec["coins_limit"], cur_pop + max(1, gain_coins // spec["ratio"]))
+                    if new_coins != cur_coins or new_pop != cur_pop:
+                        extra["coins_left"] = str(new_coins)
+                        extra["population_left"] = str(new_pop)
+                        changed = True
+                    extra["last_accrual_time"] = str(now_sec)
+            elif is_reg:
+                spec = self.catalog.regional_station_spec(type_name)
+                cur_pax = max(0, safe_int(extra.get("passenger_left"), 0))
+                cur_coins = max(0, safe_int(extra.get("coins_left"), 0))
+                gain_pax = int(elapsed * spec["rate_per_sec"])
+                if gain_pax > 0:
+                    new_pax = min(spec["max_accumulation"], cur_pax + gain_pax)
+                    new_coins = min(spec["coins_limit"], cur_coins + gain_pax * 10)
+                    if new_pax != cur_pax or new_coins != cur_coins:
+                        extra["passenger_left"] = str(new_pax)
+                        extra["coins_left"] = str(new_coins)
+                        changed = True
+                    extra["last_accrual_time"] = str(now_sec)
+            elif is_drill:
+                spec = self.catalog.drilling_spec(type_name)
+                cycles = elapsed // spec["stage_length_sec"]
+                if cycles > 0:
+                    self.repo.add_resource(
+                        profile_id,
+                        spec["drill_resource"],
+                        cycles * spec["yield_per_cycle"],
+                    )
+                    extra["last_accrual_time"] = str(last_ts + cycles * spec["stage_length_sec"])
+                    changed = True
+
+            if changed:
+                self.repo.update_object(
+                    profile_id,
+                    str(row["object_id"]),
+                    extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+                )
+                updated += 1
+        return updated

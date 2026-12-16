@@ -1,0 +1,1567 @@
+{
+  "_meta": {
+    "description": "Classic 2014-2018 Megapolis building material tables restoring the 75 Room-0 landmark/infrastructure groups (214 bin objects including suffix clones) that rev-83782 overwrote with post-2020 universal trio materials (blueprint/rebar/concrete_truck).",
+    "notes": {
+      "factory_eco_plast_stage2": "Introduced in 2022 without a pre-trio Wiki table; assigned classic 2018 industrial upgrade materials of equivalent scale."
+    },
+    "source": "sqmegapolis.fandom.com historical revisions <= 2018-12-31 (74/75 groups) + rev-83782 preserved classic sibling stages (bridge_buildsite, transport_overpass_buildsite_new, factory_eco_plast_stage1, beach_buildsite_v2, island_hotel_stage2..5).",
+    "total_objects": 214
+  },
+  "overrides": {
+    "airport_repair_buildsite": {
+      "bricks": 10,
+      "concrete_plates": 10,
+      "condition_system": 10,
+      "metals_detector": 10,
+      "paint": 10
+    },
+    "airport_repair_buildsite_real": {
+      "bricks": 10,
+      "concrete_plates": 10,
+      "condition_system": 10,
+      "metals_detector": 10,
+      "paint": 10
+    },
+    "airport_repair_stage1": {
+      "access_control_system": 10,
+      "brick": 15,
+      "condition_system": 5,
+      "field_columns": 10,
+      "fixture": 10,
+      "metals_detector": 15,
+      "monitoring_systems": 10,
+      "multidisplay": 15,
+      "paint": 15,
+      "steel_reinforcing": 15
+    },
+    "airport_repair_stage2": {
+      "access_control_system": 20,
+      "brick": 10,
+      "condition_system": 5,
+      "field_columns": 20,
+      "fixture": 20,
+      "glass": 20,
+      "metals_detector": 20,
+      "monitoring_systems": 20,
+      "paint": 15,
+      "radar_antenna": 20,
+      "steel_reinforcing": 20,
+      "telpher": 10
+    },
+    "beach_buildsite": {
+      "parasol": 2,
+      "sand": 1,
+      "sunbed": 2
+    },
+    "beach_buildsite_new": {
+      "parasol": 2,
+      "sand": 1,
+      "sunbed": 2
+    },
+    "beach_buildsite_new_sale": {
+      "parasol": 2,
+      "sand": 1,
+      "sunbed": 2
+    },
+    "beach_buildsite_real": {
+      "parasol": 2,
+      "sand": 1,
+      "sunbed": 2
+    },
+    "beach_buildsite_v3": {
+      "parasol": 2,
+      "sand": 1,
+      "sunbed": 2
+    },
+    "beach_buildsite_v3_real": {
+      "parasol": 2,
+      "sand": 1,
+      "sunbed": 2
+    },
+    "beach_final_v3": {
+      "lifebuoy": 5,
+      "towels": 5,
+      "valleyball_ball": 5
+    },
+    "beach_stage1_v3": {
+      "palms": 5,
+      "sunbed": 5,
+      "water_scooter": 5
+    },
+    "beltway_boomslang_buildsite": {
+      "concrete_solution": 17,
+      "drawing_mining_standard": 1,
+      "fixture": 15,
+      "pile": 19,
+      "rope": 17,
+      "steel": 17,
+      "steel_girder": 15
+    },
+    "beltway_boomslang_buildsite_real": {
+      "concrete_solution": 17,
+      "drawing_mining_standard": 1,
+      "fixture": 15,
+      "pile": 19,
+      "rope": 17,
+      "steel": 17,
+      "steel_girder": 15
+    },
+    "beltway_cobra_buildsite": {
+      "asphalt": 18,
+      "blind_focus": 18,
+      "concrete_plates": 11,
+      "drawing_mining_standard": 1,
+      "paint": 16,
+      "pointers": 17,
+      "warning_signs": 20
+    },
+    "beltway_cobra_buildsite_real": {
+      "asphalt": 18,
+      "blind_focus": 18,
+      "concrete_plates": 11,
+      "drawing_mining_standard": 1,
+      "paint": 16,
+      "pointers": 17,
+      "warning_signs": 20
+    },
+    "beltway_entry_aquapolis_buildsite": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_entry_aquapolis_buildsite_real": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_entry_harbor_buildsite": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_entry_harbor_buildsite_real": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_exit_aquapolis_buildsite": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_exit_aquapolis_buildsite_real": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_exit_harbor_buildsite": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_exit_harbor_buildsite_real": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_greip_bridge_buildsite": {
+      "asphalt": 10,
+      "automatic_barrier": 10,
+      "compactor": 12,
+      "limestone": 11,
+      "metal_fencing": 13,
+      "runway_equipment": 14
+    },
+    "beltway_greip_bridge_buildsite_real": {
+      "asphalt": 10,
+      "automatic_barrier": 10,
+      "compactor": 12,
+      "limestone": 11,
+      "metal_fencing": 13,
+      "runway_equipment": 14
+    },
+    "beltway_guron_buildsite": {
+      "asphalt": 17,
+      "casing_knife": 15,
+      "drawing_mining_detailed": 1,
+      "farm_bridge": 13,
+      "led_lights": 12,
+      "metal_fencing": 14,
+      "pile": 13,
+      "rope": 16
+    },
+    "beltway_guron_buildsite_real": {
+      "asphalt": 17,
+      "casing_knife": 15,
+      "drawing_mining_detailed": 1,
+      "farm_bridge": 13,
+      "led_lights": 12,
+      "metal_fencing": 14,
+      "pile": 13,
+      "rope": 16
+    },
+    "beltway_hoover_bridge_buildsite": {
+      "anchor_bolts": 14,
+      "barrier_tapes": 14,
+      "cutting_machine": 14,
+      "drawing_mining_detailed": 1,
+      "farm_bridge": 15,
+      "pantograph": 12,
+      "steel_cable": 15,
+      "welding_wire": 16
+    },
+    "beltway_hoover_bridge_buildsite_real": {
+      "anchor_bolts": 14,
+      "barrier_tapes": 14,
+      "cutting_machine": 14,
+      "drawing_mining_detailed": 1,
+      "farm_bridge": 15,
+      "pantograph": 12,
+      "steel_cable": 15,
+      "welding_wire": 16
+    },
+    "beltway_krite_buildsite": {
+      "asphalt": 20,
+      "bitumen": 15,
+      "curb": 18,
+      "drawing_mining_standard": 1,
+      "project": 15,
+      "road_signs": 17,
+      "runway_equipment": 8,
+      "traffic_light": 7
+    },
+    "beltway_krite_buildsite_real": {
+      "asphalt": 20,
+      "bitumen": 15,
+      "curb": 18,
+      "drawing_mining_standard": 1,
+      "project": 15,
+      "road_signs": 17,
+      "runway_equipment": 8,
+      "traffic_light": 7
+    },
+    "beltway_poloz_buildsite": {
+      "asphalt": 14,
+      "drawing_mining_standard": 1,
+      "metal_fencing": 16,
+      "pile": 5,
+      "runway_equipment": 15,
+      "steel_girder": 8,
+      "traffic_light": 17,
+      "warning_signs": 15
+    },
+    "beltway_poloz_buildsite_real": {
+      "asphalt": 14,
+      "drawing_mining_standard": 1,
+      "metal_fencing": 16,
+      "pile": 5,
+      "runway_equipment": 15,
+      "steel_girder": 8,
+      "traffic_light": 17,
+      "warning_signs": 15
+    },
+    "beltway_rinofis_buildsite": {
+      "asphalt": 16,
+      "drawing_mining_standard": 1,
+      "lubricating_stuff": 15,
+      "metal_fencing": 14,
+      "rope": 15,
+      "steel_cable": 8,
+      "waterproofing": 15,
+      "welder": 17
+    },
+    "beltway_rinofis_buildsite_real": {
+      "asphalt": 16,
+      "drawing_mining_standard": 1,
+      "lubricating_stuff": 15,
+      "metal_fencing": 14,
+      "rope": 15,
+      "steel_cable": 8,
+      "waterproofing": 15,
+      "welder": 17
+    },
+    "beltway_stone_tunnel_entry_buildsite": {
+      "bitumen": 6,
+      "concrete_solution": 7,
+      "construction_helmet": 7,
+      "drawing_mining_detailed": 1,
+      "fuel_oil": 7,
+      "hydraulic_hammer": 5,
+      "runway_equipment": 8,
+      "steel_girder": 5,
+      "stone_blocks": 10
+    },
+    "beltway_stone_tunnel_entry_buildsite_real": {
+      "bitumen": 6,
+      "concrete_solution": 7,
+      "construction_helmet": 7,
+      "drawing_mining_detailed": 1,
+      "fuel_oil": 7,
+      "hydraulic_hammer": 5,
+      "runway_equipment": 8,
+      "steel_girder": 5,
+      "stone_blocks": 10
+    },
+    "beltway_stone_tunnel_exit_buildsite": {
+      "bitumen": 6,
+      "concrete_solution": 7,
+      "construction_helmet": 7,
+      "drawing_mining_detailed": 1,
+      "fuel_oil": 7,
+      "hydraulic_hammer": 5,
+      "runway_equipment": 8,
+      "steel_girder": 5,
+      "stone_blocks": 10
+    },
+    "beltway_stone_tunnel_exit_buildsite_real": {
+      "bitumen": 6,
+      "concrete_solution": 7,
+      "construction_helmet": 7,
+      "drawing_mining_detailed": 1,
+      "fuel_oil": 7,
+      "hydraulic_hammer": 5,
+      "runway_equipment": 8,
+      "steel_girder": 5,
+      "stone_blocks": 10
+    },
+    "beltway_suspension_bridge_buildsite": {
+      "asphalt": 12,
+      "drawing_mining_detailed": 1,
+      "farm_bridge": 16,
+      "led_lights": 12
+    },
+    "beltway_suspension_bridge_buildsite_real": {
+      "asphalt": 12,
+      "drawing_mining_detailed": 1,
+      "farm_bridge": 16,
+      "led_lights": 12
+    },
+    "beltway_suspension_bridge_entry_buildsite": {
+      "aluminum_profile": 14,
+      "concrete_plates": 11,
+      "tools": 15
+    },
+    "beltway_suspension_bridge_entry_buildsite_real": {
+      "aluminum_profile": 14,
+      "concrete_plates": 11,
+      "tools": 15
+    },
+    "beltway_suspension_bridge_exit_buildsite": {
+      "metal_fencing": 16,
+      "pile": 10,
+      "rope": 14
+    },
+    "beltway_suspension_bridge_exit_buildsite_real": {
+      "metal_fencing": 16,
+      "pile": 10,
+      "rope": 14
+    },
+    "beltway_tiflops_buildsite": {
+      "asphalt": 14,
+      "drawing_mining_standard": 1,
+      "fixture": 10,
+      "fuel_oil": 15,
+      "lubricating_stuff": 12,
+      "pointers": 18,
+      "rope": 15,
+      "steel": 16
+    },
+    "beltway_tiflops_buildsite_real": {
+      "asphalt": 14,
+      "drawing_mining_standard": 1,
+      "fixture": 10,
+      "fuel_oil": 15,
+      "lubricating_stuff": 12,
+      "pointers": 18,
+      "rope": 15,
+      "steel": 16
+    },
+    "beltway_tunnel_exit1_buildsite": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_tunnel_exit1_buildsite_real": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_tunnel_exit2_buildsite": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_tunnel_exit2_buildsite_real": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_tunnel_exit4_buildsite": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_tunnel_exit4_buildsite_real": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_tunnel_exit5_buildsite": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beltway_tunnel_exit5_buildsite_real": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "beyond_river_station_buildsite": {
+      "banknote_detector": 10,
+      "bricks": 10,
+      "hydraulic_hammer": 4,
+      "marble_chips": 15,
+      "sound_insulating_material": 10,
+      "valve": 10,
+      "winch": 15
+    },
+    "beyond_river_station_buildsite_real": {
+      "banknote_detector": 10,
+      "bricks": 10,
+      "hydraulic_hammer": 4,
+      "marble_chips": 15,
+      "sound_insulating_material": 10,
+      "valve": 10,
+      "winch": 15
+    },
+    "big_baseball_stadium_buildsite": {
+      "aluminum_profile": 10,
+      "bitumen": 10,
+      "grass_grid": 10,
+      "guardrails": 10,
+      "led_lights": 10,
+      "paint": 10,
+      "pile": 10,
+      "sand": 10,
+      "sports_coverage": 10,
+      "steel_reinforcing": 10
+    },
+    "big_baseball_stadium_buildsite_real": {
+      "aluminum_profile": 10,
+      "bitumen": 10,
+      "grass_grid": 10,
+      "guardrails": 10,
+      "led_lights": 10,
+      "paint": 10,
+      "pile": 10,
+      "sand": 10,
+      "sports_coverage": 10,
+      "steel_reinforcing": 10
+    },
+    "big_baseball_stadium_stage1": {
+      "banknote_detector": 10,
+      "baseball_bats": 20,
+      "concrete_plates": 10,
+      "flagpole": 10,
+      "information_board": 10,
+      "loudspeaker": 20,
+      "monitoring_systems": 10,
+      "plastic_seat": 20,
+      "roll_lawn": 20,
+      "tickets": 20
+    },
+    "bridge_buildsite_v2": {
+      "brick": 4,
+      "rope": 6,
+      "steel_girder": 2
+    },
+    "bridge_buildsite_v2_real": {
+      "brick": 4,
+      "rope": 6,
+      "steel_girder": 2
+    },
+    "bridge_gustave_flaubert_buildsite": {
+      "bruce": 10,
+      "guardrails": 10,
+      "metal_fencing": 15,
+      "porcelain_tiles": 10,
+      "runway_equipment": 10,
+      "technical_ladder": 20,
+      "vest_worker": 10,
+      "warning_signs": 20
+    },
+    "bridge_gustave_flaubert_buildsite_real": {
+      "bruce": 10,
+      "guardrails": 10,
+      "metal_fencing": 15,
+      "porcelain_tiles": 10,
+      "runway_equipment": 10,
+      "technical_ladder": 20,
+      "vest_worker": 10,
+      "warning_signs": 20
+    },
+    "bridge_leviathan_buildsite": {
+      "anchor_bolts": 15,
+      "bitumen": 14,
+      "concrete_solution": 12,
+      "drainage_device": 13,
+      "drawing_mining_detailed": 1,
+      "farm_bridge": 15,
+      "guardrails": 11,
+      "hydraulic_jack": 10,
+      "limestone": 10,
+      "metal_fencing": 17,
+      "pile": 10,
+      "spans": 18,
+      "steel_channel": 12,
+      "steel_girder": 16,
+      "supports": 14,
+      "welder": 13
+    },
+    "bridge_leviathan_buildsite_real": {
+      "anchor_bolts": 15,
+      "bitumen": 14,
+      "concrete_solution": 12,
+      "drainage_device": 13,
+      "drawing_mining_detailed": 1,
+      "farm_bridge": 15,
+      "guardrails": 11,
+      "hydraulic_jack": 10,
+      "limestone": 10,
+      "metal_fencing": 17,
+      "pile": 10,
+      "spans": 18,
+      "steel_channel": 12,
+      "steel_girder": 16,
+      "supports": 14,
+      "welder": 13
+    },
+    "bridge_red_gate_buildsite": {
+      "aluminum_profile": 15,
+      "farm_bridge": 10,
+      "gypsum_fiber": 15,
+      "pointers": 15,
+      "polyurethane_foam": 15,
+      "rail_console": 10,
+      "thermal_insulation": 15,
+      "wires": 10
+    },
+    "bridge_red_gate_buildsite_real": {
+      "aluminum_profile": 15,
+      "farm_bridge": 10,
+      "gypsum_fiber": 15,
+      "pointers": 15,
+      "polyurethane_foam": 15,
+      "rail_console": 10,
+      "thermal_insulation": 15,
+      "wires": 10
+    },
+    "bus_station_buildsite": {
+      "information_board": 25,
+      "overlap_plates": 20,
+      "plastic_seat": 30,
+      "steel_reinforcing": 20,
+      "ticket_office": 20
+    },
+    "bus_station_buildsite_real": {
+      "information_board": 25,
+      "overlap_plates": 20,
+      "plastic_seat": 30,
+      "steel_reinforcing": 20,
+      "ticket_office": 20
+    },
+    "coral_island_left_exit_buildsite": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "coral_island_left_exit_buildsite_real": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "coral_island_right_exit_buildsite": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "coral_island_right_exit_buildsite_real": {
+      "air_cleaners": 1,
+      "asphalt": 1,
+      "building_canvas": 1,
+      "concrete_solution": 1,
+      "extract": 1
+    },
+    "crossing_taipan_buildsite": {
+      "asphalt": 14,
+      "drawing_mining_standard": 1,
+      "metal_fencing": 16,
+      "pile": 5,
+      "runway_equipment": 15,
+      "steel_girder": 8,
+      "traffic_light": 17,
+      "warning_signs": 15
+    },
+    "crossing_taipan_buildsite_real": {
+      "asphalt": 14,
+      "drawing_mining_standard": 1,
+      "metal_fencing": 16,
+      "pile": 5,
+      "runway_equipment": 15,
+      "steel_girder": 8,
+      "traffic_light": 17,
+      "warning_signs": 15
+    },
+    "desalination_plant_buildsite": {
+      "flexible_pipes": 5,
+      "pile": 5,
+      "steel": 5,
+      "steel_girder": 5,
+      "steel_reinforcing": 5,
+      "tube": 5
+    },
+    "desalination_plant_buildsite_real": {
+      "flexible_pipes": 5,
+      "pile": 5,
+      "steel": 5,
+      "steel_girder": 5,
+      "steel_reinforcing": 5,
+      "tube": 5
+    },
+    "desalination_plant_buildsite_real_level": {
+      "flexible_pipes": 5,
+      "pile": 5,
+      "steel": 5,
+      "steel_girder": 5,
+      "steel_reinforcing": 5,
+      "tube": 5
+    },
+    "desalination_plant_buildsite_real_level2": {
+      "flexible_pipes": 5,
+      "pile": 5,
+      "steel": 5,
+      "steel_girder": 5,
+      "steel_reinforcing": 5,
+      "tube": 5
+    },
+    "desalination_plant_buildsite_sale": {
+      "flexible_pipes": 5,
+      "pile": 5,
+      "steel": 5,
+      "steel_girder": 5,
+      "steel_reinforcing": 5,
+      "tube": 5
+    },
+    "desalination_plant_stage1": {
+      "decontamination_system": 5,
+      "demineralizers": 5,
+      "heating_element": 10,
+      "membrane": 5,
+      "reservoir": 5,
+      "separator": 5,
+      "water_pump": 5
+    },
+    "desalination_plant_stage2": {
+      "filter": 5,
+      "membrane": 5,
+      "screw_pump": 5,
+      "separator": 5
+    },
+    "desalination_plant_stage3": {
+      "filter": 5,
+      "membrane": 5,
+      "screw_pump": 5,
+      "separator": 5
+    },
+    "egeon_bridge_buildsite": {
+      "aluminum_profile": 13,
+      "asphalt": 14,
+      "bitumen": 10,
+      "compactor": 6,
+      "concrete_solution": 12,
+      "farm_bridge": 20,
+      "spans": 15
+    },
+    "egeon_bridge_buildsite_real": {
+      "aluminum_profile": 13,
+      "asphalt": 14,
+      "bitumen": 10,
+      "compactor": 6,
+      "concrete_solution": 12,
+      "farm_bridge": 20,
+      "spans": 15
+    },
+    "erasmus_bridge_buildsite": {
+      "asphalt": 5,
+      "overlap_plates": 10,
+      "pile": 5,
+      "rope": 5,
+      "runway_equipment": 10,
+      "supports": 10
+    },
+    "erasmus_bridge_buildsite_real": {
+      "asphalt": 5,
+      "overlap_plates": 10,
+      "pile": 5,
+      "rope": 5,
+      "runway_equipment": 10,
+      "supports": 10
+    },
+    "factory_eco_plast_buildsite": {
+      "construction_helmet": 10,
+      "facing_plates": 6,
+      "painting_equipment": 7,
+      "protective_glasses": 8,
+      "sand": 5,
+      "technical_ladder": 5,
+      "tools": 2,
+      "welder": 4,
+      "welding_wire": 3
+    },
+    "factory_eco_plast_buildsite_real": {
+      "construction_helmet": 10,
+      "facing_plates": 6,
+      "painting_equipment": 7,
+      "protective_glasses": 8,
+      "sand": 5,
+      "technical_ladder": 5,
+      "tools": 2,
+      "welder": 4,
+      "welding_wire": 3
+    },
+    "factory_eco_plast_stage2": {
+      "aluminum_profile": 10,
+      "condition_system": 8,
+      "monitoring_systems": 10,
+      "polyurethane_foam": 10,
+      "steel_reinforcing": 12,
+      "ventilation_system": 8
+    },
+    "forth_bridge_buildsite": {
+      "creosote": 15,
+      "farm_bridge": 10,
+      "hydraulic_jack": 10,
+      "steel_reinforcing": 15,
+      "supports": 15,
+      "tools": 15,
+      "waterproofing": 15
+    },
+    "forth_bridge_buildsite_real": {
+      "creosote": 15,
+      "farm_bridge": 10,
+      "hydraulic_jack": 10,
+      "steel_reinforcing": 15,
+      "supports": 15,
+      "tools": 15,
+      "waterproofing": 15
+    },
+    "furniture_center_buildsite": {
+      "drawing_mining_draft": 1,
+      "extract": 2,
+      "gyp_plastboard": 1,
+      "winch": 2
+    },
+    "furniture_center_stage1": {
+      "aluminum_profile": 2,
+      "conveyer_belt": 3,
+      "steel": 2,
+      "tile": 3
+    },
+    "furniture_center_stage2": {
+      "hammer": 3,
+      "metal_fencing": 2,
+      "power_cable": 1,
+      "rail_console": 3,
+      "screws": 2,
+      "supports": 2,
+      "tools": 2
+    },
+    "heliport_buildsite": {
+      "compactor": 10,
+      "grass_grid": 10,
+      "powder_extinguishers": 10
+    },
+    "heliport_buildsite_real": {
+      "compactor": 10,
+      "grass_grid": 10,
+      "powder_extinguishers": 10
+    },
+    "hps_buildsite": {
+      "brick": 15,
+      "steel_girder": 15
+    },
+    "hps_buildsite_oto2": {
+      "brick": 15,
+      "steel_girder": 15
+    },
+    "hps_buildsite_real": {
+      "brick": 15,
+      "steel_girder": 15
+    },
+    "hps_buildsite_real_level": {
+      "brick": 15,
+      "steel_girder": 15
+    },
+    "hps_buildsite_sale": {
+      "brick": 15,
+      "steel_girder": 15
+    },
+    "hps_hydroelectric5": {
+      "cement": 10,
+      "construction_helmet": 10,
+      "fluorescent_lights": 10,
+      "polymer_pipes": 10,
+      "scaffolding": 10,
+      "steel_reinforcing": 10
+    },
+    "hps_stage1": {
+      "brick": 10,
+      "concrete_ring": 15,
+      "tube": 10
+    },
+    "hps_stage1_oto2": {
+      "brick": 10,
+      "concrete_ring": 15,
+      "tube": 10
+    },
+    "hps_stage2": {
+      "automatic_fire": 1,
+      "control_panel": 1,
+      "system_emergency_stop": 5,
+      "transformator": 5
+    },
+    "hps_stage2_oto2": {
+      "automatic_fire": 1,
+      "control_panel": 1,
+      "system_emergency_stop": 5,
+      "transformator": 5
+    },
+    "hps_stage3": {
+      "cement": 10,
+      "construction_helmet": 10,
+      "fluorescent_lights": 10,
+      "polymer_pipes": 10,
+      "scaffolding": 10,
+      "steel_reinforcing": 10
+    },
+    "hps_stage3_oto2": {
+      "cement": 10,
+      "construction_helmet": 10,
+      "fluorescent_lights": 10,
+      "polymer_pipes": 10,
+      "scaffolding": 10,
+      "steel_reinforcing": 10
+    },
+    "hudson_bridge_buildsite": {
+      "building_grid": 15,
+      "creosote": 15,
+      "farm_bridge": 10,
+      "sledgehammer": 10,
+      "soundproof_materials": 15,
+      "steel_reinforcing": 15,
+      "waterproofing": 15
+    },
+    "hudson_bridge_buildsite_real": {
+      "building_grid": 15,
+      "creosote": 15,
+      "farm_bridge": 10,
+      "sledgehammer": 10,
+      "soundproof_materials": 15,
+      "steel_reinforcing": 15,
+      "waterproofing": 15
+    },
+    "interchange_point_buildsite": {
+      "coupling": 10,
+      "electric_plane": 5,
+      "rail_console": 10,
+      "spray_gun": 10,
+      "steel_cable": 10
+    },
+    "interchange_point_buildsite_real": {
+      "coupling": 10,
+      "electric_plane": 5,
+      "rail_console": 10,
+      "spray_gun": 10,
+      "steel_cable": 10
+    },
+    "island_hotel_buildsite": {
+      "pile": 10,
+      "sand": 5
+    },
+    "island_hotel_buildsite_real": {
+      "pile": 10,
+      "sand": 5
+    },
+    "island_hotel_buildsite_real_level": {
+      "pile": 10,
+      "sand": 5
+    },
+    "island_hotel_buildsite_real_v2": {
+      "pile": 10,
+      "sand": 5
+    },
+    "island_hotel_buildsite_sale": {
+      "pile": 10,
+      "sand": 5
+    },
+    "island_hotel_buildsite_v2": {
+      "pile": 10,
+      "sand": 5
+    },
+    "island_hotel_stage2_v2": {
+      "brick": 5,
+      "concrete_solution": 5,
+      "sand": 5,
+      "steel_girder": 10
+    },
+    "island_hotel_stage3_v2": {
+      "brick": 15,
+      "glass": 15,
+      "steel_girder": 10
+    },
+    "island_hotel_stage4_v2": {
+      "condition_system": 1,
+      "elevator": 3,
+      "glass": 15,
+      "heliport": 1,
+      "roll_lawn": 10,
+      "tile": 10
+    },
+    "island_hotel_stage5_v2": {
+      "brazilian_marble": 5,
+      "furniture": 10,
+      "gold_leaf": 3
+    },
+    "lighthouse_buildsite": {
+      "brick": 7,
+      "diesel_generator": 1,
+      "pile": 6,
+      "sand": 2,
+      "steel_girder": 6
+    },
+    "lighthouse_buildsite_real": {
+      "brick": 7,
+      "diesel_generator": 1,
+      "pile": 6,
+      "sand": 2,
+      "steel_girder": 6
+    },
+    "lighthouse_buildsite_real_level": {
+      "brick": 7,
+      "diesel_generator": 1,
+      "pile": 6,
+      "sand": 2,
+      "steel_girder": 6
+    },
+    "lighthouse_buildsite_sale": {
+      "brick": 7,
+      "diesel_generator": 1,
+      "pile": 6,
+      "sand": 2,
+      "steel_girder": 6
+    },
+    "lighthouse_stage1": {
+      "flare_pistol": 8,
+      "hand_flags": 15,
+      "lighthouse_projector": 2,
+      "radio_room": 1,
+      "weather_balloon": 1
+    },
+    "logistics_center_buildsite": {
+      "anchor_bolts": 15,
+      "brick": 15,
+      "cement": 10,
+      "concrete_plates": 15,
+      "construction_helmet": 10,
+      "polyurethane_foam": 15
+    },
+    "logistics_center_buildsite_real": {
+      "anchor_bolts": 15,
+      "brick": 15,
+      "cement": 10,
+      "concrete_plates": 15,
+      "construction_helmet": 10,
+      "polyurethane_foam": 15
+    },
+    "logistics_center_buildsite_real_level": {
+      "anchor_bolts": 15,
+      "brick": 15,
+      "cement": 10,
+      "concrete_plates": 15,
+      "construction_helmet": 10,
+      "polyurethane_foam": 15
+    },
+    "longbow_bridge_buildsite": {
+      "farm_bridge": 5,
+      "warning_signs": 2,
+      "waterproofing": 3
+    },
+    "longbow_bridge_buildsite_real": {
+      "farm_bridge": 5,
+      "warning_signs": 2,
+      "waterproofing": 3
+    },
+    "marine_station_buildsite": {
+      "bitumen": 25,
+      "brick": 30,
+      "bricks": 20,
+      "building_canvas": 20,
+      "granite_plates": 20,
+      "led_lights": 15,
+      "polyurethane": 10,
+      "project": 10
+    },
+    "marine_station_buildsite_real": {
+      "bitumen": 25,
+      "brick": 30,
+      "bricks": 20,
+      "building_canvas": 20,
+      "granite_plates": 20,
+      "led_lights": 15,
+      "polyurethane": 10,
+      "project": 10
+    },
+    "marine_station_buildsite_real_level": {
+      "bitumen": 25,
+      "brick": 30,
+      "bricks": 20,
+      "building_canvas": 20,
+      "granite_plates": 20,
+      "led_lights": 15,
+      "polyurethane": 10,
+      "project": 10
+    },
+    "marine_station_buildsite_sale": {
+      "bitumen": 25,
+      "brick": 30,
+      "bricks": 20,
+      "building_canvas": 20,
+      "granite_plates": 20,
+      "led_lights": 15,
+      "polyurethane": 10,
+      "project": 10
+    },
+    "noahs_ark_buildsite": {
+      "brazilian_marble": 9,
+      "cement": 12,
+      "decontamination_system": 5,
+      "flexible_pipes": 15,
+      "motion_sensors": 11,
+      "water_pump": 18
+    },
+    "noahs_ark_buildsite_real": {
+      "brazilian_marble": 9,
+      "cement": 12,
+      "decontamination_system": 5,
+      "flexible_pipes": 15,
+      "motion_sensors": 11,
+      "water_pump": 18
+    },
+    "noahs_ark_stage1": {
+      "decor_stones": 12,
+      "extract": 11,
+      "glass": 25,
+      "mirror": 14,
+      "plasma_display": 13,
+      "rail_console": 10,
+      "steel_reinforcing": 15,
+      "universal_primer": 10
+    },
+    "north_bridge_buildsite": {
+      "asphalt": 5,
+      "metal_fencing": 10,
+      "overlap_plates": 10,
+      "pile": 5,
+      "rope": 5,
+      "steel_girder": 5
+    },
+    "north_bridge_buildsite_real": {
+      "asphalt": 5,
+      "metal_fencing": 10,
+      "overlap_plates": 10,
+      "pile": 5,
+      "rope": 5,
+      "steel_girder": 5
+    },
+    "north_bridge_buildsite_real_level": {
+      "asphalt": 5,
+      "metal_fencing": 10,
+      "overlap_plates": 10,
+      "pile": 5,
+      "rope": 5,
+      "steel_girder": 5
+    },
+    "north_bridge_second_buildsite": {
+      "asphalt": 5,
+      "bitumen": 5,
+      "overlap_plates": 10,
+      "project": 5,
+      "rope": 5,
+      "supports": 10
+    },
+    "north_bridge_second_buildsite_real": {
+      "asphalt": 5,
+      "bitumen": 5,
+      "overlap_plates": 10,
+      "project": 5,
+      "rope": 5,
+      "supports": 10
+    },
+    "north_station_buildsite": {
+      "aluminum_profile": 5,
+      "anchor_bolts": 10,
+      "bracket_angle": 10,
+      "welding_wire": 5
+    },
+    "north_station_buildsite_real": {
+      "aluminum_profile": 5,
+      "anchor_bolts": 10,
+      "bracket_angle": 10,
+      "welding_wire": 5
+    },
+    "railroad_tunnel1_buildsite": {
+      "elektrotehichesky_concrete": 5,
+      "extract": 5,
+      "hydraulic_jack": 10,
+      "loudspeaker": 10,
+      "powder_extinguishers": 10,
+      "runway_lights": 10
+    },
+    "railroad_tunnel1_buildsite_real": {
+      "elektrotehichesky_concrete": 5,
+      "extract": 5,
+      "hydraulic_jack": 10,
+      "loudspeaker": 10,
+      "powder_extinguishers": 10,
+      "runway_lights": 10
+    },
+    "railroad_tunnel3_buildsite": {
+      "extract": 2,
+      "machine_lift_path": 2,
+      "supports": 2
+    },
+    "railroad_tunnel3_buildsite_real": {
+      "extract": 2,
+      "machine_lift_path": 2,
+      "supports": 2
+    },
+    "railroad_tunnel4_buildsite": {
+      "extract": 2,
+      "machine_lift_path": 2,
+      "supports": 2
+    },
+    "railroad_tunnel4_buildsite_real": {
+      "extract": 2,
+      "machine_lift_path": 2,
+      "supports": 2
+    },
+    "railroad_tunnel5_buildsite": {
+      "elektrotehichesky_concrete": 5,
+      "extract": 5,
+      "hydraulic_jack": 10,
+      "loudspeaker": 10,
+      "powder_extinguishers": 10,
+      "runway_lights": 10
+    },
+    "railroad_tunnel5_buildsite_real": {
+      "elektrotehichesky_concrete": 5,
+      "extract": 5,
+      "hydraulic_jack": 10,
+      "loudspeaker": 10,
+      "powder_extinguishers": 10,
+      "runway_lights": 10
+    },
+    "railroad_tunnel7_buildsite": {
+      "bitumen": 3,
+      "extract": 2
+    },
+    "railroad_tunnel8_buildsite": {
+      "air_cleaners": 3,
+      "extract": 3,
+      "steel_girder": 4
+    },
+    "railroad_tunnel8_buildsite_real": {
+      "air_cleaners": 3,
+      "extract": 3,
+      "steel_girder": 4
+    },
+    "railway_junction_buildsite": {
+      "concrete_ring": 10,
+      "monitoring_systems": 15,
+      "steel_girder": 10,
+      "technical_ladder": 10,
+      "tools_crawler": 10
+    },
+    "railway_junction_buildsite_real": {
+      "concrete_ring": 10,
+      "monitoring_systems": 15,
+      "steel_girder": 10,
+      "technical_ladder": 10,
+      "tools_crawler": 10
+    },
+    "road_junction_buildsite": {
+      "asphalt": 10,
+      "bitumen": 10,
+      "compactor": 10,
+      "curb": 10,
+      "project": 10,
+      "road_signs": 10
+    },
+    "road_junction_buildsite_real": {
+      "asphalt": 10,
+      "bitumen": 10,
+      "compactor": 10,
+      "curb": 10,
+      "project": 10,
+      "road_signs": 10
+    },
+    "road_junction_buildsite_real_level": {
+      "asphalt": 10,
+      "bitumen": 10,
+      "compactor": 10,
+      "curb": 10,
+      "project": 10,
+      "road_signs": 10
+    },
+    "solar_farm_buildsite": {
+      "hygrograph": 10,
+      "stone_blocks": 10,
+      "weather_radar": 10,
+      "winding": 5
+    },
+    "solar_farm_buildsite_real": {
+      "hygrograph": 10,
+      "stone_blocks": 10,
+      "weather_radar": 10,
+      "winding": 5
+    },
+    "tidal_power_station_buildsite": {
+      "aluminum_profile": 5,
+      "pile": 5,
+      "steel": 5,
+      "steel_girder": 5,
+      "steel_reinforcing": 5,
+      "tube": 5
+    },
+    "tidal_power_station_buildsite_real": {
+      "aluminum_profile": 5,
+      "pile": 5,
+      "steel": 5,
+      "steel_girder": 5,
+      "steel_reinforcing": 5,
+      "tube": 5
+    },
+    "tidal_power_station_buildsite_real_level": {
+      "aluminum_profile": 5,
+      "pile": 5,
+      "steel": 5,
+      "steel_girder": 5,
+      "steel_reinforcing": 5,
+      "tube": 5
+    },
+    "tidal_power_station_buildsite_real_level2": {
+      "aluminum_profile": 5,
+      "pile": 5,
+      "steel": 5,
+      "steel_girder": 5,
+      "steel_reinforcing": 5,
+      "tube": 5
+    },
+    "tidal_power_station_buildsite_sale": {
+      "aluminum_profile": 5,
+      "pile": 5,
+      "steel": 5,
+      "steel_girder": 5,
+      "steel_reinforcing": 5,
+      "tube": 5
+    },
+    "tidal_power_station_stage1": {
+      "aluminum_profile": 5,
+      "bucket": 5,
+      "multidisplay": 5,
+      "steel": 5,
+      "valve": 5,
+      "voltage_regulator": 10,
+      "winding": 5
+    },
+    "tidal_power_station_stage2": {
+      "bucket": 5,
+      "flexible_pipes": 5,
+      "tube": 5,
+      "winding": 5
+    },
+    "tidal_power_station_stage3": {
+      "bucket": 5,
+      "flexible_pipes": 5,
+      "tube": 5,
+      "winding": 5
+    },
+    "traction_substation_buildsite": {
+      "bitumen": 10,
+      "compactor": 10,
+      "high_voltage_fence": 10,
+      "led_lights": 10,
+      "polyurethane_foam": 10
+    },
+    "traction_substation_buildsite_real": {
+      "bitumen": 10,
+      "compactor": 10,
+      "high_voltage_fence": 10,
+      "led_lights": 10,
+      "polyurethane_foam": 10
+    },
+    "transport_overpass_buildsite": {
+      "asphalt": 10,
+      "brick": 10,
+      "concrete_plates": 10,
+      "road_signs": 10,
+      "signal_lights": 10,
+      "supports": 10
+    },
+    "transport_overpass_buildsite_real": {
+      "asphalt": 10,
+      "brick": 10,
+      "concrete_plates": 10,
+      "road_signs": 10,
+      "signal_lights": 10,
+      "supports": 10
+    },
+    "transport_overpass_buildsite_real_level": {
+      "asphalt": 10,
+      "brick": 10,
+      "concrete_plates": 10,
+      "road_signs": 10,
+      "signal_lights": 10,
+      "supports": 10
+    },
+    "tunnel_inlet_in_buildsite": {
+      "building_canvas": 5,
+      "concrete_solution": 5,
+      "extract": 5
+    },
+    "tunnel_inlet_in_buildsite_real": {
+      "building_canvas": 5,
+      "concrete_solution": 5,
+      "extract": 5
+    },
+    "tunnel_inlet_out_buildsite": {
+      "farm_bridge": 5,
+      "monitoring_systems": 10,
+      "spans": 5,
+      "steel_girder": 10,
+      "warning_signs": 5
+    },
+    "tunnel_inlet_out_buildsite_real": {
+      "farm_bridge": 5,
+      "monitoring_systems": 10,
+      "spans": 5,
+      "steel_girder": 10,
+      "warning_signs": 5
+    },
+    "underwater_rail_tunnel_in_buildsite": {
+      "extract": 10,
+      "radiopoveschenie": 10,
+      "warning_signs": 15
+    },
+    "underwater_rail_tunnel_in_buildsite_real": {
+      "extract": 10,
+      "radiopoveschenie": 10,
+      "warning_signs": 15
+    },
+    "underwater_rail_tunnel_out_buildsite": {
+      "radiopoveschenie": 10,
+      "runway_lights": 10,
+      "warning_signs": 15
+    },
+    "underwater_rail_tunnel_out_buildsite_real": {
+      "radiopoveschenie": 10,
+      "runway_lights": 10,
+      "warning_signs": 15
+    },
+    "underwater_tunnel_buildsite": {
+      "bitumen": 10,
+      "granite_plates": 10,
+      "project": 5,
+      "tarpaulin": 5
+    },
+    "underwater_tunnel_buildsite_real": {
+      "bitumen": 10,
+      "granite_plates": 10,
+      "project": 5,
+      "tarpaulin": 5
+    },
+    "underwater_tunnel_buildsite_real_level": {
+      "bitumen": 10,
+      "granite_plates": 10,
+      "project": 5,
+      "tarpaulin": 5
+    },
+    "water_station_buildsite": {
+      "bucket": 5,
+      "membrane": 5,
+      "screw": 10,
+      "weather_radar": 5
+    },
+    "water_station_buildsite_real": {
+      "bucket": 5,
+      "membrane": 5,
+      "screw": 10,
+      "weather_radar": 5
+    },
+    "water_system_buildsite": {
+      "river_pump": 1,
+      "tube": 3,
+      "water_pump": 1
+    },
+    "water_system_buildsite_oto2": {
+      "river_pump": 1,
+      "tube": 3,
+      "water_pump": 1
+    },
+    "water_system_buildsite_real": {
+      "river_pump": 1,
+      "tube": 3,
+      "water_pump": 1
+    },
+    "water_system_stage1": {
+      "boreholes_pump": 1,
+      "drill": 1,
+      "tube": 5,
+      "water_pump": 1
+    },
+    "water_system_stage1_oto2": {
+      "boreholes_pump": 1,
+      "drill": 1,
+      "tube": 5,
+      "water_pump": 1
+    },
+    "water_system_stage2": {
+      "water_pump": 2
+    },
+    "water_system_stage2_oto2": {
+      "water_pump": 2
+    },
+    "water_system_stage3": {
+      "decontamination_system": 10,
+      "tube": 10,
+      "voltage_regulator": 5
+    },
+    "water_system_stage3_oto2": {
+      "decontamination_system": 10,
+      "tube": 10,
+      "voltage_regulator": 5
+    },
+    "water_system_stage4_oto2": {
+      "decontamination_system": 10,
+      "tube": 10,
+      "voltage_regulator": 5
+    },
+    "wwtp_buildsite": {
+      "decontamination_system": 3,
+      "demineralizers": 3,
+      "filter": 5,
+      "river_pump": 2,
+      "tube": 5
+    },
+    "wwtp_buildsite_real": {
+      "decontamination_system": 3,
+      "demineralizers": 3,
+      "filter": 5,
+      "river_pump": 2,
+      "tube": 5
+    },
+    "wwtp_buildsite_sale": {
+      "decontamination_system": 3,
+      "demineralizers": 3,
+      "filter": 5,
+      "river_pump": 2,
+      "tube": 5
+    },
+    "wwtp_stage1": {
+      "aerator": 5,
+      "filter": 5,
+      "ozonier": 5,
+      "tube": 5,
+      "water_pump": 5
+    },
+    "wwtp_stage2": {
+      "compressor": 2,
+      "concrete_ring": 10,
+      "ion_filter": 2,
+      "measurement_system": 1,
+      "tube": 10
+    },
+    "wwtp_stage3": {
+      "concrete_ring": 10,
+      "decontamination_system": 10,
+      "filter": 10,
+      "reservoir": 10,
+      "tube": 15
+    },
+    "yacht_club_buildsite": {
+      "brick": 5,
+      "pile": 10,
+      "sand": 5
+    },
+    "yacht_club_buildsite_real": {
+      "brick": 5,
+      "pile": 10,
+      "sand": 5
+    },
+    "yacht_club_buildsite_real_level": {
+      "brick": 5,
+      "pile": 10,
+      "sand": 5
+    },
+    "yacht_club_stage1": {
+      "crane_for_launching": 2,
+      "fuel_station": 2,
+      "primer": 10,
+      "steering_device": 7
+    },
+    "yacht_club_stage2": {
+      "anchor": 5,
+      "flagpole": 5,
+      "lifebuoy": 10,
+      "wheel": 5
+    }
+  }
+}

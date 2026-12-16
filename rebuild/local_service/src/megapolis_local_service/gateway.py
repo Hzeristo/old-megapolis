@@ -1,18 +1,58 @@
 from __future__ import annotations
 
 import argparse
+import gzip
+import hashlib
 import io
 import json
 import mimetypes
 import re
+import struct
 import threading
+import urllib.error
+import urllib.request
 import zipfile
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .domain import LocalAuthority, ServiceError
-from .legacy_xml import city_to_xml, empty_social_xml, error_to_xml, login_to_xml, utc_timestamp
+from .legacy_xml import (
+    city_to_xml,
+    command_ack_to_xml,
+    empty_social_xml,
+    error_to_xml,
+    login_to_xml,
+    social_friends_xml,
+    utc_timestamp,
+)
+from .models import SOLO_NPC_BY_USER_ID
+
+
+_CACHED_CMD_RE = re.compile(r"^cached\[(\d+)\]\[([^\]]+)\]$")
+
+
+def decode_request_path(raw: str) -> str:
+    """Decode both raw UTF-8 paths (misdecoded as latin-1 by http.server) and percent-encoded UTF-8."""
+    try:
+        raw = raw.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        pass
+    return unquote(raw)
+
+
+def parse_cached_commands(params: dict[str, str]) -> list[dict[str, str]]:
+    """Parse 4.07 `POST /check_and_perform` `cached[i][field]` form fields."""
+    grouped: dict[int, dict[str, str]] = {}
+    for key, value in params.items():
+        match = _CACHED_CMD_RE.match(key)
+        if not match:
+            continue
+        idx = int(match.group(1))
+        field = match.group(2)
+        grouped.setdefault(idx, {})[field] = value
+    return [grouped[idx] for idx in sorted(grouped)]
 
 
 _CONFIG_SERVER_VALUE = re.compile(
@@ -68,13 +108,46 @@ def localize_server_config(data: bytes, endpoint: str) -> bytes:
     return text.encode("utf-8")
 
 
+def sqa1_to_zip(data: bytes) -> bytes:
+    """Convert a Social Quantum `SQA\\x01` archive into a standard PKZIP for 4.07."""
+    if len(data) < 16 or data[:4] != b"SQA\x01":
+        return data
+    _magic, _payload_end, toc_size, _unk0 = struct.unpack_from("<4sIII", data, 0)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        pos = 16
+        toc_end = min(len(data), 16 + toc_size)
+        while pos + 16 <= toc_end:
+            rec_sz, flags, off, csz, _osz = struct.unpack_from("<HHIII", data, pos)
+            if rec_sz < 16 or pos + rec_sz > toc_end:
+                break
+            name = data[pos + 16 : pos + rec_sz].split(b"\x00", 1)[0].decode("utf-8", "replace")
+            raw = data[off : off + csz]
+            if flags == 1:
+                raw = zlib.decompress(raw)
+            zf.writestr(name, raw)
+            pos += rec_sz
+    return out.getvalue()
+
+
 class GatewayHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 30.0
     authority: LocalAuthority
     request_log_path: Path
     static_root: Path | None
     revision_payload: bytes
     server_config_payload: bytes | None
+    default_city_template: bytes | None = None
+    cdn_upstream: str | None = None
+    cdn_cache_dir: Path | None = None
+    cdn_negative_cache: set[str] = set()
+    cdn_lock = threading.Lock()
+    static_audit_path: Path | None = None
+    static_dump_dir: Path | None = None
     log_lock = threading.Lock()
+    gzip_cache: dict[str, bytes] = {}
+    gzip_lock = threading.Lock()
 
     def log_message(self, _format: str, *_args: object) -> None:
         return
@@ -87,17 +160,17 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
     def _handle_request(self, method: str) -> None:
         parsed = urlparse(self.path)
-        raw_path = parsed.path
+        raw_path = decode_request_path(parsed.path)
         path = raw_path
         for prefix in ("/city_server_local", "/mobile_assets"):
             if path == prefix:
                 path = "/"
             elif path.startswith(prefix + "/"):
                 path = path[len(prefix) :]
-        query = {key: values[-1] for key, values in parse_qs(parsed.query).items()}
+        query = {key: values[-1] for key, values in parse_qs(parsed.query, keep_blank_values=True).items()}
         body = self._read_body() if method == "POST" else ""
         if body and not body.lstrip().startswith("{"):
-            for key, values in parse_qs(body).items():
+            for key, values in parse_qs(body, keep_blank_values=True).items():
                 if values and key not in query:
                     query[key] = values[-1]
         self._write_request_log(method, raw_path, query, body)
@@ -111,23 +184,137 @@ class GatewayHandler(BaseHTTPRequestHandler):
             if self._serve_static(path):
                 return
             if path in {"/authorize_login", "/find_user_id", "/get_user_id", "/get_user_id_by_device_uid"}:
-                profile_id = self._ensure_profile(query)
-                city = self.authority.get_city(profile_id)
+                profile_id = self._resolve_profile_id(query)
+                city = self.authority.ensure_profile(profile_id)
                 self._write_xml(200, login_to_xml(profile_id, city["profile"]["logical_time"]))
                 return
-            if path == "/country":
-                profile_id = self._ensure_profile(query)
-                self._write_xml(200, city_to_xml(self.authority.get_city(profile_id)))
+            if path in {"/country", "/get_user_stat", "/get_info"}:
+                # 4.07 sends `room_id=<current>&change_room=1&view_room_id=<target>`
+                # on room switches (`change_room=1` is a boolean flag, NOT the target room ID),
+                # and `room_id=0` (without `view_room_id`) on cold boot.
+                raw_room = ""
+                for room_key in ("view_room_id", "room_id"):
+                    candidate = str(
+                        query.get(room_key) if query.get(room_key) is not None else ""
+                    ).strip()
+                    if candidate and candidate.lstrip("-").isdigit():
+                        raw_room = candidate
+                        break
+                req_room_id = int(raw_room) if raw_room else None
+                raw_target_uid = str(query.get("user_id") or query.get("friend_id") or "").strip()
+                if raw_target_uid in SOLO_NPC_BY_USER_ID:
+                    npc_city = self.authority.get_npc_visit_city(
+                        raw_target_uid, room_id=req_room_id or 0
+                    )
+                    if npc_city is not None:
+                        self._write_xml(
+                            200,
+                            city_to_xml(
+                                npc_city,
+                                self.default_city_template,
+                                type_id_resolver=self.authority.type_id_for,
+                                fill_contract_checker=self.authority.uses_fill_contract_attrs,
+                            ),
+                        )
+                        return
+                profile_id = self._resolve_profile_id(query)
+                if path == "/get_user_stat":
+                    city = self.authority.open_legacy_session(profile_id, room_id=req_room_id)
+                else:
+                    city = self.authority.ensure_profile(profile_id, room_id=req_room_id)
+                self._write_xml(
+                    200,
+                    city_to_xml(
+                        city,
+                        self.default_city_template,
+                        type_id_resolver=self.authority.type_id_for,
+                        fill_contract_checker=self.authority.uses_fill_contract_attrs,
+                    ),
+                )
                 return
-            if path == "/sync_friends":
-                profile_id = self._ensure_profile(query)
-                city = self.authority.get_city(profile_id)
-                self._write_xml(200, empty_social_xml(profile_id, city["profile"]["logical_time"]))
+            if path in {"/sync_friends", "/friends", "/get_friends"}:
+                profile_id = self._resolve_profile_id(query)
+                city = self.authority.ensure_profile(profile_id)
+                self._write_xml(
+                    200,
+                    social_friends_xml(
+                        profile_id, city["profile"]["logical_time"], city.get("friends") or []
+                    ),
+                )
+                return
+            if path in {"/check_and_perform", "/verify_purchase", "/mobile_payments"}:
+                profile_id = self._resolve_profile_id(query)
+                self.authority.ensure_profile(profile_id)
+                raw_room = str(query.get("room_id") or "").strip()
+                req_room_id = int(raw_room) if raw_room.lstrip("-").isdigit() else None
+                commands = parse_cached_commands(query)
+                if not commands and path in {"/verify_purchase", "/mobile_payments"}:
+                    commands = [{"command": "verify_purchase", **query}]
+                result = self.authority.apply_legacy_batch(
+                    profile_id, commands, room_id=req_room_id
+                )
+                self._write_xml(
+                    200,
+                    command_ack_to_xml(
+                        profile_id,
+                        result["server_time"],
+                        city=result["city"],
+                        template_xml=self.default_city_template,
+                        include_field=bool(result["needs_resync"] or result.get("field_sync_required")),
+                        include_barn=bool(result.get("barn_sync_required")),
+                        include_military_orders=bool(result.get("military_orders_sync_required")),
+                        type_id_resolver=self.authority.type_id_for,
+                        fill_contract_checker=self.authority.uses_fill_contract_attrs,
+                        payments=result.get("payments") or None,
+                    ),
+                )
                 return
             if path == "/process":
-                profile_id = self._ensure_profile(query)
-                city = self.authority.get_city(profile_id)
-                self._write_xml(200, city_to_xml(city))
+                profile_id = self._resolve_profile_id(query)
+                self.authority.ensure_profile(profile_id)
+                raw_room = str(query.get("room_id") or "").strip()
+                req_room_id = int(raw_room) if raw_room.lstrip("-").isdigit() else None
+                commands = parse_cached_commands(query)
+                if str(query.get("command") or "").strip():
+                    top_cmd = {
+                        k: v for k, v in query.items() if not str(k).startswith("cached[")
+                    }
+                    commands.append(top_cmd)
+                if commands:
+                    result = self.authority.apply_legacy_batch(
+                        profile_id, commands, room_id=req_room_id
+                    )
+                    self._write_xml(
+                        200,
+                        command_ack_to_xml(
+                            profile_id,
+                            result["server_time"],
+                            city=result["city"],
+                            template_xml=self.default_city_template,
+                            include_field=bool(
+                                result["needs_resync"] or result.get("field_sync_required")
+                            ),
+                            include_barn=bool(result.get("barn_sync_required")),
+                            include_military_orders=bool(result.get("military_orders_sync_required")),
+                            type_id_resolver=self.authority.type_id_for,
+                            fill_contract_checker=self.authority.uses_fill_contract_attrs,
+                            payments=result.get("payments") or None,
+                        ),
+                    )
+                    return
+                city = self.authority.ensure_profile(profile_id)
+                self._write_xml(
+                    200,
+                    city_to_xml(
+                        city,
+                        self.default_city_template,
+                        type_id_resolver=self.authority.type_id_for,
+                        fill_contract_checker=self.authority.uses_fill_contract_attrs,
+                    ),
+                )
+                return
+            if path == "/set_android_push_token":
+                self._write_xml(200, "<?xml version='1.0' encoding='UTF-8'?><response/>")
                 return
             self._write_xml(404, error_to_xml("unknown_endpoint", "endpoint is not implemented", raw_path))
         except ServiceError as exc:
@@ -162,21 +349,132 @@ class GatewayHandler(BaseHTTPRequestHandler):
             relative = relative[len("mobile_assets/") :]
         if relative.lower().startswith("assets/"):
             relative = relative[len("assets/") :]
-        candidate = (self.static_root / relative).resolve()
+        # Prefer 4.07-adapted static assets when generated alongside raw rev-83782 files.
+        adapted_override: str | None = None
+        if relative.lower() == "city_items_2.bin":
+            adapted_override = "city_items_2_407.bin"
+        elif relative.lower() == "city_hierarchy.yml":
+            adapted_override = "city_hierarchy_407.yml"
+        elif relative.lower() == "city_options.yml":
+            adapted_override = "city_options_407.yml"
+        elif relative.lower() == "city_quests.yml":
+            adapted_override = "city_quests_407.yml"
+        elif relative.lower() == "city_earth.dat":
+            adapted_override = "city_earth_407.dat"
+        elif relative.lower() in {"icity/textures_2.plist", "textures_2.plist"}:
+            adapted_override = "iCity/textures_2_png.plist"
+        source_tag = "static_root"
+        if adapted_override is not None and (self.static_root / adapted_override).is_file():
+            candidate = (self.static_root / adapted_override).resolve()
+            source_tag = "static_root_407_adapted"
+        else:
+            candidate = (self.static_root / relative).resolve()
         root = self.static_root.resolve()
         try:
             candidate.relative_to(root)
         except ValueError:
             return False
         if not candidate.is_file():
+            cached_payload = self._serve_cdn_cached(relative)
+            if cached_payload is not None:
+                payload, content_type, source = cached_payload
+                self._record_static_payload(relative, payload, source)
+                self._write_bytes(200, payload, content_type)
+                return True
+            if relative.lower().startswith("icity/"):
+                return False
             fixture = static_fixture(relative)
             if fixture is None:
                 return False
+            self._record_static_payload(relative, fixture[0], "generated_fixture")
             self._write_bytes(200, fixture[0], fixture[1])
             return True
         content_type = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
-        self._write_bytes(200, candidate.read_bytes(), content_type)
+        payload = candidate.read_bytes()
+        self._record_static_payload(relative, payload, source_tag)
+        self._write_bytes(200, payload, content_type)
         return True
+
+    def _serve_cdn_cached(self, relative: str) -> tuple[bytes, str, str] | None:
+        rel_posix = relative.replace("\\", "/").lstrip("/")
+        if not rel_posix.lower().startswith("icity/"):
+            return None
+        content_type = mimetypes.guess_type(rel_posix)[0] or "application/octet-stream"
+        if self.cdn_cache_dir is not None:
+            cache_root = self.cdn_cache_dir.resolve()
+            cache_file = (cache_root / rel_posix).resolve()
+            try:
+                cache_file.relative_to(cache_root)
+            except ValueError:
+                return None
+            if cache_file.is_file():
+                return cache_file.read_bytes(), content_type, "cdn_disk_cache"
+        else:
+            cache_file = None
+        if not self.cdn_upstream:
+            return None
+        with self.cdn_lock:
+            if rel_posix in self.cdn_negative_cache:
+                return None
+        url = self.cdn_upstream.rstrip("/") + "/" + quote(rel_posix, safe="/@")
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"},
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw = resp.read()
+                if (resp.headers.get("Content-Encoding") or "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
+                    raw = gzip.decompress(raw)
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
+            with self.cdn_lock:
+                self.cdn_negative_cache.add(rel_posix)
+            return None
+        # 4.07 UI bundles (*.zip) are opened via sqc_zip_bundle (PKZIP only), whereas
+        # 3D models (*.nqm) upload GPU textures via sqc_archive which ONLY accepts native SQA\x01,
+        # and *.sqf animations use raw sqf::decoder payloads.
+        if raw[:4] == b"SQA\x01" and rel_posix.lower().endswith(".zip"):
+            raw = sqa1_to_zip(raw)
+        if cache_file is not None:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp_file = cache_file.with_suffix(cache_file.suffix + f".{threading.get_ident()}.tmp")
+            tmp_file.write_bytes(raw)
+            tmp_file.replace(cache_file)
+        return raw, content_type, "cdn_upstream_cached"
+
+    def _record_static_payload(self, relative: str, payload: bytes, source: str) -> None:
+        """Record the exact bytes sent for a static object when auditing is enabled.
+
+        The old client reports parser failures without exposing the input bytes.
+        This optional audit keeps the transport evidence separate from the APK
+        and makes it possible to prove whether a run used a real payload or a
+        generated placeholder.
+        """
+        audit_path = self.static_audit_path
+        dump_dir = self.static_dump_dir
+        if audit_path is None and dump_dir is None:
+            return
+
+        digest = hashlib.sha256(payload).hexdigest()
+        record = {
+            "timestamp": utc_timestamp(),
+            "path": relative.replace("\\", "/"),
+            "source": source,
+            "size": len(payload),
+            "sha256": digest,
+            "prefix_hex": payload[:64].hex(" "),
+        }
+        if audit_path is not None:
+            audit_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.log_lock:
+                with audit_path.open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+        if dump_dir is not None:
+            dump_dir.mkdir(parents=True, exist_ok=True)
+            safe_name = relative.replace("\\", "/").replace("/", "__")
+            dump_path = dump_dir / f"{safe_name}.{digest[:16]}.bin"
+            if not dump_path.exists():
+                dump_path.write_bytes(payload)
 
     def _handle_json_command(self, body: str) -> None:
         try:
@@ -187,7 +485,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         response = self.authority.handle_command(payload)
         self._write_json(200 if response.get("ok") else 400, response)
 
-    def _ensure_profile(self, query: dict[str, str]) -> str:
+    def _resolve_profile_id(self, query: dict[str, str]) -> str:
         raw_id = (
             query.get("profile_id")
             or query.get("user_id")
@@ -199,18 +497,11 @@ class GatewayHandler(BaseHTTPRequestHandler):
             or "guest"
         )
         profile_id = raw_id if raw_id.startswith("apk_") else f"apk_{raw_id}"
-        profile_id = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in profile_id)[:64]
-        response = self.authority.handle_command(
-            {
-                "command_id": f"gateway-profile-{profile_id}",
-                "profile_id": profile_id,
-                "command": "profile_load",
-                "params": {"display_name": profile_id},
-            }
-        )
-        if not response.get("ok"):
-            error = response.get("error", {})
-            raise ServiceError(error.get("code", "profile_error"), error.get("message", "profile error"))
+        return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in profile_id)[:64]
+
+    def _ensure_profile(self, query: dict[str, str]) -> str:
+        profile_id = self._resolve_profile_id(query)
+        self.authority.ensure_profile(profile_id)
         return profile_id
 
     def _read_body(self) -> str:
@@ -225,6 +516,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
             "query": query,
             "body": body,
             "user_agent": self.headers.get("User-Agent", ""),
+            "range": self.headers.get("Range", ""),
+            "accept_encoding": self.headers.get("Accept-Encoding", ""),
         }
         self.request_log_path.parent.mkdir(parents=True, exist_ok=True)
         with self.log_lock:
@@ -233,22 +526,88 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
     def _write_json(self, status: int, payload: dict) -> None:
         encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(encoded)))
-        self.end_headers()
-        self.wfile.write(encoded)
+        self._write_bytes(status, encoded, "application/json; charset=utf-8")
 
     def _write_xml(self, status: int, payload: str) -> None:
         self._write_bytes(status, payload.encode("utf-8"), "application/xml; charset=utf-8")
 
     def _write_bytes(self, status: int, encoded: bytes, content_type: str) -> None:
+        total = len(encoded)
+        range_header = self.headers.get("Range") if status == 200 else None
+        accept_encoding = (self.headers.get("Accept-Encoding") or "").lower()
+        body = encoded
+        content_encoding: str | None = None
+        extra_headers: list[tuple[str, str]] = [("Accept-Ranges", "bytes")]
+
+        if range_header and range_header.startswith("bytes="):
+            spec = range_header[6:].split(",", 1)[0].strip()
+            start_str, _, end_str = spec.partition("-")
+            try:
+                if start_str == "":
+                    suffix = int(end_str)
+                    start = max(0, total - suffix)
+                    end = total - 1
+                else:
+                    start = int(start_str)
+                    end = int(end_str) if end_str else total - 1
+            except ValueError:
+                start, end = total, total
+            if start < 0 or start >= total or end < start:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{total}")
+                self.send_header("Content-Length", "0")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                return
+            end = min(end, total - 1)
+            body = encoded[start : end + 1]
+            status = 206
+            extra_headers.append(("Content-Range", f"bytes {start}-{end}/{total}"))
+        elif (
+            status == 200
+            and "gzip" in accept_encoding
+            and total >= 1024
+            and not any(tok in content_type for tok in ("zip", "png", "jpeg", "jpg", "mpeg", "mp3", "ogg"))
+        ):
+            key = hashlib.sha256(encoded).hexdigest()
+            with self.gzip_lock:
+                cached = self.gzip_cache.get(key)
+            if cached is None:
+                cached = gzip.compress(encoded, compresslevel=4)
+                with self.gzip_lock:
+                    if len(self.gzip_cache) >= 64:
+                        self.gzip_cache.pop(next(iter(self.gzip_cache)))
+                    self.gzip_cache[key] = cached
+            body = cached
+            content_encoding = "gzip"
+
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(encoded)))
+        if content_encoding:
+            self.send_header("Content-Encoding", content_encoding)
+        for name, value in extra_headers:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        # HTTP/1.1 Keep-Alive avoids host-side FIN/close racing ahead of
+        # in-flight bytes across Windows `adb reverse` (which lacks TCP
+        # half-close and otherwise triggers curl error 18 on multi-MB assets).
+        self.send_header("Connection", "keep-alive")
         self.end_headers()
-        self.wfile.write(encoded)
+        chunk_size = 65536
+        view = memoryview(body)
+        sent = 0
+        try:
+            for offset in range(0, len(view), chunk_size):
+                chunk = view[offset : offset + chunk_size]
+                self.wfile.write(chunk)
+                sent += len(chunk)
+            self.wfile.flush()
+        except OSError as exc:
+            print(f"[gateway] write error on {self.path} status={status} sent={sent}/{len(body)}: {exc}", flush=True)
+            return
+        if len(body) >= 262144:
+            print(f"[gateway] sent {self.path} status={status} ce={content_encoding} bytes={sent}/{len(body)} range={range_header!r}", flush=True)
 
 
 def main() -> None:
@@ -256,6 +615,12 @@ def main() -> None:
     parser.add_argument("--db", default="data/megapolis.db")
     parser.add_argument("--profiles", default="data/profiles")
     parser.add_argument("--catalog", default="content/catalog.json")
+    parser.add_argument(
+        "--legacy-catalog",
+        type=Path,
+        default=None,
+        help="optional extracted 4.07 city_items catalog JSON (defaults to data/city_items_407_catalog.json if present)",
+    )
     parser.add_argument("--log", default="data/legacy-requests.jsonl")
     parser.add_argument(
         "--static-root",
@@ -279,10 +644,32 @@ def main() -> None:
         default="127.0.0.1:8765/city_server_local",
         help="server value used when localizing the YAML config response",
     )
+    parser.add_argument(
+        "--static-audit-log",
+        type=Path,
+        default=None,
+        help="optional JSONL log of exact static payload sizes, hashes and prefixes",
+    )
+    parser.add_argument(
+        "--static-dump-dir",
+        type=Path,
+        default=None,
+        help="optional directory receiving one content-addressed copy of each static payload",
+    )
+    parser.add_argument(
+        "--cdn-upstream",
+        default=None,
+        help="optional write-through CDN base URL for on-demand /iCity/* assets (e.g. https://cdn-city-int-2.socialquantum.com)",
+    )
+    parser.add_argument(
+        "--cdn-cache-dir",
+        type=Path,
+        default=None,
+        help="optional persistent local disk cache for fetched /iCity/* assets",
+    )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
-    authority = LocalAuthority(args.db, args.profiles, args.catalog)
     static_root = args.static_root
     if static_root is None:
         static_root = Path(__file__).resolve().parents[4] / "analysis" / "decompiled" / "4.07b" / "resources" / "assets"
@@ -301,8 +688,51 @@ def main() -> None:
         '</update_info_city>'
         f'<revision>{args.revision}</revision><min_revision>0</min_revision>'
         '<objects/><bundles/>'
+        '<localizations>'
+        '<language code="zh" text="yes" art="yes"/>'
+        '<language code="en" text="yes" art="yes"/>'
+        '<language code="ru" text="yes" art="yes"/>'
+        '<language code="de" text="yes" art="yes"/>'
+        '<language code="fr" text="yes" art="yes"/>'
+        '<language code="es" text="yes" art="yes"/>'
+        '<language code="pt" text="yes" art="yes"/>'
+        '<language code="it" text="yes" art="yes"/>'
+        '<language code="jp" text="yes" art="yes"/>'
+        '<language code="ko" text="yes" art="yes"/>'
+        '<language code="tr" text="yes" art="yes"/>'
+        '</localizations>'
         '</revision_info>'
     ).encode("utf-8")
+    default_city_template = None
+    if static_root is not None and (static_root / "default_city.xml").is_file():
+        default_city_template = (static_root / "default_city.xml").read_bytes()
+    else:
+        bundled_default_city = Path(__file__).resolve().parents[4] / "analysis" / "decompiled" / "4.07b" / "resources" / "assets" / "default_city.xml"
+        if bundled_default_city.is_file():
+            default_city_template = bundled_default_city.read_bytes()
+
+    legacy_catalog_path = args.legacy_catalog
+    if legacy_catalog_path is None:
+        default_legacy_catalog = Path("data/city_items_407_catalog.json")
+        if default_legacy_catalog.is_file():
+            legacy_catalog_path = default_legacy_catalog
+    city_options_path = (static_root / "city_options.yml") if static_root is not None else None
+    city_quests_path = None
+    if static_root is not None:
+        for cand in ("city_quests_407.yml", "city_quests.yml"):
+            if (static_root / cand).is_file():
+                city_quests_path = static_root / cand
+                break
+    authority = LocalAuthority(
+        args.db,
+        args.profiles,
+        args.catalog,
+        default_city_template=default_city_template,
+        legacy_catalog_path=legacy_catalog_path,
+        city_options_path=city_options_path,
+        city_quests_path=city_quests_path,
+    )
+
     handler = type(
         "ConfiguredGatewayHandler",
         (GatewayHandler,),
@@ -312,9 +742,19 @@ def main() -> None:
             "static_root": static_root,
             "revision_payload": revision_payload,
             "server_config_payload": server_config_payload,
+            "default_city_template": default_city_template,
+            "cdn_upstream": args.cdn_upstream,
+            "cdn_cache_dir": args.cdn_cache_dir.resolve() if args.cdn_cache_dir else None,
+            "cdn_negative_cache": set(),
+            "static_audit_path": args.static_audit_log,
+            "static_dump_dir": args.static_dump_dir,
         },
     )
-    server = ThreadingHTTPServer((args.host, args.port), handler)
+    class GatewayHTTPServer(ThreadingHTTPServer):
+        request_queue_size = 64
+        daemon_threads = True
+
+    server = GatewayHTTPServer((args.host, args.port), handler)
     print(f"Megapolis APK gateway listening on http://{args.host}:{args.port}")
     try:
         server.serve_forever()

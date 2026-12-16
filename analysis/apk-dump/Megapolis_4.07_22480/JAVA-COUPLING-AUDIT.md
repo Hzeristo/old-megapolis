@@ -52,17 +52,17 @@ Java 侧可见的 `GameConfig` 主要是包名、社交平台参数、支付商�
 
 - `sqc_static_objects_downloader`、`objects_downloader`、`revision_info`、server config 解析和静态 URL 选择；
 - `framework_base::load_statics`、`city_framework::load_statics`；
-- `read_binary_information::load_statics`、`named_storage_read`、`cannot load storage with requested version`；
+- `read_binary_information::load_statics`、`named_storage_read`、`cannot load storage with requested version` diagnostics；
 - `script_binary_data`、`object_information_provider`、`game_defs`、`city_items.bin` / `city_items.yml`；
 - `check_static_objects_exist_in_bundle`、`load_static_object_error` 和原始静态服务器地址。
 
-这些字符串与模拟器实测日志完全对齐：HTTP 下载成功后，native 进入 `read_binary_information`，在 version-2 named storage 处失败，随后触发 `load_static_object_error` 和重复下载流程。
+这些字符串与模拟器实测日志完全对齐：HTTP 下载成功后，native 进入 `read_binary_information`，在当前一字节 `00` 占位 payload 上记录 requested version=2 的 named-storage 错误，随后触发 `load_static_object_error` 和重复下载流程。该证据尚不能确定真实 payload 的格式根因，也不能证明该错误是所有更新/错误弹窗的唯一入口。
 
 ## 耦合判断
 
 耦合等级：**高**。
 
-阻塞点位于 native C++ 数据格式和静态加载状态机。Java 层没有可以单独替换的 version-2 解析器，也没有可以通过简单 URL 重写绕过的控制点。继续只改网关响应、Java Activity 或 `NetDownloader`，最多改变传输阶段，不能让 `libaCity.so` 接受错误的 named storage。
+当前可复现阻塞位于 native C++ named-storage 请求路径和静态加载状态机，但真实格式根因尚未确定，因为实验输入仍是占位文件。Java 层没有可以单独替换的 named-storage reader，也没有可以通过简单 URL 重写替代 native reader 的控制点。继续只改网关响应、Java Activity 或 `NetDownloader`，最多改变传输阶段，不能证明真实 payload 的 reader 行为。
 
 ## 二次开发决策
 

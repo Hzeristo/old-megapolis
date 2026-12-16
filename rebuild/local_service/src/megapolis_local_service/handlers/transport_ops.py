@@ -1,0 +1,834 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from ..catalog import CatalogRegistry
+from ..clock import ClockAndTimerEngine
+from ..models import (
+    CommandContext,
+    TRANSPORT_STATE_NEEDS_REPAIR,
+    TRANSPORT_STATE_READY,
+    TRANSPORT_STATE_REPAIRING,
+    TRANSPORT_STATE_WAIT,
+    TRANSPORT_STATE_WORK,
+    safe_int,
+)
+from ..repository import CityRepository
+from .buildsite_ops import handle_apply_item, handle_buy_all_materials
+from .contract_flight_ops import handle_put_object
+
+
+def _parse_route_tokens(raw_route: str | None) -> list[str]:
+    if not raw_route:
+        return []
+    text = str(raw_route).strip()
+    if not text:
+        return []
+    sep = ";" if ";" in text and "," not in text else ","
+    return [tok.strip() for tok in text.split(sep) if tok.strip()]
+
+
+def _resolve_vehicle(
+    repo: CityRepository,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> tuple[str, int, Any | None]:
+    """Locate `(station_id, vehicle_id, row)` with fallback for client-local negative temp IDs."""
+    station_id = str(cmd.get("item_id") or "").strip()
+    raw_vid = str(cmd.get("object_id") or "").strip()
+    vid = safe_int(raw_vid, 0)
+    if station_id and vid > 0:
+        row = repo.get_transport_vehicle(ctx.profile_id, station_id, vid)
+        if row is not None:
+            return station_id, vid, row
+    if station_id and vid < 0:
+        rows = repo.list_transport_vehicles_for_station(ctx.profile_id, station_id)
+        if rows:
+            last = rows[-1]
+            return station_id, int(last["vehicle_id"]), last
+    return station_id, vid, None
+
+
+def handle_put_bus_or_object(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`put_object` — place a bus from barn into a bus station, or fall back to generic linked object."""
+    station_id = str(cmd.get("item_id") or "").strip()
+    raw_klass = str(cmd.get("klass") or cmd.get("type") or "").strip()
+    vehicle_type = catalog.resolve_type_name(raw_klass) if raw_klass else ""
+
+    station_row = repo.get_object(ctx.profile_id, station_id) if station_id else None
+    is_bus_put = bool(vehicle_type and catalog.is_transport_vehicle(vehicle_type)) or bool(
+        station_row is not None
+        and catalog.is_transport_station(str(station_row["type_name"]))
+        and vehicle_type
+    )
+    if not is_bus_put:
+        return handle_put_object(repo, catalog, clock, ctx, cmd)
+
+    if station_row is None:
+        return {"status": "station_not_found", "item_id": station_id}
+
+    spec = catalog.vehicle_spec(vehicle_type)
+    if spec["create_barn_consume"] or catalog.superclass(vehicle_type) == "bus_transport_base":
+        if not repo.consume_barn_item(ctx.profile_id, vehicle_type, 1, now_sec=ctx.now_sec):
+            return {
+                "status": "rejected_missing_barn_item",
+                "station_id": station_id,
+                "type_name": vehicle_type,
+                "needs_resync": True,
+            }
+
+    requested_vid = safe_int(cmd.get("object_id"), 0)
+    vid = repo.insert_transport_vehicle(
+        ctx.profile_id,
+        spec["xml_node"],
+        station_id,
+        type_name=vehicle_type,
+        item_id=spec["type_id"],
+        vehicle_id=requested_vid if requested_vid > 0 else None,
+        state=TRANSPORT_STATE_WAIT,
+        total_time=spec["stage_length_sec"],
+    )
+    return {
+        "status": "bus_placed",
+        "station_id": station_id,
+        "vehicle_id": vid,
+        "type_name": vehicle_type,
+        "xml_node": spec["xml_node"],
+        "field_sync_required": True,
+    }
+
+
+def handle_create_bus(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`create_bus` — create a transport vehicle directly at a station (trains / gambling ships / buses)."""
+    station_id = str(cmd.get("item_id") or "").strip()
+    if not station_id:
+        return {"status": "ignored_no_item_id"}
+    station_row = repo.get_object(ctx.profile_id, station_id)
+    if station_row is None:
+        return {"status": "station_not_found", "item_id": station_id}
+
+    raw_klass = str(
+        cmd.get("bus_item_id") or cmd.get("klass") or cmd.get("type") or ""
+    ).strip()
+    if raw_klass:
+        vehicle_type = catalog.resolve_type_name(raw_klass)
+    elif catalog.is_regional_station(str(station_row["type_name"])):
+        vehicle_type = catalog.regional_station_spec(str(station_row["type_name"]))["default_vehicle"]
+    else:
+        t_type = catalog.transport_type_for(str(station_row["type_name"])) or "train"
+        vehicle_type = catalog.default_created_vehicle(t_type)
+
+    spec = catalog.vehicle_spec(vehicle_type)
+    spent_coins = 0
+    if spec["create_coins"] > 0:
+        spent_coins, _ = repo.deduct_currency(
+            ctx.profile_id, coins=spec["create_coins"], clamp=True
+        )
+    elif spec["create_barn_consume"] or catalog.superclass(vehicle_type) == "bus_transport_base":
+        if not repo.consume_barn_item(ctx.profile_id, vehicle_type, 1, now_sec=ctx.now_sec):
+            return {
+                "status": "rejected_missing_barn_item",
+                "station_id": station_id,
+                "type_name": vehicle_type,
+                "needs_resync": True,
+            }
+
+    requested_vid = safe_int(cmd.get("object_id"), 0)
+    vid = repo.insert_transport_vehicle(
+        ctx.profile_id,
+        spec["xml_node"],
+        station_id,
+        type_name=vehicle_type,
+        item_id=spec["type_id"],
+        vehicle_id=requested_vid if requested_vid > 0 else None,
+        state=TRANSPORT_STATE_WAIT,
+        total_time=spec["stage_length_sec"],
+    )
+    return {
+        "status": "bus_created",
+        "station_id": station_id,
+        "vehicle_id": vid,
+        "type_name": vehicle_type,
+        "xml_node": spec["xml_node"],
+        "spent_coins": spent_coins,
+        "field_sync_required": True,
+    }
+
+
+def handle_route_bus(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`bus_route` / `route_bus` / `transport_route` — assign route stops to a vehicle."""
+    station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
+    if row is None:
+        return {
+            "status": "vehicle_not_found",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "needs_resync": True,
+        }
+    now_sec = ctx.cmd_now_ms // 1000
+    row = clock.settle_transport_vehicle_if_due(ctx.profile_id, row, now_sec)
+    state = int(row["state"])
+    if state in {TRANSPORT_STATE_WORK, TRANSPORT_STATE_REPAIRING}:
+        return {
+            "status": "rejected_wrong_state",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "state": state,
+            "needs_resync": True,
+        }
+
+    spec = catalog.vehicle_spec(str(row["type_name"]))
+    tokens = _parse_route_tokens(cmd.get("route"))
+    if spec["max_route_points"] > 0 and len(tokens) > spec["max_route_points"]:
+        tokens = tokens[: spec["max_route_points"]]
+
+    cmd_name = str(cmd.get("command") or "").strip()
+    is_regional = cmd_name in {"transport_route", "regional_route"} or spec["vehicle_mode"] == "regional"
+    if is_regional:
+        route_payload: list[Any] = tokens
+    else:
+        route_payload = [{"id": stop, "state": 0, "pay": False} for stop in tokens]
+
+    repo.update_transport_vehicle(
+        ctx.profile_id,
+        str(row["xml_node"]),
+        station_id,
+        vid,
+        route_json=json.dumps(route_payload, ensure_ascii=False),
+    )
+    return {
+        "status": "route_updated",
+        "station_id": station_id,
+        "vehicle_id": vid,
+        "stops": tokens,
+        "xml_node": str(row["xml_node"]),
+    }
+
+
+def handle_send_bus(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`send_bus` — dispatch an idle vehicle on its configured route."""
+    station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
+    if row is None:
+        return {
+            "status": "vehicle_not_found",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "needs_resync": True,
+        }
+    now_sec = ctx.cmd_now_ms // 1000
+    row = clock.settle_transport_vehicle_if_due(ctx.profile_id, row, now_sec)
+    state = int(row["state"])
+    if state != TRANSPORT_STATE_WAIT:
+        return {
+            "status": "rejected_wrong_state",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "state": state,
+            "needs_resync": True,
+        }
+
+    spec = catalog.vehicle_spec(str(row["type_name"]))
+    route = json.loads(row["route_json"] or "[]")
+    stops_count = max(1, len(route)) if isinstance(route, list) else 1
+
+    # Verified from libaCity.so 0x00cfeb8a & 0x00cfec94:
+    # send cost and duration scale linearly by route stop count.
+    send_cost = spec["send_coins"] * stops_count
+    send_res_reqs = {
+        rname: int(rqty) * stops_count
+        for rname, rqty in (spec.get("send_resources") or {}).items()
+        if rname and int(rqty) > 0
+    }
+    for rname, need in send_res_reqs.items():
+        if repo.get_resource(ctx.profile_id, rname) < need:
+            return {
+                "status": "rejected_not_enough_resource",
+                "station_id": station_id,
+                "vehicle_id": vid,
+                "resource": rname,
+                "required": need,
+                "needs_resync": True,
+            }
+    for rname, need in send_res_reqs.items():
+        repo.consume_resource(ctx.profile_id, rname, need)
+
+    spent_coins = 0
+    if send_cost > 0:
+        spent_coins, _ = repo.deduct_currency(ctx.profile_id, coins=send_cost, clamp=True)
+
+    total_time_sec = max(1, spec["stage_length_sec"] * stops_count)
+    new_race = int(row["race"] or 0) + 1
+    resources = str(cmd.get("resources") or "").strip()
+
+    repo.update_transport_vehicle(
+        ctx.profile_id,
+        str(row["xml_node"]),
+        station_id,
+        vid,
+        state=TRANSPORT_STATE_WORK,
+        cost=send_cost,
+        total_time=total_time_sec,
+        process_end_at=now_sec + total_time_sec,
+        race=new_race,
+        resources=resources,
+    )
+    return {
+        "status": "bus_sent",
+        "station_id": station_id,
+        "vehicle_id": vid,
+        "xml_node": str(row["xml_node"]),
+        "total_time_sec": total_time_sec,
+        "stops_count": stops_count,
+        "spent_coins": spent_coins,
+        "race": new_race,
+    }
+
+
+def handle_pick_bus(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`pick_bus` — collect coins & population from a returned vehicle and check wear."""
+    station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
+    if row is None:
+        return {
+            "status": "vehicle_not_found",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "needs_resync": True,
+        }
+    now_sec = ctx.cmd_now_ms // 1000
+    row = clock.settle_transport_vehicle_if_due(ctx.profile_id, row, now_sec)
+    state = int(row["state"])
+    proc_end_at = int(row["process_end_at"] or 0)
+    if state == TRANSPORT_STATE_WORK and proc_end_at > now_sec:
+        return {
+            "status": "rejected_cooldown",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "remaining_sec": proc_end_at - now_sec,
+            "needs_resync": True,
+        }
+    if state not in {TRANSPORT_STATE_READY, TRANSPORT_STATE_WORK}:
+        return {
+            "status": "rejected_wrong_state",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "state": state,
+            "needs_resync": True,
+        }
+
+    spec = catalog.vehicle_spec(str(row["type_name"]))
+    route = json.loads(row["route_json"] or "[]")
+    stops_count = max(1, len(route)) if isinstance(route, list) else 1
+
+    # Verified from libaCity.so 0x00d02394..0x00d023d8:
+    # coins += route_size * pick_coins; pop = min(max_pop, pop + route_size * pick_pop).
+    coins_gain = spec["pick_coins"] * stops_count
+    pop_gain = spec["pick_population"] * stops_count
+    exp_gain = int(spec.get("pick_exp") or 0) * stops_count
+    profile = repo.require_profile(ctx.profile_id)
+    cur_pop = int(profile["population"])
+    max_pop = int(profile["max_population"])
+    new_pop = min(max_pop, cur_pop + pop_gain) if pop_gain > 0 else cur_pop
+    if coins_gain > 0 or exp_gain > 0 or new_pop != cur_pop:
+        repo.add_profile_rewards(
+            ctx.profile_id,
+            coins_delta=coins_gain,
+            exp_delta=exp_gain,
+            population_value=new_pop if pop_gain > 0 else None,
+        )
+    res_gains: dict[str, int] = {}
+    for rname, rqty in (spec.get("pick_resources") or {}).items():
+        gain = int(rqty) * stops_count
+        if rname and gain > 0:
+            repo.add_resource(ctx.profile_id, rname, gain)
+            res_gains[rname] = gain
+
+    # Verified from libaCity.so 0x00d02356..0x00d02376:
+    # if race >= max_races and needs_repair -> state 3 (NEEDS_REPAIR), else state 0 (WAIT).
+    race = int(row["race"] or 0)
+    if spec["needs_repair"] and spec["max_races"] > 0 and race >= spec["max_races"]:
+        next_state = TRANSPORT_STATE_NEEDS_REPAIR
+    else:
+        next_state = TRANSPORT_STATE_WAIT
+
+    repo.update_transport_vehicle(
+        ctx.profile_id,
+        str(row["xml_node"]),
+        station_id,
+        vid,
+        state=next_state,
+        process_end_at=0,
+        resources="",
+    )
+    return {
+        "status": "bus_picked",
+        "station_id": station_id,
+        "vehicle_id": vid,
+        "xml_node": str(row["xml_node"]),
+        "coins_gain": coins_gain,
+        "exp_gain": exp_gain,
+        "population_gain": max(0, new_pop - cur_pop),
+        "resource_gains": res_gains,
+        "next_state": next_state,
+        "race": race,
+    }
+
+
+def handle_force_bus(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`force_bus` — speed up an in-route or repairing vehicle for gold."""
+    station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
+    if row is None:
+        return {
+            "status": "vehicle_not_found",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "needs_resync": True,
+        }
+    state = int(row["state"])
+    spec = catalog.vehicle_spec(str(row["type_name"]))
+    gold_cost = max(0, safe_int(cmd.get("gold"), spec["force_gold"]))
+    if gold_cost > 0:
+        repo.deduct_currency(ctx.profile_id, gold=gold_cost, clamp=True)
+
+    if state == TRANSPORT_STATE_WORK:
+        next_state = TRANSPORT_STATE_READY
+        repo.update_transport_vehicle(
+            ctx.profile_id,
+            str(row["xml_node"]),
+            station_id,
+            vid,
+            state=next_state,
+            process_end_at=0,
+        )
+    elif state == TRANSPORT_STATE_REPAIRING:
+        next_state = TRANSPORT_STATE_WAIT
+        repo.update_transport_vehicle(
+            ctx.profile_id,
+            str(row["xml_node"]),
+            station_id,
+            vid,
+            state=next_state,
+            repair_end_at=0,
+            race=0,
+        )
+    else:
+        return {
+            "status": "rejected_wrong_state",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "state": state,
+            "needs_resync": True,
+        }
+    return {
+        "status": "bus_forced",
+        "station_id": station_id,
+        "vehicle_id": vid,
+        "xml_node": str(row["xml_node"]),
+        "next_state": next_state,
+        "spent_gold": gold_cost,
+    }
+
+
+def handle_repair_bus(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`repair_bus` — repair a worn vehicle (`state 3 -> 0`, `race = 0`, verified 0x00d040a2)."""
+    station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
+    if row is None:
+        return {
+            "status": "vehicle_not_found",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "needs_resync": True,
+        }
+    state = int(row["state"])
+    if state != TRANSPORT_STATE_NEEDS_REPAIR:
+        return {
+            "status": "rejected_wrong_state",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "state": state,
+            "needs_resync": True,
+        }
+    spec = catalog.vehicle_spec(str(row["type_name"]))
+    spent_coins = 0
+    if spec["repair_coins"] > 0:
+        spent_coins, _ = repo.deduct_currency(
+            ctx.profile_id, coins=spec["repair_coins"], clamp=True
+        )
+    new_repair_count = int(row["repair_count"] or 0) + 1
+    repo.update_transport_vehicle(
+        ctx.profile_id,
+        str(row["xml_node"]),
+        station_id,
+        vid,
+        state=TRANSPORT_STATE_WAIT,
+        race=0,
+        repair_count=new_repair_count,
+        repair_end_at=0,
+    )
+    return {
+        "status": "bus_repaired",
+        "station_id": station_id,
+        "vehicle_id": vid,
+        "xml_node": str(row["xml_node"]),
+        "spent_coins": spent_coins,
+        "repair_count": new_repair_count,
+    }
+
+
+def handle_sell_bus(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`sell_bus` — sell an idle/ready/worn vehicle and record any sell unlocker."""
+    station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
+    if row is None:
+        return {
+            "status": "vehicle_not_found",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "needs_resync": True,
+        }
+    state = int(row["state"])
+    if state in {TRANSPORT_STATE_WORK, TRANSPORT_STATE_REPAIRING}:
+        return {
+            "status": "rejected_wrong_state",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "state": state,
+            "needs_resync": True,
+        }
+    spec = catalog.vehicle_spec(str(row["type_name"]))
+    repo.delete_transport_vehicle(ctx.profile_id, str(row["xml_node"]), station_id, vid)
+    if spec["sell_coins"] > 0:
+        repo.add_profile_rewards(ctx.profile_id, coins_delta=spec["sell_coins"])
+    for unlocker in spec["sell_unlocks"]:
+        repo.add_unlocked_item(ctx.profile_id, unlocker)
+    return {
+        "status": "bus_sold",
+        "station_id": station_id,
+        "vehicle_id": vid,
+        "xml_node": str(row["xml_node"]),
+        "refund_coins": spec["sell_coins"],
+        "unlocked_items": spec["sell_unlocks"],
+    }
+
+
+def _maybe_upgrade_vehicle(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    ctx: CommandContext,
+    row: Any,
+    materials: dict[str, int],
+) -> str | None:
+    """Promote an upgradable train/ship vehicle (`produce`) when all stage materials are attached."""
+    cur_type = str(row["type_name"])
+    next_type = catalog.next_stage(cur_type)
+    req = catalog.required_materials(cur_type)
+    if not next_type or not req:
+        return None
+    if all(materials.get(m, 0) >= cnt for m, cnt in req.items()):
+        next_spec = catalog.vehicle_spec(next_type)
+        repo.update_transport_vehicle(
+            ctx.profile_id,
+            str(row["xml_node"]),
+            str(row["station_id"]),
+            int(row["vehicle_id"]),
+            type_name=next_type,
+            item_id=next_spec["type_id"],
+            total_time=next_spec["stage_length_sec"],
+            materials_json="{}",
+        )
+        return next_type
+    return None
+
+
+def handle_apply_item_dispatch(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`apply_item` — attach crew/materials to a transport vehicle if `object_id` matches, else buildsite."""
+    station_id = str(cmd.get("item_id") or "").strip()
+    raw_vid = str(cmd.get("object_id") or "").strip()
+    if station_id and raw_vid:
+        station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
+        if row is not None:
+            material = catalog.resolve_type_name(cmd.get("klass") or cmd.get("material"))
+            if not material:
+                return {"status": "ignored_no_material", "station_id": station_id, "vehicle_id": vid}
+            source = str(cmd.get("source") or "shop").strip().lower()
+            spent_coins = 0
+            spent_gold = 0
+            if source == "barn":
+                if not repo.consume_barn_item(ctx.profile_id, material, 1, now_sec=ctx.now_sec):
+                    return {
+                        "status": "rejected_missing_barn_item",
+                        "station_id": station_id,
+                        "vehicle_id": vid,
+                        "material": material,
+                        "needs_resync": True,
+                    }
+            elif source == "shop":
+                mc, mg = catalog.material_cost(material)
+                spent_coins, spent_gold = repo.deduct_currency(
+                    ctx.profile_id, coins=mc, gold=mg, clamp=True
+                )
+
+            spec = catalog.vehicle_spec(str(row["type_name"]))
+            required = spec["required_materials"]
+            materials = json.loads(row["materials_json"] or "{}")
+            if not isinstance(materials, dict):
+                materials = {}
+            new_qty = int(materials.get(material, 0)) + 1
+            if material in required:
+                new_qty = min(required[material], new_qty)
+            materials[material] = new_qty
+
+            upgraded_to = _maybe_upgrade_vehicle(repo, catalog, ctx, row, materials)
+            if not upgraded_to:
+                repo.update_transport_vehicle(
+                    ctx.profile_id,
+                    str(row["xml_node"]),
+                    station_id,
+                    vid,
+                    materials_json=json.dumps(materials, ensure_ascii=False, sort_keys=True),
+                )
+            return {
+                "status": "vehicle_upgraded" if upgraded_to else "vehicle_material_applied",
+                "station_id": station_id,
+                "vehicle_id": vid,
+                "material": material,
+                "materials": {} if upgraded_to else materials,
+                "upgraded_to": upgraded_to,
+                "spent_coins": spent_coins,
+                "spent_gold": spent_gold,
+            }
+    return handle_apply_item(repo, catalog, clock, ctx, cmd)
+
+
+def handle_buy_all_items_dispatch(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`buy_all_items` — fill missing vehicle crew/materials if `object_id` matches, else buildsite."""
+    station_id = str(cmd.get("item_id") or "").strip()
+    raw_vid = str(cmd.get("object_id") or "").strip()
+    if station_id and raw_vid:
+        station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
+        if row is not None:
+            spec = catalog.vehicle_spec(str(row["type_name"]))
+            required = spec["required_materials"]
+            materials = json.loads(row["materials_json"] or "{}")
+            if not isinstance(materials, dict):
+                materials = {}
+            specific = catalog.resolve_type_name(cmd.get("klass")) if cmd.get("klass") else ""
+            targets = {specific: required.get(specific, 1)} if specific else required
+            total_coins = 0
+            total_gold = 0
+            for mat, req_cnt in targets.items():
+                if not mat:
+                    continue
+                missing = max(0, int(req_cnt) - int(materials.get(mat, 0)))
+                if missing > 0:
+                    materials[mat] = int(materials.get(mat, 0)) + missing
+                    mc, mg = catalog.material_cost(mat)
+                    total_coins += mc * missing
+                    total_gold += mg * missing
+            spent_coins, spent_gold = repo.deduct_currency(
+                ctx.profile_id, coins=total_coins, gold=total_gold, clamp=True
+            )
+            upgraded_to = _maybe_upgrade_vehicle(repo, catalog, ctx, row, materials)
+            if not upgraded_to:
+                repo.update_transport_vehicle(
+                    ctx.profile_id,
+                    str(row["xml_node"]),
+                    station_id,
+                    vid,
+                    materials_json=json.dumps(materials, ensure_ascii=False, sort_keys=True),
+                )
+            return {
+                "status": "vehicle_upgraded" if upgraded_to else "vehicle_materials_bought",
+                "station_id": station_id,
+                "vehicle_id": vid,
+                "materials": {} if upgraded_to else materials,
+                "upgraded_to": upgraded_to,
+                "spent_coins": spent_coins,
+                "spent_gold": spent_gold,
+            }
+    return handle_buy_all_materials(repo, catalog, clock, ctx, cmd)
+
+
+def handle_hire_bot(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`hire_bot` (`0x1c6ef2c`, `0x150cc84`) — hire an AI crew member for a transport vehicle
+    or a field staff buildsite (e.g. `warehouse_staff_buildsite_new`).
+    """
+    station_id, vid, row = _resolve_vehicle(repo, ctx, cmd)
+    if row is None:
+        item_id = str(cmd.get("item_id") or "").strip()
+        field_row = repo.get_object(ctx.profile_id, item_id) if item_id else None
+        if field_row is not None:
+            from .buildsite_ops import _attach_and_maybe_upgrade
+
+            req = catalog.required_materials(str(field_row["type_name"]))
+            if req:
+                raw_pos = str(cmd.get("position") or "").strip()
+                mat = ""
+                if raw_pos in req:
+                    mat = raw_pos
+                elif raw_pos.isdigit():
+                    pidx = int(raw_pos)
+                    keys = list(req.keys())
+                    if 0 <= pidx < len(keys):
+                        mat = keys[pidx]
+                    else:
+                        resolved = catalog.resolve_type_name(raw_pos)
+                        if resolved in req:
+                            mat = resolved
+                elif raw_pos:
+                    resolved = catalog.resolve_type_name(raw_pos)
+                    if resolved in req:
+                        mat = resolved
+                if not mat:
+                    mat = next(iter(req.keys()))
+                mc, mg = catalog.material_cost(mat)
+                gold_cost = max(0, safe_int(cmd.get("gold"), mg or 1))
+                spent_coins, spent_gold = repo.deduct_currency(
+                    ctx.profile_id, coins=mc, gold=gold_cost, clamp=True
+                )
+                attached, all_ready, upgraded = _attach_and_maybe_upgrade(
+                    repo, catalog, ctx, field_row, {mat: 1}
+                )
+                out: dict[str, Any] = {
+                    "status": "upgraded"
+                    if upgraded and upgraded.get("status") == "upgraded"
+                    else "bot_hired",
+                    "item_id": item_id,
+                    "position": mat,
+                    "attached": attached,
+                    "ready_to_upgrade": all_ready,
+                    "spent_coins": spent_coins,
+                    "spent_gold": spent_gold,
+                }
+                if upgraded:
+                    out["upgrade"] = upgraded
+                    if upgraded.get("field_sync_required"):
+                        out["field_sync_required"] = True
+                return out
+        return {
+            "status": "vehicle_not_found",
+            "station_id": station_id,
+            "vehicle_id": vid,
+            "needs_resync": True,
+        }
+    spec = catalog.vehicle_spec(str(row["type_name"]))
+    req_slots = list(spec["required_materials"].keys())
+    raw_pos = str(cmd.get("position") or "").strip()
+    slot_key = raw_pos
+    if raw_pos.isdigit():
+        pidx = int(raw_pos)
+        if 0 <= pidx < len(req_slots):
+            slot_key = req_slots[pidx]
+    if not slot_key:
+        slot_key = req_slots[0] if req_slots else "driver"
+
+    gold_cost = max(0, safe_int(cmd.get("gold"), 1))
+    spent_gold = 0
+    if gold_cost > 0:
+        _, spent_gold = repo.deduct_currency(ctx.profile_id, gold=gold_cost, clamp=True)
+
+    materials = json.loads(row["materials_json"] or "{}")
+    if not isinstance(materials, dict):
+        materials = {}
+    materials[slot_key] = max(1, int(spec["required_materials"].get(slot_key, 1)))
+    repo.update_transport_vehicle(
+        ctx.profile_id,
+        str(row["xml_node"]),
+        station_id,
+        vid,
+        materials_json=json.dumps(materials, ensure_ascii=False, sort_keys=True),
+    )
+    return {
+        "status": "bot_hired",
+        "station_id": station_id,
+        "vehicle_id": vid,
+        "position": slot_key,
+        "materials": materials,
+        "spent_gold": spent_gold,
+    }
+
+
+def register_transport_ops(registry: dict[str, Any]) -> None:
+    registry.update(
+        {
+            "put_object": handle_put_bus_or_object,
+            "create_bus": handle_create_bus,
+            "bus_route": handle_route_bus,
+            "route_bus": handle_route_bus,
+            "transport_route": handle_route_bus,
+            "regional_route": handle_route_bus,
+            "send_bus": handle_send_bus,
+            "pick_bus": handle_pick_bus,
+            "force_bus": handle_force_bus,
+            "repair_bus": handle_repair_bus,
+            "sell_bus": handle_sell_bus,
+            "hire_bot": handle_hire_bot,
+            "apply_item": handle_apply_item_dispatch,
+            "buy_all_items": handle_buy_all_items_dispatch,
+        }
+    )

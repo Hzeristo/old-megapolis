@@ -1,0 +1,420 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from ..catalog import CatalogRegistry
+from ..clock import ClockAndTimerEngine
+from ..models import WAREHOUSE_TYPE_NAMES, CommandContext, parse_bool_flag, safe_int
+from ..repository import CityRepository
+from .expand_room_ops import apply_expand, apply_room_unlocker
+
+
+def insert_legacy_object(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    ctx: CommandContext,
+    type_name: str,
+    x: int,
+    y: int,
+    rotation: int,
+    *,
+    requested_id: str | None = None,
+    charge_cost: bool = True,
+    from_shed: bool = False,
+) -> str:
+    info = catalog.get_item(type_name)
+    obj_id = repo.allocate_object_id(ctx.profile_id, requested_id)
+
+    if charge_cost and not from_shed and type_name != "free_road":
+        cost_coins = max(0, int(info.get("cost_buy_game") or 0))
+        cost_gold = max(0, int(info.get("cost_buy_real") or 0))
+        if cost_coins or cost_gold:
+            repo.deduct_currency(ctx.profile_id, coins=cost_coins, gold=cost_gold, clamp=True)
+
+    superclass = catalog.superclass(type_name)
+    build_ms = 0 if from_shed else max(0, int(info.get("time_build_length") or 0))
+    max_pop_inc = max(0, int(info.get("max_population_increase") or 0))
+    pop_inc = max(0, int(info.get("population_increase") or 0))
+    build_exp = 0 if (from_shed or type_name == "free_road") else max(0, int(info.get("build_exp") or 0))
+
+    max_pop_immediate = 0
+    if build_ms > 0 and superclass not in {"road_object_base", "terrain_base"}:
+        state = "1"
+        process_end_ms = ctx.cmd_now_ms + build_ms
+        output_fill = None
+    elif type_name in WAREHOUSE_TYPE_NAMES:
+        state = "2"
+        process_end_ms = 0
+        output_fill = repo.effective_shed_capacity(ctx.profile_id)
+        max_pop_immediate = max_pop_inc
+    elif catalog.is_leisure(type_name):
+        state = "5"
+        process_end_ms = 0
+        output_fill = max_pop_inc or 250
+        max_pop_immediate = max_pop_inc
+    elif catalog.is_house(type_name):
+        state = "2"
+        process_end_ms = 0
+        output_fill = pop_inc or 10
+    else:
+        state = "2"
+        process_end_ms = 0
+        output_fill = max_pop_inc if max_pop_inc > 0 else None
+        max_pop_immediate = max_pop_inc
+
+    if build_exp > 0 or max_pop_immediate > 0:
+        repo.add_profile_rewards(
+            ctx.profile_id,
+            exp_delta=build_exp,
+            max_population_delta=max_pop_immediate,
+        )
+
+    repo.upsert_object(
+        ctx.profile_id,
+        obj_id,
+        room_id=ctx.room_id,
+        type_name=type_name,
+        x=x,
+        y=y,
+        level=1,
+        object_state=state,
+        rotation=rotation,
+        output_fill=output_fill,
+        input_fill=None,
+        process_end_ms=process_end_ms,
+    )
+    return obj_id
+
+
+def handle_pick_house(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    row: Any,
+) -> dict[str, Any]:
+    item_id = str(row["object_id"])
+    info = catalog.get_item(str(row["type_name"]))
+    state = str(row["object_state"])
+    process_end_ms = int(row["process_end_ms"] or 0)
+    output_fill = int(row["output_fill"] or 0)
+    if state != "2" or output_fill <= 0 or process_end_ms > ctx.cmd_now_ms:
+        return {
+            "status": "rejected_cooldown",
+            "item_id": item_id,
+            "state": state,
+            "remaining_ms": max(0, process_end_ms - ctx.cmd_now_ms),
+            "needs_resync": True,
+        }
+    stage_ms = max(1000, int(info.get("stage_length") or 300000))
+    exp_gain = max(0, int(info.get("exp") or 1))
+    profile = repo.require_profile(ctx.profile_id)
+    cur_pop = int(profile["population"])
+    max_pop = int(profile["max_population"])
+    new_pop = min(max_pop, cur_pop + output_fill) if max_pop > 0 else cur_pop + output_fill
+    repo.add_profile_rewards(ctx.profile_id, exp_delta=exp_gain, population_value=new_pop)
+    repo.update_object(
+        ctx.profile_id,
+        item_id,
+        object_state="3",
+        output_fill=0,
+        process_end_ms=ctx.cmd_now_ms + stage_ms,
+    )
+    return {
+        "status": "picked",
+        "item_id": item_id,
+        "population_gain": new_pop - cur_pop,
+        "exp_gain": exp_gain,
+        "cooldown_ms": stage_ms,
+    }
+
+
+def handle_clean(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    item_id = str(cmd.get("item_id") or "").strip()
+    if not item_id:
+        return {"status": "ignored_no_item_id"}
+    row = repo.get_object(ctx.profile_id, item_id)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
+
+    type_name = str(row["type_name"])
+    info = catalog.get_item(type_name)
+    state = str(row["object_state"])
+    process_end_ms = int(row["process_end_ms"] or 0)
+    if state != "5" or process_end_ms > ctx.cmd_now_ms:
+        return {
+            "status": "rejected_cooldown",
+            "item_id": item_id,
+            "state": state,
+            "remaining_ms": max(0, process_end_ms - ctx.cmd_now_ms),
+            "needs_resync": True,
+        }
+    if row["contract_id"] or catalog.is_contract_factory(type_name):
+        # Cleaning an abandoned/expired contract (`state == '5'`) resets the
+        # factory/airplane directly back to standby (`state == '2'`).
+        extra = json.loads(row["extra_attrs_json"] or "{}")
+        extra.pop("route", None)
+        extra.pop("route_stops", None)
+        extra.pop("man_hour", None)
+        repo.update_object(
+            ctx.profile_id,
+            item_id,
+            object_state="2",
+            output_fill=None,
+            contract_id=None,
+            process_end_ms=0,
+            extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+        )
+        return {
+            "status": "cleaned_abandoned_contract",
+            "item_id": item_id,
+        }
+    cooldown_ms = max(1000, int(info.get("abandoned_length") or 300000))
+    coins_gain = max(0, int(info.get("extra_coins") or 5))
+    exp_gain = max(0, int(info.get("exp") or 1))
+    repo.add_profile_rewards(ctx.profile_id, coins_delta=coins_gain, exp_delta=exp_gain)
+    repo.update_object(
+        ctx.profile_id,
+        item_id,
+        object_state="4",
+        process_end_ms=ctx.cmd_now_ms + cooldown_ms,
+    )
+    return {
+        "status": "cleaned",
+        "item_id": item_id,
+        "coins_gain": coins_gain,
+        "exp_gain": exp_gain,
+        "cooldown_ms": cooldown_ms,
+    }
+
+
+def handle_mass_tick(
+    repo: CityRepository,
+    _catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    raw_ids = str(cmd.get("item_ids") or cmd.get("item_id") or "").strip()
+    ids = [tok.strip() for tok in raw_ids.split(",") if tok.strip()]
+    settled: list[str] = []
+    not_ready: list[str] = []
+    for item_id in ids:
+        row = repo.get_object(ctx.profile_id, item_id)
+        if row is None:
+            continue
+        process_end_ms = int(row["process_end_ms"] or 0)
+        if 0 < process_end_ms <= ctx.cmd_now_ms:
+            clock.settle_object(ctx.profile_id, row)
+            settled.append(item_id)
+        elif process_end_ms > ctx.cmd_now_ms:
+            not_ready.append(item_id)
+    return {"status": "ticked", "settled": settled, "not_ready": not_ready}
+
+
+def handle_create(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    type_name = catalog.resolve_type_name(cmd.get("klass") or cmd.get("type") or cmd.get("obj_type"))
+    if not type_name:
+        return {"status": "ignored_no_type"}
+    if catalog.is_expand(type_name):
+        return apply_expand(repo, catalog, ctx, type_name, cmd)
+    if catalog.room_for_unlocker(type_name) is not None:
+        return apply_room_unlocker(repo, catalog, ctx, type_name)
+    instant_spec = catalog.instant_contract_create_spec(type_name)
+    if instant_spec is not None:
+        spent_coins, spent_gold = repo.deduct_currency(
+            ctx.profile_id,
+            coins=instant_spec["coins_cost"],
+            gold=instant_spec["gold_cost"],
+            clamp=True,
+        )
+        if instant_spec["exp_gain"] > 0:
+            repo.add_profile_rewards(ctx.profile_id, exp_delta=instant_spec["exp_gain"])
+        for item_key, qty in instant_spec["barn_items"].items():
+            repo.add_barn_item(ctx.profile_id, item_key, qty, now_sec=ctx.now_sec)
+        for unlock_key in instant_spec["unlocks"]:
+            repo.add_unlocked_item(ctx.profile_id, unlock_key)
+        return {
+            "status": "contract_purchased",
+            "type_name": type_name,
+            "spent_coins": spent_coins,
+            "spent_gold": spent_gold,
+            "exp_gain": instant_spec["exp_gain"],
+            "barn_items": dict(instant_spec["barn_items"]),
+            "field_sync_required": True,
+        }
+    if "coords" in cmd and "," in str(cmd["coords"]):
+        xs, ys = str(cmd["coords"]).split(",", 1)
+        x, y = safe_int(xs), safe_int(ys)
+    else:
+        x, y = safe_int(cmd.get("x")), safe_int(cmd.get("y"))
+    rotation = parse_bool_flag(cmd.get("rotation"))
+    requested_id = str(cmd.get("item_id") or cmd.get("new_id") or cmd.get("id") or "").strip()
+    obj_id = insert_legacy_object(
+        repo,
+        catalog,
+        ctx,
+        type_name,
+        x,
+        y,
+        rotation,
+        requested_id=requested_id or None,
+    )
+    return {
+        "status": "created",
+        "object_id": obj_id,
+        "type_name": type_name,
+        "x": x,
+        "y": y,
+        "field_sync_required": True,
+    }
+
+
+def handle_mass_create(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    klasses = [k.strip() for k in str(cmd.get("klasses") or "").split(",") if k.strip()]
+    raw_coords = [c.strip() for c in str(cmd.get("coords") or "").split(";") if c.strip()]
+    rotations = [r.strip() for r in str(cmd.get("rotations") or "").split(",")] if cmd.get("rotations") else []
+    raw_ids = [i.strip() for i in str(cmd.get("ids") or cmd.get("item_ids") or "").split(",") if i.strip()]
+    created: list[str] = []
+    for idx, (klass, coord) in enumerate(zip(klasses, raw_coords)):
+        if "," not in coord:
+            continue
+        xs, ys = coord.split(",", 1)
+        x, y = safe_int(xs), safe_int(ys)
+        rotation = parse_bool_flag(rotations[idx]) if idx < len(rotations) else 0
+        resolved = catalog.resolve_type_name(klass)
+        # Avoid duplicating exact same tile when client auto-creates free_road tiles.
+        if repo.find_object_at(ctx.profile_id, x, y, type_name=resolved, room_id=ctx.room_id) is not None:
+            continue
+        req_id = raw_ids[idx] if idx < len(raw_ids) else None
+        obj_id = insert_legacy_object(repo, catalog, ctx, resolved, x, y, rotation, requested_id=req_id)
+        created.append(obj_id)
+    return {
+        "status": "mass_created",
+        "count": len(created),
+        "field_sync_required": bool(created),
+    }
+
+
+def handle_move(
+    repo: CityRepository,
+    _catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    item_id = str(cmd.get("item_id") or "").strip()
+    if not item_id:
+        return {"status": "ignored_no_item_id"}
+    x = safe_int(cmd.get("x"))
+    y = safe_int(cmd.get("y"))
+    if "rotation" in cmd:
+        repo.update_object(
+            ctx.profile_id, item_id, x=x, y=y, rotation=parse_bool_flag(cmd.get("rotation"))
+        )
+    else:
+        repo.update_object(ctx.profile_id, item_id, x=x, y=y)
+    return {"status": "moved", "item_id": item_id, "x": x, "y": y}
+
+
+def handle_sell(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    item_id = str(cmd.get("item_id") or "").strip()
+    if not item_id:
+        return {"status": "ignored_no_item_id"}
+    row = repo.get_object(ctx.profile_id, item_id)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    info = catalog.get_item(str(row["type_name"]))
+    refund = max(0, int(info.get("cost_sell_game") or 0))
+    if refund:
+        repo.add_profile_rewards(ctx.profile_id, coins_delta=refund)
+    repo.delete_object(ctx.profile_id, item_id)
+    return {"status": "sold", "item_id": item_id, "refund_coins": refund}
+
+
+def handle_force_build(
+    repo: CityRepository,
+    _catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    item_id = str(cmd.get("item_id") or "").strip()
+    if not item_id:
+        return {"status": "ignored_no_item_id"}
+    row = repo.get_object(ctx.profile_id, item_id)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    gold_cost = max(0, safe_int(cmd.get("gold"), 0))
+    if gold_cost:
+        repo.deduct_currency(ctx.profile_id, gold=gold_cost, clamp=True)
+    if str(row["object_state"]) == "1":
+        clock.settle_object(ctx.profile_id, row)
+        return {"status": "force_built", "item_id": item_id}
+    return {"status": "force_build_noop", "item_id": item_id, "state": str(row["object_state"])}
+
+
+def register_city_ops(registry: dict[str, Any], pick_dispatcher: Any) -> None:
+    def _multi_pick(
+        repo: CityRepository,
+        catalog: CatalogRegistry,
+        clock: ClockAndTimerEngine,
+        ctx: CommandContext,
+        cmd: dict[str, Any],
+    ) -> dict[str, Any]:
+        pick_ids = [t.strip() for t in str(cmd.get("pick_ids") or "").split(",") if t.strip()]
+        clean_ids = [t.strip() for t in str(cmd.get("clean_ids") or "").split(",") if t.strip()]
+        results: list[dict[str, Any]] = []
+        needs_resync = False
+        for pid in pick_ids:
+            out = pick_dispatcher(repo, catalog, clock, ctx, {"item_id": pid})
+            results.append(out)
+            if out.get("needs_resync"):
+                needs_resync = True
+        for cid in clean_ids:
+            out = handle_clean(repo, catalog, clock, ctx, {"item_id": cid})
+            results.append(out)
+            if out.get("needs_resync"):
+                needs_resync = True
+        return {"status": "multi_picked", "count": len(results), "needs_resync": needs_resync}
+
+    registry.update(
+        {
+            "pick": pick_dispatcher,
+            "clean": handle_clean,
+            "tick": handle_mass_tick,
+            "mass_tick": handle_mass_tick,
+            "create": handle_create,
+            "mass_create": handle_mass_create,
+            "move": handle_move,
+            "sell": handle_sell,
+            "force_build": handle_force_build,
+            "multi_pick_object": _multi_pick,
+        }
+    )

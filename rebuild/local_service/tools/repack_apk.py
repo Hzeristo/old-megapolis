@@ -4,6 +4,9 @@ import argparse
 import io
 import json
 import re
+import shutil
+import subprocess
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -73,6 +76,41 @@ def disable_external_bundle(data: bytes) -> tuple[bytes, bool]:
     return patched.encode("utf-8"), count == 1
 
 
+def patch_init_lua_zoom(
+    data: bytes,
+    min_zoom: float,
+    min_zoom_ratio: float = 0.85,
+) -> tuple[bytes, bool]:
+    """Add a device-agnostic minimum zoom override to assets/init.lua :: get_zoom_data().
+
+    Megapolis 4.07 (`sqc_framework::create_game` 0x01cf21c6 -> `0x01cf2968`)
+    reads `{minimum, minimum_ratio, maximum, maximum_ratio, default}` from
+    `get_zoom_data(config)` in `assets/init.lua` and forwards it to
+    `milk_scroll_zoom_area::set_zoom_data` (`0x01ed10dc`), allowing a wider
+    desktop zoom-out range with zero `libaCity.so` changes.
+    """
+    if min_zoom <= 0.0:
+        return data, False
+    text = data.decode("utf-8")
+    marker = "-- megapolis_407_desktop_zoom_override"
+    if marker in text:
+        return data, False
+    entry = (
+        f"\t\t{{\n"
+        f"\t\t\t{marker}\n"
+        f"\t\t\tmodel = '.*',\n"
+        f"\t\t\tminimum = {min_zoom:.4f},\n"
+        f"\t\t\tminimum_ratio = {min_zoom_ratio:.4f}\n"
+        f"\t\t}},\n"
+    )
+    pattern = re.compile(
+        r"(function\s+get_zoom_data\s*\(\s*config\s*\).*?local\s+zooms\s*=\s*\{.*?)(\n\t\})",
+        flags=re.DOTALL,
+    )
+    patched, count = pattern.subn(rf"\1\n{entry}\2", text, count=1)
+    return patched.encode("utf-8"), count == 1
+
+
 def rewrite_native_static_hosts(data: bytes, endpoint: str) -> tuple[bytes, list[str]]:
     """Redirect the native fallback static host used before YAML is downloaded.
 
@@ -131,12 +169,98 @@ def copy_zip_info(source: zipfile.ZipInfo) -> zipfile.ZipInfo:
     return info
 
 
+def build_offline_iap_classes2(
+    input_apk: Path,
+    out_dex: Path,
+    *,
+    android_jar: Path,
+    d8_bat: Path,
+    jadx_jar: Path,
+) -> dict[str, str]:
+    """Compile offline Java bridges (PaymentSystemGP_R3 + ACountryView wheel-zoom) into APK's classes2.dex."""
+    iap_dir = Path(__file__).resolve().parent / "offline_iap"
+    src_dir = iap_dir / "src"
+    src_files = sorted(str(p) for p in src_dir.rglob("*.java"))
+    stubs_dir = iap_dir / "stubs"
+    replacer_java = iap_dir / "DexClassReplacer.java"
+    for req in (replacer_java, android_jar, d8_bat, jadx_jar):
+        if not req.is_file():
+            raise FileNotFoundError(f"Required offline-IAP build input missing: {req}")
+    if not src_files:
+        raise FileNotFoundError(f"No Java sources found under {src_dir}")
+
+    with tempfile.TemporaryDirectory(prefix="megapolis_iap_") as tmp:
+        tmp_path = Path(tmp)
+        stub_classes = tmp_path / "stub_classes"
+        patch_classes = tmp_path / "patch_classes"
+        patch_dex_dir = tmp_path / "patch_dex"
+        replacer_classes = tmp_path / "replacer_classes"
+        for d in (stub_classes, patch_classes, patch_dex_dir, replacer_classes):
+            d.mkdir(parents=True, exist_ok=True)
+
+        # 1. Compile stubs (compile-time only, never dexed)
+        stub_files = [str(p) for p in stubs_dir.rglob("*.java")]
+        subprocess.run(
+            ["javac", "-source", "8", "-target", "8", "-cp", str(android_jar), "-d", str(stub_classes), *stub_files],
+            check=True,
+        )
+
+        # 2. Compile PaymentSystemGP_R3 + ACountryView against android.jar + stubs
+        cp = f"{android_jar};{stub_classes}"
+        subprocess.run(
+            ["javac", "-source", "8", "-target", "8", "-cp", cp, "-d", str(patch_classes), *src_files],
+            check=True,
+        )
+
+        # 3. Convert patched classes into patch classes.dex using d8
+        compiled_classes = sorted(str(p) for p in patch_classes.rglob("*.class"))
+        if not compiled_classes:
+            raise RuntimeError("javac produced no patch class files")
+        subprocess.run(
+            [str(d8_bat), "--min-api", "16", "--lib", str(android_jar), "--output", str(patch_dex_dir), *compiled_classes],
+            check=True,
+        )
+        patch_dex = patch_dex_dir / "classes.dex"
+
+        # 4. Compile & run DexClassReplacer against jadx's dexlib2
+        subprocess.run(
+            ["javac", "-source", "8", "-target", "8", "-cp", str(jadx_jar), "-d", str(replacer_classes), str(replacer_java)],
+            check=True,
+        )
+        base_classes2 = tmp_path / "base_classes2.dex"
+        with zipfile.ZipFile(input_apk, "r") as zin:
+            base_classes2.write_bytes(zin.read("classes2.dex"))
+
+        out_dex.parent.mkdir(parents=True, exist_ok=True)
+        res = subprocess.run(
+            [
+                "java",
+                "-cp",
+                f"{replacer_classes};{jadx_jar}",
+                "DexClassReplacer",
+                str(base_classes2),
+                str(patch_dex),
+                str(out_dex),
+                "Lcom/socialquantum/acountry/iap/PaymentSystemGP_R3",
+                "Lcom/socialquantum/acountry/ACountryView",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return {"status": "ok", "summary": res.stdout.strip(), "classes": str(len(compiled_classes))}
+
+
 def repack(
     input_apk: Path,
     output_apk: Path,
     endpoint: str,
     report_path: Path,
     offline_static: bool = False,
+    native_library: Path | None = None,
+    classes2_dex: Path | None = None,
+    min_zoom: float | None = None,
+    min_zoom_ratio: float = 0.85,
 ) -> None:
     changed: list[str] = []
     output_apk.parent.mkdir(parents=True, exist_ok=True)
@@ -154,9 +278,20 @@ def repack(
                 data, did_patch = disable_external_bundle(data)
                 if did_patch:
                     changed.append("<disabled client_images external bundle>")
+            if name == "assets/init.lua" and min_zoom is not None and min_zoom > 0.0:
+                data, did_zoom = patch_init_lua_zoom(data, min_zoom, min_zoom_ratio)
+                if did_zoom:
+                    changed.append(f"<patched init.lua get_zoom_data min_zoom={min_zoom:.4f} ratio={min_zoom_ratio:.4f}>")
+            if name == "classes2.dex" and classes2_dex is not None:
+                data = classes2_dex.read_bytes()
+                changed.append(f"<replaced classes2.dex with offline IAP bridge: {classes2_dex.name}>")
             if name.endswith("/libaCity.so"):
+                if native_library is not None:
+                    data = native_library.read_bytes()
                 data, replaced_native = rewrite_native_static_hosts(data, endpoint)
                 changed.extend(f"<native static host: {value}>" for value in replaced_native)
+                if native_library is not None:
+                    changed.append(f"<replaced native library: {native_library}>")
             target.writestr(copy_zip_info(entry), data)
         if offline_static:
             for path in STATIC_OBJECT_PATHS:
@@ -177,6 +312,7 @@ def repack(
                 "output": str(output_apk),
                 "endpoint": endpoint,
                 "offline_static": offline_static,
+                "native_library": str(native_library) if native_library is not None else None,
                 "replaced_server_values": changed,
                 "signature_entries_removed": True,
                 "next_step": "sign with Android SDK apksigner before installation",
@@ -200,9 +336,78 @@ def main() -> None:
         action="store_true",
         help="embed the first static-object batch under assets/ so the APK can use bundle presence checks",
     )
+    parser.add_argument(
+        "--native-library",
+        type=Path,
+        help="replace the APK's libaCity.so with a guarded patched candidate",
+    )
+    parser.add_argument(
+        "--offline-iap",
+        action="store_true",
+        help="replace PaymentSystemGP_R3 in classes2.dex with local offline single-player IAP bridge (zero libaCity.so changes)",
+    )
+    parser.add_argument(
+        "--min-zoom",
+        type=float,
+        default=None,
+        help="override minimum zoom scale in assets/init.lua get_zoom_data (defaults to 0.14 when --offline-iap is enabled; 0 disables)",
+    )
+    parser.add_argument(
+        "--min-zoom-ratio",
+        type=float,
+        default=0.85,
+        help="rubberband ratio multiplier for --min-zoom (default: 0.85)",
+    )
+    parser.add_argument(
+        "--android-jar",
+        type=Path,
+        default=Path(r"D:\Android\Sdk\platforms\android-28\android.jar"),
+    )
+    parser.add_argument(
+        "--d8",
+        type=Path,
+        default=Path(r"D:\Android\Sdk\build-tools\36.0.0\d8.bat"),
+    )
+    parser.add_argument(
+        "--jadx-jar",
+        type=Path,
+        default=Path(__file__).resolve().parents[3] / "analysis" / "jadx" / "lib" / "jadx-1.5.6-all.jar",
+    )
     args = parser.parse_args()
     report = args.report or args.output_apk.with_suffix(".repack.json")
-    repack(args.input_apk, args.output_apk, args.endpoint, report, offline_static=args.offline_static)
+    if args.native_library is not None and not args.native_library.is_file():
+        parser.error(f"native library does not exist: {args.native_library}")
+    patched_classes2: Path | None = None
+    tmp_dex_dir: Path | None = None
+    try:
+        if args.offline_iap:
+            tmp_dex_dir = Path(tempfile.mkdtemp(prefix="megapolis_repack_dex_"))
+            patched_classes2 = tmp_dex_dir / "classes2_offline_iap.dex"
+            iap_info = build_offline_iap_classes2(
+                args.input_apk,
+                patched_classes2,
+                android_jar=args.android_jar,
+                d8_bat=args.d8,
+                jadx_jar=args.jadx_jar,
+            )
+            print(f"offline_iap: {iap_info['summary']}")
+        effective_min_zoom = args.min_zoom
+        if effective_min_zoom is None and args.offline_iap:
+            effective_min_zoom = 0.14
+        repack(
+            args.input_apk,
+            args.output_apk,
+            args.endpoint,
+            report,
+            offline_static=args.offline_static,
+            native_library=args.native_library,
+            classes2_dex=patched_classes2,
+            min_zoom=effective_min_zoom,
+            min_zoom_ratio=args.min_zoom_ratio,
+        )
+    finally:
+        if tmp_dex_dir is not None and tmp_dex_dir.exists():
+            shutil.rmtree(tmp_dex_dir, ignore_errors=True)
     print(f"repacked: {args.output_apk}")
     print(f"report: {report}")
 

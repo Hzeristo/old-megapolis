@@ -1,0 +1,29 @@
+{
+  "input": "analysis\\runtime\\native-baseline\\libaCity.so",
+  "output": "analysis\\runtime\\native-patch\\libaCity_v1_skip_v2.so",
+  "input_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "output_sha256": "0857307b5028eb27b7b799400819f93a3e6931d294c77affd9560f51941cfda9",
+  "output_size": 47563388,
+  "patches": [
+    {
+      "name": "skip-version2-repacker-branch",
+      "virtual_address": 27474046,
+      "file_offset": 27474046,
+      "original_bytes": "37 d1",
+      "replacement_bytes": "37 e0",
+      "reason": "diagnostic: skip the requested-version conditional gate at 0x1a3387e; 4.07 repacker_2 -> storage_container/open-section is statically located, but payload format and successful reader outcome remain unverified"
+    }
+  ],
+  "status": "rejected_runtime",
+  "runtime_evidence": {
+    "apk": "rebuild/local_service/data/Megapolis_4.07_v1_skip_v2_signed.apk",
+    "emulator": "Megapolis_X86_API28 / API 28",
+    "log": "rebuild/local_service/data/v1-runtime/curr_console.log",
+    "observed": [
+      "parser still emitted cannot load storage with requested version 2",
+      "framework_base emitted error loading read_binary_information",
+      "client emitted load_static_object_error"
+    ],
+    "conclusion": "skip version-2 repacker branch does not bypass the named-storage parser failure"
+  }
+}

@@ -1,0 +1,709 @@
+{
+  "binary": {
+    "name": "libaCity.so",
+    "version": "Megapolis 4.07 (build 22480, com.socialquantum.acity, armeabi-v7a)",
+    "apk_sha256": "30771660B24EED8A23E1832916B5D8712297E4028D92C6E7D3EA6C1C17493AAE",
+    "arch": "thumbv7-linux-androideabi"
+  },
+  "symbols": [
+    {
+      "addr": "0x00c20f9c",
+      "name": "sqc_city_framework::load_quests_goals_update",
+      "category": "quests",
+      "note": "Loads quests_goals_updates from city_hierarchy.yml during on_hierarchy_loaded (0x00c1b034)"
+    },
+    {
+      "addr": "0x00c74de8",
+      "name": "sqc_city_game::fill_station_info",
+      "category": "transport",
+      "note": "vfunc[128]: parses /country/friends/friend and reads direct boolean XML attributes (have_bus_station, have_train_station, have_international_port, have_big_airport) via 0x019c2614 into friend+148 map"
+    },
+    {
+      "addr": "0x00c96280",
+      "name": "sqc_city_require::check_exclude_objects",
+      "category": "infra",
+      "note": "Evaluates ABBA2 key 753->{754->{755}} ([info+896], vfunc[59] 0x00cd54aa) via 0x00c95980: returns empty (allowed) if no listed object exists on field, or non-empty (hidden) once any listed stage exists."
+    },
+    {
+      "addr": "0x00cd54aa",
+      "name": "sqc_city_object_info::get_exclude_objects",
+      "category": "infra",
+      "note": "vfunc[59] (+236): returns [this+896] (ABBA2 key 753->{754->{755}} hide-if-exists groups populated by sqc_city_object_info::read_from at 0x01476d52..0x01476d7c)."
+    },
+    {
+      "addr": "0x00cdedc8",
+      "name": "sqc_change_tax_command::get_cmd_name",
+      "category": "governance_cmd",
+      "note": "Wire command name 'change_tax' (params: item_id, new_tax)."
+    },
+    {
+      "addr": "0x00cdf2fc",
+      "end": "0x00cdf3dc",
+      "name": "sqc_upgrade_shed_command::get_cmd_name",
+      "category": "governance_cmd",
+      "note": "Wire command name 'upgrade_shed' (param: capacity)."
+    },
+    {
+      "addr": "0x00cdf720",
+      "name": "sqc_put_bus_command::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'put_object' (params: item_id, klass) moving bus from barn into station"
+    },
+    {
+      "addr": "0x00cdf90c",
+      "name": "sqc_create_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'create_bus' (param: item_id) creating vehicle directly for train/gambling_train/mining_trains"
+    },
+    {
+      "addr": "0x00cdfafc",
+      "name": "sqc_sell_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'sell_bus' (params: item_id, object_id)"
+    },
+    {
+      "addr": "0x00cdfd18",
+      "name": "sqc_send_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'send_bus' (params: item_id, object_id, optional resources)"
+    },
+    {
+      "addr": "0x00cdfe40",
+      "name": "sqc_pick_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'pick_bus' (params: item_id, object_id)"
+    },
+    {
+      "addr": "0x00cdfe8c",
+      "name": "sqc_repair_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'repair_bus' (params: item_id, object_id)"
+    },
+    {
+      "addr": "0x00cdfed8",
+      "name": "sqc_route_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'bus_route' (params: item_id, object_id, comma-separated route)"
+    },
+    {
+      "addr": "0x00ce02a0",
+      "name": "city_transport_regional_route::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'transport_route' (params: item_id, object_id, route, optional railway_up_ids)"
+    },
+    {
+      "addr": "0x00ce046c",
+      "name": "sqc_force_bus::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'force_bus' (params: item_id, object_id)"
+    },
+    {
+      "addr": "0x00ce0e00",
+      "name": "city_apply_item_command::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'apply_item' (params: item_id, object_id, klass) applying crew/materials to vehicle"
+    },
+    {
+      "addr": "0x00ce1454",
+      "name": "city_buy_all_item_command::get_cmd_name",
+      "category": "transport_cmd",
+      "note": "Wire command name 'buy_all_items' (params: item_id, object_id, klass)"
+    },
+    {
+      "addr": "0x00cf5354",
+      "end": "0x00cf550c",
+      "name": "sqc_change_tax_command_handler::process_impl",
+      "category": "governance_handler",
+      "note": "Handles 'change_tax' command by reading new_tax (0x00cf536e) and updating city tax rate (0x00cf550c)."
+    },
+    {
+      "addr": "0x00cfe508",
+      "name": "sqc_send_bus_command_handler::process_impl",
+      "category": "transport_handler",
+      "note": "Multiplies send_bus coins & stage_length by route_size (umull @ 0xcfec94), divides ms/1000 for seconds timer"
+    },
+    {
+      "addr": "0x00d01fe0",
+      "name": "sqc_pick_bus_command_handler::process_impl",
+      "category": "transport_handler",
+      "note": "Checks race >= max_races -> state 3 NEEDS_REPAIR else 0 WAIT; awards route_size * pick_coins & pick_pop"
+    },
+    {
+      "addr": "0x00d03e04",
+      "name": "sqc_repair_bus_command_handler::process_impl",
+      "category": "transport_handler",
+      "note": "Checks state == 3, deducts bus_info+28 coins, sets state = 0 WAIT and race = 0 immediately"
+    },
+    {
+      "addr": "0x00d04f9c",
+      "name": "sqc_route_bus_command_handler::process_impl",
+      "category": "transport_handler",
+      "note": "Parses comma-separated route (getline delim ',') into global bus route stops"
+    },
+    {
+      "addr": "0x00d277c0",
+      "end": "0x00d27814",
+      "name": "earth_descriptor_room::load_overlays",
+      "category": "earth",
+      "note": "Reads city_earth.dat overlays.<name>.variants.<variant> as direct JSON array of row strings; rev-83782 wrapped variants into {map, source_img, source_img_offset} objects (adapted by abba_adapter.adapt_city_earth_for_407)."
+    },
+    {
+      "addr": "0x00dfc528",
+      "name": "city_main_menu_dlg::create_language_flag_button",
+      "category": "i18n",
+      "note": "Dead/uncalled in RU build because USE_MULTIPLY_LOCALE is disabled; underlying sqc_language_controller still works via revision.xml <localizations> + preferences.txt language_selected_language."
+    },
+    {
+      "addr": "0x00f593fc",
+      "name": "city_abstract_page_dlg::on_init_dialog_gift_mode",
+      "category": "gift",
+      "note": "Sets [this+436] move-to-barn mode iff received_gift_config.version in [1..22480] (4.07 APK build)"
+    },
+    {
+      "addr": "0x010bf410",
+      "name": "city_quest_success_controller::prepare_awards",
+      "category": "quests",
+      "note": "4.07 quest reward builder; crashes if given post-4.07 rev-83782 goal_rewards schema"
+    },
+    {
+      "addr": "0x0111cb18",
+      "name": "city_bus_station_bus::fill_route_friends",
+      "category": "transport",
+      "note": "Checks friend station flag map at 0x0111ce3a..0x0111ce54; if missing/false and not bot, assigns route state 4 (no bus station / Invite button)"
+    },
+    {
+      "addr": "0x0113d590",
+      "name": "city_transport_station_route_dlg::create_route_select_cell",
+      "category": "transport",
+      "note": "Computes region distance via 0x015c16a4(bus_config, friend_region, player_region) and checks distance <= bus_max_range via 0x0132c568; hides cell_button (Select) if unreachable"
+    },
+    {
+      "addr": "0x01333028",
+      "end": "0x01333166",
+      "name": "city_military_board::get_cooldown_time",
+      "category": "military",
+      "note": "Reads [sqc_city_military_orders_config+8] (int64 seconds via 0x0158c70e) and multiplies by 1000 -> ms; returns 0 if military_orders_config (ABBA2 key 11239) is absent."
+    },
+    {
+      "addr": "0x013331b0",
+      "end": "0x013332de",
+      "name": "city_military_board::get_skip_cooldown_price",
+      "category": "military",
+      "note": "Reads [sqc_city_military_orders_config+16] (int32 Megabucks via 0x0158c714); returns 0 if military_orders_config (ABBA2 key 11239) is absent."
+    },
+    {
+      "addr": "0x01333690",
+      "end": "0x013338e6",
+      "name": "city_military_board::parse",
+      "category": "military",
+      "note": "Parses <military_orders> JSON array. At 0x013338b0..0x013338e6 ANY present 't' field (even 0) marks cooldown active (is_undef_time=false); active orders MUST omit 't', while cooling orders MUST still include pre-generated non-empty 'models' so military_skip_cooldown_cmd.lua passes slots_count > 0."
+    },
+    {
+      "addr": "0x01368468",
+      "name": "sqc_city_quests_processor::load_quests_updates",
+      "category": "quests",
+      "note": "Reads quests_updates and use_new_quest_hints (stored at [this+648]) from city_hierarchy.yml"
+    },
+    {
+      "addr": "0x013685be",
+      "name": "sqc_city_quests_processor::is_use_new_quest_hints",
+      "category": "quests",
+      "note": "vfunc[63]: returns [this+648] (use_new_quest_hints); gates universal quest_goal_helper find_button in city_quest_goals_dlg"
+    },
+    {
+      "addr": "0x01376f2c",
+      "name": "city_quest_goal_helper::create_hint_by_source",
+      "category": "quests",
+      "note": "vfunc[9]: dispatches quest_goals_hints_templates source (field/field_craft/shop/barn/social/material/visit_room/require)"
+    },
+    {
+      "addr": "0x013a3468",
+      "name": "sqc_city_shop::is_item_available_in_shop",
+      "category": "shop",
+      "note": "vfunc[17]: checks sqc_shop::vfunc[17] (0x01b98be6), key 82 (bit 2 of [this+188]) + key 10069 shop availability flags"
+    },
+    {
+      "addr": "0x013a49f0",
+      "name": "sqc_city_shop::filter_expand_items",
+      "category": "expand",
+      "note": "Checks sqc_field_bounds::get(\"size_x\") via *(game+40); silently hides all Shop -> Expand cards if synthetic <country room_information> clobbered field_bounds."
+    },
+    {
+      "addr": "0x013a8934",
+      "name": "sqc_city_shop::enum_shop_building_by_shop_department",
+      "category": "shop",
+      "note": "Enumerates shop items by matching vfunc[33] get_shop_department (key 81) in 0x013f8874 then filtering via 0x013a8dec -> 0x013b0814 -> sqc_city_shop::vfunc[17] (0x013a3468)"
+    },
+    {
+      "addr": "0x013bdf64",
+      "end": "0x013be0a0",
+      "name": "sqc_city_buildingplace_info::read_from",
+      "category": "abba2",
+      "note": "Deserializes building_place from city_items_2.bin (abba\\x02). Key 75->{76:str} is unlock dependency list; key 10436 controls 0=OR / 1=AND dependency mode (default 0). Rev-83782 shifted keys 72..148 by +1 and dropped 10436."
+    },
+    {
+      "addr": "0x013c06cc",
+      "name": "sqc_city_class_factory_ctor_register_238_classes",
+      "category": "class_factory",
+      "note": "Registers all 238 C++ object/info classes supported by Megapolis 4.07 (incl. not_implemented, hps_buildsite_terrain_base, new_texture_hps_buildsite_terrain_base)"
+    },
+    {
+      "addr": "0x013e004c",
+      "name": "sqc_city_class_factory_get_default_not_implemented",
+      "category": "class_factory",
+      "note": "vfunc[2] fallback returning not_implemented entry when class/superclass is absent from 4.07 factory"
+    },
+    {
+      "addr": "0x013e1b90",
+      "name": "sqc_city_unknown_object_info_ctor",
+      "category": "class_factory",
+      "note": "Constructs unknown/not_implemented placeholder info rendering brown tarp + *CommonWillBeAvailable next-version banner"
+    },
+    {
+      "addr": "0x013f0540",
+      "end": "0x013f0778",
+      "name": "sqc_city_drawing_provider::load_hierarchy",
+      "category": "abba2",
+      "note": "Reads drawing.auto_build_place, animations, and complex_objects directly from city_hierarchy.yml (4.07 never loads split drawings.yml)."
+    },
+    {
+      "addr": "0x013f696c",
+      "name": "city_received_gift_config::read_from",
+      "category": "gift",
+      "note": "Reads ABBA 10200->10201->10203->key 11114->{key 11115: i32 version}; controls move-to-barn mode in city_received_dlg"
+    },
+    {
+      "addr": "0x0143e09e",
+      "name": "sqc_buildsite_factory_base::use_contract_attrs",
+      "category": "factory",
+      "note": "vfunc[226]: returns 1 so buildsite/complex/plane/transport factories read contract_input/contract_output while reserving input_fill for construction materials"
+    },
+    {
+      "addr": "0x01476804",
+      "name": "sqc_city_item_info::read_from_abba2",
+      "category": "abba2",
+      "note": "Core abba\\x02 item property reader confirming 4.07 top-level key IDs (81=shop_department, 85=extra_exp, 86=stage_length, 89=type_id, 94=water_consume, 95=water_produce, 96=width, 110->{111}=features)."
+    },
+    {
+      "addr": "0x01478bce",
+      "name": "sqc_act_of_expanding::check_expand_bounds",
+      "category": "expand",
+      "note": "Queries field_bounds_get(\"size_x\") when using act_of_expanding from Barn; returns error 1041 if field_bounds is invalid."
+    },
+    {
+      "addr": "0x01484988",
+      "name": "sqc_factory_with_queue::serialize_queue_attr",
+      "category": "military",
+      "note": "Serializes/parses military conveyor <field> attribute queue=\"{type_id}:{state},...\" using sqc::city::queue_contract_state enum."
+    },
+    {
+      "addr": "0x01487c8c",
+      "name": "options_loader::load_quest_hints_templates",
+      "category": "quests",
+      "note": "Called from sqc_city_framework::load_statics (0x00c19016); parses quest_goals_hints_templates from city_options.yml"
+    },
+    {
+      "addr": "0x0148b1e4",
+      "name": "sqc_factory_base::local_proc_get_contract_input",
+      "category": "factory",
+      "note": "vfunc[222]: checks vfunc[226] use_contract_attrs; when 0 (classic city_factory_base) parses contract ID from input_fill instead of contract_input"
+    },
+    {
+      "addr": "0x0148b580",
+      "name": "sqc_city_object::get_smart_contract_id",
+      "category": "contract",
+      "note": "Resolves active contract/flight numeric type_id from contract_input (state=3) and contract_output (state=4/5)."
+    },
+    {
+      "addr": "0x0148b5ec",
+      "name": "sqc_factory_base::local_proc_get_contract_output",
+      "category": "factory",
+      "note": "vfunc[224]: checks vfunc[226] use_contract_attrs; when 0 (classic city_factory_base) parses contract ID from output_fill via 0x01cc5b44 (atoi) instead of contract_output"
+    },
+    {
+      "addr": "0x0148dbd6",
+      "name": "sqc_buildsite::parse_input_fill",
+      "category": "buildsite",
+      "note": "Parses <field> input_fill=\"<type_id>:<count>,...\" using atoi(key) for partial multi-stage material attachment progress."
+    },
+    {
+      "addr": "0x01492ddc",
+      "name": "sqc_contract_factory::parse_contract_input",
+      "category": "contract",
+      "note": "Reads numeric contract_input attribute for in-progress (state=3) factory contracts and airport flights."
+    },
+    {
+      "addr": "0x01493f50",
+      "name": "sqc_contract_factory::parse_contract_output",
+      "category": "contract",
+      "note": "Reads numeric contract_output attribute for ready-to-collect (state=4) or expired (state=5) contracts/flights."
+    },
+    {
+      "addr": "0x014b8ba4",
+      "name": "sqc_buildsite_base::get_default_action",
+      "category": "buildsite",
+      "note": "vfunc[74] (+296): returns action 13 (open build materials dialog) when can_build() succeeds and not blocked by selfconstruct_track_double_buildsite (24,48)."
+    },
+    {
+      "addr": "0x014b8f80",
+      "name": "sqc_buildsite_base::is_locked_by_quest",
+      "category": "buildsite",
+      "note": "vfunc[272] (+1088): reads ABBA2 key 121 (raw 122) at [sqc_object_info+352] (quest_id); if non-zero and quest is neither active nor completed(4), returns 1 so can_build() suppresses the build materials dialog."
+    },
+    {
+      "addr": "0x014b90d4",
+      "name": "sqc_buildsite_base::can_build",
+      "category": "buildsite",
+      "note": "vfunc[71] (+284): checks !is_locked_by_quest(), non-empty produce & materials, and produce_info->requires ([produce_info+276]) satisfied on field."
+    },
+    {
+      "addr": "0x014b9c9e",
+      "name": "sqc_buildsite::apply_complex_fill_entry",
+      "category": "buildsite",
+      "note": "Applies parsed numeric type_id:count entry into buildsite material progress map."
+    },
+    {
+      "addr": "0x014c7afc",
+      "end": "0x014c7b20",
+      "name": "sqc::city::queue_contract_state",
+      "category": "military",
+      "note": "Military conveyor slot state enum for factory_with_queue_base: 1=new, 2=work, 3=ready."
+    },
+    {
+      "addr": "0x014cabbc",
+      "name": "sqc_factory_local_proc_mixin::local_proc_tick",
+      "category": "factory",
+      "note": "Validates working (state=3) classic factories have empty output_fill ('output fill is not empty') before settling to state=4"
+    },
+    {
+      "addr": "0x014e960e",
+      "name": "sqc_factory_base::use_contract_attrs",
+      "category": "factory",
+      "note": "vfunc[226]: returns 0 on classic non-buildsite sqc_factory_base (city_factory_base, factory_farm_city_factory_base); overridden to 1 on buildsite/complex/plane/transport factories (0x0143e09e)"
+    },
+    {
+      "addr": "0x01542b84",
+      "name": "sqc_city_level_up_info::load_default",
+      "category": "level",
+      "note": "Loads native 35-level EXP table @ 0x02b45440 (0,50,140,550,930,...,163000) and rewards (1000*level coins, 1 gold)"
+    },
+    {
+      "addr": "0x01546af8",
+      "name": "sqc_bus_object::bus_status_image",
+      "category": "transport_model",
+      "note": "TBB switch proving bus state enum: 0=WAIT, 1=WORK, 2=READY, 3=NEEDS_REPAIR, 4=REPAIRING, 5=EXPIRED"
+    },
+    {
+      "addr": "0x0154787e",
+      "name": "sqc_bus_object::get_remaining_seconds",
+      "category": "transport_model",
+      "note": "Computes (now_ms - sync_ms)/1000 and subtracts from process_end, proving buses2 timers are in SECONDS"
+    },
+    {
+      "addr": "0x0154cd4c",
+      "name": "sqc_city_bus_info_base::read_from",
+      "category": "abba2",
+      "note": "Reads transport vehicle properties: 10410/10411/10412/10415, 10530 (+18 vs rev-83782 10512), 11022/11027/11029, 11074 (+2 vs rev-83782 11072)."
+    },
+    {
+      "addr": "0x0154de7c",
+      "name": "sqc_city_transport_contract_info_base::read_from",
+      "category": "abba2",
+      "note": "Reads transport/research contract properties: 10527..10529 (+18 vs 10509..10511), 10556 produce_barn_item (+18 vs 10538), 10557..10560 tier durations (+18 vs 10539..10542), 10561..10564 (+18 vs 10543..10546), 10568 (+18 vs 10550), 11078..11081 (+2 vs 11076..11079)."
+    },
+    {
+      "addr": "0x0157bb02",
+      "name": "sqc_airport_plane::read_input_fill",
+      "category": "buildsite",
+      "note": "Reads numeric type_id:count input_fill for multi-stage airport airplane upgrades."
+    },
+    {
+      "addr": "0x0158bdc8",
+      "end": "0x0158c288",
+      "name": "sqc_city_military_orders_config::read_from_abba2",
+      "category": "military",
+      "note": "Reads ABBA2 10200->10201->10203->key 11239: 11240 (0x49 len=8 int64 LE seconds -> [this+8]), 11260 (0x04 int32 Megabucks -> [this+16]), 11241/11246 dicts (returns 1 when present). Rev-83782 deleted 11239; injected by abba_adapter."
+    },
+    {
+      "addr": "0x015b0340",
+      "name": "spaceport_config::read_from",
+      "category": "abba",
+      "note": "Reads Spaceport (root 11421) and Research Base (root 11671) config sections inside 10200->10201->10203; child keys 11422..11476 = rev-83782 11401..11455 + 21."
+    },
+    {
+      "addr": "0x015b2ea8",
+      "name": "spaceport_config::get_root_key",
+      "category": "abba",
+      "note": "Returns 4.07 ABBA2 root key 11421 (rev-83782 11400 + 21) for spaceport_config."
+    },
+    {
+      "addr": "0x015b939c",
+      "name": "sqc_city_spaceport_launching_pad::local_proc_put",
+      "category": "spaceport",
+      "note": "Consumes launch_rocket from <barn> on launching_pad_base / research_base_launching_pad_base, records rocket attribute, and triggers mission completion & rewards."
+    },
+    {
+      "addr": "0x015bbd78",
+      "name": "sqc_city_spaceport_contract_info::read_from",
+      "category": "abba",
+      "note": "Shared by research_base_contract_info; reads +21 shifted contract keys 11413(11414), 11415, 11416, 11471, 11472."
+    },
+    {
+      "addr": "0x015bc074",
+      "name": "sqc_city_spacecraft_prototype_place_info::read_from",
+      "category": "abba",
+      "note": "Calls sqc_city_buildingplace_info::read_from then reads key 11457 (rev-83782 11436 + 21) rocket/vessel name for spaceport_config lookup."
+    },
+    {
+      "addr": "0x015bcc3c",
+      "name": "research_base_config::get_root_key",
+      "category": "abba",
+      "note": "Returns 4.07 ABBA2 root key 11671 (rev-83782 11653 + 18) for research_base_config."
+    },
+    {
+      "addr": "0x015c16a4",
+      "name": "sqc_city_bus_config::get_region_distance",
+      "category": "transport",
+      "note": "Looks up 8-region bus distance matrix (city_items_2.bin rk=10200 key 10523[10524][bus][10255] after 4.07 remap: Africa/Asia/Australia/EastEurope/NearEast/NorthAmerica/SouthAmerica/WestEurope); returns 1000 if either region missing"
+    },
+    {
+      "addr": "0x015c2470",
+      "name": "city_transport_config::read_regions_map",
+      "category": "abba2",
+      "note": "Reads transport regions_map under key 10523 using 4.07 keys 10267(region_list)->10268(region_name), 10266(countries)->10269(country) (-10 vs rev-83782 10276..10279)."
+    },
+    {
+      "addr": "0x015c3810",
+      "name": "sqc_city_bus_config::read_from",
+      "category": "abba2",
+      "note": "Parses per-transport config dict (4.07 key 10526): default_region 10254, distance_matrix 10255..10261, tier_multipliers 10262..10265, repair_timeout 10285, design_dept 10301, flag bytes 11084, plus 11116..11373 helpers."
+    },
+    {
+      "addr": "0x015c3fa8",
+      "name": "city_transport_config::read_from",
+      "category": "abba2",
+      "note": "Loads global transport config from city_items_2.bin rk=10200 using 4.07 keys 10523..10526 (+18 vs rev-83782 10505..10508). Missing remap leaves transport map empty and breaks Bus Route select buttons."
+    },
+    {
+      "addr": "0x015c46ec",
+      "name": "city_transport_config::get_region_by_country",
+      "category": "transport",
+      "note": "Maps friend country_name XML attribute against city_items_2.bin bus_transport regions_map; unrecognized country names fall back to Russia"
+    },
+    {
+      "addr": "0x017581e0",
+      "end": "0x01758a70",
+      "name": "sqc_field_bounds::load_from_country_info",
+      "category": "expand",
+      "note": "If <country room_information=\"...\"> exists, constructs room_bounds_map from it BEFORE <field bounds=...> fallback (0x19c7e40). Never emit synthetic room_information on <country>."
+    },
+    {
+      "addr": "0x0175c9d8",
+      "end": "0x0175d050",
+      "name": "sqc_city_field::add_extra_objects",
+      "category": "infra",
+      "note": "Spawns map infrastructure auto_build_place & moutain_decor_base items for the current room; checks key 75/753 at 0x175cb02..0x175cb78 and enforces key 10436 AND/OR unlock logic at 0x175cbe2 (objects with key 753 MUST have key 10436=1 so level=1 OR-mode does not bypass hiding)."
+    },
+    {
+      "addr": "0x01972608",
+      "name": "sqc_city_named_storage::load_items",
+      "category": "abba2",
+      "note": "Top-level city_items_2.bin (abba\\x02) loader."
+    },
+    {
+      "addr": "0x019be7cc",
+      "name": "sqc_country_xml::read_settings",
+      "category": "quest",
+      "note": "Reads <country settings='{...}'/> JSON string into game settings"
+    },
+    {
+      "addr": "0x019bebe4",
+      "end": "0x019bec40",
+      "name": "sqc_xml_object::parse_process_end",
+      "category": "protocol",
+      "note": "Parses <field> object process_end attribute as RELATIVE remaining milliseconds (not absolute unix timestamp)."
+    },
+    {
+      "addr": "0x019c7e40",
+      "name": "sqc_country_parser::parse_field_bounds_fallback",
+      "category": "expand",
+      "note": "Loads current room bounds from <field zero_x/zero_y/size_x/size_y bounds=\"...\"> when room_information is absent."
+    },
+    {
+      "addr": "0x019c8fd0",
+      "name": "sqc_country::serialize_unlocked_items",
+      "category": "country_xml",
+      "note": "Serializes unlocked_items as comma-separated item type_name string attribute on <country>"
+    },
+    {
+      "addr": "0x019d1f14",
+      "end": "0x019d1f96",
+      "name": "sqc_xml_object::apply_process_end_timer",
+      "category": "protocol",
+      "note": "Converts relative remaining ms from XML process_end into local deadline clock."
+    },
+    {
+      "addr": "0x019d23fc",
+      "end": "0x019d24a0",
+      "name": "sqc_xml_object::parse_complex_fill_attr",
+      "category": "buildsite",
+      "note": "Splits comma-separated key:count input_fill / complex_fill pairs on <field> object XML."
+    },
+    {
+      "addr": "0x019d28fc",
+      "end": "0x019d29a4",
+      "name": "sqc_xml_object::serialize_complex_fill",
+      "category": "buildsite",
+      "note": "Companion serializer for complex_fill key:count pairs."
+    },
+    {
+      "addr": "0x019d3ab8",
+      "name": "sqc_quest_xml::read_write_attrs",
+      "category": "quest",
+      "note": "Reads/writes <quests><quest id started_at completed='1' completed_at counters order/></quests>"
+    },
+    {
+      "addr": "0x019d4280",
+      "end": "0x019d4428",
+      "name": "sqc_country_parser::parse_barn",
+      "category": "barn",
+      "note": "Parses <barn> children formatted strictly as <{type_name} id=\"{barn_id}\" quantity=\"{qty}\" updated_at=\"{ts}\"/>."
+    },
+    {
+      "addr": "0x019d542c",
+      "end": "0x019d5738",
+      "name": "sqc_country_parser::parse_payments",
+      "category": "payment",
+      "note": "Parses /country/payments/payment (0x19d55a6/0x19d5664); maps status string ok->101, failed->102, duplicate->103, not_verified->104, service_unavailable->105."
+    },
+    {
+      "addr": "0x019d9044",
+      "name": "sqc_field_bounds::get_bound_by_key",
+      "category": "expand",
+      "note": "Looks up named bound rect (e.g. \"size_x\") on *(game+40) for Shop -> Expand and act_of_expanding."
+    },
+    {
+      "addr": "0x019e6910",
+      "name": "sqc_friend::parse_social_params",
+      "category": "friend_xml",
+      "note": "Parses <friend social_params='...'> JSON object accepting string/int values (e.g. have_bus_station: 1)"
+    },
+    {
+      "addr": "0x01a25488",
+      "name": "sqc_barn::sync_from_xml",
+      "category": "barn",
+      "note": "Synchronizes local Barn inventory from parsed <barn> nodes."
+    },
+    {
+      "addr": "0x01a7c91c",
+      "end": "0x01a7cd88",
+      "name": "sqc_billing_verifier::on_check_android_balance_response",
+      "category": "payment",
+      "note": "Handles POST /process?command=check_android_balance response; status 101 completes verification at 0x01a7cd36 and triggers purchase success popup."
+    },
+    {
+      "addr": "0x01bb1f7c",
+      "end": "0x01bb1f94",
+      "name": "sqc_login_parser::check_status_attr",
+      "category": "protocol",
+      "note": "Treats ANY status attribute on /get_user_id XML root as a login error; login_to_xml must omit status."
+    },
+    {
+      "addr": "0x01c65970",
+      "name": "sqc_upgrade_capacity_command::get_cmd_name",
+      "category": "governance_cmd",
+      "note": "Wire command name 'upgrade_capacity' (param: item_id)."
+    },
+    {
+      "addr": "0x01c67868",
+      "name": "sqc_multi_pick_object_command::get_cmd_name",
+      "category": "governance_cmd",
+      "note": "Wire command name 'multi_pick_object' (params: owner_picker_id, picker_up_ids)."
+    },
+    {
+      "addr": "0x01c6aa84",
+      "name": "sqc_barn_gift_command::get_command_name",
+      "category": "gift",
+      "note": "Returns 'barn_gift' (single-item Move to barn in city_received_dlg, params: item_id, sender_user_id, klass)"
+    },
+    {
+      "addr": "0x01c74398",
+      "name": "sqc_complete_collection_command::get_cmd_name",
+      "category": "governance_cmd",
+      "note": "Wire command name 'complete_collection' (params: klass, quantity)."
+    },
+    {
+      "addr": "0x01cc9658",
+      "name": "sqc_quest_goal_helper::find_hint",
+      "category": "quests",
+      "note": "vfunc[5]: resolves best actionable jump hint for a quest goal using templates loaded from city_options.yml"
+    },
+    {
+      "addr": "0x01cc9964",
+      "name": "sqc_quest_goal_helper::build_template_key",
+      "category": "quests",
+      "note": "vfunc[8]: builds lookup key '<type>:<action>' (colon @ 0x01cc9b60) or '<type>' when action is empty"
+    },
+    {
+      "addr": "0x01cf2968",
+      "name": "sqc_framework::read_zoom_data_from_lua",
+      "category": "camera",
+      "note": "Calls assets/init.lua :: get_zoom_data(config) and reads {minimum, minimum_ratio, maximum, maximum_ratio, default}"
+    },
+    {
+      "addr": "0x01cf8bda",
+      "name": "sqc_app::is_international_flag",
+      "category": "i18n",
+      "note": "Hardcoded 0 in RU 4.07 APK (USE_MULTIPLY_LOCALE=0, companion is_used_muliply_locale at 0x01cf8c04)."
+    },
+    {
+      "addr": "0x01ed10dc",
+      "name": "milk_scroll_zoom_area::set_zoom_data",
+      "category": "camera",
+      "note": "Applies min_zoom ([this+604]) and min_zoom_rubber = minimum * minimum_ratio ([this+612], updated only when minimum_ratio != 0)"
+    },
+    {
+      "addr": "0x01f51a9c",
+      "end": "0x01f51ca0",
+      "name": "sqc_archive::open",
+      "category": "archive",
+      "note": "Checks magic bytes 'S','Q','A',1 at 0x01f51c78 with NO PKZIP fallback. Used by 3D .nqm GPU texture upload (0x021a22d4); .nqm files must remain native SQA\\x01."
+    },
+    {
+      "addr": "0x01f6a324",
+      "name": "sqc_file::read_stream_to_string",
+      "category": "archive",
+      "note": "Reads stream in 8192-byte chunks and returns false if read()==0 before eof() is set; any file whose byte length is an exact multiple of 8192 fails to load."
+    },
+    {
+      "addr": "0x021a22d4",
+      "name": "sqc_nqm_texture::lazy_upload_gpu",
+      "category": "archive",
+      "note": "Lazy 3D .nqm texture GPU uploader; calls sqc_archive::open (SQA\\x01 only). Converting .nqm to PKZIP causes '[archive] invalid signature' every frame and binds stale 2D sprites onto 3D planes/cars."
+    },
+    {
+      "addr": "0x021d5d38",
+      "name": "__cxa_pure_virtual",
+      "category": "rtti",
+      "note": "Exported pure virtual stub appearing inside abstract C++ vtables."
+    },
+    {
+      "addr": "0x02d4f520",
+      "name": "_ZTVN10__cxxabiv117__class_type_infoE",
+      "category": "rtti",
+      "note": "Vtable for root C++ RTTI class_type_info (vptr in _ZTI structs is +8 = 0x02d4f528)."
+    },
+    {
+      "addr": "0x02d4f688",
+      "name": "_ZTVN10__cxxabiv120__si_class_type_infoE",
+      "category": "rtti",
+      "note": "Vtable for single-inheritance C++ RTTI si_class_type_info (vptr = 0x02d4f690)."
+    },
+    {
+      "addr": "0x02d4f6f0",
+      "name": "_ZTVN10__cxxabiv121__vmi_class_type_infoE",
+      "category": "rtti",
+      "note": "Vtable for multiple/virtual-inheritance C++ RTTI vmi_class_type_info (vptr = 0x02d4f6f8)."
+    }
+  ]
+}

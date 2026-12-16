@@ -1,0 +1,7 @@
+{
+  "source": "D:\\games\\megapolis-old-research\\analysis\\apk-dump\\Megapolis_4.07_22480\\apk-contents\\lib\\armeabi-v7a\\libaCity.so",
+  "baseline": "D:\\games\\megapolis-old-research\\analysis\\runtime\\native-baseline\\libaCity.so",
+  "candidate": "D:\\games\\megapolis-old-research\\analysis\\runtime\\native-patch\\libaCity.so",
+  "sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "size": 47563388
+}
