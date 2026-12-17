@@ -18,6 +18,7 @@ from .endgame_ops import (
 )
 from .expand_room_ops import register_expand_room_ops
 from .meta_ops import register_meta_ops
+from .object_refs import FieldReferences
 from .payment_ops import register_payment_ops
 from .social_gift_ops import register_social_gift_ops
 from .transport_ops import register_transport_ops
@@ -99,6 +100,7 @@ class LegacyCommandRouter:
             now_sec = int(profile["logical_time"])
             now_ms = now_sec * 1000
             session_epoch = int(profile["session_epoch"])
+            refs = FieldReferences(self.repo, self.catalog, profile_id, session_epoch)
             default_room = int(profile["active_room_id"] or 0) if room_id is None else int(room_id)
 
             ordered = sorted(
@@ -121,9 +123,15 @@ class LegacyCommandRouter:
                 cmd_id = safe_int(cmd.get("cmd_id"), -1)
                 uxtime = safe_int(cmd.get("uxtime"), now_sec)
 
-                if cmd_id >= 0 and self.repo.has_legacy_cmd(profile_id, session_epoch, cmd_id):
-                    skipped.append(cmd_id)
-                    continue
+                if cmd_id >= 0:
+                    previous = self.repo.legacy_cmd_result(profile_id, session_epoch, cmd_id)
+                    if previous is not None:
+                        # A lost creation/rejection response still needs a fresh
+                        # authoritative field, without repeating the mutation.
+                        skipped.append(cmd_id)
+                        needs_resync |= bool(previous.get("needs_resync"))
+                        field_sync_required |= bool(previous.get("field_sync_required"))
+                        continue
 
                 # Clamp client uxtime near authoritative wall clock so skewed
                 # client clocks cannot jump ahead to bypass cooldowns.
@@ -131,8 +139,7 @@ class LegacyCommandRouter:
                 if cmd_now_ms > now_ms + 5000 or cmd_now_ms < now_ms - 60000:
                     cmd_now_ms = now_ms
 
-                raw_cmd_room = str(cmd.get("room_id") or "").strip()
-                cmd_room = safe_int(raw_cmd_room, default_room) if raw_cmd_room else default_room
+                cmd_room = safe_int(cmd.get("room_id"), default_room)
                 ctx = CommandContext(
                     profile_id=profile_id,
                     now_sec=now_sec,
@@ -140,10 +147,14 @@ class LegacyCommandRouter:
                     room_id=cmd_room,
                 )
                 handler = self._handlers.get(cmd_name)
-                if handler is not None:
+                cmd, rejection = refs.resolve(cmd_name, cmd, cmd_room, cmd_id)
+                if rejection is not None:
+                    outcome = rejection
+                elif handler is not None:
                     outcome = handler(self.repo, self.catalog, self.clock, ctx, cmd)
                 else:
                     outcome = {"status": "acked_passthrough"}
+                refs.observe(cmd_id, outcome)
 
                 if outcome.get("needs_resync"):
                     needs_resync = True

@@ -4,10 +4,18 @@ import json
 from typing import Any
 
 from ..catalog import CatalogRegistry
+from ..classic_407 import HIDDEN_407_OBJECTS
 from ..clock import ClockAndTimerEngine
 from ..models import WAREHOUSE_TYPE_NAMES, CommandContext, parse_bool_flag, safe_int
 from ..repository import CityRepository
 from .expand_room_ops import apply_expand, apply_room_unlocker, unlock_zones_for_object
+
+
+def reject_hidden_object(type_name: str) -> dict[str, Any] | None:
+    """Reject stale 4.07 placements before spending currency or inventory."""
+    if type_name in HIDDEN_407_OBJECTS:
+        return {"status": "unsupported_object", "type_name": type_name, "needs_resync": True}
+    return None
 
 
 def insert_legacy_object(
@@ -24,7 +32,10 @@ def insert_legacy_object(
     from_shed: bool = False,
 ) -> str:
     info = catalog.get_item(type_name)
-    obj_id = repo.allocate_object_id(ctx.profile_id, requested_id)
+    # Negative client handles must never become SQLite / XML object IDs.
+    obj_id = repo.allocate_object_id(
+        ctx.profile_id, None if requested_id and requested_id.startswith("-") else requested_id
+    )
 
     if charge_cost and not from_shed and type_name != "free_road":
         cost_coins = max(0, int(info.get("cost_buy_game") or 0))
@@ -85,6 +96,15 @@ def insert_legacy_object(
         process_end_ms=process_end_ms,
     )
     return obj_id
+
+
+def placement_result(
+    ctx: CommandContext, obj_id: str, x: int, y: int, requested_id: str | None
+) -> dict[str, Any]:
+    placement: dict[str, Any] = {"object_id": obj_id, "room_id": ctx.room_id, "x": x, "y": y}
+    if requested_id and requested_id.startswith("-"):
+        placement["temporary_id"] = requested_id
+    return placement
 
 
 def handle_pick_house(
@@ -237,6 +257,8 @@ def handle_create(
     type_name = catalog.resolve_type_name(cmd.get("klass") or cmd.get("type") or cmd.get("obj_type"))
     if not type_name:
         return {"status": "ignored_no_type"}
+    if rejection := reject_hidden_object(type_name):
+        return rejection
     if catalog.is_expand(type_name):
         return apply_expand(repo, catalog, ctx, type_name, cmd)
     if catalog.room_for_unlocker(type_name) is not None:
@@ -271,6 +293,15 @@ def handle_create(
         x, y = safe_int(cmd.get("x")), safe_int(cmd.get("y"))
     rotation = parse_bool_flag(cmd.get("rotation"))
     requested_id = str(cmd.get("item_id") or cmd.get("new_id") or cmd.get("id") or "").strip()
+    # The client also emits create for extras already spawned by a zone
+    # unlock. Only deduplicate the configured room/type/position combination.
+    if catalog.is_zone_extra(ctx.room_id, type_name, x, y):
+        existing = repo.find_object_at(ctx.profile_id, x, y, type_name=type_name, room_id=ctx.room_id)
+        if existing is not None:
+            return {
+                "status": "already_placed", "type_name": type_name, "field_sync_required": True,
+                **placement_result(ctx, str(existing["object_id"]), x, y, requested_id),
+            }
     obj_id = insert_legacy_object(
         repo,
         catalog,
@@ -287,10 +318,8 @@ def handle_create(
         unlocked_zones = unlock_zones_for_object(repo, catalog, ctx.profile_id, ctx.room_id, type_name)
     out: dict[str, Any] = {
         "status": "created",
-        "object_id": obj_id,
+        **placement_result(ctx, obj_id, x, y, requested_id),
         "type_name": type_name,
-        "x": x,
-        "y": y,
         "field_sync_required": True,
     }
     if unlocked_zones:
@@ -309,7 +338,8 @@ def handle_mass_create(
     raw_coords = [c.strip() for c in str(cmd.get("coords") or "").split(";") if c.strip()]
     rotations = [r.strip() for r in str(cmd.get("rotations") or "").split(",")] if cmd.get("rotations") else []
     raw_ids = [i.strip() for i in str(cmd.get("ids") or cmd.get("item_ids") or "").split(",") if i.strip()]
-    created: list[str] = []
+    created: list[dict[str, Any]] = []
+    rejected: list[str] = []
     for idx, (klass, coord) in enumerate(zip(klasses, raw_coords)):
         if "," not in coord:
             continue
@@ -317,16 +347,22 @@ def handle_mass_create(
         x, y = safe_int(xs), safe_int(ys)
         rotation = parse_bool_flag(rotations[idx]) if idx < len(rotations) else 0
         resolved = catalog.resolve_type_name(klass)
+        if resolved in HIDDEN_407_OBJECTS:
+            rejected.append(resolved)
+            continue
         # Avoid duplicating exact same tile when client auto-creates free_road tiles.
         if repo.find_object_at(ctx.profile_id, x, y, type_name=resolved, room_id=ctx.room_id) is not None:
             continue
         req_id = raw_ids[idx] if idx < len(raw_ids) else None
         obj_id = insert_legacy_object(repo, catalog, ctx, resolved, x, y, rotation, requested_id=req_id)
-        created.append(obj_id)
+        created.append(placement_result(ctx, obj_id, x, y, req_id))
     return {
         "status": "mass_created",
         "count": len(created),
+        "room_id": ctx.room_id,
+        "placements": created,
         "field_sync_required": bool(created),
+        **({"rejected_types": rejected, "needs_resync": True} if rejected else {}),
     }
 
 
@@ -340,6 +376,8 @@ def handle_move(
     item_id = str(cmd.get("item_id") or "").strip()
     if not item_id:
         return {"status": "ignored_no_item_id"}
+    if repo.get_object(ctx.profile_id, item_id) is None:
+        return {"status": "object_not_found", "item_id": item_id, "needs_resync": True}
     x = safe_int(cmd.get("x"))
     y = safe_int(cmd.get("y"))
     if "rotation" in cmd:
@@ -385,6 +423,8 @@ def handle_force_build(
     row = repo.get_object(ctx.profile_id, item_id)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
+    if rejection := reject_hidden_object(str(row["type_name"])):
+        return rejection
     gold_cost = max(0, safe_int(cmd.get("gold"), 0))
     if gold_cost:
         repo.deduct_currency(ctx.profile_id, gold=gold_cost, clamp=True)

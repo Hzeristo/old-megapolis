@@ -63,12 +63,8 @@ def handle_put_bus_or_object(
     vehicle_type = catalog.resolve_type_name(raw_klass) if raw_klass else ""
 
     station_row = repo.get_object(ctx.profile_id, station_id) if station_id else None
-    is_bus_put = bool(vehicle_type and catalog.is_transport_vehicle(vehicle_type)) or bool(
-        station_row is not None
-        and catalog.is_transport_station(str(station_row["type_name"]))
-        and vehicle_type
-    )
-    if not is_bus_put:
+    station_type = str(station_row["type_name"]) if station_row is not None else ""
+    if not catalog.is_vehicle_placement(vehicle_type, station_type):
         return handle_put_object(repo, catalog, clock, ctx, cmd)
 
     if station_row is None:

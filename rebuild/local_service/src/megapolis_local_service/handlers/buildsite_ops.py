@@ -13,17 +13,14 @@ from ..models import (
     safe_int,
 )
 from ..repository import CityRepository
-from .city_ops import insert_legacy_object
+from .city_ops import insert_legacy_object, placement_result, reject_hidden_object
 from .expand_room_ops import unlock_zones_for_object
 
 
 def _resolve_target_buildsite(
     repo: CityRepository,
-    catalog: CatalogRegistry,
     ctx: CommandContext,
     cmd: dict[str, Any],
-    *,
-    material_hint: str = "",
 ) -> tuple[str, Any | None]:
     for key in ("item_id", "object_id"):
         candidate = str(cmd.get(key) or "").strip()
@@ -32,27 +29,7 @@ def _resolve_target_buildsite(
             if row is not None:
                 return candidate, row
 
-    # Defensive fallback: if client queued `create` + `apply` before receiving
-    # `<field all="true">`, `item_id` can be a client-local negative temp ID
-    # (e.g. "-1044088"). Match the most recently created unfinished buildsite
-    # expecting this material (or having a next stage).
-    fallback_id = str(cmd.get("item_id") or cmd.get("object_id") or "").strip()
-    if fallback_id.startswith("-"):
-        rows = repo.list_objects_newest_first(ctx.profile_id)
-        for row in rows:
-            tname = str(row["type_name"])
-            req = catalog.required_materials(tname)
-            if not req:
-                continue
-            if material_hint and material_hint not in req:
-                continue
-            attached = parse_complex_fill(row["input_fill"])
-            if material_hint:
-                if attached.get(material_hint, 0) < req[material_hint]:
-                    return str(row["object_id"]), row
-            elif any(attached.get(m, 0) < cnt for m, cnt in req.items()):
-                return str(row["object_id"]), row
-    return fallback_id, None
+    return str(cmd.get("item_id") or cmd.get("object_id") or "").strip(), None
 
 
 def _resolve_barn_item_type(
@@ -120,6 +97,8 @@ def upgrade_buildsite_stage(
     next_type = explicit_next_type or catalog.next_stage(cur_type)
     if not next_type:
         return {"status": "no_next_stage", "item_id": item_id, "type_name": cur_type}
+    if rejection := reject_hidden_object(next_type):
+        return rejection
 
     required = catalog.required_materials(cur_type)
     attached = parse_complex_fill(row["input_fill"])
@@ -240,7 +219,7 @@ def handle_apply(
 ) -> dict[str, Any]:
     """`apply` — buy 1 unit of material from shop and attach to buildsite."""
     material = catalog.resolve_type_name(cmd.get("klass") or cmd.get("material"))
-    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd, material_hint=material)
+    item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     if not material:
@@ -274,7 +253,7 @@ def handle_apply_barn(
 ) -> dict[str, Any]:
     """`apply_barn` — consume 1 material from barn and attach to buildsite."""
     material = _resolve_barn_item_type(repo, catalog, ctx, cmd)
-    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd, material_hint=material)
+    item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     if not material:
@@ -316,7 +295,7 @@ def handle_apply_item(
     if source == "shop":
         return handle_apply(repo, catalog, clock, ctx, cmd)
     material = catalog.resolve_type_name(cmd.get("klass") or cmd.get("material"))
-    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd, material_hint=material)
+    item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     if not material:
@@ -346,7 +325,7 @@ def handle_buy_all_materials(
 ) -> dict[str, Any]:
     """`buy_all_materials` / `buy_all_items` — buy all missing stage materials."""
     specific = catalog.resolve_type_name(cmd.get("klass"))
-    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd, material_hint=specific)
+    item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     required = catalog.required_materials(str(row["type_name"]))
@@ -356,6 +335,13 @@ def handle_buy_all_materials(
     total_coins = 0
     total_gold = 0
 
+    # 4.07 supplies either a single material or the expected source stage.
+    # A delayed buy-all must not silently purchase a different stage.
+    if specific and specific != row["type_name"] and specific not in required:
+        return {
+            "status": "rejected_stage_mismatch", "item_id": item_id,
+            "expected": specific, "type_name": row["type_name"], "needs_resync": True,
+        }
     if specific and specific in required:
         targets = {specific: required[specific]}
     else:
@@ -397,7 +383,7 @@ def handle_complete_build(
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
     """`complete_build` / `replace` — advance buildsite to its `produce` stage."""
-    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd)
+    item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     explicit = catalog.resolve_type_name(cmd.get("klass")) if cmd.get("klass") else None
@@ -419,7 +405,7 @@ def handle_complete_build_without_materials(
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
     """`complete_build_without_materials` — pay gold/finish stage bypassing materials."""
-    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd)
+    item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     required = catalog.required_materials(str(row["type_name"]))
@@ -461,6 +447,8 @@ def handle_create_to_barn(
         coins, gold = catalog.material_cost(item_type)
         exp_gain = 0
         target_item = item_type
+    if rejection := reject_hidden_object(target_item):
+        return rejection
     spent_coins, spent_gold = repo.deduct_currency(
         ctx.profile_id, coins=coins * qty, gold=gold * qty, clamp=True
     )
@@ -513,6 +501,8 @@ def handle_receive_item_from_barn(
     item_type = _resolve_barn_item_type(repo, catalog, ctx, cmd)
     if not item_type:
         return {"status": "ignored_no_item"}
+    if rejection := reject_hidden_object(item_type):
+        return rejection
     if not repo.consume_barn_item(ctx.profile_id, item_type, 1, now_sec=ctx.now_sec):
         return {
             "status": "rejected_missing_barn_item",
@@ -536,10 +526,8 @@ def handle_receive_item_from_barn(
     )
     return {
         "status": "placed_from_barn",
-        "object_id": obj_id,
+        **placement_result(ctx, obj_id, x, y, requested_id),
         "type_name": item_type,
-        "x": x,
-        "y": y,
         "field_sync_required": True,
     }
 
@@ -552,7 +540,7 @@ def handle_complete_staff(
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
     """`complete_staff` (`sqc_complete_staff_command`) — complete a staff buildsite stage."""
-    item_id, row = _resolve_target_buildsite(repo, catalog, ctx, cmd)
+    item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     required = catalog.required_materials(str(row["type_name"]))
@@ -663,6 +651,8 @@ def handle_move_from_shed(
     type_name = catalog.resolve_type_name(raw_type)
     if not type_name:
         return {"status": "ignored_no_item"}
+    if rejection := reject_hidden_object(type_name):
+        return rejection
     if not repo.consume_shed_item(ctx.profile_id, type_name, 1, now_sec=ctx.now_sec):
         return {
             "status": "rejected_missing_shed_item",
@@ -687,10 +677,8 @@ def handle_move_from_shed(
     )
     return {
         "status": "placed_from_shed",
-        "object_id": obj_id,
+        **placement_result(ctx, obj_id, x, y, requested_id),
         "type_name": type_name,
-        "x": x,
-        "y": y,
         "field_sync_required": True,
     }
 

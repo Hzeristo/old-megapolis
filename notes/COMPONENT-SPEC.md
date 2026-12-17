@@ -15,11 +15,11 @@
 |   Megapolis_4.07_native_static_iap_signed.apk                     |
 |     - 零 libaCity.so 玩法/内购补丁（仅 Java classes2.dex 离线桥）   |
 |   - /sdcard/Android/data/com.socialquantum.acity/                 |
-|       *.108 静态包 + city_items_2.bin.108 (407适配版)             |
-|       textures_2.plist.108 (PNG直拉版) + city_earth.dat.108       |
-|       object_images.city@2x.zip.108 (含 Lua 407 兼容补丁)         |
+|       .108 预置包 → 网关更新至 city_items_2.bin.111              |
+|       textures_2.plist.111 (PNG直拉版) + city_earth.dat.111       |
+|       object_images.city@2x.zip.111 (含 Lua 407 兼容补丁)         |
 |       font_zh.zip (stxihei.ttf + Code.strings.zh)                 |
-|       preferences.txt (StaticObjects_Version=108, lang=6)         |
+|       preferences.txt (StaticObjects_Version=111, lang=6)         |
 +---------------------------------+---------------------------------+
                                   |  adb reverse tcp:8765 -> tcp:8765
                                   |  HTTP/1.1 Keep-Alive (XML / 静态资源)
@@ -35,7 +35,7 @@
 |       |                      gifts/field bounds)                  |
 |       +---> [domain.py]      LocalAuthority 薄门面 (286行)         |
 |                 |-- [repository.py]  唯一 SQLite/锁/可重入事务层   |
-|                 |-- [catalog.py]     只读 49,109 物品与全局配置表  |
+|                 |-- [catalog.py]     只读 49,114 物品与全局配置表  |
 |                 |-- [clock.py]       墙钟单调推进 & 惰性定时器结算 |
 |                 |-- [handlers/]      命令注册表 (city/buildsite/   |
 |                 |                    contract_flight/transport/   |
@@ -64,9 +64,9 @@
 
 - **文件路径**：[`rebuild/local_service/src/megapolis_local_service/abba_adapter.py`](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py)
 - **职责**：
-  1. 修补 rev-83782 `city_items_2.bin`（`abba\x02`）相对 2018 4.07 的顶层（`72..148` 共 51 键）、嵌套容器（5 组子键）、`rk=10200` 全局配置段（交通配置 `10505..10508→10523..10526`、唯一收藏 `11356..11652`、Uber Telecom `11368..11379`、礼物无条件入库 `11114→{11115: 1}`、重建缺失的 `"beltway"` 环城高速配置以及五角大楼 `11239` 冷却时长/加速价目）及对象专项键（交通车辆/合同 `10509..11079`、铁路/环城/管道标签 `11112→11122`、GSM/收藏增益 `11367..11640`、环城枢纽 `11179/11180→11189/11190` 与未建 `beltway_*_back` 的 `profit_coef`）；对 `auto_creatable_building_place`、带前置依赖的 `building_place` 以及所有带 `key 753` 隐藏列表的对象注入 `key 10436 = 1`（`AND` 模式）；按 `POST_407_UNSUPPORTED_SHOP_SUPERCLASSES` 清除 `2,460` 个后 4.07 商店物品并恢复 `17` 个经典 Lv.1–Lv.9 建筑；还原 67 段铁路（`rails`/`sleeper`）与 29 段单轨（`carrying_rail`/`monorail_support`）2018 经典建材；将 9 处 `#ПП` 大陆/海岸/失落海湾经典基建恢复为原生可点击 2018 `building_place`（清空线性锁、恢复双购卡与 2018 未建贴图、重连 5 条被删断的多阶段 `produce` 链）并禁用全部 7 处 2024/2026 施工大坑 `*_back`（另保留立交桥与 40 处环城 `*_back` 隐藏重连），以及禁用无 4.07 对应系统的后期点位（合计 70 处）；Phase D Scope B 进一步升级为从现存 `*_buildsite` 自动派生被删 `*_place` 与读取外部声明式配置，生成 `city_items_2_407.bin`，并提供 `patch_textures_plist_anchors()` 幂等修正 `iCity/textures_2_png.plist` 中 `water_system_place_v1` 遗留锚点（`(-89,181)→(-189,181)`）；
+  1. 修补 rev-83782 `city_items_2.bin`（`abba\x02`）相对 2018 4.07 的顶层（`72..148` 共 51 键）、嵌套容器（5 组子键）、`rk=10200` 全局配置段（交通配置 `10505..10508→10523..10526`、唯一收藏 `11356..11652`、Uber Telecom `11368..11379`、礼物无条件入库 `11114→{11115: 1}`、重建缺失的 `"beltway"` 环城高速配置以及五角大楼 `11239` 冷却时长/加速价目）及对象专项键（交通车辆/合同 `10509..11079`、铁路/环城/管道标签 `11112→11122`、GSM/收藏增益 `11367..11640`、环城枢纽 `11179/11180→11189/11190` 与未建 `beltway_*_back` 的 `profit_coef`）；对 `auto_creatable_building_place`、带前置依赖的 `building_place` 以及所有带 `key 753` 隐藏列表的对象注入 `key 10436 = 1`（`AND` 模式）；按超类及[精确对象名](../rebuild/local_service/src/megapolis_local_service/classic_407.py)隐藏 `2,288` 个后期商店条目并恢复 `18` 个经典条目；还原 67 段铁路（`rails`/`sleeper`）与 29 段单轨（`carrying_rail`/`monorail_support`）2018 经典建材；将 9 处 `#ПП` 大陆/海岸/失落海湾经典基建恢复为原生可点击 2018 `building_place`（清空线性锁、恢复双购卡与 2018 未建贴图、重连 5 条被删断的多阶段 `produce` 链）并禁用全部 7 处 2024/2026 施工大坑 `*_back`（另保留立交桥与 40 处环城 `*_back` 隐藏重连），以及禁用无 4.07 对应系统的后期点位（合计 74 处）；Phase D Scope B 进一步升级为从现存 `*_buildsite` 自动派生被删 `*_place` 与读取外部声明式配置，生成 `city_items_2_407.bin`，并提供 `patch_textures_plist_anchors()` 幂等修正 `iCity/textures_2_png.plist` 中 `water_system_place_v1` 遗留锚点（`(-89,181)→(-189,181)`）；
   2. 将 rev-83782 拆分出的 `drawings.yml` 与 `quests_updates.yml :: quests_goals_updates`（765 条，跳过 `can_start_events:`）合回 `city_hierarchy.yml`，注入 `use_new_quest_hints: true`、为 `hierarchy:` 注入 `HIERARCHY_407_COMPAT_ALIASES`（含 `residential_building_base→house_base`、`commercial_building_base→leisure_base`、`craft_line_material_base→materials`、`airport_plane_city_factory_base→metro_style_buildsite_factory` 并剥离 `board_orders_base→airport_terminal_stage1` 劫持）、重连 `zone_1/4/8/9` 解锁类并将 `room_2` 设为纯离线 33 级解锁，并在 `drawing` 段保结构地解包 `skins: default`、恢复原 `- forest:`/`- road:` 子层与补全 `auto_build_place`，生成 `city_hierarchy_407.yml`；另提供 `adapt_city_options_for_407()`（补回 `quest_goals_hints_templates:` 并重连环城/矿区 `require:`）生成 `city_options_407.yml` 与 `adapt_city_quests_for_407()` 生成 `city_quests_407.yml`；
-  3. 解析 `abba\x02` 字符串表（`section_id = 500`）、1-based 共享 `drop_actions` 表（`root[620]`，`item[621] -> arr[idx - 1]`）、全局配置段（`spaceport_config` `11421`、`research_base_config` `11671`、`room_resources` `11135`、`action_costs` `10400` 以及幂等注入的五角大楼 `military_orders_config` `11239`：`11240=bin64(1800)`、`11260=i32(2)`）与全部对象段，导出供服务端 `CatalogRegistry` 使用的权威物品数值目录 `city_items_407_catalog.json`（`49,109` 条物品 + `configs`，含 `produce`、`materials`、`contracts`、`extended_variants`、航天港/科研基地/军工流水线/环城/GSM 电信/石油钻抽属性、巴士与火车车辆/合同参数、`expand` 参数及 `type_id`）；
+  3. 解析 `abba\x02` 字符串表（`section_id = 500`）、1-based 共享 `drop_actions` 表（`root[620]`，`item[621] -> arr[idx - 1]`）、全局配置段（`spaceport_config` `11421`、`research_base_config` `11671`、`room_resources` `11135`、`action_costs` `10400` 以及幂等注入的五角大楼 `military_orders_config` `11239`：`11240=bin64(1800)`、`11260=i32(2)`）与全部对象段，导出供服务端 `CatalogRegistry` 使用的权威物品数值目录 `city_items_407_catalog.json`（`49,114` 条物品 + `configs`，含 `produce`、`materials`、`contracts`、`extended_variants`、航天港/科研基地/军工流水线/环城/GSM 电信/石油钻抽属性、巴士与火车车辆/合同参数、`expand` 参数及 `type_id`）；
   4. `adapt_object_images_zip_for_407(zip_path)`（CLI `--patch-object-images-zip`）：对 `object_images.city@2x.zip` 幂等注入三处 4.07 Lua 兼容补丁：① `scripts2/airport_new_plane.lua` 补本地 `get_table_size` 兜底；② `scripts2/craft_helicopter.lua` 为 `get_skins_manager()` 增加空值保护；③ `city_map_dlg.lua` 为 `build_zone()` 中 6 处未保护的 `framework:is_enable_map_warp_tool()` 增加存在性判断，修复世界地图半屏截断与外围房间热区缺失；
   5. `adapt_city_earth_for_407(src_dat, dst_dat)`：解包 rev-83782 全 7 房间 `30` 组地表覆盖层共 `85` 个 `variants.*.map` 为 4.07 期望的行数组，并确保字节长度非 `8192` 整倍数以规避 4.07 `read_stream_to_string()` 读取 bug。
 - **二进制格式契约**：
@@ -79,7 +79,7 @@
   - 交通车辆与生产/研究合同对象键（经 `0x0154cd4c`/`0x0154de7c` 实证）：`10509..10512 → 10527..10530`（`+18`）、`10538 → 10556`（`produce_barn_item`，支撑购车弹窗 `fill_buses`）、`10539..10542 → 10557..10560`（研究档位时长）、`10543..10546 → 10561..10564`、`10550 → 10568`、`11072 → 11074`（`+2`）、`11076..11079 → 11078..11081`（`+2`）；
   - 核心实机影响键：`75→74` + `76→{77}`→`75→{76}`（修复 `sqc_city_buildingplace_info::read_from` 异常中止）、`87→86`（`stage_length` 冷却毫秒）、`86→85`（`extra_exp`）、`82→81`（`shop_department`）、`90→89`（`type_id`）、`95→94`（`water_consume`）、`96→95`（`water_produce`）、`97→96`（`width`）、`111→{112}`→`110→{111}`（`features`）、`10505→10523`（恢复路线选择绿色 `选择` 按钮）、`10538→10556`（恢复购车弹窗 3 页列表）、以及注入 `10436 = 1`（防止锁定活动基建绕过 `key 75`/`626` 前置校验）。
 - **公开接口与 CLI**：
-  - `adapt_city_items_for_407(src_path, dst_path) -> dict`：返回扫描对象数、顶层/嵌套/交通配置重映射、`10436` 注入、隐藏后 4.07 商店物品（`2,460`）与恢复经典商店物品（`17`）统计；
+  - `adapt_city_items_for_407(src_path, dst_path) -> dict`：返回扫描对象数、顶层/嵌套/交通配置重映射、`10436` 注入、隐藏后 4.07 商店物品与恢复经典商店物品统计；
   - `adapt_city_hierarchy_for_407(hierarchy_path, drawings_path, dst_path, *, quests_updates_path=None, enable_new_quest_hints=True) -> dict`：无损合并 `drawings.yml` 与 `quests_goals_updates` 并启用 `use_new_quest_hints: true` 生成 `city_hierarchy_407.yml`（`8,273,360` B）；
   - `adapt_city_options_for_407(src_path, dst_path) -> dict`：幂等注入 4.07 `quest_goals_hints_templates:` 生成 `city_options_407.yml`（`2,097,121` B）；
   - `adapt_city_quests_for_407(src_path, dst_path, *, catalog=None) -> dict`：幂等生成 2018 4.07 时代纯净版 `city_quests_407.yml`（`8,055,767` B，保留全部 `&` 锚点并规避 `8192` 整倍数流读 bug）；
@@ -95,7 +95,7 @@
 | 模块 | 行数 | 单一职责与生命周期边界 |
 |---|---|---|
 | [`models.py`](../rebuild/local_service/src/megapolis_local_service/models.py) | 407 | `ServiceError`、`CommandContext`、常驻 5 房间默认边界 `ROOM_DEFAULTS`、公交 8 大区域与车辆状态常量、军工流水线队列状态常量（`1=NEW, 2=WORK, 3=READY`）与 `parse_conveyor_queue`/`format_conveyor_queue`、五角大楼/仓库常量、30 位国际服 NPC 名册 `SOLO_NPC_ROSTER`、`safe_int`、`parse_complex_fill`/`format_complex_fill`（零依赖纯值层） |
-| [`catalog.py`](../rebuild/local_service/src/megapolis_local_service/catalog.py) | 1,841 | `CatalogRegistry`：只读封装 v1 JSON 目录 + 4.07 49,109 条目录与 `global_configs`（航天港/科研基地任务与飞船、房间资源、五角大楼军备池与加速价目）+ 银行 SKU/扩地/交通/地铁 `extended_variants` + 流水线/环城/电信/区域火车站/钻油/抽油规格解析器 |
+| [`catalog.py`](../rebuild/local_service/src/megapolis_local_service/catalog.py) | 1,841 | `CatalogRegistry`：只读封装 v1 JSON 目录 + 4.07 49,114 条目录与 `global_configs`（航天港/科研基地任务与飞船、房间资源、五角大楼军备池与加速价目）+ 银行 SKU/扩地/交通/地铁 `extended_variants` + 流水线/环城/电信/区域火车站/钻油/抽油规格解析器 |
 | [`repository.py`](../rebuild/local_service/src/megapolis_local_service/repository.py) | 2,104 | `CityRepository`：唯一 SQLite 连接、`RLock`、可重入 `transaction()`（`BEGIN` / `SAVEPOINT`）、原地 Schema 迁移、旧存档不兼容后 4.07 对象与老机场坐标幂等迁移、模板种子化与全量 CRUD（含 `room_states`、`objects`、`transport_*`、`profile_resources`、`military_orders`、`profiles.shed_capacity`、`gifts`、`npc_daily_gifts`、`payments_log`） |
 | [`clock.py`](../rebuild/local_service/src/megapolis_local_service/clock.py) | 354 | `ClockAndTimerEngine`：单调墙钟推进与惰性倒计时结算（施工 `1→2/5`、住宅 `3→2`、商铺 `3/4→5`、合同/航班/单轨/地铁 `3→4`、军工流水线串行级联队列、抽油站完成入账 `petroleum_res`、公交/火车发车与维修、以及环城/GSM 电信/区域火车站/钻井站被动累积） |
 | [`handlers/__init__.py`](../rebuild/local_service/src/megapolis_local_service/handlers/__init__.py) | 185 | `LegacyCommandRouter`：声明式命令注册表分发（含 `_dispatch_pick` 统一路由）、`(profile_id, session_epoch, cmd_id)` 幂等去重、透传 `payments` 并聚合 `needs_resync`/`field_sync_required`/`barn_sync_required`/`military_orders_sync_required` |
@@ -131,13 +131,16 @@
 | `npc_relations` | `(profile_id, npc_id)` | 档案级独立 NPC 关系状态 |
 | `command_log` | `(profile_id, command_id)` | JSON API 幂等去重表 |
 
-- **核心状态机不变量（均经 `libaCity.so` 反汇编与 4.07 实机核验）**：
+- **核心状态机不变量**
   1. **档案种子化 (`seed_profile`)**：`apk_*` 档案首次创建时按 4.07 `assets/default_city.xml` 一次性种子化 54 个初始对象；非 `apk_` 单元测试档案保留原 2 对象基线。
   2. **墙钟惰性结算 (`ClockAndTimerEngine`)**：
      - 每次读取或执行命令前取 `max(logical_time, int(clock_source()))` 防时钟回拨；
      - 住宅 `state='3' → '2'`（恢复 `output_fill = population_increase`）；商铺 `state='3'/'4' → '5'`（可收金币/清理）；**合同工厂与飞机 `state='3' → '4'`**（可收货/落地收款 `pick`；`state='5'` 为过期报废态，触发 `clean` 复位至 `state='2'`）。
   3. **跨冷重启幂等与单事务会话 (`open_legacy_session`)**：`/get_user_stat` 在单事务内原子完成档案加载、递增 `session_epoch` 与时钟结算，避免多请求竞态。
-  4. **客户端负临时 ID 同步与兜底**：`create` / `mass_create` / `receive_item_from_barn` 置 `field_sync_required=True`，网关下发 `<field all="true">` 使 4.07 将本地负临时 ID（如 `-1044088`）立即替换为正数服务端 ID；同时 `buildsite_ops` 与 `contract_flight_ops` 保留负数临时 ID 倒序匹配兜底以应对单批连续排队。
+  4. **临时地图对象引用**。[`handlers/object_refs.py`](../rebuild/local_service/src/megapolis_local_service/handlers/object_refs.py) 在分发前按命令区分地图对象、礼物、物品类型和车辆编号。创建结果记录房间、原始坐标与正式 ID。未显式提供负数 ID 时，按已观测的 4.07 规则 `-(1000000 + 1000*x + 2*y)` 推导临时引用。
+     - 批内使用先前创建结果，跨批从同档同会话的 `legacy_cmd_log` 恢复。移动后仍以创建坐标识别，限定房间和命令顺序。已删除、无创建记录或多对象共用同一引用时，拒绝该条操作并请求全量同步。
+     - 重发同一命令跳过已记录的操作，保留 `field_sync_required` 和 `needs_resync`，从当前状态生成地图。解析失败不会自动撤销同批其他命令。验收范围见 [Bug #6](KNOWN-BUGS.md#bug-6-plan)。
+  5. **rev 111 内容过滤**。静态适配器与旧协议共享 [classic_407.py](../rebuild/local_service/src/megapolis_local_service/classic_407.py) 中的精确名单。固定地基禁用，商店目标隐藏。旧缓存发来的创建和仓库放置命令在扣费或消耗库存前被拒绝，混合批量创建仍保留其余合法对象的原始索引。XML 输出过滤地图、仓库和建筑仓库中的旧记录，SQLite 无需迁移。
 
 ---
 
@@ -206,9 +209,10 @@
 
 ## 3. 测试与验收基线
 
-1. **自动化回归测试（`python -m unittest discover -s tests -v`，基线 55/55 通过）**：
+1. **自动化回归测试（`python -m unittest discover -s tests -v`）**：
    - [`tests/test_authority.py`](../rebuild/local_service/tests/test_authority.py)（5 项）：档案种子、建造/生产/收取与幂等、本地时钟防回拨、NPC 档案隔离、快照落盘。
    - [`tests/test_emu_ui.py`](../rebuild/local_service/tests/test_emu_ui.py)（5 项）：`emu_ui.py` 网格标尺、安全区护栏、等距平移向量与帧差分类。
-   - [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py)（45 项）：覆盖全部 4.07 协议状态机、多房间与中后期 7 大运营系统、`abba_adapter` 适配与 Pass-2 幂等性、`GatewayHandler` 端到端 HTTP 路由，以及纯通用引擎不变式守卫（`% 8192 != 0`、`city_earth_407.dat` 解包与 `flora` 缓存、`scripts2/overlays.lua` 动态覆盖、Room 0/1 依赖图可达与类工厂/材料/动画 `.plist` 一致性）。
+   - [`tests/test_legacy_sync.py`](../rebuild/local_service/tests/test_legacy_sync.py) 覆盖 4.07 协议状态机、多房间与中后期 7 大运营系统、`abba_adapter` 适配与 Pass-2 幂等性、`GatewayHandler` 端到端 HTTP 路由，以及纯通用引擎不变式守卫（`% 8192 != 0`、`city_earth_407.dat` 解包与 `flora` 缓存、`scripts2/overlays.lua` 动态覆盖、Room 0/1 依赖图可达与类工厂/材料/动画 `.plist` 一致性）。
+   - [`tests/test_object_refs.py`](../rebuild/local_service/tests/test_object_refs.py) 覆盖 4.07 地图对象引用、跨批重载、阶段校验、坐标复用与目标歧义。
 2. **实机验收原则（详见 [`ENGINEERING-LESSONS.md`](ENGINEERING-LESSONS.md) §四）**：
    - 新机制、视觉/坐标改动或阶段性收口须在隔离 API 28 模拟器（scratch 副本 DB，严禁触碰真实存档）上以**纯离线模式（未传 `--cdn-upstream`）**运行 4.07 APK，核对 `curr_console.log`、零 `/iCity/` 404 及实机截图目检，并在结束后回收全部后台进程。

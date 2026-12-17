@@ -1343,7 +1343,10 @@ class CatalogRegistry:
                     if isinstance(zv, dict):
                         dest[str(zk)] = dict(zv)
         self._unlock_zones_by_object: dict[tuple[int, str], list[tuple[str, dict[str, Any]]]] = {}
+        self._zone_extras: set[tuple[int, str, int, int]] = set()
         for (rid, zkey), rule in ROOM_ZONE_UNLOCK_RULES.items():
+            for extra in rule.get("extra_objects", ()):
+                self._zone_extras.add((rid, extra["type_name"], extra["x"], extra["y"]))
             for tname in rule.get("unlock_types") or ():
                 self._unlock_zones_by_object.setdefault((int(rid), str(tname)), []).append(
                     (str(zkey), rule)
@@ -1817,6 +1820,12 @@ class CatalogRegistry:
     def is_transport_station(self, type_name: str) -> bool:
         return self.superclass(type_name) in TRANSPORT_STATION_SUPERCLASSES
 
+    def is_vehicle_placement(self, vehicle_type: str, station_type: str) -> bool:
+        """Distinguish put_object's vehicle slot from a linked map object."""
+        return bool(vehicle_type) and (
+            self.is_transport_vehicle(vehicle_type) or self.is_transport_station(station_type)
+        )
+
     def default_created_vehicle(self, transport_type: str) -> str:
         return _DEFAULT_CREATED_VEHICLES.get(str(transport_type or "").strip(), "bus_transport1")
 
@@ -2022,6 +2031,9 @@ class CatalogRegistry:
 
     def zone_unlock_rule(self, room_id: int, zone: str) -> dict[str, Any] | None:
         return ROOM_ZONE_UNLOCK_RULES.get((int(room_id), str(zone)))
+
+    def is_zone_extra(self, room_id: int, type_name: str, x: int, y: int) -> bool:
+        return (room_id, type_name, x, y) in self._zone_extras
 
     def zones_unlocked_by_object(
         self, room_id: int, type_name: str

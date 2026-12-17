@@ -632,7 +632,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--revision",
-        default="108",
+        default="111",
         help="revision identifier returned by REVISION.txt/revision.xml",
     )
     parser.add_argument(

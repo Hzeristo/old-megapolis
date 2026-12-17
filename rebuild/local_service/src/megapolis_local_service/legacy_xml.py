@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 from xml.etree.ElementTree import Element, SubElement, fromstring, tostring
 
+from .classic_407 import HIDDEN_407_OBJECTS
 from .models import (
     COMMON_SOLO_GIFT_MATERIALS,
     CURRENCY_BARN_KEYS,
@@ -34,7 +35,7 @@ def _format_shed_attr(
         if qty <= 0:
             continue
         key = str(raw_key or "").strip()
-        if not key:
+        if not key or key in HIDDEN_407_OBJECTS:
             continue
         if key.isdigit():
             wire_id = key
@@ -70,7 +71,7 @@ def _populate_barn_items(
         for idx, item in enumerate(barn_items, start=9000001):
             type_name = str(item.get("type_name") or "").strip()
             qty = int(item.get("quantity") or 0)
-            if not type_name or type_name in CURRENCY_BARN_KEYS or qty <= 0:
+            if not type_name or type_name in CURRENCY_BARN_KEYS or type_name in HIDDEN_407_OBJECTS or qty <= 0:
                 continue
             resolved_tid = type_id_resolver(type_name) if type_id_resolver is not None else None
             attrs = {
@@ -84,6 +85,8 @@ def _populate_barn_items(
         return
     for idx, (item_type, quantity) in enumerate((city.get("inventory") or {}).items(), start=9000001):
         qty = int(quantity or 0)
+        if item_type in HIDDEN_407_OBJECTS:
+            continue
         if item_type and str(item_type) not in CURRENCY_BARN_KEYS and qty > 0:
             resolved_tid = type_id_resolver(str(item_type)) if type_id_resolver is not None else None
             SubElement(
@@ -132,6 +135,10 @@ def _populate_field_objects(
         field.remove(child)
     for idx, obj in enumerate(objects, start=8645139):
         type_name = str(obj["type_name"])
+        # Older saves may contain the auto-created distribution office alone.
+        # Filter the wire view without deleting the persisted object.
+        if type_name in HIDDEN_407_OBJECTS:
+            continue
         raw_id = str(obj["object_id"])
         numeric_id = raw_id if raw_id.isdigit() else str(idx)
         raw_state = str(obj["state"])

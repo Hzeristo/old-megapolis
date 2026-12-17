@@ -40,18 +40,6 @@ def handle_put_contract_or_flight(
         cmd.get("contract_id") or cmd.get("klass") or cmd.get("type")
     )
     row = repo.get_object(ctx.profile_id, item_id)
-    if row is None and item_id.startswith("-"):
-        # Defensive fallback when client queues plane/factory `create` + `put`
-        # before `<field all="true">` replaces its negative temporary ID.
-        rows = repo.list_objects_newest_first(ctx.profile_id)
-        for cand in rows:
-            if str(cand["object_state"]) == "3" and int(cand["process_end_ms"] or 0) > ctx.cmd_now_ms:
-                continue
-            avail = catalog.available_contracts(str(cand["type_name"]))
-            if contract_id and contract_id in avail:
-                row = cand
-                item_id = str(cand["object_id"])
-                break
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)

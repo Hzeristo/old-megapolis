@@ -419,7 +419,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "apk_test_player",
             [
                 {"command": "create", "cmd_id": "1", "klass": "passenger_airplane1_buildsite", "x": "-1", "y": "-44", "uxtime": str(self.clock[0])},
-                {"command": "put_contract", "cmd_id": "2", "item_id": "-1044088", "klass": "air_walk1", "route": "city_a,city_b", "uxtime": str(self.clock[0])},
+                {"command": "put_contract", "cmd_id": "2", "item_id": "-998912", "klass": "air_walk1", "route": "city_a,city_b", "uxtime": str(self.clock[0])},
             ],
         )
         self.assertFalse(res1["needs_resync"])
@@ -6130,6 +6130,21 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             if dm.get(46) == DISABLED_PLACE_LEVEL or DISABLED_PLACE_ROOM_ID in get_rooms(dm)
         }
         active_r0 = [n for n in sorted(auto_build) if n in objs and is_room0(objs[n]) and n not in disabled_set]
+
+        # Fixed 2024 landmarks have a separate shop target. The office is
+        # auto-created by the Mail Center and must also be unavailable.
+        for target in ("city_market", "postal_center", "distribution_postal_point", "quarry"):
+            place = target + "_place"
+            self.assertEqual(get_rooms(objs[place]), [DISABLED_PLACE_ROOM_ID], place)
+            self.assertEqual(objs[place][46], DISABLED_PLACE_LEVEL, place)
+            self.assertNotIn(place, active_r0)
+        for target in ("booster_lab", "industry_academy", "city_market", "postal_center",
+                       "distribution_postal_point", "quarry"):
+            self.assertFalse(objs[target].get(82), target)
+            self.assertFalse(objs[target].get(10069), target)
+            self.assertFalse(objs[target].get(81), target)
+        self.assertTrue(objs["leeds_city_market"][82])
+        self.assertEqual(get_rooms(objs["mining_quarry_place"]), [1])
 
         # Invariant 1: Active Room-0 auto_build_place MUST NOT overlap hierarchy.surrogate
         self.assertEqual([n for n in active_r0 if n in surrogates], [])

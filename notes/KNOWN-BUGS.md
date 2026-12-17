@@ -47,11 +47,27 @@
   - 下次直接核查 `villa_be` 在 `city_items_407_catalog.json` 中的类定义/属性与 `handlers` 的 `pick` / `house` 判定分支。
 
 ### 6. 前后端一致性回滚（已完成事件/计时过几秒卡顿后回退）
-- **现象**：
-  - 游戏中已经完成的操作/计时事件，过几秒钟画面卡一下后状态回退到未完成前。
-- **排查线索**：
-  - 检查客户端周期心跳/批量提交与后端 `field_sync_required` / `needs_resync` 触发全量 `<field>` 下发的竞态（例如某个未识别或被拒命令返回 `needs_resync`、或 `logical_time` / `process_end_ms` / `session_epoch` 与客户端时钟不一致导致回滚）；
-  - 结合 `legacy_cmd_log` 与网关日志排查回退前最近一次 `sync` / `batch` 返回体。
+
+**有创建记录的临时对象引用已修复，rev 111 已屏蔽触发本地创建失败的后期建筑。正式 ID 加速扣费仍待单独核验。** 客户端在新对象取得正式 ID 前就能继续操作。原后端可能只提交创建，后续操作找不到对象却仍被记为已处理。创建触发的全量 `<field>` 会把较早的状态发回客户端。
+
+修复前，12 月 13–16 日的 630 批 `check_and_perform` 中有 20 批包含负数 `item_id`，其中 15 批出现 `object_not_found`。45 条负数引用中有 21 条明确失败（含全部 16 条 `buy_all_materials`），另有 1 条 `move` 在回放中报告成功却未移动。日志无法统计画面回退次数。
+
+<a id="bug-6-plan"></a>
+
+#### 分步修复与验收（2026-12-16）
+
+1. **已实施。** [4.07 批处理入口](../rebuild/local_service/src/megapolis_local_service/handlers/__init__.py) 使用[统一解析器](../rebuild/local_service/src/megapolis_local_service/handlers/object_refs.py)，移除按最新工地或飞机猜测目标的逻辑。买齐材料前校验阶段，去重解锁附带建筑，重试时恢复地图同步标志。未新增表或迁移旧档。
+2. **已验证。** [回归测试](../rebuild/local_service/tests/test_object_refs.py) 覆盖错投、重试、重载与坐标复用等情形。抽取历史创建与引用序列，在隔离档补足库存并重建礼物后，39 条同批、3 条跨批引用均命中正确对象。另在独立 API 28 测试档中，建桥、买齐材料和完成任务同批提交，`-1044088` 命中 `8645319`，扣 12 绿钞。全量同步及客户端冷启动后仍为 `bridge`，余额 38。两次启动日志各出现 281 条 `storage_read_stl_t` 读取断言，原因未查。
+3. **已复现缺少创建记录的三条加速请求。** 客户端先在本地放置对象，执行 `create` 时因 `Not enough infrastructure` 报错。失败的创建没有进入 HTTP 批次，画面仍显示施工，随后加速命令照常上报。解析器拒绝无来源引用并请求同步，无法阻止客户端先展示这次施工。
+
+#### 后期内容与 #6 的关系（rev 111 已实施）
+
+- **会话 27（修复前）**。API 28 测试档中复现了原批次 #172–174 的完整顺序和参数，即 `force_build(-1029178)`、`create(distribution_postal_point,30,93)`、`force_build(-1032186)`。客户端日志分别记录 `city_market (29,89)` 和 `postal_center (32,93)` 创建失败。同步后两座主建筑消失，余额从本地显示的 196 回到 200，只有配送点落库。其地基依赖 `postal_center`，旧后端接受了孤立的配送点。
+- **会话 24**。用 `f73bbda` 适配器重建 rev 108 物品表。在可购买且共享动作表的 `create` 要求 `infrastructure` 的对象中，只有 [Lab](https://sqmegapolis.fandom.com/wiki/Lab)（`booster_lab`，2023 年）是 3×3。在空地 `(56,46)` 放置并加速它，复现 #2 `force_build(-1056092)`。原日志仅有 3×3 施工贴图及加速请求，建筑类型仍为高可信推断。rev 110 已隐藏该商店入口。
+- **年代**。社区 Wiki 将 [City Market](https://sqmegapolis.fandom.com/wiki/City_Market) 和 [Mail Center](https://sqmegapolis.fandom.com/wiki/Mail_Center) 分别记为 2024-01-02 和 2024-10-02 引入。等级、售价、工期和资源要求与本地表吻合。[官方市场说明](https://social-quantum.helpshift.com/hc/en/11-megapolis/faq/2022-how-does-the-city-market-work/) 也列出 13 级、110,000 金币和 70 点基建，工期写作 18 小时，本地为 2 小时。[官方邮件中心说明](https://social-quantum.helpshift.com/hc/en/11-megapolis/faq/2081-mail-center-and-stamps-1726305002/) 确认配送点负责存放邮票。4.07 包内 `city_marketplace_util.lua` 提供玩家材料交易，2018 年的 [Leeds City Market](https://sqmegapolis.fandom.com/wiki/Update/05.14.2018) 则是另一座建筑 `leeds_city_market`。
+- **对照实验**。只从共享动作组 2106 和 7205 移除 70 和 50 点基建要求，两个 `create` 均能上报，三座建筑冷启动后仍在。另观察到本地建造经验重复增加，及使用正式 ID 加速时客户端扣 3+1 绿钞、后端未扣、重启回到 200。原请求未携带 `gold`，[加速处理器](../rebuild/local_service/src/megapolis_local_service/handlers/city_ops.py) 缺省按 0 处理。应另用经典建筑核验定价。
+- **已屏蔽**。rev 111 通过[共享名单](../rebuild/local_service/src/megapolis_local_service/classic_407.py)禁用城市市场、邮件中心、配套配送点和主城 [Mine](https://sqmegapolis.fandom.com/wiki/Mine) 的 4 个地基，同时隐藏这些建筑与 [Industrial Academy](https://sqmegapolis.fandom.com/wiki/Industrial_Academy) 的 5 个商店目标，延续实验室屏蔽。共 49,114 条目录记录，较 rev 110 仅以上 9 条变化。利兹市场和 Room 1 采石场未变。
+- **验收**。隔离 API 28 旧缓存从 rev 110 自动升级到 111，原点位点击无建造弹窗。预置配送点在冷启动后仍保留于 SQLite，4.07 地图不可见。重放会话 24 和 27 的两个 HTTP 批次各两遍，返回全量同步，未新增配送点，金币、绿钞、经验均未变化。启动时仍有 281 条读取断言和一条陆军基地自动创建等级不足错误，未观察到这批建筑的基建资源错误。
 
 ### 7. 地块扩建：水下隧道建设阶段进度 & 商业岛默认建筑时代核查
 - **现象**：

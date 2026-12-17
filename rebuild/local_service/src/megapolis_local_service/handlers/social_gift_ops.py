@@ -165,9 +165,7 @@ def handle_apply_gift(
     # attach the consumed gift directly to the target buildsite instead of `<barn>`.
     target_candidate = str(cmd.get("item_id") or cmd.get("object_id") or "").strip()
     if explicit_gid and target_candidate and target_candidate != explicit_gid:
-        target_id, target_row = _resolve_target_buildsite(
-            repo, catalog, ctx, cmd, material_hint=material
-        )
+        target_id, target_row = _resolve_target_buildsite(repo, ctx, cmd)
         if target_row is not None:
             attached, all_ready, upgraded = _attach_and_maybe_upgrade(
                 repo, catalog, ctx, target_row, {material: actual_qty}

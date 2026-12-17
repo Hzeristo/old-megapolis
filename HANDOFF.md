@@ -1,6 +1,6 @@
 # Megapolis 4.07 项目交接总览 (`HANDOFF`)
 
-更新日期：2026-12-15（分支 `codex/native-patch`）
+更新日期：2026-12-16（分支 `codex/native-patch`）
 
 ## 目标与红线
 
@@ -21,7 +21,7 @@
    - **交通与中后期运营后端**：国际大机场航班、公交车站 8 大区域/购车/派发/汽车厂/大巴设计院、单轨与地铁 `extended_variants`、区域/国际火车与 `hire_bot`、环城高速（含环城地图弹窗）与 GSM/Uber Telecom 被动收款及 `multi_pick_object`、航天港与科研基地三段式制造发射、军工流水线 3 态队列与五角大楼 9 槽军事行动（含 30 分钟冷却与 2 绿钞加速）、石油钻井/抽油管网、税收/仓库升级/收藏。
 
 3. **Room 0 & Room 1 2018 时代纯度、建材与三代贴图统一**
-   - **商店与任务纯化**：隐藏 2,460 个后 4.07 引擎类商店占位、恢复 17 个经典早期建筑；`city_quests_407.yml` 保留全部 YAML 锚点并屏蔽 2024 改版与崩溃任务、复活 2016–2018 主线与经典老机场链。
+   - **商店与任务纯化**：rev 111 适配器屏蔽 2,288 个商店条目并恢复 18 个经典条目。按[统一名单](rebuild/local_service/src/megapolis_local_service/classic_407.py)屏蔽城市市场、邮件中心、配送点、工业学院、主城矿场及实验室。旧档记录保留，4.07 同步时隐藏。`city_quests_407.yml` 保留全部 YAML 锚点并屏蔽 2024 改版与崩溃任务、复活 2016–2018 主线与经典老机场链。
    - **Room 0 全量经典地标与终局综合体**：外置声明配置 [`content/classic_407_room0_overlay.json`](rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json) + 自动几何派生 + 通用 `skins:` 解包；清除全部 9 处 `#ПП` 改版大坑；恢复北部老机场并完成 0 像素对齐（`airport_terminal_stage1 (41, 74)` / `airport_back (38, 72)` / `airport_road (39, 70)`，含旧档自动迁移）、西部家具厂松树林、84 处静态锁定/被动地标、5 处孤儿地标（清零 `key 121` 任务锁）、直升机场、历史研究所及军事/科研/航天港三大综合体（434 处经典链 + 全 8 处基地 `scripts2/overlays.lua` 地表覆盖层）。
    - **Room 1 采矿工业区**：40 座经典地标全量重连（Lv.28 解锁）、阶段对齐 `complex_objects` 克隆及经典铁路还原。
    - **2018 经典建材与 2019 三代贴图统一**：75 组 / 214 对象后 2020 通用三件套（`blueprint`/`rebar`/`concrete_truck`）全部还原为 2014–2018 Megapolis Wiki 实证经典材料并净化单机赠礼池；37 处开局建筑、水塔/电站全家族（清除 `*2025` 单朝向覆盖并恢复双朝向烟囱/蒸汽动画）及商店遗漏项统一至 2019 经典三代贴图。
@@ -31,7 +31,7 @@
 ## 常驻研发工具与验证基线
 
 - **工具**：[`tools/re_query.py`](rebuild/local_service/tools/re_query.py)（`libaCity.so` 离线索引 + `native_symbols_407.json`）、[`tools/preview_layout.py`](rebuild/local_service/tools/preview_layout.py)（`textures_2.plist` 0 像素离线合图）、[`tools/emu_ui.py`](rebuild/local_service/tools/emu_ui.py)（ADB 坐标网格、安全区防吞触与 `NO-OP` 帧差检测）、[`tools/precache_assets.py`](rebuild/local_service/tools/precache_assets.py)。
-- **验证**：`python -m unittest discover -s tests -v`（55 项单测，仅校验通用引擎不变式与协议状态机，不含脆弱硬编码快照）；涉及新机制或视觉/坐标改动时在隔离 API 28 模拟器（绝不触碰玩家真存档 `data/megapolis-live-verify.db`）纯离线目检并回收全部后台进程。
+- **验证**。在 `rebuild/local_service` 下设置 `$env:PYTHONPATH = "src"` 后运行 `python -m unittest discover -s tests -v`（2026-12-16 通过 78 项）。新机制、视觉和坐标改动需用隔离 API 28 模拟器纯离线目检，勿操作玩家真存档 `data/megapolis-live-verify.db`，结束后回收后台进程。
 
 ---
 
@@ -45,7 +45,7 @@
 
 ## 文档地图
 
-- 待修复 Bug 清单：[`notes/KNOWN-BUGS.md`](notes/KNOWN-BUGS.md)
+- [待修复 Bug 清单](notes/KNOWN-BUGS.md) · [#6 对象引用修复与验收](notes/KNOWN-BUGS.md#bug-6-plan)
 - 启动与运维脚本：[`scripts/README.md`](scripts/README.md)
 - 工程组件规格书：[`notes/COMPONENT-SPEC.md`](notes/COMPONENT-SPEC.md)
 - 工程守则与避坑速查：[`notes/ENGINEERING-LESSONS.md`](notes/ENGINEERING-LESSONS.md)

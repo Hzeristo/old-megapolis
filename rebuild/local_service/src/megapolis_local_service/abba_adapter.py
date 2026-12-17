@@ -8,6 +8,11 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .classic_407 import POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
+else:  # Also support direct invocation of abba_adapter.py.
+    from classic_407 import POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
+
 # Verified key-ID shift between 2018 4.07.22480 (`libaCity.so`) and 2026
 # live-rev83782-sidechannel `city_items_2.bin` (`abba\x02`).
 #
@@ -70,16 +75,6 @@ POST_407_UNSUPPORTED_SHOP_SUPERCLASSES: frozenset[str] = frozenset(
         "neighborhood_room_port_orders_house_base",
         "ground_decor_object_base",
         "spruce_buildsite_base",
-    }
-)
-
-# Individual post-4.07 feature items that reuse a generic 4.07 superclass
-# (such as `buildsite_terrain_base`) and thus escape superclass filtering, but
-# have no C++ implementation in 4.07 `libaCity.so` (e.g. `booster_lab` —
-# rev-83782 Booster Laboratory, `feature: booster_cs3`).
-POST_407_UNSUPPORTED_SHOP_ITEMS: frozenset[str] = frozenset(
-    {
-        "booster_lab",
     }
 )
 
@@ -797,6 +792,7 @@ CLASSIC_407_DECOR_HIDE_REWIRE: dict[str, tuple[str, ...]] = {
 # render broken tarps, or leave orphaned unclickable background art on Room 0.
 POST_407_DISABLED_MAP_PLACES: frozenset[str] = frozenset(
     {
+        *POST_407_FIXED_PLACES,
         "craft_materials_shed_place",
         "train_platform_place",
         "train_platform_back",

@@ -1801,12 +1801,27 @@ class CityRepository:
             updated += 1
         return updated
 
-    def has_legacy_cmd(self, profile_id: str, session_epoch: int, cmd_id: int) -> bool:
+    def legacy_cmd_result(
+        self, profile_id: str, session_epoch: int, cmd_id: int
+    ) -> dict[str, Any] | None:
         row = self._conn.execute(
-            "SELECT 1 FROM legacy_cmd_log WHERE profile_id = ? AND session_epoch = ? AND cmd_id = ?",
+            "SELECT result_json FROM legacy_cmd_log WHERE profile_id = ? AND session_epoch = ? AND cmd_id = ?",
             (profile_id, session_epoch, cmd_id),
         ).fetchone()
-        return row is not None
+        return json.loads(row["result_json"]) if row is not None else None
+
+    def legacy_placement_results(
+        self, profile_id: str, session_epoch: int
+    ) -> Iterator[tuple[int, dict[str, Any]]]:
+        rows = self._conn.execute(
+            "SELECT cmd_id, result_json FROM legacy_cmd_log "
+            "WHERE profile_id = ? AND session_epoch = ? "
+            "AND command IN ('create', 'mass_create', 'receive_item_from_barn', "
+            "'move_from_barn', 'move_from_shed')",
+            (profile_id, session_epoch),
+        )
+        for row in rows:
+            yield int(row["cmd_id"]), json.loads(row["result_json"])
 
     def record_legacy_cmd(
         self,
