@@ -110,10 +110,10 @@ JSON 客户端 ── server.py ──────────────┤
 
 - **文件路径**：[`rebuild/local_service/src/megapolis_local_service/legacy_xml.py`](../rebuild/local_service/src/megapolis_local_service/legacy_xml.py)
 - **公开函数与协议约束**：
-  - `login_to_xml(profile_id, server_time)`：生成 `/get_user_id` 响应，**严禁在根节点输出 `status` 属性**（`libaCity.so` `0x1bb1f7c..0x1bb1f94` 存在即判错）。
+  - `login_to_xml(profile_id, server_time)`：生成 `/get_user_id` 响应，**省略根节点的 `status` 属性**。原生在 `0x01bb1f7c` 起读取该属性，`0x01bb1f94` 按读取结果是否为空分支，非空走错误路径。[反汇编](../analysis/native-reference/Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/protocol/01bb1f40-parse-get-user-id-response.disasm)
   - `city_to_xml(...)`：
     - `<country>` 根节点：**严禁输出人工合成的 `room_information` JSON 属性**（`0x17581e0..0x1758a70` 存在即覆盖 `sqc_field_bounds`，导致 `商店→扩建` 空白与 `act_of_expanding` 报 `1041`）；动态边界严格通过 `<field zero_x zero_y size_x size_y bounds="...">` 传递；同时输出 `bus_region="NorthAmerica"`、`buses2="..."`（秒制 JSON，含精确原厂字段 `time_ro_repair`）、`train="..."`、`unlocked_items="..."`、`shed_capacity`、`owner_military_points`/`military_points` 以及全部直属整型房间资源属性（如 `trains_passengers`、`drill_oil_res`、`petroleum_res`），并附带 `<military_orders>[...]</military_orders>` 子节点（`0x013338b0`：活跃行动严格省略 `"t"`，冷却行动携带 `"t": rem_sec` 及预生成非空 `models`）；
-    - `<barn>`（`0x1a25488`、`0x19d4280..0x19d4428`）：每次先清空模板子节点，按精确格式 `<{type_name} id="{barn_id}" quantity="{qty}" updated_at="{ts}"/>` 输出；
+    - `<barn>`：每次先清空模板子节点，按精确格式 `<{type_name} id="{barn_id}" quantity="{qty}" updated_at="{ts}"/>` 输出。仓库同步路径在 `0x01a25488` 附近调用三个属性读取器，历史区间 `0x019d4280..0x019d4428` 跨越多个 XML 辅助函数。[反汇编](../analysis/native-reference/Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/protocol/01a25304-sync-barn-from-xml.disasm)；
     - `<friends>`：输出 30 位单机 NPC `<friend>`，必须携带 `first_name`、`last_name=""`、`full_name`、`alias`、`respect_level="1"`、`active="true"`（否则退化显示 `"玩家"`），并附带 4 项直属布尔站点属性 `have_bus_station="true"`、`have_train_station="true"`、`have_international_port="true"`、`have_big_airport="true"`（`0x00c74de8` 解析）、`social_params` 以及严格限定在 8 大公交区域的 `bus_region` + 匹配 `regions_map` 的 `country_name`（避免 `0x015c46ec` 回落俄罗斯）；
     - `<gifts>`：`<available>` 子项必须携带 `quantity="1"` 与 `new="false"`（否则客户端判定可送礼物数为 `0`），`<received>` 输出当日 NPC 随机赠礼；
     - `<field>` `input_fill`（`0x148dbd6`、`0x14b9c9e`、`0x157bb02`）：通过 `type_id_resolver` 将 SQLite 可读 `material:count` 编码为 4.07 `atoi(key)` 要求的 **`{type_id}:{count},{type_id}:{count}`**；

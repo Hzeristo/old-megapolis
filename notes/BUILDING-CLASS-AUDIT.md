@@ -13,6 +13,8 @@
 
 ## 类映射规则
 
+[类映射加载与查询的反汇编](../analysis/native-reference/README.md#historical-evidence)
+
 - 原生加载 `hierarchy:` 时按已注册的工厂父类建立映射。映射条目 `对象或类:版本` 的后缀是最低客户端构建号，无后缀取 0。超过当前构建号的条目跳过，同一个键保留满足条件的最大版本，同版本保留首次命中。依据是 4.07 原生函数 `0x019767b0`，版本比较在 `0x019769ea`、`0x019769f6` 和 `0x01976a64`。
 - 原生按对象名与目录父类分别查询类表。两者同时有结果时，父类条目的版本严格更大才替换对象名的结果。游艇服务站完工阶段直接映射到 `leisure_base`，同版本下优先于其目录父类的工地映射。依据是 `0x01977828`、`0x019778a8`、`0x019778e2` 和实机 `clean` 请求。[反汇编查询工具](../tools/README.md) · [工程记录](ENGINEERING-LESSONS.md#class-factory)
 - 当时网关的 `is_house()` 和 `is_leisure()` 主要判断目录 `superclass`，完工和计时都使用该判断。核对时保留每个阶段自己的材料、后继阶段、收入和冷却配置。[网关分类](../rebuild/local_service/src/megapolis_local_service/catalog.py) · [升级入口](../rebuild/local_service/src/megapolis_local_service/handlers/buildsite_ops.py)

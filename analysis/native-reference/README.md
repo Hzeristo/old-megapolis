@@ -26,6 +26,19 @@ analysis/native-reference/
 | 命令同步 | [投料回调](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/commands/012532bc-apply-material-callback.disasm) · [入队调度](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/commands/01cb21b0-schedule-sync-after-enqueue.disasm) · [确认后的调度](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/commands/01cb4cbc-schedule-sync-after-ack.disasm) |
 | 协议解析 | [读取剩余施工时间](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/protocol/019bebe4-parse-object-process-end.disasm) · [应用计时器](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/protocol/019d1f14-apply-object-process-end.disasm) |
 
+<a id="historical-evidence"></a>
+
+## 历史研究的反汇编入口
+
+| 研究记录 | 反汇编入口 |
+| --- | --- |
+| [建筑类映射和版本优先级](../../notes/BUILDING-CLASS-AUDIT.md#类映射规则) | [加载 hierarchy](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/catalog/019767b0-load-hierarchy-class-mappings.disasm) · [按对象名和父类选择映射](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/catalog/01977640-select-hierarchy-class-mapping.disasm) |
+| [交通 ABBA 键与旧 XML 协议](../../notes/COMPONENT-SPEC.md) | [交通配置](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/catalog/015c3fa8-read-city-transport-config.disasm) · [登录响应](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/protocol/01bb1f40-parse-get-user-id-response.disasm) · [仓库同步](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/protocol/01a25304-sync-barn-from-xml.disasm) · [工厂工作态校验](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/commands/014caaa4-factory-local-proc-tick.disasm) |
+| [好友合同协助](../../notes/CONTRACT-FRIEND-ASSIST.md#原生协议与隔离验证) | [读取访客属性](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/protocol/01481ea8-read-visitors-from-country.disasm) · [拾取合同](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/commands/014edfcc-factory-local-proc-pick.disasm) · [协助金币](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/requirements/00c99c86-calculate-contract-assist-gold.disasm) |
+| [静态资产与引擎约束](../../notes/ENGINEERING-LESSONS.md#class-factory) | [分块读取](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/archive/01f6a324-read-stream-to-string.disasm) · [工地任务锁](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/requirements/014b8f80-buildsite-is-locked-by-quest.disasm) |
+| [SQA 兼容规则](../../notes/WEB-ASSET-RECOVERY-AUDIT.md) | [.nqm 纹理上传](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/archive/021a22d4-nqm-texture-lazy-upload-gpu.disasm) |
+| [Named Storage 格式](../../notes/NAMED-STORAGE-RECOVERY.md) | [静态数据加载](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/named-storage/01a3374c-load-statics.disasm) · [读取字符串表](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/named-storage/01f67bf4-storage-repacker-2-read-string-table.disasm) · [写回](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/named-storage/01f67fbc-storage-repacker-2-write.disasm) · [section 递归读取](Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/named-storage/01f66f5c-storage-section-read-recursive.disasm) |
+
 ## 查询和再生成
 
 从仓库根目录查地址。`python tools ref` 只做查询，对应生成器的 `--find`。完整索引、Java 反编译目录和 UI 操作见[开发工具](../../tools/README.md)。

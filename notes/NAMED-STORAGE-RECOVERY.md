@@ -11,11 +11,11 @@
 
 ## 二、4.07 `libaCity.so` 关键反汇编锚点
 
-- `read_binary_information::load_statics`：`0x1a3374c..0x1a3514c`（`0x1a33878` 比较 storage 对象 requested version == `2`）。
-- `storage_repacker_2`：vtable address point `0x2d39b84`；slot 0（`0x1f68738`）返回 `2`；slot 1（`0x1f67bf4`）按 `section_id = 500` 打开字符串表 section，读取 entry id `1`（strings blob）与 `2`（32-bit LE offset table，`length % 4 == 0`）；slot 5（`0x1f67fbd`）对应写回路径。
+- `read_binary_information::load_statics`：`0x01a3374c..0x01a3514c`。`0x01a33878` 读取 requested version，`0x01a3387c` 与 `2` 比较。[反汇编](../analysis/native-reference/Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/named-storage/01a3374c-load-statics.disasm)
+- `storage_repacker_2`：vtable address point `0x2d39b84`；slot 0（`0x01f68738`）返回 `2`；slot 1（`0x01f67bf4`）按实例配置打开字符串表 section（`load_statics` 的版本 2 分支传入 `500`），读取 entry id `1`（strings blob）与 `2`（32-bit LE offset table，`length % 4 == 0`）；slot 5 对应写回路径，Thumb 槽值 `0x01f67fbd` 归一化后为 `0x01f67fbc`。
 - `storage_container`：vtable address point `0x2d398f0`；header validator `0x1f652b0` 要求 8 字节头：
   - `0x00..0x03`：ASCII `abba`（`0x61626261`）
-  - `0x04`：storage kind byte——基类默认 `1`（`city_items.bin`）；若 `[this+0x24]` 挂载了 `storage_repacker_2` delegate，则与 `delegate->vtable[0]()` 返回的 **`2`** 匹配（`city_items_2.bin`）；`storage_stream_container`（`0x1f65698`）要求 **`3`**（`textures_2.plist`）
+  - `0x04`：storage kind byte——基类默认 `1`（`city_items.bin`）；若 `[this+0x24]` 挂载了 `storage_repacker_2` delegate，则与 `delegate->vtable[0]()` 返回的 **`2`** 匹配（`city_items_2.bin`）；`storage_stream_container` 在 `0x01f65698` 初始化期望类型 **`3`**（`textures_2.plist`），由 `0x01f652b0` 校验头部。
   - `0x05..0x07`：保留字节（当前 reader 未消费）
 - `storage_section` 递归编码（`0x1f66aa2` / `0x1f66f5c`）：
   - 首字节 `b`：`tag = b & 0x3f`，`width_code = b >> 6`（`1/2/3` 对应 1/2/4 字节 LE 长度或计数）；
