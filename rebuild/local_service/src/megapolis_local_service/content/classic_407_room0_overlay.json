@@ -782,6 +782,16 @@
         "block": "    painting_workshop_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"painting_workshop_place_v1\"\n        - forest:\n            stage_textures:\n              - \"painting_workshop_place_bg\"\n            not_selectable: true\n            local_layer: -1\n        - road:\n            stage_textures:\n              - \"painting_workshop_road\"\n            not_selectable: true\n            local_layer: -3\n"
       },
       {
+        "key": "painting_workshop_buildsite",
+        "before_key": "furniture_center_buildsite",
+        "block": "    painting_workshop_buildsite:\n      subitems:\n        - main:\n            stage_textures:\n              - \"painting_workshop_buildsite_v1\"\n        - forest:\n            stage_textures:\n              - \"painting_workshop_buildsite_bg\"\n            not_selectable: true\n            local_layer: -1\n        - road:\n            stage_textures:\n              - \"painting_workshop_road\"\n            not_selectable: true\n            local_layer: -3\n"
+      },
+      {
+        "key": "painting_workshop_stage1",
+        "before_key": "furniture_center_stage1",
+        "block": "    painting_workshop_stage1:\n      subitems:\n        - main:\n            stage_textures:\n              - \"painting_workshop_stage1_v1\"\n        - forest:\n            stage_textures:\n              - \"painting_workshop_stage1_bg\"\n            not_selectable: true\n            local_layer: -1\n        - road:\n            stage_textures:\n              - \"painting_workshop_road\"\n            not_selectable: true\n            local_layer: -3\n"
+      },
+      {
         "key": "oasis_palm_1_2",
         "before_key": "airport_stage6_level1",
         "block": "    oasis_palm_1_2:\n      subitems:\n        - main:\n            stage_textures:\n              - \"palm_01\"\n            not_selectable: true\n"

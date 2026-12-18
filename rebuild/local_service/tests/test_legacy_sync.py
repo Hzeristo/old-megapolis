@@ -4284,6 +4284,10 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "        - main:\n"
             "            stage_textures:\n"
             '              - "furniture_center_place_v1"\n'
+            "    furniture_center_buildsite:\n"
+            "      subitems: []\n"
+            "    furniture_center_stage1:\n"
+            "      subitems: []\n"
             "    plasma_arc_ec_place:\n"
             "      subitems:\n"
             "        - plasma_arc_ec:\n"
@@ -4370,6 +4374,12 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertIn('"painting_workshop_place_v1"', h_out)
         self.assertIn('"painting_workshop_place_bg"', h_out)
         self.assertIn('"painting_workshop_road"', h_out)
+        for stage in ("buildsite", "stage1"):
+            name = f"painting_workshop_{stage}"
+            block = h_out.split(f"    {name}:\n", 1)[1].split(f"    furniture_center_{stage}:\n", 1)[0]
+            self.assertIn(f'- "{name}_v1"', block)
+            self.assertIn(f'- "{name}_bg"\n            not_selectable: true\n            local_layer: -1\n', block)
+            self.assertIn('- "painting_workshop_road"\n            not_selectable: true\n            local_layer: -3\n', block)
         self.assertIn('"plasma_arc_ec_v1"', h_out)
         self.assertNotIn('"plasma_arc_ec_place_v1"', h_out)
         # Universal skins: unwrapper converts postal_center & city_market to classic direct subitems
