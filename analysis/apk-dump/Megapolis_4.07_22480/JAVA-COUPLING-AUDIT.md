@@ -56,23 +56,14 @@ Java 侧可见的 `GameConfig` 主要是包名、社交平台参数、支付商�
 - `script_binary_data`、`object_information_provider`、`game_defs`、`city_items.bin` / `city_items.yml`；
 - `check_static_objects_exist_in_bundle`、`load_static_object_error` 和原始静态服务器地址。
 
-这些字符串与模拟器实测日志完全对齐：HTTP 下载成功后，native 进入 `read_binary_information`，在当前一字节 `00` 占位 payload 上记录 requested version=2 的 named-storage 错误，随后触发 `load_static_object_error` 和重复下载流程。该证据尚不能确定真实 payload 的格式根因，也不能证明该错误是所有更新/错误弹窗的唯一入口。
+这些字符串与模拟器实测日志完全对齐：HTTP 下载成功后，native 进入 `read_binary_information`，在当时的一字节 `00` 占位 payload 上记录 requested version=2 的 named-storage 错误，随后触发 `load_static_object_error` 和重复下载流程。该证据尚不能确定真实 payload 的格式根因，也不能证明该错误是所有更新/错误弹窗的唯一入口。
 
 ## 耦合判断
 
 耦合等级：**高**。
 
-当前可复现阻塞位于 native C++ named-storage 请求路径和静态加载状态机，但真实格式根因尚未确定，因为实验输入仍是占位文件。Java 层没有可以单独替换的 named-storage reader，也没有可以通过简单 URL 重写替代 native reader 的控制点。继续只改网关响应、Java Activity 或 `NetDownloader`，最多改变传输阶段，不能证明真实 payload 的 reader 行为。
+当时的阻塞位于 native C++ named-storage 请求路径和静态加载状态机，但真实格式根因尚未确定，因为实验输入仍是占位文件。Java 层没有可以单独替换的 named-storage reader，也没有可以通过简单 URL 重写替代 native reader 的控制点。继续只改网关响应、Java Activity 或 `NetDownloader`，最多改变传输阶段，不能证明真实 payload 的 reader 行为。
 
-## 二次开发决策
+## 后续证据
 
-**正式启动 Android Studio 级别的本地工程，范围以“可重复构建和验证”为第一阶段目标。**
-
-这里的“本地工程”不是把 JADX 输出直接当作可编译源码：反编译结果包含依赖库、资源生成类和少量无法还原的方法，而核心游戏逻辑仍在没有 C++ 源码的 native 库中。第一阶段工程应当明确分层：
-
-1. Android Studio/Gradle 宿主工程，复现 `ACity`、资源、ABI、签名和模拟器安装链。
-2. 保留原生 `libaCity.so` 作为可替换的二进制依赖，所有 native patch 有独立脚本和 hash 记录。
-3. Java 宿主只改网络桥、路径、日志和本地错误报告；不把 Java 当作 named storage 解析器。
-4. 后续再对 `libaCity.so` 做定向静态分析或重建 `read_binary_information` 所需格式，并以实机日志验收。
-
-这个决定的依据是 native 边界已经足够清晰，但 native 耦合也足够深，继续做零散 APK 重打包会反复丢失可复现性。Android Studio 工程应在下一工作包建立；本轮先不修改 `libaCity.so`，也不把不完整的反编译 Java 直接并入生产 APK。
+该次诊断使用占位数据。真实样本的解析结论见 [Named-storage 参考](../../../notes/NAMED-STORAGE-RECOVERY.md)，当前 JNI 边界与构建路径见[原生工程](../../../rebuild/native_layer/README.md)。原始 JADX 输出包含还原不完整的方法，只用于交叉核对调用。

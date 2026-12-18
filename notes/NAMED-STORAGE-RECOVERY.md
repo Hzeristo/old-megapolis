@@ -1,6 +1,6 @@
 # Named-storage 格式与原生反汇编参考
 
-更新日期：2026-12-12
+样本记录于 2026-12-12。地址查询见[原生参考库](../analysis/native-reference/README.md)。
 
 > **历史背景（一句话）**：2026-10-06 无真实 payload 时期通过跨版本反汇编与合成探针（`diagnostic-named-storage-v2-probe.bin` 等）闭合了外层机械语法，2026-12-12 已通过国际服公开 CDN 获取真实 `abba\x01/\x02/\x03` 线上样本并让零 native 绕过的 4.07 完整解析通过，本文仅保留仍具工程价值的二进制格式规格与反汇编锚点。
 
@@ -34,7 +34,7 @@
 | `iCity/textures_2.plist` | `abba\x03` stream container | 解压 `22,057,204 B`，`207,064` 条记录（含 entry `12` 名称、`14` revision、`17` format、`18` processed_format、`19` anchor、`20` size、`37` MD5）；剥离 `97,984` 项 `id=18 ("sqi")` 后生成 `textures_2_png.plist`（`21,273,332 B`），4.07 原生直拉标准 PNG 渲染全部建筑 |
 | `iCity/textures.plist` | 明文 XML plist | `75,002,988 B`，完整键名对照真值表 |
 | `city_allow_building_map.yml` | JSON/YAML | `4,507 B`，原生匹配 4.07 `rooms → roomId → maps → map` 解析器 |
-| `object_images.city@2x.zip` / `feature_bundle.*.zip` / `*.nqm` | `SQA\x01` 私有归档（16B 头 + 变长 TOC） | 4.07 仅识别标准 PKZIP；经 `sqa1_to_zip` 转为标准 ZIP 后 4.07 完整载入 3,169 / 2,964 个 UI 条目与 3D 车辆模型 |
+| `object_images.city@2x.zip` / `feature_bundle.*.zip` / `*.nqm` / `*.sqf` | `SQA\x01` 私有归档（16B 头 + 变长 TOC） | UI 的 `.zip` 经 `sqa1_to_zip` 转为 PKZIP。模型 `.nqm` 和动画 `.sqf` 保留原生字节，见[归档格式与兼容规则](WEB-ASSET-RECOVERY-AUDIT.md) |
 
 ## 四、4.07 APK 原生内置文件与 rev-83782 配套边界
 

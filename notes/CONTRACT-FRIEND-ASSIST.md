@@ -1,6 +1,6 @@
 # 4.07 合同好友协助
 
-核查范围为 4.07.22480、rev 124 原始配置、rev 126 离线实现、正式档的只读副本，以及 API 28 隔离模拟器。
+核查范围为 4.07.22480、rev 124 原始配置、rev 126 离线实现、正式档的只读副本，以及 API 28 隔离模拟器。`data/` 下的配置、请求和结算快照只在本机保留。
 
 ## 合同范围
 
@@ -32,6 +32,6 @@
 
 - 适配器为 555 项配置完整的合同导出邀请映射和建筑阶段条件，客户端和网关都用 `基础收款金币 × 15%` 的整数金币值，逐席线性累加。遇到小数时每席向下取整。原生在当前房间按配套建筑的首个任务标签分组，每组取最大席位数再相加。rev 126 让各阶段都带相同的 15% 值，同时让原生金币计算取各组的最高每席值。两个配套建筑可以同时开放席位，每席仍只用一个 15%。[生成器](../rebuild/local_service/src/megapolis_local_service/contract_assistance.py) · [原生补丁](../rebuild/native_layer/patches/0004-contract-assistance-bonus.json)
 - `send_request` 只接受请求中列出的本地 NPC，在原有命令事务内对房间、建筑实例和运行中的合同核对后去重填位。`visitors` 通过轻量回包和冷启动 XML 同步。收款、取消和清理都释放席位。合同提前完成会保留名单直到收款。[请求与收款处理](../rebuild/local_service/src/megapolis_local_service/handlers/contract_flight_ops.py#L40) · [XML 序列化](../rebuild/local_service/src/megapolis_local_service/legacy_xml.py#L475)
-- 隔离实机点邀请后确认「发展无屏显示技术」8 人，重登后名单仍在，实收 446,600。「应用在高性能计算上的 IT 项目」在园区三期显示每席 17,100，5 席实收 199,500。「冬季赛事开幕式」同时摆放胜利体育场和仪式广场，两组各 2 席，界面每席 930，实收 9,920。单测覆盖同批开工与邀请、重放、跨房间、取消、重登、收款去重，以及下一轮释放席位。[SQLite 命令结算](/D:/games/megapolis-old-research/rebuild/local_service/data/scratch-contract-wire/settlement-evidence.json)
+- 隔离实机点邀请后确认「发展无屏显示技术」8 人，重登后名单仍在，实收 446,600。「应用在高性能计算上的 IT 项目」在园区三期显示每席 17,100，5 席实收 199,500。「冬季赛事开幕式」同时摆放胜利体育场和仪式广场，两组各 2 席，界面每席 930，实收 9,920。单测覆盖同批开工与邀请、重放、跨房间、取消、重登、收款去重，以及下一轮释放席位。[SQLite 命令结算](../rebuild/local_service/data/scratch-contract-wire/settlement-evidence.json)
 
 清单中的「席位条件」为 `10022:10023:10024:10025`，依次记录配套建筑阶段、基础席位配置值、席位额外项的乘数（`0x0147b00e..0x0147b016`，当前均为 0）和每席金币增量。清单中的建筑出现位置来自静态 `contracts` 列表，未逐项实机验证可达性。

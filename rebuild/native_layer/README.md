@@ -1,35 +1,30 @@
-# Native reconstruction workspace
+# 4.07 原生工程
 
-这个目录是 `libaCity.so` 的 C++/NDK 级重建工作区，不是把 stripped ELF 或 JADX 输出伪装成原始源码。
+主线客户端使用原始 `armeabi-v7a/libaCity.so` 作为构建基线，在派生 APK 上启用已登记的局部补丁。查默认组合、候选、实测和打包回退直接读[补丁登记簿](patches/README.md)。C++ 重建组件独立编译，启动游戏无需编译它们。
 
-当前职责分层：
+## 输入与证据
 
-- `CMakeLists.txt`：为后续 Android Studio/NDK 工程提供稳定入口，可把抽取出的 `armeabi-v7a/libaCity.so` 作为 imported native anchor；
-- `include/megapolis/native_contract.h`：记录 Java/JNI/native 的边界和重建时必须保留的 ABI；
-- `evidence/`：指向 binary dump、xref、运行日志和 hash 证据；
-- `patches/`：记录任何 ELF/机器码修改的偏移、原始字节、新字节、原因和实机证据；
-- `src/recovered/`：只放经过证据支持的重建 C++，目前保持空白，不复制反编译伪源码。
-- `tests/static_loader_smoke.cpp`：验证当前重建组件的最小行为。
+| 用途 | 入口 |
+| --- | --- |
+| 原始 ELF 的大小和 SHA-256 | [基线记录](patches/0000-baseline.json) |
+| 补丁、索引和参考库的默认输入 | `analysis/runtime/native-baseline/libaCity.so` |
+| CMake 配置脚本的输入 | `analysis/apk-dump/Megapolis_4.07_22480/apk-contents/lib/armeabi-v7a/libaCity.so` |
+| 按模块查 ELF 地址和字节 | [反汇编参考库](../../analysis/native-reference/README.md) · [命令速查](../../tools/README.md) |
+| 追 Java、JNI 和调用关系 | [Java 边界](../../analysis/apk-dump/Megapolis_4.07_22480/JAVA-COUPLING-AUDIT.md) · [二进制报告](../../analysis/apk-dump/Megapolis_4.07_22480/native-binary-dump/NATIVE-BINARY-DUMP.md) · [交叉引用](../../analysis/apk-dump/Megapolis_4.07_22480/native-binary-dump/NATIVE-XREF-CALLGRAPH.md) |
 
-> **当前主线定位（2026-12-12）**：4.07 现已通过真实 `rev83782` 静态资源 + `abba_adapter.py` 在**零 `libaCity.so` 逻辑修改**下完成纯离线进城、真实时间逻辑、SQLite 存档、高清海岸地形与简体中文闭环；因此本目录不再是进城前置阻塞，而是作为未来可选轻量补丁（如复活俄区 APK 编译期隐藏的国旗语言菜单按钮 `0xdfc528`）与长期原生 C++ 重建的 NDK/CMake 储备底座。
+两个输入路径均相对仓库根目录。原始库仅在本机保存。新增重建函数或补丁时，记录输入哈希、ELF VA、文件偏移、触发路径、改动前后行为与隔离 API 28 结果。日志放在 `rebuild/local_service/data/scratch-*/`，在对应记录中引用。JADX 和线性反汇编只作证据，函数语义需结合调用点与运行行为核对。
 
-当前输入库：
+## C++ 静态加载组件
 
-- `analysis/apk-dump/Megapolis_4.07_22480/apk-contents/lib/armeabi-v7a/libaCity.so`
-- SHA-256：`6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310`
+[ABI 边界](include/megapolis/native_contract.h) · [加载器接口](include/megapolis/static_loader.h) · [实现](src/recovered/static_loader.cpp) · [冒烟测试](tests/static_loader_smoke.cpp)
 
-第一目标是恢复 `read_binary_information` / named-storage 的数据入口和静态加载状态机。只有当重建代码能在 API 28 模拟器中通过真实日志验证后，才把它作为可替换 `libaCity.so` 接入 APK。
+加载器解析最小 revision XML 并检查静态对象的存在性和大小。它没有实现完整 [Named-storage](../../notes/NAMED-STORAGE-RECOVERY.md) 读取器。[CMakeLists.txt](CMakeLists.txt) 将原始库作为 imported target 引入。
 
-示例配置（使用本地绝对路径）：
+从仓库根目录执行。配置脚本默认使用 `D:\Android\Sdk` 下的 CMake 3.22.1 和 NDK 21.4.7075529，目标为 API 28 / `armeabi-v7a`。它会写入用户级 Android 环境变量。
 
 ```powershell
-cmake -S rebuild/native_layer -B rebuild/native_layer/build `
-  -DMEGAPOLIS_NATIVE_SO="D:/path/to/libaCity.so"
+.\rebuild\native_layer\tools\configure_native.ps1 -BuildSmokeTest
+& 'D:\Android\Sdk\cmake\3.22.1\bin\cmake.exe' --build rebuild/native_layer/build/android-armv7a --target megapolis_native_smoke
 ```
 
-本机工具链固定在 `D:\Android\Sdk\cmake\3.22.1` 和 `D:\Android\Sdk\ndk\21.4.7075529`；仓库不把机器绝对路径写死进源码，配置时通过 CMake 参数传入。
-
-当前已经具备一块可编译的重建代码：`megapolis_native_reconstruction` 静态库提供 revision XML 的最小解析和静态对象存在/大小检查。它是本地替代层的真实 C++ 基础，不宣称兼容原始 named-storage；原始 version-2 格式仍需 binary 证据支持后再实现。
-
-配置和编译入口是 `tools/configure_native.ps1`。默认目标使用 API 28 / `armeabi-v7a`；加 `-BuildSmokeTest` 会额外编译 `megapolis_native_smoke`。Android smoke executable 只能部署到对应模拟器运行，不能直接在 Windows 主机执行。
-
+[配置脚本](tools/configure_native.ps1) 只构建 `megapolis_native_reconstruction` 静态库。`-BuildSmokeTest` 打开测试目标，第二条命令才编译该目标。产物在兼容的 Android 环境运行。
