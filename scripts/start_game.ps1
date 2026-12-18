@@ -198,13 +198,7 @@ $ErrorActionPreference = $prevEap
 if ($revExit -ne 0) { throw "adb reverse failed with exit code $revExit" }
 Write-Output "Configured adb reverse ($serial) tcp:$Port -> tcp:$Port"
 
-# 4. Optional language switch (restarts app automatically)
-if ($Lang) {
-    & $switchLang -Lang $Lang -AdbPath $adb -Port $Port
-    if (-not $Desktop) { exit 0 }
-}
-
-# 4.5. Ensure Megapolis 4.07 APK is installed (auto-install if missing or -ReinstallApk specified)
+# 4. Ensure Megapolis 4.07 APK is installed (auto-install if missing or -ReinstallApk specified)
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $defaultApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_native_static_iap_signed.apk"
 $prevEap = $ErrorActionPreference
@@ -229,7 +223,7 @@ if (($ReinstallApk -or ($pmPath -notmatch "package:")) -and (Test-Path $defaultA
     if ($instExit -ne 0) { throw "Failed to install APK (exit=$instExit)" }
 }
 
-# 4.6. Auto-sync adapted .108 core static files if missing or stale (e.g. after QuickBoot snapshot load or repo update)
+# 4.5. Auto-sync adapted .108 core static files if missing or stale (e.g. after QuickBoot snapshot load or repo update)
 $staticRoot = Join-Path $repoRoot "rebuild\local_service\data\rev83782-test-static-root"
 $remoteDataDir = "/sdcard/Android/data/com.socialquantum.acity"
 $syncCoreFiles = @(
@@ -282,7 +276,14 @@ if (Test-Path $staticRoot) {
     }
 }
 
-# 5. Launch Megapolis 4.07 APK
+# 5. Apply the requested language, or initialize a missing preference to Simplified Chinese.
+if ($Lang) {
+    & $switchLang -Lang $Lang -AdbPath $adb -Serial $serial -NoRelaunch
+} elseif (-not $SkipLaunchApp) {
+    & $switchLang -Lang zh -AdbPath $adb -Serial $serial -OnlyIfUnset -NoRelaunch
+}
+
+# 6. Launch Megapolis 4.07 APK
 if (-not $SkipLaunchApp) {
     Write-Output "Launching com.socialquantum.acity ..."
     $prevEap = $ErrorActionPreference
@@ -300,7 +301,7 @@ if (-not $SkipLaunchApp) {
     Write-Output "Megapolis 4.07 launched."
 }
 
-# 6. Desktop scrcpy shell (foreground window; auto-cleanup on window close)
+# 7. Desktop scrcpy shell (foreground window; auto-cleanup on window close)
 if ($Desktop) {
     # Force scrcpy to reuse Android SDK's adb.exe so adb reverse tunnel is never reset.
     $env:ADB = $adb
