@@ -12,6 +12,7 @@ from .contract_flight_ops import handle_pick_contract_or_flight, register_contra
 from .endgame_ops import (
     handle_conveyor_pick,
     handle_pick_beltway,
+    handle_pick_railway_route_station,
     handle_pick_regional_station,
     handle_pick_uber_telecom,
     register_endgame_ops,
@@ -51,6 +52,8 @@ def _dispatch_pick(
         return handle_pick_beltway(repo, catalog, clock, ctx, row, cmd)
     if catalog.is_uber_telecom(type_name):
         return handle_pick_uber_telecom(repo, catalog, clock, ctx, row, cmd)
+    if catalog.is_railway_route_station(type_name):
+        return handle_pick_railway_route_station(repo, catalog, clock, ctx, row, cmd)
     if catalog.is_regional_station(type_name):
         return handle_pick_regional_station(repo, catalog, clock, ctx, row, cmd)
     if catalog.is_house(type_name):

@@ -9,6 +9,11 @@ from ..models import CURRENCY_BARN_KEYS, CommandContext, safe_int
 from ..repository import CityRepository
 
 
+def ensure_railway_event(repo: CityRepository, profile_id: str, level: int, now_sec: int) -> bool:
+    # city_quests_407.yml defines 73000 as a forced-start event at level 24.
+    return level >= 24 and repo.accept_quest(profile_id, "73000", now_sec)
+
+
 def handle_quest_list_accept(
     repo: CityRepository,
     _catalog: CatalogRegistry,
@@ -150,6 +155,8 @@ def handle_level_up(
     _cmd: dict[str, Any],
 ) -> dict[str, Any]:
     result = repo.apply_level_up(ctx.profile_id)
+    if ensure_railway_event(repo, ctx.profile_id, result["level"], ctx.now_sec):
+        result["field_sync_required"] = True
     return {"status": "level_up", **result}
 
 

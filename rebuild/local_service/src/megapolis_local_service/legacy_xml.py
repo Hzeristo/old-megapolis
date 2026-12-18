@@ -492,8 +492,8 @@ def _apply_profile_attrs(
             if not isinstance(fleet, dict):
                 continue
             items = fleet.get("items")
-            id_seq = int(fleet.get("id_seq") or 1)
-            if (isinstance(items, dict) and items) or id_seq > 1:
+            id_seq = int(fleet.get("id_seq") or 0)
+            if (isinstance(items, dict) and items) or id_seq > 0:
                 country.set(
                     str(xml_node),
                     json.dumps(fleet, ensure_ascii=False, separators=(",", ":")),

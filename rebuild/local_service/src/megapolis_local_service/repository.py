@@ -5,7 +5,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import TYPE_CHECKING, Any, Iterator
 from xml.etree import ElementTree as ET
 
 from .models import (
@@ -42,6 +42,9 @@ from .models import (
     safe_int,
 )
 
+if TYPE_CHECKING:
+    from .catalog import CatalogRegistry
+
 
 class CityRepository:
     """Single owner of SQLite persistence, schema migrations, and transactions.
@@ -51,8 +54,9 @@ class CityRepository:
     named `SAVEPOINT`s so composed operations never fail with nested-BEGIN errors.
     """
 
-    def __init__(self, db_path: str | Path):
+    def __init__(self, db_path: str | Path, *, catalog: CatalogRegistry | None = None):
         self.db_path = Path(db_path)
+        self.catalog = catalog
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._tx_depth = 0
@@ -808,6 +812,16 @@ class CityRepository:
             (profile_id, str(resource_name)),
         ).fetchone()
         return int(row["amount"]) if row is not None else 0
+
+    def railway_terminal_capacity(self, profile_id: str) -> int:
+        if self.catalog is None:
+            return 0
+        types = self._conn.execute(
+            "SELECT type_name FROM objects WHERE profile_id = ? AND room_id = 0 "
+            "AND type_name GLOB 'train_station_global_*'",
+            (profile_id,),
+        )
+        return sum(self.catalog.railway_passenger_capacity(row["type_name"]) for row in types)
 
     def set_resource(self, profile_id: str, resource_name: str, amount: int) -> int:
         val = max(0, int(amount))
@@ -1736,13 +1750,14 @@ class CityRepository:
     # Quests, NPCs & Command Logs
     # ------------------------------------------------------------------
 
-    def accept_quest(self, profile_id: str, quest_id: str, now_sec: int) -> None:
-        self._conn.execute(
+    def accept_quest(self, profile_id: str, quest_id: str, now_sec: int) -> bool:
+        result = self._conn.execute(
             "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at, started_at, completed_at, quest_order) "
             "VALUES (?, ?, 'active', '{}', ?, ?, 0, -1) "
             "ON CONFLICT(profile_id, quest_id) DO NOTHING",
             (profile_id, quest_id, now_sec, now_sec),
         )
+        return result.rowcount > 0
 
     def increment_quest_counter(
         self, profile_id: str, quest_id: str, counter: str, delta: int, now_sec: int
@@ -2004,6 +2019,13 @@ class CityRepository:
             (profile_id, str(station_id)),
         ).fetchall()
 
+    def list_regional_trains_with_routes(self, profile_id: str) -> list[sqlite3.Row]:
+        return self._conn.execute(
+            "SELECT * FROM transport_vehicles WHERE profile_id = ? AND xml_node = 'train' "
+            "AND route_json != '[]'",
+            (profile_id,),
+        ).fetchall()
+
     def update_transport_vehicle(
         self,
         profile_id: str,
@@ -2066,13 +2088,15 @@ class CityRepository:
         ).fetchall()
 
     def build_transport_fleets_payload(
-        self, profile_id: str, now_sec: int
+        self, profile_id: str, now_sec: int, objects: list[dict[str, Any]] | None = None
     ) -> dict[str, dict[str, Any]]:
         """Project transport fleets into exact 4.07 `<country buses2='...'>` JSON format.
 
         Verified from `libaCity.so` (`0x00752ce0..0x00752fa0`, `0x0154787e`):
         - `total_time`, `process_end`, `time_ro_repair` (note original typo!) are
           in SECONDS (unlike `<field>` object timers which are in ms).
+        - The client increments `id_seq` before allocating (`0x00cfa668`).
+          SQLite stores the next available ID, so the wire uses that value minus one.
         """
         seqs = {
             str(r["xml_node"]): int(r["id_seq"])
@@ -2088,15 +2112,28 @@ class CityRepository:
         ).fetchall()
         fleets: dict[str, dict[str, Any]] = {}
         for xml_node, seq in seqs.items():
-            fleets[xml_node] = {"id_seq": max(1, seq), "items": {}, "friends": {}}
+            fleets[xml_node] = {"id_seq": max(0, seq - 1), "items": {}, "friends": {}}
+        # The local create_bus handler needs the station entry even for its first train.
+        if self.catalog is not None and objects:
+            for obj in objects:
+                type_name = obj["type_name"]
+                if not self.catalog.is_regional_station(type_name):
+                    continue
+                xml_node = self.catalog.transport_xml_node_for(self.catalog.transport_type_for(type_name))
+                if xml_node == "buses2":
+                    continue
+                fleet = fleets.setdefault(xml_node, {"id_seq": 0, "items": {}, "friends": {}})
+                fleet["items"][str(obj["object_id"])] = {"list": {}}
         for r in rows:
             xml_node = str(r["xml_node"])
             fleet = fleets.setdefault(
                 xml_node,
-                {"id_seq": max(1, seqs.get(xml_node, 1)), "items": {}, "friends": {}},
+                {"id_seq": 0, "items": {}, "friends": {}},
             )
             st_id = str(r["station_id"])
-            vid = str(int(r["vehicle_id"]))
+            vehicle_id = int(r["vehicle_id"])
+            fleet["id_seq"] = max(fleet["id_seq"], vehicle_id)
+            vid = str(vehicle_id)
             st_entry = fleet["items"].setdefault(st_id, {"list": {}})
             state = int(r["state"])
             proc_end_at = int(r["process_end_at"] or 0)
@@ -2298,8 +2335,13 @@ class CityRepository:
                         "gifts_sent": int(rel.get("gifts_sent") or 0),
                     }
                 )
-        transport_fleets = self.build_transport_fleets_payload(profile_id, int(profile["logical_time"]))
+        transport_fleets = self.build_transport_fleets_payload(profile_id, int(profile["logical_time"]), objects)
         resources = self.list_resources(profile_id)
+        if target_room == 0 and self.catalog is not None:
+            # The client removes the old station capacity before adding the next stage's.
+            capacity = self.railway_terminal_capacity(profile_id)
+            if capacity:
+                resources["trains_passengers_capacity"] = capacity
         military_orders = self.build_military_orders_payload(profile_id, int(profile["logical_time"]))
         return {
             "profile": {

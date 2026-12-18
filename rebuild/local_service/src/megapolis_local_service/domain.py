@@ -7,6 +7,7 @@ from .catalog import BUILTIN_LEGACY_CATALOG, CatalogRegistry
 from .clock import ClockAndTimerEngine
 from .handlers import LegacyCommandRouter
 from .handlers.expand_room_ops import ensure_room_seeded, reconcile_room_zone_unlocks
+from .handlers.meta_ops import ensure_railway_event
 from .handlers.social_gift_ops import ensure_daily_npc_gifts
 from .models import (
     DEFAULT_COINS,
@@ -55,13 +56,13 @@ class LocalAuthority:
         self.profiles_root.mkdir(parents=True, exist_ok=True)
         self.default_city_template = default_city_template
 
-        self.repo = CityRepository(self.db_path)
         self.catalog_registry = CatalogRegistry(
             catalog_path,
             legacy_catalog_path,
             city_options_path=city_options_path,
             city_quests_path=city_quests_path,
         )
+        self.repo = CityRepository(self.db_path, catalog=self.catalog_registry)
         self.clock = ClockAndTimerEngine(self.repo, self.catalog_registry, clock_source=clock_source)
         self.legacy_router = LegacyCommandRouter(self.repo, self.catalog_registry, self.clock)
         self.v1_api = V1ApiController(
@@ -172,7 +173,8 @@ class LocalAuthority:
     ) -> dict[str, Any]:
         """Atomically ensure profile, advance session epoch, settle timers, deliver daily gifts, and return city."""
         with self.repo.transaction():
-            self.ensure_profile(profile_id, room_id=room_id)
+            profile = self.ensure_profile(profile_id, room_id=room_id)["profile"]
+            ensure_railway_event(self.repo, profile_id, int(profile["level"]), int(profile["logical_time"]))
             self.repo.advance_session_epoch(profile_id)
             return self.repo.build_city_payload(profile_id, room_id=room_id)
 

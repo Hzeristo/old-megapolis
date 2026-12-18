@@ -664,6 +664,10 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 "city_map_dlg_notification_scripting.lua",
                 "function update_map_button()\n\tframework:country_view():update_hud_buttons()\nend\n",
             )
+            zf.writestr(
+                "regional_route_sounds_impl.lua",
+                "local regional_route = {}\nreturn regional_route\n",
+            )
             zf.writestr("other.txt", "hello")
 
         r1 = adapt_object_images_zip_for_407(zp)
@@ -685,6 +689,10 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             patched_notify = zf.read("city_map_dlg_notification_scripting.lua").decode("utf-8")
             self.assertIn("_cv:update_map_button()", patched_notify)
             self.assertNotIn("framework:country_view():update_hud_buttons()", patched_notify)
+            sounds = zf.read("regional_route_sounds_impl.lua").decode("utf-8")
+            self.assertIn("play_loop_impl = regional_route.play_loop_impl\n", sounds)
+            self.assertIn("stop_loop_impl = regional_route.stop_loop_impl\n", sounds)
+            self.assertTrue(sounds.strip().endswith("return regional_route"))
             self.assertEqual(zf.read("other.txt"), b"hello")
 
         # Second run is strictly idempotent
@@ -1681,6 +1689,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             _skip_abba2_value,
             adapt_city_items_for_407,
             extract_catalog_from_abba2,
+            extract_global_configs_from_abba2,
         )
 
         # Build a minimal valid abba v2 binary with string table (rk=500),
@@ -1697,6 +1706,12 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "contract_base",
             "bus_transport1",
             "bus_transport_base",
+            "train_station_stage3",
+            "train_station_terrain_base",
+            "train_transport0",
+            "prod",
+            "type",
+            "trains_passengers_capacity",
         ]
         pool = bytearray()
         offsets: list[int] = []
@@ -1773,7 +1788,11 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 (10506, enc_dict([(10507, enc_str(0)), (10508, bus_cfg)])),
             ]
         )
-        rk10200 = enc_dict([(10201, enc_dict([(10203, enc_dict([(10505, tc_block)]))]))])
+        resources = enc_dict([(11136, enc_dict([(11137, enc_dict([
+            (11138, enc_dict([(11139, enc_str(14)), (11140, enc_str(15))])),
+        ]))]))])
+        environment = enc_dict([(10204, enc_str(13)), (10505, tc_block), (11135, resources)])
+        rk10200 = enc_dict([(10201, enc_dict([(10203, environment)]))])
         rk_contract = enc_dict(
             [
                 (58, enc_str(6)),  # bus_transport1_contract
@@ -1793,10 +1812,14 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 (11072, enc_bool(True)),  # -> 11074
             ]
         )
+        rk_train_station = enc_dict([
+            (58, enc_str(10)), (59, enc_str(11)),
+            (11083, enc_bool(False)), (11081, enc_str(12)),
+        ])
         raw_abba = (
             b"abba"
             + struct.pack("<I", 2)
-            + enc_dict([(500, rk500), (10200, rk10200), (1, rk_contract), (2, rk_bus)])
+            + enc_dict([(500, rk500), (10200, rk10200), (1, rk_contract), (2, rk_bus), (60, rk_train_station)])
         )
 
         src = Path(self.temp_dir.name) / "mini_city_items.bin"
@@ -1823,6 +1846,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(cat["bus_transport1_contract"]["produce_barn_item"], "bus_transport1")
         self.assertEqual(cat["bus_transport1_contract"]["research_tier_ms"], [60_000])
         self.assertEqual(cat["bus_transport1"]["bus_passengers"], 40)
+        self.assertEqual(cat["train_station_stage3"]["default_vehicle"], "train_transport0")
+        configs = extract_global_configs_from_abba2(dst1)
+        self.assertIn("trains_passengers_capacity", configs["room_resources"])
 
         # Collect all keys under rk=10200 in adapted binary
         adapted = dst1.read_bytes()
@@ -1859,6 +1885,8 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             self.assertIn(expected, seen_keys)
         for stale in (10505, 10506, 10507, 10508, 10277, 10278, 10279, 10295, 10311, 11082, 11106, 11346):
             self.assertNotIn(stale, seen_keys)
+        self.assertTrue(set(range(11145, 11151)) <= seen_keys)
+        self.assertTrue(set(range(11135, 11141)).isdisjoint(seen_keys))
 
         # Pass 2 must be strictly idempotent (0 keys remapped, byte-for-byte identical)
         rep2 = adapt_city_items_for_407(dst1, dst2)
@@ -1866,6 +1894,50 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(rep2["keys_remapped"], 0)
         self.assertEqual(rep2["nested_keys_remapped"], 0)
         self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
+
+    def test_abba2_adapter_fills_missing_stage_length_for_final_regional_train(self) -> None:
+        import struct
+
+        from megapolis_local_service.abba_adapter import (
+            _encode_abba2_dict,
+            adapt_city_items_for_407,
+            extract_catalog_from_abba2,
+        )
+
+        strings = ["train_transport13", "train_transport_base", "train", "train_transport14"]
+        pool = bytearray()
+        offsets: list[int] = []
+        for name in strings:
+            offsets.append(len(pool))
+            pool.extend(name.encode("utf-8") + b"\x00")
+        string_table = _encode_abba2_dict([
+            (1, struct.pack("<BH", 0x89, len(pool)) + pool),
+            (2, struct.pack("<BB4I", 0x44, len(offsets), *offsets)),
+        ])
+        regional_train = [
+            (58, struct.pack("<BI", 0x08, 0)),
+            (59, struct.pack("<BI", 0x08, 1)),
+            (10101, struct.pack("<BI", 0x08, 2)),
+        ]
+        other_train = [(58, struct.pack("<BI", 0x08, 3)), *regional_train[1:]]
+        src = self.root / "railway_items.bin"
+        dst = self.root / "railway_items_407.bin"
+
+        for source_duration, expected_duration in [(None, 21_600_000), (28_800_000, 28_800_000)]:
+            with self.subTest(source_duration=source_duration):
+                fields = regional_train.copy()
+                if source_duration is not None:
+                    fields.append((87, struct.pack("<Bi", 0x04, source_duration)))
+                src.write_bytes(b"abba\x02\x00\x00\x00" + _encode_abba2_dict([
+                    (500, string_table),
+                    (1, _encode_abba2_dict(fields)),
+                    (2, _encode_abba2_dict(other_train)),
+                ]))
+
+                adapt_city_items_for_407(src, dst)
+                catalog = extract_catalog_from_abba2(dst)
+                self.assertEqual(catalog["train_transport13"]["stage_length"], expected_duration)
+                self.assertNotIn("stage_length", catalog["train_transport14"])
 
     def test_zoom_init_lua_patch_and_quest_jump_static_adapters(self) -> None:
         import importlib.util
@@ -1919,7 +1991,17 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         h_dst = self.root / "city_hierarchy_407.yml"
         h_dst2 = self.root / "city_hierarchy_407_pass2.yml"
 
-        h_src.write_text("rooms:\n  room_0:\n    id: 0\n", encoding="utf-8")
+        h_src.write_text(
+            "rooms:\n  room_0:\n    id: 0\n"
+            "transport:\n"
+            "  train:\n"
+            "    event_id: 73004\n"
+            "    regional_event_id: 73003\n"
+            "    regional_tutorial_quest_id: 55701\n"
+            "  bus:\n"
+            "    regional_event_id: 73003\n",
+            encoding="utf-8",
+        )
         d_src.write_text("drawing:\n  bridge:\n    image: bridge.png\n", encoding="utf-8")
         qu_src.write_text(
             "quests_goals_updates:\n"
@@ -1938,11 +2020,14 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertTrue(h_rep["appended_quests_goals_updates"])
         self.assertEqual(h_rep["quests_goals_updates_entries"], 1)
         self.assertTrue(h_rep["injected_use_new_quest_hints"])
+        self.assertTrue(h_rep["regional_train_gate_removed"])
         h_text = h_dst.read_text(encoding="utf-8")
         self.assertIn("quests_goals_updates:", h_text)
         self.assertIn("badge_engineer_1:", h_text)
         self.assertIn("quests_updates: {}", h_text)
         self.assertIn("use_new_quest_hints: true", h_text)
+        self.assertIn("    event_id: 73004\n    regional_event_id: 0\n", h_text)
+        self.assertIn("  bus:\n    regional_event_id: 73003\n", h_text)
         self.assertNotIn("can_start_events:", h_text)
         self.assertNotIn("live_spam_event", h_text)
 
@@ -1950,6 +2035,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertFalse(h_rep2["appended_drawing_section"])
         self.assertFalse(h_rep2["appended_quests_goals_updates"])
         self.assertFalse(h_rep2["injected_use_new_quest_hints"])
+        self.assertFalse(h_rep2["regional_train_gate_removed"])
         self.assertEqual(h_dst.read_text(encoding="utf-8"), h_dst2.read_text(encoding="utf-8"))
 
         # 3. `adapt_city_options_for_407` injects `quest_goals_hints_templates:` idempotently.
@@ -5754,7 +5840,10 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             )
 
         # First sync initializes last_pick_time; advance 1 hour -> regional station accrues coins & passengers
-        self.authority.get_city(pid)
+        initial = ET.fromstring(city_to_xml(self.authority.open_legacy_session(pid)))
+        initial_fleet = json.loads(initial.attrib["train"])
+        self.assertEqual(initial_fleet["items"][st_id], {"list": {}})
+        self.assertEqual(initial_fleet["id_seq"], 0)
         self.clock[0] += 3600
         city_acc = self.authority.get_city(pid)
         st_obj = next(o for o in city_acc["objects"] if o["object_id"] == st_id)
@@ -5779,6 +5868,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             ],
         )
         self.assertEqual(r_tr["applied"][0]["type_name"], "train_transport0")
+        self.assertEqual(r_tr["applied"][0]["vehicle_id"], initial_fleet["id_seq"] + 1)
+        self.assertEqual(r_tr["applied"][0]["spent_coins"], 30_000)
+        self.assertEqual(r_tr["city"]["profile"]["exp"], r_pick_st["city"]["profile"]["exp"] + 100)
         self.assertEqual(r_tr["applied"][1]["status"], "route_updated")
         self.assertEqual(r_tr["applied"][2]["status"], "bot_hired")
         self.assertEqual(r_tr["applied"][3]["status"], "bus_sent")
@@ -5812,7 +5904,137 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             city_to_xml(self.authority.get_city(pid), type_id_resolver=self.authority.type_id_for)
         )
         self.assertEqual(int(xml_root.attrib.get("trains_passengers", "0")), pax_after_gl)
-        self.assertIn("train", xml_root.attrib)
+        self.assertEqual(json.loads(xml_root.attrib["train"])["id_seq"], 2)
+
+    def test_vehicle_buy_all_uses_current_stage_and_client_vehicle_id(self) -> None:
+        pid = "apk_train_buy_all"
+        self.authority.ensure_profile(pid)
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards(pid, coins_delta=50_000, gold_delta=100)
+            station = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, station, type_name="train_station_stage1", x=5, y=76, object_state="2"
+            )
+        root = ET.fromstring(city_to_xml(self.authority.open_legacy_session(pid)))
+        client_id = json.loads(root.attrib["train"])["id_seq"] + 1
+        result = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 1, "command": "create_bus", "item_id": station, "bus_item_id": "710010"},
+                {"cmd_id": 2, "command": "buy_all_items", "item_id": station,
+                 "object_id": str(client_id), "klass": "train_transport0"},
+                {"cmd_id": 3, "command": "buy_all_items", "item_id": station,
+                 "object_id": str(client_id), "klass": "train_transport10"},
+                {"cmd_id": 4, "command": "buy_all_items", "item_id": station,
+                 "object_id": str(client_id + 1), "klass": "train_transport0"},
+            ],
+        )
+        created, bought, wrong_stage, missing = result["applied"]
+        self.assertEqual(created["vehicle_id"], client_id)
+        self.assertEqual(bought["status"], "vehicle_materials_bought")
+        self.assertEqual(bought["materials"], {"driver": 1})
+        self.assertEqual(wrong_stage["status"], "rejected_stage_mismatch")
+        self.assertEqual(missing["status"], "vehicle_not_found")
+
+    def test_railway_event_starts_at_level_24_and_survives_reload(self) -> None:
+        repo = self.authority.repo
+        for pid in ("apk_railway_level_up", "apk_railway_existing"):
+            self.authority.ensure_profile(pid)
+        with repo.transaction() as conn:
+            conn.execute("UPDATE profiles SET level = 23, rewarded_level = 23 WHERE profile_id = 'apk_railway_level_up'")
+            conn.execute("UPDATE profiles SET level = 31 WHERE profile_id = 'apk_railway_existing'")
+
+        pid = "apk_railway_level_up"
+        self.assertIsNone(ET.fromstring(city_to_xml(self.authority.open_legacy_session(pid))).find(
+            "./quests/quest[@id='73000']"
+        ))
+        level_up = self.authority.apply_legacy_batch(pid, [{"cmd_id": 1, "command": "level_up"}])
+        self.assertTrue(level_up["field_sync_required"])
+        self.assertEqual(level_up["city"]["quests"][0]["quest_id"], "73000")
+
+        existing = "apk_railway_existing"
+        started = self.authority.open_legacy_session(existing)["quests"][0]
+        self.assertEqual((started["quest_id"], started["status"]), ("73000", "active"))
+        self.clock[0] += 100
+        self.assertEqual(self.authority.open_legacy_session(existing)["quests"], [started])
+        with repo.transaction():
+            repo.complete_quest(existing, "73000", self.clock[0])
+        self.assertEqual(self.authority.open_legacy_session(existing)["quests"][0]["status"], "completed")
+
+    def test_international_station_capacity_follows_the_saved_stage(self) -> None:
+        pid = "apk_international_station"
+        self.authority.ensure_profile(pid)
+        first = "train_station_global_v2_stage1"
+        second = "train_station_global_v2_stage2"
+        for name, action, capacity in ((first, "create", 6500), (second, "on_replace", 16500)):
+            self.authority.legacy_catalog[name] = {
+                "superclass": "train_station_global_terrain_base", "transport_type": "train",
+                "action_rules": [{action: [{"item": "trains_passengers_capacity", "qty": capacity}]}],
+            }
+        self.authority.legacy_catalog[first].update(materials={"brick": 1}, produce=second)
+
+        repo = self.authority.repo
+        with repo.transaction():
+            station = repo.allocate_object_id(pid)
+            repo.upsert_object(pid, station, type_name=first, x=-5, y=75)
+        before = ET.fromstring(city_to_xml(self.authority.open_legacy_session(pid)))
+        self.assertEqual(before.get("trains_passengers_capacity"), "6500")
+        result = self.authority.apply_legacy_batch(pid, [
+            {"cmd_id": 1, "command": "buy_all_materials", "item_id": station, "klass": first},
+        ])
+        self.assertEqual(result["applied"][0]["upgrade"]["to_type"], second)
+        after = ET.fromstring(city_to_xml(self.authority.open_legacy_session(pid)))
+        self.assertEqual(after.get("trains_passengers_capacity"), "16500")
+        self.assertEqual(json.loads(after.attrib["train"])["items"][station], {"list": {}})
+
+    def test_railway_route_accrues_and_collects_busan_stock(self) -> None:
+        pid = "apk_railway_route"
+        self.authority.ensure_profile(pid)
+        repo = self.authority.repo
+        busan = "train_station_busan_v2_stage4"
+        terminal = "train_station_global_v2_stage1"
+        self.authority.legacy_catalog[busan] = {
+            "superclass": "train_station_x_buildsite_base", "transport_type": "train",
+            "railway_station_tag": "busan_station",
+            "railway_passenger_capacity": 2200, "railway_passenger_rate_limit": 0.1259765625,
+            "railway_coins_capacity": 44000, "railway_coins_rate_limit": 2.51953125,
+        }
+        self.authority.legacy_catalog[terminal] = {
+            "action_rules": [{"create": [{"item": "trains_passengers_capacity", "qty": 6500}]}],
+        }
+        self.authority.legacy_catalog["train_transport2"] = {
+            "superclass": "train_transport_base", "vehicle_mode": "regional",
+            "railway_passenger_rate": 0.03125, "railway_coins_rate": 0.625,
+        }
+        with repo.transaction():
+            station = repo.allocate_object_id(pid)
+            repo.upsert_object(pid, station, type_name=busan, x=87, y=74)
+            repo.upsert_object(pid, repo.allocate_object_id(pid), type_name=terminal, x=-5, y=75)
+            repo.insert_transport_vehicle(pid, "train", "central", type_name="train_transport2", item_id=71042)
+            repo.add_resource(pid, "trains_passengers", 6499)
+
+        started = ET.fromstring(city_to_xml(self.authority.open_legacy_session(pid)))
+        self.assertEqual(started.find(f"./field/{busan}").get("last_pick_time"), str(self.clock[0]))
+        self.clock[0] += 3600
+        route = {"command": "transport_route", "item_id": "central", "object_id": 1}
+        self.authority.apply_legacy_batch(pid, [
+            {**route, "cmd_id": 1, "route": "central_station,busan_station"},
+        ])
+        self.clock[0] += 120
+        self.authority.apply_legacy_batch(pid, [{**route, "cmd_id": 2, "route": ""}])
+        self.clock[0] += 3600
+        state = self.authority.get_city(pid)
+        stock = next(obj["extra_attrs"] for obj in state["objects"] if obj["object_id"] == station)
+        self.assertEqual((stock["passenger_left"], stock["coins_left"]), ("4", "75"))
+
+        pick = {"cmd_id": 3, "command": "pick", "item_id": station, "passengers": 4, "coins": 75}
+        collected = self.authority.apply_legacy_batch(pid, [pick])["applied"][0]
+        self.assertEqual((collected["passengers_gain"], collected["coins_gain"]), (1, 18))
+        self.assertEqual(self.authority.apply_legacy_batch(pid, [pick])["skipped"], [3])
+        reloaded = ET.fromstring(city_to_xml(self.authority.open_legacy_session(pid)))
+        self.assertEqual(reloaded.get("trains_passengers"), "6500")
+        self.assertEqual(reloaded.find(f"./field/{busan}").get("passenger_left"), "3")
+        self.assertEqual(reloaded.find(f"./field/{busan}").get("coins_left"), "57")
 
     def test_beltway_foundations_clear_legacy_revenue_and_still_upgrade(self) -> None:
         pid = "apk_beltway_foundations"

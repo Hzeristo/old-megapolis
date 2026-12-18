@@ -1491,6 +1491,20 @@ REV83782_TO_407_SUBTREE_KEY_SPEC: dict[int, dict[int, int]] = {
     11640: {k: k + 18 for k in range(11641, 11648)},
 }
 
+# String fields read by the 4.07 station info loader (0x01400848).
+RAIL_STATION_STRING_KEYS_407 = {11081: 11083, 11120: 11130, 11121: 11131}
+# 4.07 regional station/vehicle info readers at 0x014010b4 and 0x0154d2f0.
+RAIL_ROUTE_FIELDS_407 = {
+    "train_station_x_buildsite_base": {11118: 11128, 11119: 11129, 11124: 11134},
+    "train_transport_base": {11144: 11154},
+}
+RAIL_ROUTE_SUBTREES_407 = {11124: range(11125, 11129), 11144: range(11145, 11148)}
+RAIL_FIELD_KEYS = frozenset(
+    key
+    for mapping in (RAIL_STATION_STRING_KEYS_407, *RAIL_ROUTE_FIELDS_407.values())
+    for key in (*mapping, *mapping.values())
+)
+
 # Verified key-ID shift inside global config (`root_key == 10200`) transport
 # section (`10505` -> `10523`) between rev-83782 and Megapolis 4.07 (`libaCity.so`):
 #   - `city_transport_config::read_from` (0x015c3fa8): 10505..10508 -> 10523..10526 (+18)
@@ -1512,6 +1526,9 @@ GLOBAL_CONFIG_ROOT_KEY = 10200
 GLOBAL_CONFIG_SOCNET_KEY = 10201
 GLOBAL_CONFIG_ENV_KEY = 10203
 TRANSPORT_CONFIG_ROOT_KEY_REV83782 = 10505
+ROOM_RESOURCES_ROOT_KEY_REV83782 = 11135
+ROOM_RESOURCES_ROOT_KEY_407 = 11145
+REV83782_TO_407_ROOM_RESOURCES_KEY_MAP = {key: key + 10 for key in range(11135, 11141)}
 ROOMS_COORDINATES_ROOT_KEY_REV83782 = 10564
 ROOMS_COORDINATES_ROOT_KEY_407 = 10582
 UNIQUE_COLLECTIONS_CONFIG_ROOT_KEY_REV83782 = 11356
@@ -1886,9 +1903,10 @@ def _remap_global_config_sections(
 ) -> tuple[int, int, int, int, int, int]:
     """Remap shifted rev-83782 global config sections inside `10200 -> 10201 -> 10203`.
 
-    Handles six sentinel-headed sections in-place:
+    Handles sentinel-headed sections in-place:
       - `10505 -> 10523`: `city_transport_config`
       - `10564 -> 10582`: `rooms_coordinates` (all room/zone anchor & expansion formulas)
+      - `11135 -> 11145`: `room_resources` (4.07 room resource loader at 0x013303aa)
       - `11356 -> 11377`: `unique_collections_config` (`gsm_collection`, `railway_collection`)
       - `11368 -> 11389`: `sqc_uber_telecom_config` (`population_pick_config`)
       - `11400 -> 11421`: `spaceport_config` (all 37 rockets, 81 missions, factories)
@@ -1946,6 +1964,9 @@ def _remap_global_config_sections(
                         raw, p, REV83782_TO_407_TRANSPORT_CONFIG_KEY_MAP, remapped_transport
                     )
                     n_tc += 1 + sub
+                elif ek == ROOM_RESOURCES_ROOT_KEY_REV83782:
+                    struct.pack_into("<H", raw, ek_off, ROOM_RESOURCES_ROOT_KEY_407)
+                    p, _ = _remap_abba2_subtree_keys(raw, p, REV83782_TO_407_ROOM_RESOURCES_KEY_MAP, {})
                 elif ek == ROOMS_COORDINATES_ROOT_KEY_REV83782:
                     new_ek = REV83782_TO_407_ROOMS_COORDINATES_KEY_MAP[ek]
                     struct.pack_into("<H", raw, ek_off, new_ek)
@@ -3468,6 +3489,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
 
         type_name = ""
         superclass = ""
+        transport_type = ""
         superclass_val_off: int | None = None
         base_superclass_val_off: int | None = None
         base_superclass_str = ""
@@ -3515,6 +3537,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         qtags_str_offs: list[tuple[int, str]] = []
         qtags_strs: list[str] = []
         present_407_keys: set[int] = set()
+        railway_fields: dict[int, tuple[int, int]] = {}
 
         for _ in range(obj_cnt):
             k_off = pos
@@ -3524,6 +3547,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             new_k = REV83782_TO_407_TOP_KEY_MAP.get(k)
             eff_k = new_k if new_k is not None else k
             present_407_keys.add(eff_k)
+            if k in RAIL_FIELD_KEYS:
+                railway_fields[k] = (k_off, _skip_abba2_value(raw, pos))
             if k in (
                 BELTWAY_COINS_LIMIT_REV83782_KEY,
                 BELTWAY_STATION_TAG_REV83782_KEY,
@@ -3536,6 +3561,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             elif k == 59 and vtag == 0x08:
                 superclass_val_off = pos + 1
                 superclass = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif k == 10101 and vtag == 0x08:
+                transport_type = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
             elif eff_k == 87 and vtag == 0x08:
                 base_superclass_val_off = pos + 1
                 base_superclass_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
@@ -3633,6 +3660,39 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
 
         span_replacements: list[tuple[int, int, bytes]] = []
         extra_kvs: list[bytes] = []
+        if type_name == "train_transport13" and 86 not in present_407_keys:
+            # 4.07 needs a nonzero stage_length when upgrading a train in service.
+            # Use the same six-hour duration as its predecessor, train_transport5.
+            extra_kvs.append(struct.pack("<HBi", 86, 0x04, 21_600_000))
+        if transport_type == "train":
+            for source_key, target_key in RAIL_ROUTE_FIELDS_407.get(superclass, {}).items():
+                source = railway_fields.get(source_key)
+                if source is None or target_key in railway_fields:
+                    continue
+                struct.pack_into("<H", raw, source[0], target_key)
+                keys_remapped += 1
+                remapped_by_id[source_key] = remapped_by_id.get(source_key, 0) + 1
+                nested_keys = RAIL_ROUTE_SUBTREES_407.get(source_key)
+                if nested_keys:
+                    _, remapped = _remap_abba2_subtree_keys(
+                        raw, source[0] + 2, {key: key + 10 for key in nested_keys}, remapped_nested
+                    )
+                    nested_keys_remapped += remapped
+        if superclass in {
+            "train_station_terrain_base", "train_station_global_terrain_base", "train_station_with_parts",
+        } or (superclass == "train_station_x_buildsite_base" and transport_type == "train"):
+            for source_key, target_key in RAIL_STATION_STRING_KEYS_407.items():
+                source = railway_fields.get(source_key)
+                target = railway_fields.get(target_key)
+                if source is None or raw[source[0] + 2] != 0x08:
+                    continue
+                if target is not None and raw[target[0] + 2] == 0x08:
+                    continue
+                field = struct.pack("<H", target_key) + raw[source[0] + 2 : source[1]]
+                if target is None:
+                    extra_kvs.append(field)
+                else:
+                    span_replacements.append((*target, field))
         remapped_sc = CLASSIC_407_SUPERCLASS_REMAP.get(superclass)
         if remapped_sc is not None:
             old_sc = superclass
@@ -4788,6 +4848,21 @@ def adapt_city_hierarchy_for_407(
             merged = merged.rstrip() + "\n\nuse_new_quest_hints: true\n"
             injected_new_quest_hints = True
 
+    # While 73003 is active, the stock station UI tries to start tutorial 55701.
+    # Rev-83782's tutorial data fails to load in 4.07, so the button never opens
+    # the editor. Use the normal route editor while keeping quest 73003 itself.
+    transport = _extract_top_level_yaml_section(merged, "transport")
+    regional_train_gate_removed = 0
+    if transport is not None:
+        adapted_transport, regional_train_gate_removed = re.subn(
+            r'(?m)^(  train:\n(?:    [^\n]*\n)*?    regional_event_id: )73003(?=[ \t]*(?:#|$))',
+            r'\g<1>0',
+            transport,
+            count=1,
+        )
+        if regional_train_gate_removed:
+            merged = merged.replace(transport, adapted_transport, 1)
+
     # Offline single-player compatibility for Room 2 (Tourist Island):
     # Rev-83782 gated room_2 behind live event 20949 (`open_by: "event"`), which
     # never fires offline. Replace with `open_by_level: 33` (matching its
@@ -5606,6 +5681,7 @@ def adapt_city_hierarchy_for_407(
         "appended_quests_goals_updates": appended_goals_updates,
         "quests_goals_updates_entries": goals_updates_entries,
         "injected_use_new_quest_hints": injected_new_quest_hints,
+        "regional_train_gate_removed": bool(regional_train_gate_removed),
         "compat_aliases_injected": compat_aliases_injected,
         "unsurrogated_objects": unsurrogated_objects,
         "zone_unlocks_rewired": zone_unlocks_rewired,
@@ -5886,6 +5962,8 @@ def extract_catalog_from_abba2(
         10415: "crew_slots",
         k_bus_passengers: "bus_passengers",
         11028: "station_max_accumulation",
+        11017: "railway_coins_capacity",
+        11018: "railway_passenger_capacity",
         11189: "coins_limit",
         11208: "military_capacity",
         11215: "queue_length",
@@ -5902,7 +5980,8 @@ def extract_catalog_from_abba2(
         10104: "transport_scope",
         k_produce_barn: "produce_barn_item",
         11022: "vehicle_mode",
-        11081: "default_vehicle",
+        11019: "railway_station_tag",
+        11083 if adapted_407 else 11081: "default_vehicle",
         11190: "hub_tag",
         11207: "military_branch",
         11209: "enginery_branch",
@@ -5919,6 +5998,12 @@ def extract_catalog_from_abba2(
     wanted_bool_keys = {
         k_shop_avail: "shop_available",
         11029: "needs_repair",
+    }
+    railway_rate_keys = {
+        11015: "railway_coins_rate_limit",
+        11016: "railway_passenger_rate_limit",
+        11020: "railway_coins_rate",
+        11021: "railway_passenger_rate",
     }
 
     def decode_i64_bytes(pos: int) -> tuple[int | None, int]:
@@ -6030,6 +6115,7 @@ def extract_catalog_from_abba2(
             "send_gambling_train",
             "create_mining_trains",
             "send_mining_trains",
+            "on_replace",
             "spin",
         }
     )
@@ -6393,6 +6479,15 @@ def extract_catalog_from_abba2(
                 if val_str:
                     entry[wanted_str_keys[k]] = val_str
                 pos += 5
+            elif k in railway_rate_keys and vtag in (0x05, 0x42, 0x49):
+                start = pos + 1
+                if vtag != 0x05:
+                    count, start = _read_count(buf, start, vtag & 0xC0)
+                else:
+                    count = 4
+                if count == 4:
+                    entry[railway_rate_keys[k]] = struct.unpack_from("<f", buf, start)[0]
+                pos = start + count
             elif k == 16:
                 contracts, pos = decode_contracts_container(pos)
                 if contracts:
@@ -6427,6 +6522,12 @@ def extract_catalog_from_abba2(
                     entry["consume_items"] = consume_items
             else:
                 pos = _skip_abba2_value(buf, pos)
+        if entry.get("transport_type") != "train" or entry.get("superclass") not in RAIL_ROUTE_FIELDS_407:
+            for key in (
+                "railway_station_tag", "railway_coins_capacity", "railway_passenger_capacity",
+                *railway_rate_keys.values(),
+            ):
+                entry.pop(key, None)
         if "action_rules" in entry and not _should_keep_action_rules(entry):
             entry.pop("action_rules", None)
         if "extended_variants" in entry:
@@ -6463,7 +6564,7 @@ def extract_global_configs_from_abba2(
 
     Exports:
       - `spaceport_config` (`11421`) & `research_base_config` (`11671`): mission/rocket tables
-      - `room_resources` (`11135`): default counts & storage limit resources
+      - `room_resources`: default counts & storage limit resources
       - `action_costs` (`10400`): range pricing tables (e.g. `contract_force`, `force_build`)
       - `military_orders_config` (`11262`): Pentagon orders board parameters
     """
@@ -6591,7 +6692,11 @@ def extract_global_configs_from_abba2(
         return {}
 
     room_resources: dict[str, dict[str, Any]] = {}
-    for _k1, v1 in prod_cfg.get(11135) or []:
+    resource_key = (
+        ROOM_RESOURCES_ROOT_KEY_407 if ROOM_RESOURCES_ROOT_KEY_407 in prod_cfg
+        else ROOM_RESOURCES_ROOT_KEY_REV83782
+    )
+    for _k1, v1 in prod_cfg.get(resource_key) or []:
         if not isinstance(v1, list):
             continue
         for _k2, v2 in v1:
@@ -6601,8 +6706,8 @@ def extract_global_configs_from_abba2(
             for _k3, v3 in v2:
                 if isinstance(v3, list):
                     d3 = {k: v for k, v in v3}
-                    if d3.get(11139):
-                        kv[str(d3[11139])] = str(d3.get(11140) or "")
+                    if d3.get(resource_key + 4):
+                        kv[str(d3[resource_key + 4])] = str(d3.get(resource_key + 5) or "")
             rtype = kv.get("type", "")
             if rtype:
                 room_resources[rtype] = {
@@ -6729,6 +6834,11 @@ _CITY_MAP_NOTIFY_NEW = (
     "elseif _cv.update_map_button then _cv:update_map_button() end end"
 )
 _CITY_MAP_BUTTONS_REQUIRE = "require('city_map_dlg_buttons')"
+_REGIONAL_ROUTE_SOUNDS_EXPORTS = (
+    "-- APK 4.07 station scripts call these globals after require.\n"
+    "play_loop_impl = regional_route.play_loop_impl\n"
+    "stop_loop_impl = regional_route.stop_loop_impl\n"
+)
 _CITY_MAP_FAST_MOVE_MARKER = "-- [407-compat] international fast_move buttons"
 _CITY_MAP_FAST_MOVE_SHIM = (
     f"{_CITY_MAP_FAST_MOVE_MARKER}\n"
@@ -6768,6 +6878,8 @@ def adapt_object_images_zip_for_407(
        not hide the GSM cellular tower (`uber_telecom`) and railway (`train`) entries.
     4. `city_map_dlg_buttons.lua` (present in `client_images_update.*.zip`): applies
        the same `get_fast_move_button()` override so notification badges also match.
+    5. `regional_route_sounds_impl.lua`: exports the two globals expected by the
+       bundled 4.07 station sound scripts while retaining the module return.
     """
     src = Path(src_zip)
     dst = Path(dst_zip) if dst_zip is not None else src
@@ -6824,6 +6936,14 @@ def adapt_object_images_zip_for_407(
                     patched_members.append(info.filename)
                 elif _CITY_MAP_NOTIFY_NEW in text:
                     already_patched_members.append(info.filename)
+            elif info.filename == "regional_route_sounds_impl.lua":
+                text = raw.decode("utf-8")
+                if _REGIONAL_ROUTE_SOUNDS_EXPORTS in text:
+                    already_patched_members.append(info.filename)
+                elif text.rstrip().endswith("\nreturn regional_route"):
+                    body, ending, tail = text.rpartition("\nreturn regional_route")
+                    raw = (body + "\n" + _REGIONAL_ROUTE_SOUNDS_EXPORTS + ending.lstrip() + tail).encode("utf-8")
+                    patched_members.append(info.filename)
             zout.writestr(info, raw)
     tmp_dst.replace(dst)
     return {

@@ -1476,6 +1476,15 @@ class CatalogRegistry:
     def is_regional_station(self, type_name: str) -> bool:
         return self.superclass(type_name) in REGIONAL_STATION_SUPERCLASSES
 
+    def is_railway_route_station(self, type_name: str) -> bool:
+        info = self.get_item(type_name)
+        return (
+            info.get("superclass") == "train_station_x_buildsite_base"
+            and info.get("transport_type") == "train"
+            and bool(info.get("railway_station_tag"))
+            and int(info.get("railway_passenger_capacity", 0)) > 0
+        )
+
     def is_room_resource(self, name: str) -> bool:
         clean = str(name or "").strip()
         if not clean:
@@ -1526,6 +1535,18 @@ class CatalogRegistry:
             "coins_limit": max_acc * 10,
             "rate_per_sec": max(0.25, max_acc / 3600.0),
         }
+
+    def railway_passenger_capacity(self, type_name: str) -> int:
+        if not type_name.startswith("train_station_global_"):
+            return 0
+        rules = self.get_item(type_name).get("action_rules")
+        if not rules:
+            return 0
+        return next(
+            (max(0, delta["qty"]) for action in ("on_replace", "create")
+             for delta in rules[0].get(action, ()) if delta["item"] == "trains_passengers_capacity"),
+            0,
+        )
 
     def pumping_spec(self, type_name: str) -> dict[str, Any]:
         info = self.get_item(type_name)
@@ -1859,6 +1880,7 @@ class CatalogRegistry:
         pick_resources: dict[str, int] = {}
         force_gold = 1
         create_coins = max(0, int(info.get("cost_buy_game") or 0))
+        create_exp = 0
         create_barn_consume = False
         sell_unlocks: list[str] = []
 
@@ -1895,6 +1917,8 @@ class CatalogRegistry:
                         continue
                     if e.get("item") == "coins" and e["qty"] < 0:
                         create_coins = -e["qty"]
+                    elif e.get("item") == "exp" and e["qty"] > 0:
+                        create_exp = e["qty"]
                     elif e.get("item") == vehicle_type and e["qty"] < 0:
                         create_barn_consume = True
             for e in rule.get("sell_bus") or []:
@@ -1933,6 +1957,7 @@ class CatalogRegistry:
             "sell_unlocks": sell_unlocks,
             "repair_coins": repair_coins,
             "create_coins": create_coins,
+            "create_exp": create_exp,
             "create_barn_consume": create_barn_consume,
             "required_materials": required_crew,
         }

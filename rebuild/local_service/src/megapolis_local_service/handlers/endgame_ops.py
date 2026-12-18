@@ -923,6 +923,54 @@ def handle_pick_regional_station(
     }
 
 
+def handle_pick_railway_route_station(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    row: Any,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    item_id = str(row["object_id"])
+    resource = "trains_passengers"
+    current = repo.get_resource(ctx.profile_id, resource)
+    capacity = repo.railway_terminal_capacity(ctx.profile_id)
+    available_space = max(0, capacity - current)
+    if row["object_state"] != "2" or not available_space:
+        return {"status": "rejected_station_pick", "item_id": item_id, "needs_resync": True}
+
+    info = catalog.get_item(str(row["type_name"]))
+    extra = json.loads(row["extra_attrs_json"] or "{}")
+    rates = clock.railway_route_rates(ctx.profile_id).get(info["railway_station_tag"], (0.0, 0.0))
+    coins, passengers = clock.railway_station_stock(row, extra, rates, ctx.now_sec)
+    # The 4.07 client sends the amounts shown at tap time, including a
+    # proportional coin reduction when the international terminal is near full.
+    coin_room = coins * min(passengers, available_space) // passengers if passengers else coins
+    pax_gain = max(0, min(passengers, available_space, safe_int(cmd.get("passengers"), passengers)))
+    coins_gain = max(0, min(coin_room, safe_int(cmd.get("coins"), coin_room)))
+    if not (pax_gain or coins_gain):
+        return {"status": "rejected_empty_station", "item_id": item_id, "needs_resync": True}
+
+    if coins_gain:
+        repo.add_profile_rewards(ctx.profile_id, coins_delta=coins_gain)
+    if pax_gain:
+        repo.add_resource(ctx.profile_id, resource, pax_gain)
+    extra.update(
+        last_pick_time=str(ctx.now_sec),
+        coins_left=str(coins - coins_gain),
+        passenger_left=str(passengers - pax_gain),
+    )
+    repo.update_object(ctx.profile_id, item_id, extra_attrs_json=json.dumps(extra))
+    return {
+        "status": "regional_station_picked",
+        "item_id": item_id,
+        "coins_gain": coins_gain,
+        "passengers_gain": pax_gain,
+        "passenger_resource": resource,
+        "passenger_total": current + pax_gain,
+    }
+
+
 # ----------------------------------------------------------------------
 # 5. Petroleum Pumping Stations (`pumping_station_object_base`)
 # ----------------------------------------------------------------------
