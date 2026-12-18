@@ -1,0 +1,9 @@
+# sqc_buildsite_factory_base::use_contract_attrs
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x0143e09e, 0x0143e0a2)  file offset 0x0143e09e  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 已核对符号表 0x0143e09e。虚表入口至 bx lr。返回 1，对应工地工厂的合同字段，input_fill 可继续用于材料。 见 notes/COMPONENT-SPEC.md。
+# Linear disassembly can decode inline data as instructions.
+
+0143e09e: 01 20        movs r0, #1
+0143e0a0: 70 47        bx lr

@@ -1,0 +1,55 @@
+# 读取 country 的 visitors 属性
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x01481ea8, 0x01481f18)  file offset 0x01481ea8  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# .ARM.exidx 函数区间。0x01481ebe 引用 visitors，0x01481ed4 调字典解析入口 0x01771af8。 见 notes/CONTRACT-FRIEND-ASSIST.md。
+# Linear disassembly can decode inline data as instructions.
+
+01481ea8: b0 b5        push {r4, r5, r7, lr}
+01481eaa: 02 af        add r7, sp, #8
+01481eac: 82 b0        sub sp, #8
+01481eae: 0c 46        mov r4, r1
+01481eb0: 15 49        ldr r1, [pc, #84]
+01481eb2: 79 44        add r1, pc
+01481eb4: 09 68        ldr r1, [r1]
+01481eb6: 09 68        ldr r1, [r1]
+01481eb8: 01 91        str r1, [sp, #4]
+01481eba: 40 f1 65 f5  bl #5507786
+01481ebe: 13 4a        ldr r2, [pc, #76]
+01481ec0: 6d 46        mov r5, sp
+01481ec2: 13 4b        ldr r3, [pc, #76]
+01481ec4: 01 68        ldr r1, [r0]
+01481ec6: 7a 44        add r2, pc
+01481ec8: 7b 44        add r3, pc
+01481eca: 28 46        mov r0, r5
+01481ecc: f3 f2 a4 dd  bl #11483976
+01481ed0: 20 46        mov r0, r4
+01481ed2: 29 46        mov r1, r5
+01481ed4: ef f2 10 fe  bl #3079200
+01481ed8: 68 46        mov r0, sp
+01481eda: 84 f1 75 d5  bl #14174954
+01481ede: 0d 48        ldr r0, [pc, #52]
+01481ee0: 01 99        ldr r1, [sp, #4]
+01481ee2: 78 44        add r0, pc
+01481ee4: 00 68        ldr r0, [r0]
+01481ee6: 00 68        ldr r0, [r0]
+01481ee8: 40 1a        subs r0, r0, r1
+01481eea: 02 bf        ittt eq
+01481eec: 01 20        moveq r0, #1
+01481eee: 02 b0        addeq sp, #8
+01481ef0: b0 bd        popeq {r4, r5, r7, pc}
+01481ef2: cf f1 f6 e9  blx #1897452
+01481ef6: 04 46        mov r4, r0
+01481ef8: 68 46        mov r0, sp
+01481efa: 84 f1 65 d5  bl #14174922
+01481efe: 20 46        mov r0, r4
+01481f00: 8c f1 ce d0  bl #14205340
+01481f04: 3b f7 80 dd  bl #-9192704
+01481f08: 7a 14        asrs r2, r7, #17
+01481f0a: 8d 01        lsls r5, r1, #6
+01481f0c: f1 e4        b #-1566
+01481f0e: 5f 01        lsls r7, r3, #5
+01481f10: 77 1b        subs r7, r6, r5
+01481f12: 5c 01        lsls r4, r3, #5
+01481f14: 4a 14        asrs r2, r1, #17
+01481f16: 8d 01        lsls r5, r1, #6

@@ -1,0 +1,77 @@
+# 读取 ABBA 合同协助席位配置值
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x01474cc0, 0x01474d88)  file offset 0x01474cc0  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# .ARM.exidx 函数区间。0x01474d0c 装载键 10024，0x01474d3a 装载键 10025，后者用于每席金币增量。 见 notes/CONTRACT-FRIEND-ASSIST.md。
+# Linear disassembly can decode inline data as instructions.
+
+01474cc0: f0 b5        push {r4, r5, r6, r7, lr}
+01474cc2: 03 af        add r7, sp, #12
+01474cc4: 2d e9 00 0f  push.w {r8, r9, r10, r11}
+01474cc8: 87 b0        sub sp, #28
+01474cca: 05 46        mov r5, r0
+01474ccc: 2c 48        ldr r0, [pc, #176]
+01474cce: 0c 46        mov r4, r1
+01474cd0: 78 44        add r0, pc
+01474cd2: 00 68        ldr r0, [r0]
+01474cd4: 00 68        ldr r0, [r0]
+01474cd6: 06 90        str r0, [sp, #24]
+01474cd8: 42 f2 27 70  movw r0, #10023
+01474cdc: 27 f8 26 0c  strh r0, [r7, #-38]
+01474ce0: 28 68        ldr r0, [r5]
+01474ce2: a6 69        ldr r6, [r4, #24]
+01474ce4: f0 f2 77 df  bl #11472622
+01474ce8: 0d f1 14 0a  add.w r10, sp, #20
+01474cec: 4f f0 00 09  mov.w r9, #0
+01474cf0: 4f f0 04 0b  mov.w r11, #4
+01474cf4: a7 f1 26 01  sub.w r1, r7, #38
+01474cf8: cd f8 14 90  str.w r9, [sp, #20]
+01474cfc: 22 46        mov r2, r4
+01474cfe: cd e9 00 ba  strd r11, r10, [sp]
+01474d02: 2b 46        mov r3, r5
+01474d04: 02 90        str r0, [sp, #8]
+01474d06: 30 46        mov r0, r6
+01474d08: f0 f2 b2 d9  bl #11469668
+01474d0c: 42 f2 28 70  movw r0, #10024
+01474d10: 2e 46        mov r6, r5
+01474d12: 27 f8 26 0c  strh r0, [r7, #-38]
+01474d16: 56 f8 04 0f  ldr r0, [r6, #4]!
+01474d1a: d4 f8 18 80  ldr.w r8, [r4, #24]
+01474d1e: f0 f2 5a df  bl #11472564
+01474d22: a7 f1 26 01  sub.w r1, r7, #38
+01474d26: cd f8 14 90  str.w r9, [sp, #20]
+01474d2a: cd e9 00 ba  strd r11, r10, [sp]
+01474d2e: 22 46        mov r2, r4
+01474d30: 02 90        str r0, [sp, #8]
+01474d32: 40 46        mov r0, r8
+01474d34: 33 46        mov r3, r6
+01474d36: f0 f2 9b d9  bl #11469622
+01474d3a: 42 f2 29 70  movw r0, #10025
+01474d3e: 27 f8 26 0c  strh r0, [r7, #-38]
+01474d42: 55 f8 08 0f  ldr r0, [r5, #8]!
+01474d46: a6 69        ldr r6, [r4, #24]
+01474d48: f0 f2 45 df  bl #11472522
+01474d4c: a7 f1 26 01  sub.w r1, r7, #38
+01474d50: cd f8 14 90  str.w r9, [sp, #20]
+01474d54: cd e9 00 ba  strd r11, r10, [sp]
+01474d58: 22 46        mov r2, r4
+01474d5a: 02 90        str r0, [sp, #8]
+01474d5c: 30 46        mov r0, r6
+01474d5e: 2b 46        mov r3, r5
+01474d60: f0 f2 86 d9  bl #11469580
+01474d64: 07 48        ldr r0, [pc, #28]
+01474d66: 06 99        ldr r1, [sp, #24]
+01474d68: 78 44        add r0, pc
+01474d6a: 00 68        ldr r0, [r0]
+01474d6c: 00 68        ldr r0, [r0]
+01474d6e: 40 1a        subs r0, r0, r1
+01474d70: 01 bf        itttt eq
+01474d72: 01 20        moveq r0, #1
+01474d74: 07 b0        addeq sp, #28
+01474d76: bd e8 00 0f  popeq.w {r8, r9, r10, r11}
+01474d7a: f0 bd        popeq {r4, r5, r6, r7, pc}
+01474d7c: dc f1 b0 ea  blx #1951072
+01474d80: 5c e6        b #-840
+01474d82: 8d 01        lsls r5, r1, #6
+01474d84: c4 e5        b #-1144
+01474d86: 8d 01        lsls r5, r1, #6

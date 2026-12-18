@@ -1,0 +1,101 @@
+# sqc_factory_base::local_proc_get_contract_output
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x0148b5ec, 0x0148b6c8)  file offset 0x0148b5ec  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 已核对符号表 0x0148b5ec。.ARM.exidx 函数区间。读取工厂的产出合同 ID，为 contract_output 与旧 output_fill 的兼容规则提供依据。 见 notes/COMPONENT-SPEC.md。
+# Linear disassembly can decode inline data as instructions.
+
+0148b5ec: f0 b5        push {r4, r5, r6, r7, lr}
+0148b5ee: 03 af        add r7, sp, #12
+0148b5f0: 4d f8 04 bd  str r11, [sp, #-4]!
+0148b5f4: 84 b0        sub sp, #16
+0148b5f6: 06 46        mov r6, r0
+0148b5f8: 27 48        ldr r0, [pc, #156]
+0148b5fa: 15 46        mov r5, r2
+0148b5fc: 0c 46        mov r4, r1
+0148b5fe: 78 44        add r0, pc
+0148b600: 00 68        ldr r0, [r0]
+0148b602: 00 68        ldr r0, [r0]
+0148b604: 03 90        str r0, [sp, #12]
+0148b606: d6 f8 e0 00  ldr.w r0, [r6, #224]
+0148b60a: c8 b1        cbz r0, #50
+0148b60c: 23 a1        adr r1, #140
+0148b60e: 7b f1 00 dc  bl #9943040
+0148b612: a8 b1        cbz r0, #42
+0148b614: d6 f8 e0 00  ldr.w r0, [r6, #224]
+0148b618: 02 a9        add r1, sp, #8
+0148b61a: 00 91        str r1, [sp]
+0148b61c: 1f a1        adr r1, #124
+0148b61e: 22 46        mov r2, r4
+0148b620: 2b 46        mov r3, r5
+0148b622: ff f7 4d fe  bl #-870
+0148b626: 25 49        ldr r1, [pc, #148]
+0148b628: 03 9a        ldr r2, [sp, #12]
+0148b62a: 79 44        add r1, pc
+0148b62c: 09 68        ldr r1, [r1]
+0148b62e: 09 68        ldr r1, [r1]
+0148b630: 89 1a        subs r1, r1, r2
+0148b632: 02 bf        ittt eq
+0148b634: 04 b0        addeq sp, #16
+0148b636: 5d f8 04 bb  ldreq r11, [sp], #4
+0148b63a: f0 bd        popeq {r4, r5, r6, r7, pc}
+0148b63c: c5 f1 50 ee  blx #1858720
+0148b640: 30 68        ldr r0, [r6]
+0148b642: d0 f8 88 13  ldr.w r1, [r0, #904]
+0148b646: 30 46        mov r0, r6
+0148b648: 88 47        blx r1
+0148b64a: 01 28        cmp r0, #1
+0148b64c: 11 d1        bne #34
+0148b64e: 1d 48        ldr r0, [pc, #116]
+0148b650: 03 99        ldr r1, [sp, #12]
+0148b652: 78 44        add r0, pc
+0148b654: 00 68        ldr r0, [r0]
+0148b656: 00 68        ldr r0, [r0]
+0148b658: 40 1a        subs r0, r0, r1
+0148b65a: 01 bf        itttt eq
+0148b65c: 20 46        moveq r0, r4
+0148b65e: 04 b0        addeq sp, #16
+0148b660: 5d f8 04 bb  ldreq r11, [sp], #4
+0148b664: bd e8 f0 40  popeq.w {r4, r5, r6, r7, lr}
+0148b668: 08 bf        it eq
+0148b66a: 92 f4 1c b7  beq.w #-7786952
+0148b66e: c5 f1 38 ee  blx #1858672
+0148b672: 13 48        ldr r0, [pc, #76]
+0148b674: 03 99        ldr r1, [sp, #12]
+0148b676: 78 44        add r0, pc
+0148b678: 00 68        ldr r0, [r0]
+0148b67a: 00 68        ldr r0, [r0]
+0148b67c: 40 1a        subs r0, r0, r1
+0148b67e: 01 bf        itttt eq
+0148b680: 20 46        moveq r0, r4
+0148b682: 04 b0        addeq sp, #16
+0148b684: 5d f8 04 bb  ldreq r11, [sp], #4
+0148b688: bd e8 f0 40  popeq.w {r4, r5, r6, r7, lr}
+0148b68c: 08 bf        it eq
+0148b68e: 3a f0 59 9a  beq.w #8627378
+0148b692: c5 f1 26 ee  blx #1858636
+0148b696: 00 bf        nop
+0148b698: 2e 7d        ldrb r6, [r5, #20]
+0148b69a: 8c 01        lsls r4, r1, #6
+0148b69c: 6c 6f        ldr r4, [r5, #116]
+0148b69e: 63 61        str r3, [r4, #20]
+0148b6a0: 6c 5f        ldrsh r4, [r5, r5]
+0148b6a2: 70 72        strb r0, [r6, #9]
+0148b6a4: 6f 63        str r7, [r5, #52]
+0148b6a6: 5f 67        str r7, [r3, #116]
+0148b6a8: 65 74        strb r5, [r4, #17]
+0148b6aa: 5f 63        str r7, [r3, #52]
+0148b6ac: 6f 6e        ldr r7, [r5, #100]
+0148b6ae: 74 72        strb r4, [r6, #9]
+0148b6b0: 61 63        str r1, [r4, #52]
+0148b6b2: 74 5f        ldrsh r4, [r6, r5]
+0148b6b4: 6f 75        strb r7, [r5, #21]
+0148b6b6: 74 70        strb r4, [r6, #1]
+0148b6b8: 75 74        strb r5, [r6, #17]
+0148b6ba: 00 00        movs r0, r0
+0148b6bc: 02 7d        ldrb r2, [r0, #20]
+0148b6be: 8c 01        lsls r4, r1, #6
+0148b6c0: b6 7c        ldrb r6, [r6, #18]
+0148b6c2: 8c 01        lsls r4, r1, #6
+0148b6c4: da 7c        ldrb r2, [r3, #19]
+0148b6c6: 8c 01        lsls r4, r1, #6

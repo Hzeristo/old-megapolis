@@ -1,0 +1,67 @@
+# 读取 XML department 属性的辅助函数
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x019d4250, 0x019d42e8)  file offset 0x019d4250  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# .ARM.exidx 函数区间。历史区间 0x019d4280..0x019d4428从本函数的引用释放路径开始。0x019d42dc 是内联 department 字符串。 见 notes/COMPONENT-SPEC.md。
+# Linear disassembly can decode inline data as instructions.
+
+019d4250: b0 b5        push {r4, r5, r7, lr}
+019d4252: 02 af        add r7, sp, #8
+019d4254: 0c 68        ldr r4, [r1]
+019d4256: 5c b1        cbz r4, #22
+019d4258: 21 1d        adds r1, r4, #4
+019d425a: bf f3 5b 8f  dmb ish
+019d425e: 51 e8 00 2f  ldrex r2, [r1]
+019d4262: 01 32        adds r2, #1
+019d4264: 41 e8 00 23  strex r3, r2, [r1]
+019d4268: 00 2b        cmp r3, #0
+019d426a: f8 d1        bne #-16
+019d426c: bf f3 5b 8f  dmb ish
+019d4270: 19 4b        ldr r3, [pc, #100]
+019d4272: 7b 44        add r3, pc
+019d4274: 19 a2        adr r2, #100
+019d4276: 21 46        mov r1, r4
+019d4278: a1 f1 ce f3  bl #5904284
+019d427c: 8c b1        cbz r4, #34
+019d427e: 20 1d        adds r0, r4, #4
+019d4280: bf f3 5b 8f  dmb ish
+019d4284: 50 e8 00 1f  ldrex r1, [r0]
+019d4288: 4a 1e        subs r2, r1, #1
+019d428a: 40 e8 00 23  strex r3, r2, [r0]
+019d428e: 00 2b        cmp r3, #0
+019d4290: f8 d1        bne #-16
+019d4292: 01 29        cmp r1, #1
+019d4294: bf f3 5b 8f  dmb ish
+019d4298: 03 d1        bne #6
+019d429a: 20 68        ldr r0, [r4]
+019d429c: 41 68        ldr r1, [r0, #4]
+019d429e: 20 46        mov r0, r4
+019d42a0: 88 47        blx r1
+019d42a2: b0 bd        pop {r4, r5, r7, pc}
+019d42a4: 05 46        mov r5, r0
+019d42a6: 8c b1        cbz r4, #34
+019d42a8: 20 1d        adds r0, r4, #4
+019d42aa: bf f3 5b 8f  dmb ish
+019d42ae: 50 e8 00 1f  ldrex r1, [r0]
+019d42b2: 4a 1e        subs r2, r1, #1
+019d42b4: 40 e8 00 23  strex r3, r2, [r0]
+019d42b8: 00 2b        cmp r3, #0
+019d42ba: f8 d1        bne #-16
+019d42bc: 01 29        cmp r1, #1
+019d42be: bf f3 5b 8f  dmb ish
+019d42c2: 03 d1        bne #6
+019d42c4: 20 68        ldr r0, [r4]
+019d42c6: 41 68        ldr r1, [r0, #4]
+019d42c8: 20 46        mov r0, r4
+019d42ca: 88 47        blx r1
+019d42cc: 28 46        mov r0, r5
+019d42ce: 39 f0 e7 de  bl #8625614
+019d42d2: e9 f5 99 d3  bl #-14772430
+019d42d6: 00 bf        nop
+019d42d8: cd f7 06 01  ubfx r1, sp, #0, #7
+019d42dc: 64 65        str r4, [r4, #84]
+019d42de: 70 61        str r0, [r6, #20]
+019d42e0: 72 74        strb r2, [r6, #17]
+019d42e2: 6d 65        str r5, [r5, #84]
+019d42e4: 6e 74        strb r6, [r5, #17]
+019d42e6: 00 00        movs r0, r0

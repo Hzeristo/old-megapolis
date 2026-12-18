@@ -1,0 +1,99 @@
+# 合同协助金币结算的每席增量辅助函数
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x0147ace8, 0x0147add0)  file offset 0x0147ace8  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# .ARM.exidx 函数区间。金币计算在 0x00c99cfc 调用本入口，并将返回值乘以本轮有效席位数。多配套建筑的分组聚合边界待核对。 见 notes/CONTRACT-FRIEND-ASSIST.md。
+# Linear disassembly can decode inline data as instructions.
+
+0147ace8: f0 b5        push {r4, r5, r6, r7, lr}
+0147acea: 03 af        add r7, sp, #12
+0147acec: 2d e9 00 0f  push.w {r8, r9, r10, r11}
+0147acf0: 87 b0        sub sp, #28
+0147acf2: 35 49        ldr r1, [pc, #212]
+0147acf4: 79 44        add r1, pc
+0147acf6: 09 68        ldr r1, [r1]
+0147acf8: 09 68        ldr r1, [r1]
+0147acfa: 06 91        str r1, [sp, #24]
+0147acfc: d0 f8 9c 01  ldr.w r0, [r0, #412]
+0147ad00: 20 b1        cbz r0, #8
+0147ad02: 45 69        ldr r5, [r0, #20]
+0147ad04: 00 2d        cmp r5, #0
+0147ad06: 18 bf        it ne
+0147ad08: 05 46        movne r5, r0
+0147ad0a: 00 e0        b #0
+0147ad0c: 00 25        movs r5, #0
+0147ad0e: 68 46        mov r0, sp
+0147ad10: 00 f1 04 0a  add.w r10, r0, #4
+0147ad14: 14 21        movs r1, #20
+0147ad16: 50 46        mov r0, r10
+0147ad18: d6 f1 06 eb  blx #1926668
+0147ad1c: 00 2d        cmp r5, #0
+0147ad1e: cd e9 03 aa  strd r10, r10, [sp, #12]
+0147ad22: 32 d0        beq #100
+0147ad24: d5 f8 0c b0  ldr.w r11, [r5, #12]
+0147ad28: 05 f1 04 09  add.w r9, r5, #4
+0147ad2c: cb 45        cmp r11, r9
+0147ad2e: 2c d0        beq #88
+0147ad30: e8 46        mov r8, sp
+0147ad32: 9c f7 19 d9  bl #-8797646
+0147ad36: fd f7 a4 db  bl #-8399032
+0147ad3a: 0b f1 10 01  add.w r1, r11, #16
+0147ad3e: ef f7 55 da  bl #-8457046
+0147ad42: 06 68        ldr r6, [r0]
+0147ad44: 86 b1        cbz r6, #32
+0147ad46: d6 f8 d0 10  ldr.w r1, [r6, #208]
+0147ad4a: 40 46        mov r0, r8
+0147ad4c: a0 f7 0e df  bl #-8778212
+0147ad50: db f8 1c 40  ldr.w r4, [r11, #28]
+0147ad54: 05 68        ldr r5, [r0]
+0147ad56: d6 f8 d0 10  ldr.w r1, [r6, #208]
+0147ad5a: 40 46        mov r0, r8
+0147ad5c: a0 f7 06 df  bl #-8778228
+0147ad60: a5 42        cmp r5, r4
+0147ad62: b8 bf        it lt
+0147ad64: 25 46        movlt r5, r4
+0147ad66: 05 60        str r5, [r0]
+0147ad68: 58 46        mov r0, r11
+0147ad6a: 79 f1 fd d6  bl #14130682
+0147ad6e: 83 46        mov r11, r0
+0147ad70: cb 45        cmp r11, r9
+0147ad72: de d1        bne #-68
+0147ad74: 03 98        ldr r0, [sp, #12]
+0147ad76: 50 45        cmp r0, r10
+0147ad78: 07 d0        beq #14
+0147ad7a: 00 25        movs r5, #0
+0147ad7c: 41 69        ldr r1, [r0, #20]
+0147ad7e: 0d 44        add r5, r1
+0147ad80: 79 f1 d6 d6  bl #14130604
+0147ad84: 50 45        cmp r0, r10
+0147ad86: f9 d1        bne #-14
+0147ad88: 00 e0        b #0
+0147ad8a: 00 25        movs r5, #0
+0147ad8c: 02 99        ldr r1, [sp, #8]
+0147ad8e: 68 46        mov r0, sp
+0147ad90: d6 f1 32 eb  blx #1926756
+0147ad94: 0d 48        ldr r0, [pc, #52]
+0147ad96: 06 99        ldr r1, [sp, #24]
+0147ad98: 78 44        add r0, pc
+0147ad9a: 00 68        ldr r0, [r0]
+0147ad9c: 00 68        ldr r0, [r0]
+0147ad9e: 40 1a        subs r0, r0, r1
+0147ada0: 01 bf        itttt eq
+0147ada2: 28 46        moveq r0, r5
+0147ada4: 07 b0        addeq sp, #28
+0147ada6: bd e8 00 0f  popeq.w {r8, r9, r10, r11}
+0147adaa: f0 bd        popeq {r4, r5, r6, r7, pc}
+0147adac: d6 f1 98 ea  blx #1926448
+0147adb0: ff e7        b #-2
+0147adb2: 02 99        ldr r1, [sp, #8]
+0147adb4: 04 46        mov r4, r0
+0147adb6: 68 46        mov r0, sp
+0147adb8: d6 f1 1e eb  blx #1926716
+0147adbc: 20 46        mov r0, r4
+0147adbe: 93 f1 6f d1  bl #14234334
+0147adc2: 42 f7 21 de  bl #-9163710
+0147adc6: 00 bf        nop
+0147adc8: 38 86        strh r0, [r7, #48]
+0147adca: 8d 01        lsls r5, r1, #6
+0147adcc: 94 85        strh r4, [r2, #44]
+0147adce: 8d 01        lsls r5, r1, #6

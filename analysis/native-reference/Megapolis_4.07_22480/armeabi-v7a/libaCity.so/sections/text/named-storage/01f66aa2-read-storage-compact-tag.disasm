@@ -1,0 +1,52 @@
+# 解码 ABBA 紧凑标签和长度
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x01f66aa2, 0x01f66b10)  file offset 0x01f66aa2  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# .ARM.exidx 函数区间。取首字节低六位作为 tag，高两位选择 1、2 或 4 字节的值宽度。0x01f66fc6 从 section 读取路径调用。 见 notes/NAMED-STORAGE-RECOVERY.md。
+# Linear disassembly can decode inline data as instructions.
+
+01f66aa2: d0 b5        push {r4, r6, r7, lr}
+01f66aa4: 02 af        add r7, sp, #8
+01f66aa6: 28 b3        cbz r0, #74
+01f66aa8: 0c 68        ldr r4, [r1]
+01f66aaa: 4f f0 00 0c  mov.w r12, #0
+01f66aae: 6c b3        cbz r4, #90
+01f66ab0: 90 f8 00 e0  ldrb.w lr, [r0]
+01f66ab4: 01 3c        subs r4, #1
+01f66ab6: 0c 60        str r4, [r1]
+01f66ab8: 0e f0 3f 04  and r4, lr, #63
+01f66abc: 14 60        str r4, [r2]
+01f66abe: 03 22        movs r2, #3
+01f66ac0: b2 eb 9e 1f  cmp.w r2, lr, lsr #6
+01f66ac4: c3 f8 00 c0  str.w r12, [r3]
+01f66ac8: 11 d0        beq #34
+01f66aca: 4f ea 9e 12  lsr.w r2, lr, #6
+01f66ace: 02 2a        cmp r2, #2
+01f66ad0: 06 d0        beq #12
+01f66ad2: 01 2a        cmp r2, #1
+01f66ad4: 18 d1        bne #48
+01f66ad6: 0a 68        ldr r2, [r1]
+01f66ad8: 62 b1        cbz r2, #24
+01f66ada: 40 78        ldrb r0, [r0, #1]
+01f66adc: 01 22        movs r2, #1
+01f66ade: 0f e0        b #30
+01f66ae0: 0a 68        ldr r2, [r1]
+01f66ae2: 02 2a        cmp r2, #2
+01f66ae4: 06 d3        blo #12
+01f66ae6: b0 f8 01 00  ldrh.w r0, [r0, #1]
+01f66aea: 02 22        movs r2, #2
+01f66aec: 08 e0        b #16
+01f66aee: 0a 68        ldr r2, [r1]
+01f66af0: 04 2a        cmp r2, #4
+01f66af2: 02 d2        bhs #4
+01f66af4: 4f f0 00 0c  mov.w r12, #0
+01f66af8: 08 e0        b #16
+01f66afa: d0 f8 01 00  ldr.w r0, [r0, #1]
+01f66afe: 04 22        movs r2, #4
+01f66b00: 18 60        str r0, [r3]
+01f66b02: 08 68        ldr r0, [r1]
+01f66b04: 80 1a        subs r0, r0, r2
+01f66b06: 08 60        str r0, [r1]
+01f66b08: 4f f0 01 0c  mov.w r12, #1
+01f66b0c: 60 46        mov r0, r12
+01f66b0e: d0 bd        pop {r4, r6, r7, pc}

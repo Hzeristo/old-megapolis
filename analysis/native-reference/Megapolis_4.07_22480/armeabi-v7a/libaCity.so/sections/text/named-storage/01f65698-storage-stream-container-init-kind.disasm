@@ -1,0 +1,20 @@
+# storage_stream_container 初始化存储类型 3
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x01f65698, 0x01f656b4)  file offset 0x01f65698  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# .ARM.exidx 区间与 RTTI 虚表引用。0x01f656a2 装载 3 并写入对象的 +4 字节，构造时写入的虚表指向 storage_stream_container。实际头校验见 0x01f652b0。 见 notes/NAMED-STORAGE-RECOVERY.md。
+# Linear disassembly can decode inline data as instructions.
+
+01f65698: 80 b5        push {r7, lr}
+01f6569a: 6f 46        mov r7, sp
+01f6569c: ff f7 d6 f9  bl #-3156
+01f656a0: 03 49        ldr r1, [pc, #12]
+01f656a2: 03 22        movs r2, #3
+01f656a4: 02 71        strb r2, [r0, #4]
+01f656a6: 79 44        add r1, pc
+01f656a8: 08 31        adds r1, #8
+01f656aa: 01 60        str r1, [r0]
+01f656ac: 80 bd        pop {r7, pc}
+01f656ae: 00 bf        nop
+01f656b0: 8e 42        cmp r6, r1
+01f656b2: dd 00        lsls r5, r3, #3

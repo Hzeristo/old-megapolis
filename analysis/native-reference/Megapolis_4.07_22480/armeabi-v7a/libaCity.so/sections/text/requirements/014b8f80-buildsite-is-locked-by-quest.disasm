@@ -1,0 +1,145 @@
+# sqc_buildsite_base::is_locked_by_quest
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x014b8f80, 0x014b90d4)  file offset 0x014b8f80  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 已核对符号表 0x014b8f80。.ARM.exidx 函数区间。0x014b8fba 读取对应 ABBA key 121 的 quest_id，随后检查任务状态。用于核对工地建造弹窗的任务门槛。 见 notes/ENGINEERING-LESSONS.md。
+# Linear disassembly can decode inline data as instructions.
+
+014b8f80: f0 b5        push {r4, r5, r6, r7, lr}
+014b8f82: 03 af        add r7, sp, #12
+014b8f84: 4d f8 04 bd  str r11, [sp, #-4]!
+014b8f88: 84 b0        sub sp, #16
+014b8f8a: 04 46        mov r4, r0
+014b8f8c: 4a 48        ldr r0, [pc, #296]
+014b8f8e: 78 44        add r0, pc
+014b8f90: 00 68        ldr r0, [r0]
+014b8f92: 00 68        ldr r0, [r0]
+014b8f94: 03 90        str r0, [sp, #12]
+014b8f96: d4 f8 e0 00  ldr.w r0, [r4, #224]
+014b8f9a: 68 b1        cbz r0, #26
+014b8f9c: 47 a1        adr r1, #284
+014b8f9e: 4d f1 38 df  bl #9756272
+014b8fa2: 01 28        cmp r0, #1
+014b8fa4: 08 d1        bne #16
+014b8fa6: d4 f8 e0 00  ldr.w r0, [r4, #224]
+014b8faa: 44 a1        adr r1, #272
+014b8fac: a7 f1 15 02  sub.w r2, r7, #21
+014b8fb0: 16 f4 0e f6  bl #-8295396
+014b8fb4: 04 46        mov r4, r0
+014b8fb6: 43 e0        b #134
+014b8fb8: 20 69        ldr r0, [r4, #16]
+014b8fba: d0 f8 60 41  ldr.w r4, [r0, #352]
+014b8fbe: ac b1        cbz r4, #42
+014b8fc0: b0 f7 2c dc  bl #-8714152
+014b8fc4: 01 46        mov r1, r0
+014b8fc6: 22 46        mov r2, r4
+014b8fc8: 51 f8 10 0f  ldr r0, [r1, #16]!
+014b8fcc: 43 6a        ldr r3, [r0, #36]
+014b8fce: 68 46        mov r0, sp
+014b8fd0: 98 47        blx r3
+014b8fd2: 00 98        ldr r0, [sp]
+014b8fd4: 60 b1        cbz r0, #24
+014b8fd6: 01 68        ldr r1, [r0]
+014b8fd8: 89 6b        ldr r1, [r1, #56]
+014b8fda: 88 47        blx r1
+014b8fdc: 20 b9        cbnz r0, #8
+014b8fde: 00 98        ldr r0, [sp]
+014b8fe0: d0 f8 ac 01  ldr.w r0, [r0, #428]
+014b8fe4: 04 28        cmp r0, #4
+014b8fe6: 03 d1        bne #6
+014b8fe8: 00 24        movs r4, #0
+014b8fea: 02 e0        b #4
+014b8fec: 00 24        movs r4, #0
+014b8fee: 27 e0        b #78
+014b8ff0: 01 24        movs r4, #1
+014b8ff2: 01 9d        ldr r5, [sp, #4]
+014b8ff4: 25 b3        cbz r5, #72
+014b8ff6: 28 1d        adds r0, r5, #4
+014b8ff8: bf f3 5b 8f  dmb ish
+014b8ffc: 50 e8 00 1f  ldrex r1, [r0]
+014b9000: 4a 1e        subs r2, r1, #1
+014b9002: 40 e8 00 23  strex r3, r2, [r0]
+014b9006: 00 2b        cmp r3, #0
+014b9008: f8 d1        bne #-16
+014b900a: 01 29        cmp r1, #1
+014b900c: bf f3 5b 8f  dmb ish
+014b9010: 16 d1        bne #44
+014b9012: 2e 46        mov r6, r5
+014b9014: 56 f8 08 0b  ldr r0, [r6], #8
+014b9018: 81 68        ldr r1, [r0, #8]
+014b901a: 28 46        mov r0, r5
+014b901c: 88 47        blx r1
+014b901e: bf f3 5b 8f  dmb ish
+014b9022: 56 e8 00 0f  ldrex r0, [r6]
+014b9026: 41 1e        subs r1, r0, #1
+014b9028: 46 e8 00 12  strex r2, r1, [r6]
+014b902c: 00 2a        cmp r2, #0
+014b902e: f8 d1        bne #-16
+014b9030: 01 28        cmp r0, #1
+014b9032: bf f3 5b 8f  dmb ish
+014b9036: 03 d1        bne #6
+014b9038: 28 68        ldr r0, [r5]
+014b903a: c1 68        ldr r1, [r0, #12]
+014b903c: 28 46        mov r0, r5
+014b903e: 88 47        blx r1
+014b9040: 23 48        ldr r0, [pc, #140]
+014b9042: 03 99        ldr r1, [sp, #12]
+014b9044: 78 44        add r0, pc
+014b9046: 00 68        ldr r0, [r0]
+014b9048: 00 68        ldr r0, [r0]
+014b904a: 40 1a        subs r0, r0, r1
+014b904c: 01 bf        itttt eq
+014b904e: 20 46        moveq r0, r4
+014b9050: 04 b0        addeq sp, #16
+014b9052: 5d f8 04 bb  ldreq r11, [sp], #4
+014b9056: f0 bd        popeq {r4, r5, r6, r7, pc}
+014b9058: 98 f1 42 e9  blx #1671812
+014b905c: 01 9d        ldr r5, [sp, #4]
+014b905e: 04 46        mov r4, r0
+014b9060: 25 b3        cbz r5, #72
+014b9062: 28 1d        adds r0, r5, #4
+014b9064: bf f3 5b 8f  dmb ish
+014b9068: 50 e8 00 1f  ldrex r1, [r0]
+014b906c: 4a 1e        subs r2, r1, #1
+014b906e: 40 e8 00 23  strex r3, r2, [r0]
+014b9072: 00 2b        cmp r3, #0
+014b9074: f8 d1        bne #-16
+014b9076: 01 29        cmp r1, #1
+014b9078: bf f3 5b 8f  dmb ish
+014b907c: 16 d1        bne #44
+014b907e: 28 68        ldr r0, [r5]
+014b9080: 81 68        ldr r1, [r0, #8]
+014b9082: 28 46        mov r0, r5
+014b9084: 88 47        blx r1
+014b9086: 05 f1 08 00  add.w r0, r5, #8
+014b908a: bf f3 5b 8f  dmb ish
+014b908e: 50 e8 00 1f  ldrex r1, [r0]
+014b9092: 4a 1e        subs r2, r1, #1
+014b9094: 40 e8 00 23  strex r3, r2, [r0]
+014b9098: 00 2b        cmp r3, #0
+014b909a: f8 d1        bne #-16
+014b909c: 01 29        cmp r1, #1
+014b909e: bf f3 5b 8f  dmb ish
+014b90a2: 03 d1        bne #6
+014b90a4: 28 68        ldr r0, [r5]
+014b90a6: c1 68        ldr r1, [r0, #12]
+014b90a8: 28 46        mov r0, r5
+014b90aa: 88 47        blx r1
+014b90ac: 20 46        mov r0, r4
+014b90ae: 54 f1 f7 d7  bl #13979630
+014b90b2: 04 f7 a9 dc  bl #-9418414
+014b90b6: 00 bf        nop
+014b90b8: 9e a3        adr r3, #632
+014b90ba: 89 01        lsls r1, r1, #6
+014b90bc: 69 73        strb r1, [r5, #13]
+014b90be: 5f 6c        ldr r7, [r3, #68]
+014b90c0: 6f 63        str r7, [r5, #52]
+014b90c2: 6b 65        str r3, [r5, #84]
+014b90c4: 64 5f        ldrsh r4, [r4, r5]
+014b90c6: 62 79        ldrb r2, [r4, #5]
+014b90c8: 5f 71        strb r7, [r3, #5]
+014b90ca: 75 65        str r5, [r6, #84]
+014b90cc: 73 74        strb r3, [r6, #17]
+014b90ce: 00 00        movs r0, r0
+014b90d0: e8 a2        adr r2, #928
+014b90d2: 89 01        lsls r1, r1, #6

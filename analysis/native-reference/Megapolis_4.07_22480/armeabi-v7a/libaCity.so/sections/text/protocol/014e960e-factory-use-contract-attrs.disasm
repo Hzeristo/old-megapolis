@@ -1,0 +1,9 @@
+# sqc_factory_base::use_contract_attrs
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x014e960e, 0x014e9612)  file offset 0x014e960e  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 已核对符号表 0x014e960e。虚表入口至 bx lr。返回 0，对应传统工厂的字段兼容路径。相邻叶函数各有独立虚表入口。 见 notes/COMPONENT-SPEC.md。
+# Linear disassembly can decode inline data as instructions.
+
+014e960e: 00 20        movs r0, #0
+014e9610: 70 47        bx lr

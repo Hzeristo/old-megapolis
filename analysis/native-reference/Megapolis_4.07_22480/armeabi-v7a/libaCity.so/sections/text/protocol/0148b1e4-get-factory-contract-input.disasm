@@ -1,0 +1,101 @@
+# sqc_factory_base::local_proc_get_contract_input
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x0148b1e4, 0x0148b2c0)  file offset 0x0148b1e4  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 已核对符号表 0x0148b1e4。.ARM.exidx 函数区间。读取工厂的投入合同 ID，为 contract_input 与旧 input_fill 的兼容规则提供依据。 见 notes/COMPONENT-SPEC.md。
+# Linear disassembly can decode inline data as instructions.
+
+0148b1e4: f0 b5        push {r4, r5, r6, r7, lr}
+0148b1e6: 03 af        add r7, sp, #12
+0148b1e8: 4d f8 04 bd  str r11, [sp, #-4]!
+0148b1ec: 84 b0        sub sp, #16
+0148b1ee: 06 46        mov r6, r0
+0148b1f0: 27 48        ldr r0, [pc, #156]
+0148b1f2: 15 46        mov r5, r2
+0148b1f4: 0c 46        mov r4, r1
+0148b1f6: 78 44        add r0, pc
+0148b1f8: 00 68        ldr r0, [r0]
+0148b1fa: 00 68        ldr r0, [r0]
+0148b1fc: 03 90        str r0, [sp, #12]
+0148b1fe: d6 f8 e0 00  ldr.w r0, [r6, #224]
+0148b202: c8 b1        cbz r0, #50
+0148b204: 23 a1        adr r1, #140
+0148b206: 7b f1 04 de  bl #9944072
+0148b20a: a8 b1        cbz r0, #42
+0148b20c: d6 f8 e0 00  ldr.w r0, [r6, #224]
+0148b210: 02 a9        add r1, sp, #8
+0148b212: 00 91        str r1, [sp]
+0148b214: 1f a1        adr r1, #124
+0148b216: 22 46        mov r2, r4
+0148b218: 2b 46        mov r3, r5
+0148b21a: 00 f0 51 f8  bl #162
+0148b21e: 25 49        ldr r1, [pc, #148]
+0148b220: 03 9a        ldr r2, [sp, #12]
+0148b222: 79 44        add r1, pc
+0148b224: 09 68        ldr r1, [r1]
+0148b226: 09 68        ldr r1, [r1]
+0148b228: 89 1a        subs r1, r1, r2
+0148b22a: 02 bf        ittt eq
+0148b22c: 04 b0        addeq sp, #16
+0148b22e: 5d f8 04 bb  ldreq r11, [sp], #4
+0148b232: f0 bd        popeq {r4, r5, r6, r7, pc}
+0148b234: c6 f1 54 e8  blx #1859752
+0148b238: 30 68        ldr r0, [r6]
+0148b23a: d0 f8 88 13  ldr.w r1, [r0, #904]
+0148b23e: 30 46        mov r0, r6
+0148b240: 88 47        blx r1
+0148b242: 01 28        cmp r0, #1
+0148b244: 11 d1        bne #34
+0148b246: 1d 48        ldr r0, [pc, #116]
+0148b248: 03 99        ldr r1, [sp, #12]
+0148b24a: 78 44        add r0, pc
+0148b24c: 00 68        ldr r0, [r0]
+0148b24e: 00 68        ldr r0, [r0]
+0148b250: 40 1a        subs r0, r0, r1
+0148b252: 01 bf        itttt eq
+0148b254: 20 46        moveq r0, r4
+0148b256: 04 b0        addeq sp, #16
+0148b258: 5d f8 04 bb  ldreq r11, [sp], #4
+0148b25c: bd e8 f0 40  popeq.w {r4, r5, r6, r7, lr}
+0148b260: 08 bf        it eq
+0148b262: 93 f4 1a b1  beq.w #-7785932
+0148b266: c6 f1 3c e8  blx #1859704
+0148b26a: 13 48        ldr r0, [pc, #76]
+0148b26c: 03 99        ldr r1, [sp, #12]
+0148b26e: 78 44        add r0, pc
+0148b270: 00 68        ldr r0, [r0]
+0148b272: 00 68        ldr r0, [r0]
+0148b274: 40 1a        subs r0, r0, r1
+0148b276: 01 bf        itttt eq
+0148b278: 20 46        moveq r0, r4
+0148b27a: 04 b0        addeq sp, #16
+0148b27c: 5d f8 04 bb  ldreq r11, [sp], #4
+0148b280: bd e8 f0 40  popeq.w {r4, r5, r6, r7, lr}
+0148b284: 08 bf        it eq
+0148b286: 3a f0 65 9d  beq.w #8628938
+0148b28a: c6 f1 2a e8  blx #1859668
+0148b28e: 00 bf        nop
+0148b290: 36 81        strh r6, [r6, #8]
+0148b292: 8c 01        lsls r4, r1, #6
+0148b294: 6c 6f        ldr r4, [r5, #116]
+0148b296: 63 61        str r3, [r4, #20]
+0148b298: 6c 5f        ldrsh r4, [r5, r5]
+0148b29a: 70 72        strb r0, [r6, #9]
+0148b29c: 6f 63        str r7, [r5, #52]
+0148b29e: 5f 67        str r7, [r3, #116]
+0148b2a0: 65 74        strb r5, [r4, #17]
+0148b2a2: 5f 63        str r7, [r3, #52]
+0148b2a4: 6f 6e        ldr r7, [r5, #100]
+0148b2a6: 74 72        strb r4, [r6, #9]
+0148b2a8: 61 63        str r1, [r4, #52]
+0148b2aa: 74 5f        ldrsh r4, [r6, r5]
+0148b2ac: 69 6e        ldr r1, [r5, #100]
+0148b2ae: 70 75        strb r0, [r6, #21]
+0148b2b0: 74 00        lsls r4, r6, #1
+0148b2b2: 00 00        movs r0, r0
+0148b2b4: 0a 81        strh r2, [r1, #8]
+0148b2b6: 8c 01        lsls r4, r1, #6
+0148b2b8: be 80        strh r6, [r7, #4]
+0148b2ba: 8c 01        lsls r4, r1, #6
+0148b2bc: e2 80        strh r2, [r4, #6]
+0148b2be: 8c 01        lsls r4, r1, #6

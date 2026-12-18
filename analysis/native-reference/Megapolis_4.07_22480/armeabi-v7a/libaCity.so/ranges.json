@@ -45,6 +45,36 @@
     },
     {
       "section": ".text",
+      "module": "protocol",
+      "name": "load-city-visitors-call",
+      "mode": "thumb",
+      "start": "0x00c6b9c0",
+      "end": "0x00c6bad0",
+      "label": "完整城市载入的 visitors 调用",
+      "note": ".ARM.exidx 函数区间。0x00c6b9ea 调用共用读取入口 0x01481ea8，保留附近的城市状态载入上下文。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "merge-command-ack-visitors-call",
+      "mode": "thumb",
+      "start": "0x00c701cc",
+      "end": "0x00c70b94",
+      "label": "命令确认合并的 visitors 调用",
+      "note": ".ARM.exidx 与 sqc::city::sqc_city_game 虚表槽 11。0x00c702fc 调用共用读取入口 0x01481ea8。区间内含内联字面量和数据。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "fill-friend-station-info",
+      "mode": "thumb",
+      "start": "0x00c74de8",
+      "end": "0x00c75254",
+      "label": "sqc_city_game::fill_station_info",
+      "note": "已核对符号表 0x00c74de8。.ARM.exidx 函数区间。读取 /country/friends/friend 的直属布尔站点属性，覆盖公交、铁路、国际港口和大型机场。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
       "module": "requirements",
       "name": "evaluate-object-requirement-group",
       "mode": "thumb",
@@ -146,6 +176,16 @@
     {
       "section": ".text",
       "module": "requirements",
+      "name": "calculate-contract-assist-gold",
+      "mode": "thumb",
+      "start": "0x00c99c86",
+      "end": "0x00c99d1c",
+      "label": "协助席位金币计算分支",
+      "note": "0x00c98310..0x00c9c180 内从 0x00c994a0 跳入的 slot contract 分支，结束于无条件转移之后。0x00c99cf0 和 0x00c99cfc 分别调用 0x0147add0 和 0x0147ace8，取席位上限后累加每席加成。基数赋值及 0x00c99d0e 的结果写回均保留。PC 相对字面量与后续公共路径在段外。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
       "name": "get-exclude-objects",
       "mode": "thumb",
       "start": "0x00cd54aa",
@@ -175,6 +215,16 @@
     },
     {
       "section": ".text",
+      "module": "protocol",
+      "name": "parse-military-orders",
+      "mode": "thumb",
+      "start": "0x01333690",
+      "end": "0x01333c48",
+      "label": "city_military_board::parse",
+      "note": "已核对符号表 0x01333690。.ARM.exidx 函数区间。0x013338b0 起读取 military_orders 条目的 JSON 字段。保留 t 的存在性判断、冷却时间及后续字段的上下文。区间内含字符串和字面量。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
       "module": "catalog",
       "name": "read-building-place-info",
       "mode": "thumb",
@@ -185,6 +235,36 @@
     },
     {
       "section": ".text",
+      "module": "protocol",
+      "name": "buildsite-factory-use-contract-attrs",
+      "mode": "thumb",
+      "start": "0x0143e09e",
+      "end": "0x0143e0a2",
+      "label": "sqc_buildsite_factory_base::use_contract_attrs",
+      "note": "已核对符号表 0x0143e09e。虚表入口至 bx lr。返回 1，对应工地工厂的合同字段，input_fill 可继续用于材料。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "read-contract-assist-slot-values",
+      "mode": "thumb",
+      "start": "0x01474cc0",
+      "end": "0x01474d88",
+      "label": "读取 ABBA 合同协助席位配置值",
+      "note": ".ARM.exidx 函数区间。0x01474d0c 装载键 10024，0x01474d3a 装载键 10025，后者用于每席金币增量。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "load-contract-assist-slot-conditions",
+      "mode": "thumb",
+      "start": "0x01474ff4",
+      "end": "0x014754f4",
+      "label": "加载 ABBA 合同协助席位条件",
+      "note": ".ARM.exidx 函数区间。0x0147518a..0x01475222 位于席位条件装载路径。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
       "module": "catalog",
       "name": "read-item-info",
       "mode": "thumb",
@@ -192,6 +272,206 @@
       "end": "0x0147838c",
       "label": "sqc_city_item_info::read_from_abba2",
       "note": "目录条目属性读取。0x01476d52 附近包含 753 排除组读入。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "get-contract-assist-gold-per-slot",
+      "mode": "thumb",
+      "start": "0x0147ace8",
+      "end": "0x0147add0",
+      "label": "合同协助金币结算的每席增量辅助函数",
+      "note": ".ARM.exidx 函数区间。金币计算在 0x00c99cfc 调用本入口，并将返回值乘以本轮有效席位数。多配套建筑的分组聚合边界待核对。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "evaluate-contract-assist-slot-count",
+      "mode": "thumb",
+      "start": "0x0147add0",
+      "end": "0x0147b210",
+      "label": "计算合同协助席位数的辅助函数",
+      "note": ".ARM.exidx 函数区间。金币计算在 0x00c99cf0 调用本入口。0x0147b00e 读取席位额外项乘数，0x0147b016 执行乘加。多配套建筑的分组聚合边界待核对。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "read-visitors-from-country",
+      "mode": "thumb",
+      "start": "0x01481ea8",
+      "end": "0x01481f18",
+      "label": "读取 country 的 visitors 属性",
+      "note": ".ARM.exidx 函数区间。0x01481ebe 引用 visitors，0x01481ed4 调字典解析入口 0x01771af8。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "get-factory-contract-input",
+      "mode": "thumb",
+      "start": "0x0148b1e4",
+      "end": "0x0148b2c0",
+      "label": "sqc_factory_base::local_proc_get_contract_input",
+      "note": "已核对符号表 0x0148b1e4。.ARM.exidx 函数区间。读取工厂的投入合同 ID，为 contract_input 与旧 input_fill 的兼容规则提供依据。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "get-factory-contract-output",
+      "mode": "thumb",
+      "start": "0x0148b5ec",
+      "end": "0x0148b6c8",
+      "label": "sqc_factory_base::local_proc_get_contract_output",
+      "note": "已核对符号表 0x0148b5ec。.ARM.exidx 函数区间。读取工厂的产出合同 ID，为 contract_output 与旧 output_fill 的兼容规则提供依据。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "parse-buildsite-input-fill",
+      "mode": "thumb",
+      "start": "0x0148db34",
+      "end": "0x0148dda0",
+      "label": "sqc_buildsite::parse_input_fill",
+      "note": "已核对符号表 0x0148dbd6。.ARM.exidx 函数区间。0x0148dbd6 为函数内的 input_fill 处理锚点，保留材料条目解析上下文。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "buildsite-is-locked-by-quest",
+      "mode": "thumb",
+      "start": "0x014b8f80",
+      "end": "0x014b90d4",
+      "label": "sqc_buildsite_base::is_locked_by_quest",
+      "note": "已核对符号表 0x014b8f80。.ARM.exidx 函数区间。0x014b8fba 读取对应 ABBA key 121 的 quest_id，随后检查任务状态。用于核对工地建造弹窗的任务门槛。 见 notes/ENGINEERING-LESSONS.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "apply-buildsite-complex-fill-entry",
+      "mode": "thumb",
+      "start": "0x014b9bd4",
+      "end": "0x014b9e94",
+      "label": "sqc_buildsite::apply_complex_fill_entry",
+      "note": "已核对符号表 0x014b9c9e。.ARM.exidx 函数区间。0x014b9c9e 为函数内的锚点，随后走数值转换并应用 type_id:count 材料条目。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "commands",
+      "name": "factory-local-proc-tick",
+      "mode": "thumb",
+      "start": "0x014caaa4",
+      "end": "0x014cb9e0",
+      "label": "sqc_factory_local_proc_mixin::local_proc_tick",
+      "note": "已核对符号表 0x014cabbc。.ARM.exidx 函数区间。函数内 0x014cabbc 引用 output fill is not empty 日志，保留工作态校验和合同结算上下文。区间内含字面量和字符串。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "commands",
+      "name": "buildsite-factory-local-proc-cancel",
+      "mode": "thumb",
+      "start": "0x014cd38c",
+      "end": "0x014ce0c8",
+      "label": "sqc_factory_local_proc_mixin::local_proc_cancel（buildsite_base 实例）",
+      "note": ".ARM.exidx 区间、虚表槽与 0x014cd842 的原生日志。0x014cd648 起查找并移除合同访客记录，0x014cd650 调 0x0177227a。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
+      "module": "commands",
+      "name": "factory-local-proc-cancel",
+      "mode": "thumb",
+      "start": "0x014e6e18",
+      "end": "0x014e7b54",
+      "label": "sqc_factory_local_proc_mixin::local_proc_cancel（building_base 实例）",
+      "note": ".ARM.exidx 区间、虚表槽与 0x014e72ce 的原生日志。0x014e70d4 起查找并移除合同访客记录，0x014e70dc 调 0x0177227a。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "factory-use-contract-attrs",
+      "mode": "thumb",
+      "start": "0x014e960e",
+      "end": "0x014e9612",
+      "label": "sqc_factory_base::use_contract_attrs",
+      "note": "已核对符号表 0x014e960e。虚表入口至 bx lr。返回 0，对应传统工厂的字段兼容路径。相邻叶函数各有独立虚表入口。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "commands",
+      "name": "factory-local-proc-pick",
+      "mode": "thumb",
+      "start": "0x014edfcc",
+      "end": "0x014ef830",
+      "label": "sqc_factory_local_proc_mixin::local_proc_pick",
+      "note": ".ARM.exidx 区间与 0x014ee0e0 的原生日志。0x014ee024 保留 item_id，0x014ee1b6 起查访客及人数，0x014ee93c 起移除访客记录。保留全函数以便核对结算和清理的分支。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "read-city-bus-info-base",
+      "mode": "thumb",
+      "start": "0x0154cd4c",
+      "end": "0x0154cf58",
+      "label": "sqc_city_bus_info_base::read_from",
+      "note": "已核对符号表 0x0154cd4c。.ARM.exidx 函数区间。ABBA 车辆对象字段的读键依据。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "read-transport-contract-info-base",
+      "mode": "thumb",
+      "start": "0x0154de7c",
+      "end": "0x0154dfd4",
+      "label": "sqc_city_transport_contract_info_base::read_from",
+      "note": "已核对符号表 0x0154de7c。.ARM.exidx 函数区间。ABBA 交通生产和研究合同对象的共用字段读取。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "read-airport-plane-input-fill",
+      "mode": "thumb",
+      "start": "0x0157ba30",
+      "end": "0x0157bd38",
+      "label": "sqc_airport_plane::read_input_fill",
+      "note": "已核对符号表 0x0157bb02。.ARM.exidx 函数区间。0x0157bb02 为函数内的锚点，随后转换机场客机升级的 type_id:count 材料条目。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "read-transport-regions-map",
+      "mode": "thumb",
+      "start": "0x015c2470",
+      "end": "0x015c2554",
+      "label": "city_transport_config::read_regions_map",
+      "note": "已核对符号表 0x015c2470。.ARM.exidx 函数区间。ABBA 全局交通配置中的国家和公交地区映射读取。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "read-city-bus-config",
+      "mode": "thumb",
+      "start": "0x015c3810",
+      "end": "0x015c3de0",
+      "label": "sqc_city_bus_config::read_from",
+      "note": "已核对符号表 0x015c3810。.ARM.exidx 函数区间。ABBA 全局公交子配置读键路径，含内联字面量。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "read-city-transport-config",
+      "mode": "thumb",
+      "start": "0x015c3fa8",
+      "end": "0x015c43fc",
+      "label": "city_transport_config::read_from",
+      "note": "已核对符号表 0x015c3fa8。.ARM.exidx 函数区间。ABBA 全局交通配置 rk=10200，保留公交等子配置的分发和读键路径。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "get-transport-region-by-country",
+      "mode": "thumb",
+      "start": "0x015c46ec",
+      "end": "0x015c4904",
+      "label": "city_transport_config::get_region_by_country",
+      "note": "已核对符号表 0x015c46ec。.ARM.exidx 函数区间。查找已配置的公交地区及国家，保留查找失败时的回退分支。 见 notes/COMPONENT-SPEC.md。"
     },
     {
       "section": ".text",
@@ -275,6 +555,16 @@
     },
     {
       "section": ".text",
+      "module": "protocol",
+      "name": "parse-visitor-dictionary",
+      "mode": "thumb",
+      "start": "0x01771af8",
+      "end": "0x01771d54",
+      "label": "解析 visitors 字典与数组",
+      "note": ".ARM.exidx 函数区间。由 0x01481ed4 调用，保存从建筑实例 ID 到已协助好友 ID 数组的解析路径。 见 notes/CONTRACT-FRIEND-ASSIST.md。"
+    },
+    {
+      "section": ".text",
       "module": "catalog",
       "name": "load-named-storage-items",
       "mode": "thumb",
@@ -282,6 +572,26 @@
       "end": "0x01973330",
       "label": "sqc_city_named_storage::load_items",
       "note": "4.07 的目录顶层 ABBA2 载入。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "load-hierarchy-class-mappings",
+      "mode": "thumb",
+      "start": "0x019767b0",
+      "end": "0x01976f04",
+      "label": "加载 hierarchy 类映射及版本选择",
+      "note": ".ARM.exidx 函数区间。版本分支位于 0x019769ea、0x019769f6 和 0x01976a64，涉及构建号上限和重复键优先级。区间内含日志字符串和字面量。 见 notes/BUILDING-CLASS-AUDIT.md。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "select-hierarchy-class-mapping",
+      "mode": "thumb",
+      "start": "0x01977640",
+      "end": "0x019788e0",
+      "label": "按对象名和目录父类选择工厂映射",
+      "note": ".ARM.exidx 与 sqc::info::sqc_object_info_provider 虚表槽 29。0x01977828 和 0x019778a8 查类表，0x019778e2 起读取两个版本值并比较，父类版本严格更高时优先。区间内含日志字符串和字面量。 见 notes/BUILDING-CLASS-AUDIT.md。"
     },
     {
       "section": ".text",
@@ -335,6 +645,46 @@
     },
     {
       "section": ".text",
+      "module": "protocol",
+      "name": "read-xml-department-attribute",
+      "mode": "thumb",
+      "start": "0x019d4250",
+      "end": "0x019d42e8",
+      "label": "读取 XML department 属性的辅助函数",
+      "note": ".ARM.exidx 函数区间。历史区间 0x019d4280..0x019d4428从本函数的引用释放路径开始。0x019d42dc 是内联 department 字符串。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "read-barn-quantity",
+      "mode": "thumb",
+      "start": "0x019d42e8",
+      "end": "0x019d4378",
+      "label": "读取 barn 子节点的 quantity",
+      "note": ".ARM.exidx 函数区间。历史区间 0x019d4280..0x019d4428跨过此函数。0x019d4308 引用 quantity，仓库同步在 0x01a2549a 调用本入口。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "read-barn-id",
+      "mode": "thumb",
+      "start": "0x019d4378",
+      "end": "0x019d4404",
+      "label": "读取 barn 子节点的 id",
+      "note": ".ARM.exidx 函数区间。历史区间 0x019d4280..0x019d4428跨过此函数。0x019d4398 引用内联 id，仓库同步在 0x01a25492 调用本入口。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "read-barn-updated-at",
+      "mode": "thumb",
+      "start": "0x019d4404",
+      "end": "0x019d44a0",
+      "label": "读取 barn 子节点的 updated_at",
+      "note": ".ARM.exidx 函数区间。历史区间 0x019d4280..0x019d4428进入本函数，原区间右端 0x019d4428 正是 updated_at 引用。仓库同步在 0x01a254a2 调用本入口。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
       "module": "field",
       "name": "apply-base-field-modifications",
       "mode": "thumb",
@@ -362,6 +712,36 @@
       "end": "0x019e1e7c",
       "label": "附属物替换之前的字段更新",
       "note": "0x0175cd70 的直接调用目标。名称为调用点标签。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "sync-barn-from-xml",
+      "mode": "thumb",
+      "start": "0x01a25304",
+      "end": "0x01a25988",
+      "label": "sqc_barn::sync_from_xml（所在的仓库同步路径）",
+      "note": "已核对符号表 0x01a25488。.ARM.exidx 函数区间。历史锚点 0x01a25488 位于函数内部。随后调用 0x019d4378、0x019d42e8 和 0x019d4404 读取 id、quantity、updated_at。 见 notes/COMPONENT-SPEC.md。"
+    },
+    {
+      "section": ".text",
+      "module": "named-storage",
+      "name": "load-statics",
+      "mode": "thumb",
+      "start": "0x01a3374c",
+      "end": "0x01a3514c",
+      "label": "read_binary_information::load_statics",
+      "note": ".ARM.exidx 区间与 0x01a337bc 的原生日志。0x01a33878 载入 requested version，0x01a3387c 与 2 比较。按历史全区间保存读入与版本分支，含内联字面量和字符串。 见 notes/NAMED-STORAGE-RECOVERY.md。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "parse-get-user-id-response",
+      "mode": "thumb",
+      "start": "0x01bb1f40",
+      "end": "0x01bb2488",
+      "label": "sqc_login_parser::check_status_attr（所在的登录响应解析）",
+      "note": "已核对符号表 0x01bb1f7c。.ARM.exidx 函数区间。0x01bb1f7c 起查询 status，0x01bb1f94 按返回字符串长度分支，非空走错误路径。保留完整函数及内联 status 字符串。 见 notes/COMPONENT-SPEC.md。"
     },
     {
       "section": ".text",
@@ -412,6 +792,96 @@
       "end": "0x01cc6f4c",
       "label": "字段修改 flags 检查入口",
       "note": "0x01766b96 和后续 flag 检查调用的共享尾部入口。"
+    },
+    {
+      "section": ".text",
+      "module": "named-storage",
+      "name": "storage-container-validate-header",
+      "mode": "thumb",
+      "start": "0x01f652b0",
+      "end": "0x01f652ec",
+      "label": "storage_container 虚表槽 13（ABBA 头校验）",
+      "note": ".ARM.exidx 区间与 0x02d398f0 虚表 address point。检查至少 8 字节、类型字节及 abba 魔数。类型不符时可调用 delegate 的槽 0。 见 notes/NAMED-STORAGE-RECOVERY.md。"
+    },
+    {
+      "section": ".text",
+      "module": "named-storage",
+      "name": "storage-stream-container-init-kind",
+      "mode": "thumb",
+      "start": "0x01f65698",
+      "end": "0x01f656b4",
+      "label": "storage_stream_container 初始化存储类型 3",
+      "note": ".ARM.exidx 区间与 RTTI 虚表引用。0x01f656a2 装载 3 并写入对象的 +4 字节，构造时写入的虚表指向 storage_stream_container。实际头校验见 0x01f652b0。 见 notes/NAMED-STORAGE-RECOVERY.md。"
+    },
+    {
+      "section": ".text",
+      "module": "named-storage",
+      "name": "read-storage-compact-tag",
+      "mode": "thumb",
+      "start": "0x01f66aa2",
+      "end": "0x01f66b10",
+      "label": "解码 ABBA 紧凑标签和长度",
+      "note": ".ARM.exidx 函数区间。取首字节低六位作为 tag，高两位选择 1、2 或 4 字节的值宽度。0x01f66fc6 从 section 读取路径调用。 见 notes/NAMED-STORAGE-RECOVERY.md。"
+    },
+    {
+      "section": ".text",
+      "module": "named-storage",
+      "name": "storage-section-read-recursive",
+      "mode": "thumb",
+      "start": "0x01f66f5c",
+      "end": "0x01f673d0",
+      "label": "storage_section 虚表槽 6（递归读取）",
+      "note": ".ARM.exidx 区间与 storage_section RTTI 虚表。0x01f66fc6 调用 0x01f66aa2，0x01f67042 递归调用本入口。保留标签分发及长度检查，区间内含字面量。 见 notes/NAMED-STORAGE-RECOVERY.md。"
+    },
+    {
+      "section": ".text",
+      "module": "named-storage",
+      "name": "storage-repacker-2-read-string-table",
+      "mode": "thumb",
+      "start": "0x01f67bf4",
+      "end": "0x01f67f3c",
+      "label": "storage_repacker_2 虚表槽 1（读取字符串表）",
+      "note": ".ARM.exidx 区间与 0x02d39b84 虚表 address point。读取实例指定的 section，load_statics 的版本 2 分支使用 500，随后取字符串数据与偏移表。区间内含字面量和字符串。 见 notes/NAMED-STORAGE-RECOVERY.md。"
+    },
+    {
+      "section": ".text",
+      "module": "named-storage",
+      "name": "storage-repacker-2-write",
+      "mode": "thumb",
+      "start": "0x01f67fbc",
+      "end": "0x01f685f8",
+      "label": "storage_repacker_2 虚表槽 5（写回路径）",
+      "note": ".ARM.exidx 区间与 0x02d39b84 虚表 address point。槽值 0x01f67fbd 携带 Thumb bit，归一化为 0x01f67fbc。区间内含字面量和字符串。 见 notes/NAMED-STORAGE-RECOVERY.md。"
+    },
+    {
+      "section": ".text",
+      "module": "named-storage",
+      "name": "storage-repacker-2-kind",
+      "mode": "thumb",
+      "start": "0x01f68738",
+      "end": "0x01f6873c",
+      "label": "storage_repacker_2 虚表槽 0（存储类型）",
+      "note": ".ARM.exidx 区间与 0x02d39b84 虚表 address point。movs r0, #2 后直接返回。 见 notes/NAMED-STORAGE-RECOVERY.md。"
+    },
+    {
+      "section": ".text",
+      "module": "archive",
+      "name": "read-stream-to-string",
+      "mode": "thumb",
+      "start": "0x01f6a324",
+      "end": "0x01f6a3e8",
+      "label": "sqc_file::read_stream_to_string",
+      "note": "已核对符号表 0x01f6a324。.ARM.exidx 函数区间。保留 8192 字节读取循环和零字节读取的退出分支，用于核对文件长度为整倍数时的行为。 见 notes/ENGINEERING-LESSONS.md。"
+    },
+    {
+      "section": ".text",
+      "module": "archive",
+      "name": "nqm-texture-lazy-upload-gpu",
+      "mode": "thumb",
+      "start": "0x021a22d4",
+      "end": "0x021a2ae4",
+      "label": "sqc_nqm_texture::lazy_upload_gpu",
+      "note": "已核对符号表 0x021a22d4。.ARM.exidx 函数区间。0x021a232a 调用原生归档打开入口。保留 .nqm 纹理查找、错误分支和 GPU 上传路径。 见 notes/WEB-ASSET-RECOVERY-AUDIT.md 和 notes/ENGINEERING-LESSONS.md。"
     }
   ]
 }

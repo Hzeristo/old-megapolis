@@ -1,0 +1,95 @@
+# city_transport_config::read_regions_map
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x015c2470, 0x015c2554)  file offset 0x015c2470  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 已核对符号表 0x015c2470。.ARM.exidx 函数区间。ABBA 全局交通配置中的国家和公交地区映射读取。 见 notes/COMPONENT-SPEC.md。
+# Linear disassembly can decode inline data as instructions.
+
+015c2470: f0 b5        push {r4, r5, r6, r7, lr}
+015c2472: 03 af        add r7, sp, #12
+015c2474: 2d e9 00 0f  push.w {r8, r9, r10, r11}
+015c2478: 85 b0        sub sp, #20
+015c247a: 88 46        mov r8, r1
+015c247c: 32 49        ldr r1, [pc, #200]
+015c247e: 79 44        add r1, pc
+015c2480: 09 68        ldr r1, [r1]
+015c2482: 09 68        ldr r1, [r1]
+015c2484: 04 91        str r1, [sp, #16]
+015c2486: 42 f6 1b 01  movw r1, #10267
+015c248a: a2 f1 47 da  bl #10101902
+015c248e: 05 46        mov r5, r0
+015c2490: 9d b3        cbz r5, #102
+015c2492: 2e 48        ldr r0, [pc, #184]
+015c2494: 0d f1 0c 0b  add.w r11, sp, #12
+015c2498: 42 f6 1c 0a  movw r10, #10268
+015c249c: 6e 46        mov r6, sp
+015c249e: 78 44        add r0, pc
+015c24a0: 00 24        movs r4, #0
+015c24a2: 00 68        ldr r0, [r0]
+015c24a4: 00 f1 0c 09  add.w r9, r0, #12
+015c24a8: cd f8 0c 90  str.w r9, [sp, #12]
+015c24ac: ad f8 00 a0  strh.w r10, [sp]
+015c24b0: 28 46        mov r0, r5
+015c24b2: 31 46        mov r1, r6
+015c24b4: 5a 46        mov r2, r11
+015c24b6: a2 f1 65 da  bl #10101962
+015c24ba: 60 b3        cbz r0, #88
+015c24bc: cd e9 00 44  strd r4, r4, [sp]
+015c24c0: 02 94        str r4, [sp, #8]
+015c24c2: 28 46        mov r0, r5
+015c24c4: 42 f6 1a 01  movw r1, #10266
+015c24c8: 42 f6 1d 02  movw r2, #10269
+015c24cc: 33 46        mov r3, r6
+015c24ce: f4 f5 cf fd  bl #-2143330
+015c24d2: 40 46        mov r0, r8
+015c24d4: 59 46        mov r1, r11
+015c24d6: 19 f7 5d dd  bl #-9332038
+015c24da: 31 46        mov r1, r6
+015c24dc: 8f f0 64 e9  blx #586440
+015c24e0: 30 46        mov r0, r6
+015c24e2: 12 f6 9c dd  bl #-10409160
+015c24e6: 58 46        mov r0, r11
+015c24e8: 44 f0 6e d2  bl #12862684
+015c24ec: 28 46        mov r0, r5
+015c24ee: 00 21        movs r1, #0
+015c24f0: a2 f1 19 da  bl #10101810
+015c24f4: 05 46        mov r5, r0
+015c24f6: 00 2d        cmp r5, #0
+015c24f8: d6 d1        bne #-84
+015c24fa: 01 20        movs r0, #1
+015c24fc: 14 49        ldr r1, [pc, #80]
+015c24fe: 04 9a        ldr r2, [sp, #16]
+015c2500: 79 44        add r1, pc
+015c2502: 09 68        ldr r1, [r1]
+015c2504: 09 68        ldr r1, [r1]
+015c2506: 89 1a        subs r1, r1, r2
+015c2508: 02 bf        ittt eq
+015c250a: 05 b0        addeq sp, #20
+015c250c: bd e8 00 0f  popeq.w {r8, r9, r10, r11}
+015c2510: f0 bd        popeq {r4, r5, r6, r7, pc}
+015c2512: 8e f0 e6 ee  blx #585164
+015c2516: 28 46        mov r0, r5
+015c2518: a2 f1 51 da  bl #10101922
+015c251c: 03 a8        add r0, sp, #12
+015c251e: 44 f0 53 d2  bl #12862630
+015c2522: 00 20        movs r0, #0
+015c2524: ea e7        b #-44
+015c2526: 00 e0        b #0
+015c2528: ff e7        b #-2
+015c252a: 04 46        mov r4, r0
+015c252c: 03 e0        b #6
+015c252e: 04 46        mov r4, r0
+015c2530: 68 46        mov r0, sp
+015c2532: 12 f6 74 dd  bl #-10409240
+015c2536: 03 a8        add r0, sp, #12
+015c2538: 44 f0 46 d2  bl #12862604
+015c253c: 20 46        mov r0, r4
+015c253e: 4b f0 af d5  bl #12893022
+015c2542: fb f5 61 da  bl #-10505022
+015c2546: 00 bf        nop
+015c2548: ae 0e        lsrs r6, r5, #26
+015c254a: 79 01        lsls r1, r7, #5
+015c254c: 92 0e        lsrs r2, r2, #26
+015c254e: 79 01        lsls r1, r7, #5
+015c2550: 2c 0e        lsrs r4, r5, #24
+015c2552: 79 01        lsls r1, r7, #5
