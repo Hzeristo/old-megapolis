@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import struct
+import sys
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -8029,13 +8030,19 @@ def main() -> None:
         print(json.dumps(p_report, indent=2))
     if args.export_catalog:
         hierarchy_path = args.merge_hierarchy[2] if args.merge_hierarchy else args.dst.with_name("city_hierarchy_407.yml")
-        hierarchy_path = Path(hierarchy_path)
         requests_path = args.dst.with_name("city_requests.yml")
+        if not args.merge_hierarchy and not hierarchy_path.is_file():
+            hierarchy_path = args.src.with_name(hierarchy_path.name)
+        if not requests_path.is_file():
+            requests_path = args.src.with_name(requests_path.name)
         if hierarchy_path.is_file() and requests_path.is_file():
             from .contract_assistance import compile_contract_assistance
 
             count = compile_contract_assistance(args.dst, hierarchy_path, requests_path, args.export_catalog)
             print(f"Configured contract assistance for {count} contracts")
+        else:
+            missing = ", ".join(str(path) for path in (hierarchy_path, requests_path) if not path.is_file())
+            print(f"Warning: skipped contract assistance; missing {missing}", file=sys.stderr)
 
 
 if __name__ == "__main__":
