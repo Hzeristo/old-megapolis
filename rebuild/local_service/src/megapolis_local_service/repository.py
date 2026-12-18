@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator
 from xml.etree import ElementTree as ET
 
+from .classic_407 import SHIP_RESCUE_LIGHTHOUSE, SHIP_RESCUE_LIGHTHOUSE_TILE
 from .models import (
     BUS_REGIONS,
     BUS_REGION_COUNTRIES,
@@ -999,6 +1000,26 @@ class CityRepository:
             (profile_id,),
         ).fetchall()
 
+    def ship_rescue_lighthouse_site_is_free(self, profile_id: str, *, moving_id: str | None = None) -> bool:
+        x, y = SHIP_RESCUE_LIGHTHOUSE_TILE
+        rows = self._conn.execute(
+            "SELECT object_id, type_name, x, y, rotation FROM objects "
+            "WHERE profile_id = ? AND room_id = 0 AND (type_name = ? OR (x < ? AND y < ?))",
+            (profile_id, SHIP_RESCUE_LIGHTHOUSE, x + 2, y + 2),
+        )
+        for row in rows:
+            if row["object_id"] == moving_id:
+                continue
+            if row["type_name"] == SHIP_RESCUE_LIGHTHOUSE:
+                return False
+            info = self.catalog.get_item(row["type_name"]) if self.catalog is not None else {}
+            width, height = int(info.get("width", 1)), int(info.get("height", 1))
+            if row["rotation"]:
+                width, height = height, width
+            if width > 0 and height > 0 and row["x"] + width > x and row["y"] + height > y:
+                return False
+        return True
+
     # Post-4.07 `project_buildsite_base` infrastructure objects that older saves
     # may have persisted on Room 0 before `city_items_2_407.bin` rewired their
     # `auto_creatable_building_place` entries to classic 4.07 counterparts.
@@ -1081,7 +1102,7 @@ class CityRepository:
           idle `state='2'` compat houses so their population bubble works immediately.
         """
         rows = self._conn.execute(
-            "SELECT object_id, type_name, x, y, object_state, output_fill, process_end_ms "
+            "SELECT object_id, type_name, x, y, rotation, object_state, output_fill, process_end_ms "
             "FROM objects WHERE profile_id = ? AND room_id = 0",
             (profile_id,),
         ).fetchall()
@@ -1091,6 +1112,14 @@ class CityRepository:
         for row in rows:
             oid = str(row["object_id"])
             tname = str(row["type_name"])
+            if (
+                tname == SHIP_RESCUE_LIGHTHOUSE
+                and ((row["x"], row["y"]) != SHIP_RESCUE_LIGHTHOUSE_TILE or row["rotation"])
+                and self.ship_rescue_lighthouse_site_is_free(profile_id, moving_id=oid)
+            ):
+                x, y = SHIP_RESCUE_LIGHTHOUSE_TILE
+                self.update_object(profile_id, oid, x=x, y=y, rotation=0)
+                migrated += 1
             if any(tname == p or tname.startswith(p) for p in self._LEGACY_DEAD_OBJECT_PREFIXES):
                 self._conn.execute(
                     "DELETE FROM objects WHERE profile_id = ? AND object_id = ?",

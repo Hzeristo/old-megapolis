@@ -1,0 +1,57 @@
+{
+  "input_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "output_sha256": "16171235406db06dd7b42c3e6048360dccd7045e6bdb52007944617dc262b066",
+  "output_size": 47563388,
+  "patch_set": "fixed-lighthouse-barn-placement",
+  "patches": [
+    {
+      "name": "finish-lighthouse-barn-tool-on-apply",
+      "virtual_address": "0x01aa12ee",
+      "file_offset": "0x01aa12ee",
+      "original_bytes": "01 20 0a e0",
+      "replacement_bytes": "a5 f7 55 bd",
+      "reason": "After buy-tool setup, immediately confirm only the mayak barn tool."
+    },
+    {
+      "name": "use-the-lighthouse-site-in-the-native-command",
+      "virtual_address": "0x01ab8f5c",
+      "file_offset": "0x01ab8f5c",
+      "original_bytes": "f6 f7 e6 ff",
+      "replacement_bytes": "63 f3 ae f1",
+      "reason": "Use the original mayak anchor for the barn command instead of validating its movable preview."
+    },
+    {
+      "name": "identify-the-mayak-barn-tool",
+      "virtual_address": "0x016522a8",
+      "file_offset": "0x016522a8",
+      "original_bytes": "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "replacement_bytes": "20 68 40 6b 06 a1 06 4a 11 44 88 42 06 d1 61 68 08 68 04 4a 90 42 01 d1 88 88 6b 28 70 47 00 bf cd 23 01 00 6d 61 79 61",
+      "reason": "Scope automatic confirmation to mayak in the ordinary warehouse."
+    },
+    {
+      "name": "confirm-or-cancel-the-fixed-barn-tool",
+      "virtual_address": "0x01a46d9c",
+      "file_offset": "0x01a46d9c",
+      "original_bytes": "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "replacement_bytes": "0b f4 84 fa 0c d1 20 46 00 21 52 46 43 46 1d f4 73 fc 28 b9 20 46 04 21 52 46 43 46 1d f4 6c fc 01 20 5a f0 a3 ba",
+      "reason": "Reuse the native barn command and tool teardown without a second click."
+    },
+    {
+      "name": "set-the-fixed-barn-coordinates",
+      "virtual_address": "0x0221c2bc",
+      "file_offset": "0x0221c2bc",
+      "original_bytes": "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "replacement_bytes": "43 f2 c9 0c e2 45 07 d1 d1 f8 00 c0 44 20 11 22 cc e9 06 02 01 20 70 47 93 f4 2a b6",
+      "reason": "Fix item 12489 at (68,17); tail-call the usual placement validator for every other item."
+    }
+  ],
+  "status": "feature_patch",
+  "runtime_evidence": {
+    "source": "../../local_service/data/scratch-lighthouse-fixed-ui",
+    "client": "Simplified Chinese 4.07.22480 ARMv7 on isolated Android API 28",
+    "file": "release-placement.log",
+    "lighthouse": "One warehouse Apply tap lets the client submit item 12489 at (68,17), rotation 0; server stores one object and consumes one inventory item.",
+    "comparison": "The Railway University still uses the standard preview and confirmation, and the chosen coordinates (57,45) persist."
+  },
+  "rollback": "Install the previous signed offline APK with adb install -r. The original libaCity.so is preserved."
+}

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..catalog import CatalogRegistry
+from ..classic_407 import SHIP_RESCUE_DEPARTED, SHIP_RESCUE_LIGHTHOUSE, SHIP_RESCUE_LIGHTHOUSE_TILE
 from ..clock import ClockAndTimerEngine
 from ..models import (
     WAREHOUSE_TYPE_NAMES,
@@ -387,6 +388,30 @@ def handle_complete_build(
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     explicit = catalog.resolve_type_name(cmd.get("klass")) if cmd.get("klass") else None
+    if row["type_name"] == SHIP_RESCUE_DEPARTED:
+        return {"status": "ship_already_departed", "item_id": item_id, "field_sync_required": True}
+    if (
+        cmd.get("command") == "replace"
+        and row["type_name"] == "ship_event_stage4"
+        and explicit in {"ship_event_stage4", "ship_event_stage5"}
+        and ctx.room_id == row["room_id"] == 0
+    ):
+        # The native confirmation reuses the stage-four class while loading
+        # its animation. An invisible decor tells the native client that it
+        # must not regenerate the construction site at the vacated berth.
+        rewarded = repo.complete_quest(ctx.profile_id, "20314", ctx.now_sec)
+        if rewarded:
+            repo.add_barn_item(ctx.profile_id, SHIP_RESCUE_LIGHTHOUSE, 1, now_sec=ctx.now_sec)
+        repo.upsert_object(
+            ctx.profile_id, item_id, type_name=SHIP_RESCUE_DEPARTED, x=int(row["x"]), y=int(row["y"]),
+            room_id=0,
+        )
+        return {
+            "status": "ship_departed",
+            "item_id": item_id,
+            "reward": {SHIP_RESCUE_LIGHTHOUSE: 1} if rewarded else {},
+            "field_sync_required": True,
+        }
     return upgrade_buildsite_stage(
         repo,
         catalog,
@@ -490,6 +515,17 @@ def handle_sell_barn(
     return {"status": "sold_barn", "item_type": item_type, "quantity": qty, "refund_coins": refund}
 
 
+def _storage_placement(
+    repo: CityRepository, ctx: CommandContext, type_name: str, cmd: dict[str, Any]
+) -> tuple[int, int, int] | None:
+    if type_name == SHIP_RESCUE_LIGHTHOUSE:
+        if ctx.room_id != 0 or not repo.ship_rescue_lighthouse_site_is_free(ctx.profile_id):
+            return None
+        x, y = SHIP_RESCUE_LIGHTHOUSE_TILE
+        return x, y, 0
+    return safe_int(cmd.get("x")), safe_int(cmd.get("y")), parse_bool_flag(cmd.get("rotation"))
+
+
 def handle_receive_item_from_barn(
     repo: CityRepository,
     catalog: CatalogRegistry,
@@ -503,15 +539,16 @@ def handle_receive_item_from_barn(
         return {"status": "ignored_no_item"}
     if rejection := reject_hidden_object(item_type):
         return rejection
+    placement = _storage_placement(repo, ctx, item_type, cmd)
+    if placement is None:
+        return {"status": "fixed_site_unavailable", "type_name": item_type, "needs_resync": True}
     if not repo.consume_barn_item(ctx.profile_id, item_type, 1, now_sec=ctx.now_sec):
         return {
             "status": "rejected_missing_barn_item",
             "item_type": item_type,
             "needs_resync": True,
         }
-    x = safe_int(cmd.get("x"))
-    y = safe_int(cmd.get("y"))
-    rotation = parse_bool_flag(cmd.get("rotation"))
+    x, y, rotation = placement
     requested_id = str(cmd.get("new_id") or "").strip() or None
     obj_id = insert_legacy_object(
         repo,
@@ -653,15 +690,16 @@ def handle_move_from_shed(
         return {"status": "ignored_no_item"}
     if rejection := reject_hidden_object(type_name):
         return rejection
+    placement = _storage_placement(repo, ctx, type_name, cmd)
+    if placement is None:
+        return {"status": "fixed_site_unavailable", "type_name": type_name, "needs_resync": True}
     if not repo.consume_shed_item(ctx.profile_id, type_name, 1, now_sec=ctx.now_sec):
         return {
             "status": "rejected_missing_shed_item",
             "type_name": type_name,
             "needs_resync": True,
         }
-    x = safe_int(cmd.get("x"))
-    y = safe_int(cmd.get("y"))
-    rotation = parse_bool_flag(cmd.get("rotation"))
+    x, y, rotation = placement
     requested_id = str(cmd.get("new_id") or "").strip() or None
     obj_id = insert_legacy_object(
         repo,

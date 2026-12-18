@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from ..catalog import CatalogRegistry
-from ..classic_407 import HIDDEN_407_OBJECTS
+from ..classic_407 import HIDDEN_407_OBJECTS, SHIP_RESCUE_DEPARTED, SHIP_RESCUE_LIGHTHOUSE
 from ..clock import ClockAndTimerEngine
 from ..models import WAREHOUSE_TYPE_NAMES, CommandContext, parse_bool_flag, safe_int
 from ..repository import CityRepository
@@ -262,6 +262,8 @@ def handle_create(
         return {"status": "ignored_no_type"}
     if rejection := reject_hidden_object(type_name):
         return rejection
+    if type_name == SHIP_RESCUE_LIGHTHOUSE:
+        return {"status": "requires_inventory_placement", "type_name": type_name, "needs_resync": True}
     if catalog.is_expand(type_name):
         return apply_expand(repo, catalog, ctx, type_name, cmd)
     if catalog.room_for_unlocker(type_name) is not None:
@@ -294,6 +296,11 @@ def handle_create(
         x, y = safe_int(xs), safe_int(ys)
     else:
         x, y = safe_int(cmd.get("x")), safe_int(cmd.get("y"))
+    if type_name == SHIP_RESCUE_DEPARTED or (
+        type_name == "ship_event_stage1"
+        and repo.find_object_at(ctx.profile_id, x, y, type_name=SHIP_RESCUE_DEPARTED, room_id=ctx.room_id)
+    ):
+        return {"status": "ship_already_departed", "field_sync_required": True}
     rotation = parse_bool_flag(cmd.get("rotation"))
     requested_id = str(cmd.get("item_id") or cmd.get("new_id") or cmd.get("id") or "").strip()
     # The client also emits create for extras already spawned by a zone
@@ -350,7 +357,7 @@ def handle_mass_create(
         x, y = safe_int(xs), safe_int(ys)
         rotation = parse_bool_flag(rotations[idx]) if idx < len(rotations) else 0
         resolved = catalog.resolve_type_name(klass)
-        if resolved in HIDDEN_407_OBJECTS:
+        if resolved in HIDDEN_407_OBJECTS or resolved == SHIP_RESCUE_LIGHTHOUSE:
             rejected.append(resolved)
             continue
         # Avoid duplicating exact same tile when client auto-creates free_road tiles.
@@ -379,8 +386,11 @@ def handle_move(
     item_id = str(cmd.get("item_id") or "").strip()
     if not item_id:
         return {"status": "ignored_no_item_id"}
-    if repo.get_object(ctx.profile_id, item_id) is None:
+    row = repo.get_object(ctx.profile_id, item_id)
+    if row is None:
         return {"status": "object_not_found", "item_id": item_id, "needs_resync": True}
+    if row["type_name"] == SHIP_RESCUE_LIGHTHOUSE:
+        return {"status": "fixed_position", "item_id": item_id, "needs_resync": True}
     x = safe_int(cmd.get("x"))
     y = safe_int(cmd.get("y"))
     if "rotation" in cmd:

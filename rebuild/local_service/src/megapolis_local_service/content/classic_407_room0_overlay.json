@@ -493,10 +493,23 @@
       "image": "ship_event_stage1",
       "level": 1,
       "targets": ["ship_event_stage1"],
+      "exclude_objects": ["ship_event_departed"],
       "ensure_target_cost_buy_game": 50000
     }
   ],
   "synthetic_map_decors": [
+    {
+      "type_name": "ship_event_departed",
+      "type_id": 900071,
+      "oid": -900071,
+      "x": 64,
+      "y": 18,
+      "width": 0,
+      "height": 0,
+      "image": "no_img",
+      "requires_present": "ship_event_stage4",
+      "auto_build": false
+    },
     {
       "type_name": "airport_back",
       "type_id": 900031,

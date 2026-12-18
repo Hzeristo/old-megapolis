@@ -2395,6 +2395,14 @@ def _build_synthetic_building_place_entry(
         (10070, rooms_val),
         (10577, struct.pack("<BB", 0x01, 1)),
     ]
+    if exclusions := spec.get("exclude_objects"):
+        excluded = _encode_abba2_dict([
+            (755, struct.pack("<BI", 0x08, ensure_str_idx(name))) for name in exclusions
+        ])
+        fields.extend([
+            (753, _encode_abba2_dict([(754, excluded)])),
+            (BUILDING_PLACE_REQUIRE_MODE_KEY, struct.pack("<Bi", 0x04, BUILDING_PLACE_REQUIRE_MODE_AND)),
+        ])
     if "offset_x" in spec and spec["offset_x"] is not None:
         fields.append((11002, struct.pack("<Bi", 0x04, int(spec["offset_x"]))))
     if "offset_y" in spec and spec["offset_y"] is not None:
@@ -5091,7 +5099,7 @@ def adapt_city_hierarchy_for_407(
         dict.fromkeys(
             [
                 *(str(sp["type_name"]) for sp in CLASSIC_407_SYNTHETIC_MAP_PLACES),
-                *(str(sp["type_name"]) for sp in CLASSIC_407_SYNTHETIC_MAP_DECORS),
+                *(str(sp["type_name"]) for sp in CLASSIC_407_SYNTHETIC_MAP_DECORS if sp.get("auto_build", True)),
                 *CLASSIC_407_ACTIVATE_EXISTING_AUTO_BUILD_PLACES,
             ]
         )

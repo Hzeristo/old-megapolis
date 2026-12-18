@@ -57,6 +57,59 @@ class FieldReferenceTests(unittest.TestCase):
                                  include_field=retry["field_sync_required"])
         self.assertEqual(ET.fromstring(xml).find("./field/passenger_airplane1_stage2").get("id"), oid)
 
+    def test_ship_departure_clears_the_berth_and_awards_one_lighthouse(self):
+        oid = "8645497"
+        self.auth.repo.upsert_object(self.pid, oid, type_name="ship_event_stage4", x=64, y=18, level=7)
+        confirmation = command(1, "replace", item_id=oid, klass="ship_event_stage4", x=64, y=18)
+        first = self.send(confirmation)
+        self.assertEqual(first["applied"][0]["status"], "ship_departed")
+        self.assertEqual(first["city"]["inventory"].get("mayak"), 1)
+
+        replay = self.send(confirmation)
+        self.assertEqual(replay["skipped"], [1])
+        xml = command_ack_to_xml(
+            self.pid, replay["server_time"], city=replay["city"], include_field=replay["field_sync_required"],
+            type_id_resolver={"mayak": 12489}.get,
+        )
+        country = ET.fromstring(xml)
+        self.assertEqual(country.find("./barn/mayak[@id='12489']").get("quantity"), "1")
+        self.assertIsNone(country.find("./field/ship_event_stage4"))
+        self.assertEqual(country.find("./field/ship_event_departed").get("id"), oid)
+
+        self.auth.close()
+        self.open_db()
+        self.auth.begin_legacy_session(self.pid)
+        stale_create = create(2, "ship_event_stage1", 64, 18)
+        result = self.send(confirmation, stale_create)
+        self.assertEqual([a["status"] for a in result["applied"]], ["ship_already_departed"] * 2)
+        self.assertEqual(result["city"]["inventory"].get("mayak"), 1)
+
+        # The 4.07 barn tool can send a drag location instead of the fixed anchor.
+        repo = self.auth.repo
+        repo.upsert_object(self.pid, "8645510", type_name="free_road", x=69, y=18)
+        blocked = self.send(command(3, "receive_item_from_barn", klass="mayak", x=60, y=37))
+        self.assertEqual(blocked["applied"][0]["status"], "fixed_site_unavailable")
+        self.assertEqual(blocked["city"]["inventory"]["mayak"], 1)
+        repo.delete_object(self.pid, "8645510")
+
+        placement = command(4, "receive_item_from_barn", klass="mayak", x=60, y=37, rotation=1)
+        placed = self.send(placement)
+        self.assertEqual(placed["applied"][0]["status"], "placed_from_barn")
+        self.assertNotIn("mayak", placed["city"]["inventory"])
+        lighthouse_id = placed["applied"][0]["object_id"]
+        self.assertEqual(self.send(placement)["skipped"], [4])
+        self.assertEqual(self.send(command(5, "move", item_id=lighthouse_id, x=60, y=37))["applied"][0]["status"],
+                         "fixed_position")
+
+        # A save made with the previous barn behavior is corrected on load.
+        repo.update_object(self.pid, lighthouse_id, x=60, y=37, rotation=1)
+        self.auth.close()
+        self.open_db()
+        self.auth.open_legacy_session(self.pid)
+        lighthouse = self.auth.repo.get_object(self.pid, lighthouse_id)
+        self.assertEqual((lighthouse["room_id"], lighthouse["x"], lighthouse["y"], lighthouse["rotation"]),
+                         (0, 68, 17, 0))
+
     def test_shared_material_goes_to_original_site(self):
         result = self.send(
             create(1, "bridge_buildsite"), create(2, "bridge_buildsite", 45, 44),
