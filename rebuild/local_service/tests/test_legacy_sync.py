@@ -314,6 +314,51 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertIn("drawing:", merged_txt)
         self.assertIn("bridge_place", merged_txt)
 
+    def test_abba_adapter_restores_warehouse_construction_action_for_materials(self) -> None:
+        import struct
+
+        from megapolis_local_service.abba_adapter import (
+            _encode_abba2_dict,
+            _encode_array_header,
+            adapt_city_items_for_407,
+        )
+
+        strings = (
+            "materials", "craft_line_materials", "craft_materials", "houses",
+            "city_object_base", "craft_line_material_base",
+        )
+        pool = bytearray()
+        offsets = []
+        for value in strings:
+            offsets.append(len(pool))
+            pool.extend(value.encode() + b"\0")
+        string_table = _encode_abba2_dict([
+            (1, _encode_array_header(0x09, len(pool)) + pool),
+            (2, _encode_array_header(0x04, len(offsets)) + struct.pack("<6I", *offsets)),
+        ])
+
+        def objects(department_key: int, action_key: int, craft_dept: int, material_override: int) -> bytes:
+            return _encode_abba2_dict([
+                (60, _encode_abba2_dict([
+                    (59, struct.pack("<BI", 8, superclass)),
+                    (department_key, struct.pack("<BI", 8, department)),
+                    (action_key, bytes((1, override))),
+                ]))
+                for department, superclass, override in (
+                    (0, 4, material_override), (craft_dept, 5, material_override), (3, 4, 1),
+                )
+            ] + [(500, string_table)])
+
+        src = self.root / "warehouse_raw.bin"
+        dst = self.root / "warehouse_407.bin"
+        header = b"abba\x02\x00\x00\x00"
+        src.write_bytes(header + objects(82, 120, craft_dept=1, material_override=1))
+
+        report = adapt_city_items_for_407(src, dst)
+
+        self.assertEqual(report["warehouse_material_actions_restored"], 2)
+        self.assertEqual(dst.read_bytes(), header + objects(81, 119, craft_dept=2, material_override=0))
+
     def test_buildsite_material_attachment_barn_xml_and_stage_upgrade_persistence(self) -> None:
         self._ensure_apk_profile()
         # 1) Add materials to barn and place bridge_buildsite (requires brick:4, rope:6, steel_girder:2 -> bridge)

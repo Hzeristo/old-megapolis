@@ -111,6 +111,7 @@ CLASSIC_407_SHOP_RESTORE_ITEMS: frozenset[str] = frozenset(
 )
 SHOP_AVAILABLE_407_KEY = 82
 SHOP_VISIBLE_407_KEY = 10069
+SHOP_ACTION_OVERRIDE_407_KEY = 119
 
 _ROOM0_OVERLAY_PATH = Path(__file__).resolve().parent / "content" / "classic_407_room0_overlay.json"
 _CLASSIC_MATERIALS_2018_PATH = (
@@ -3362,6 +3363,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     beltway_hubs_remapped = 0
     beltway_back_places_patched = 0
     require_mode_injected = 0
+    warehouse_material_actions_restored = 0
     unsupported_shop_hidden = 0
     classic_shop_restored = 0
     classic_map_places_rewired = 0
@@ -3474,6 +3476,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         is_fixed_on_map = False
         shop_avail_val_off: int | None = None
         shop_vis_val_off: int | None = None
+        shop_action_override_val_off: int | None = None
         shop_dept_val_off: int | None = None
         shop_dept_str = ""
         img_val_off: int | None = None
@@ -3558,6 +3561,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 shop_avail_val_off = pos + 1
             elif k == SHOP_VISIBLE_407_KEY and vtag == 0x01:
                 shop_vis_val_off = pos + 1
+            elif eff_k == SHOP_ACTION_OVERRIDE_407_KEY and vtag == 0x01:
+                shop_action_override_val_off = pos + 1
             elif eff_k in (17, 20, 43, 46, 65, 66, 96, 121) and vtag == 0x04:
                 i32_val_offs[eff_k] = pos + 1
             elif k == 6 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
@@ -3904,6 +3909,18 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             cm_idx = str_to_idx.get("craft_materials")
             if cm_idx is not None and shop_dept_val_off is not None and shop_dept_str == "craft_line_materials":
                 struct.pack_into("<I", raw, shop_dept_val_off, cm_idx)
+                shop_dept_str = "craft_materials"
+
+        # 4.07 reads key 119 into the shop-action override (0x01476fa0).
+        # When set, the shop returns action 4 (0x013a39d6) and the warehouse
+        # skips its construction picker, which requires action 2 (0x00ca955c).
+        if (
+            shop_dept_str in ("materials", "craft_materials")
+            and shop_action_override_val_off is not None
+            and raw[shop_action_override_val_off]
+        ):
+            raw[shop_action_override_val_off] = 0
+            warehouse_material_actions_restored += 1
 
         if (
             superclass in POST_407_UNSUPPORTED_SHOP_SUPERCLASSES
@@ -4523,6 +4540,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "beltway_back_places_patched": beltway_back_places_patched,
         "strings_appended": len(appended_strings),
         "require_mode_injected": require_mode_injected,
+        "warehouse_material_actions_restored": warehouse_material_actions_restored,
         "unsupported_shop_hidden": unsupported_shop_hidden,
         "classic_shop_restored": classic_shop_restored,
         "classic_map_places_rewired": classic_map_places_rewired,
