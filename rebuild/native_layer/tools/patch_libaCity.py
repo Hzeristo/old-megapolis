@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import struct
 from pathlib import Path
 
 
@@ -108,6 +109,251 @@ PATCH_SETS["offline-gameplay"] = PATCH_SETS["fixed-lighthouse-barn-placement"] +
     },
 )
 
+# See patches/0005-command-sync-deadline.S for the assembled Thumb source.
+PATCH_SETS["command-sync-deadline"] = (
+    {
+        "name": "reserve-a-monotonic-timestamp-in-queue-nodes",
+        "virtual_address": 0x1CBBFC0,
+        "file_offset": 0x1CBBFC0,
+        "original": bytes.fromhex("38 20"),
+        "replacement": bytes.fromhex("40 20"),
+        "reason": "Extend each native command-list node by 8 bytes.",
+    },
+    {
+        "name": "stamp-new-queue-nodes",
+        "virtual_address": 0x1CBC002,
+        "file_offset": 0x1CBC002,
+        "original": bytes.fromhex("48 46 bd e8 00 0b f0 bd"),
+        "replacement": bytes.fromhex("60 f1 69 b1 00 bf 00 bf"),
+        "reason": "Write a monotonic deadline after the native node constructor initializes all original fields.",
+    },
+    {
+        "name": "record-enqueue-time-plus-300ms",
+        "virtual_address": 0x221C2D8,
+        "file_offset": 0x221C2D8,
+        "original": bytes(22),
+        "replacement": bytes.fromhex("09 f1 20 00 40 f2 2c 12 00 23 85 f6 85 f2 48 46 bd e8 00 0b f0 bd"),
+        "reason": "Stamp the appended slot via the existing monotonic timer helper and return the native node.",
+    },
+    {
+        "name": "compute-quiet-and-max-age-deadlines",
+        "virtual_address": 0xE68CCC,
+        "file_offset": 0xE68CCC,
+        "original": bytes(24),
+        "replacement": bytes.fromhex("c2 6d d2 e9 0e 3c 82 6d d2 e9 0e 12 11 f5 2f 71 28 bf 01 32 f4 f3 3e bb"),
+        "reason": "Read last enqueue +300ms and compute first enqueue +1000ms with 64-bit carry.",
+    },
+    {
+        "name": "arm-the-earlier-deadline",
+        "virtual_address": 0x125D360,
+        "file_offset": 0x125D360,
+        "original": bytes(18),
+        "replacement": bytes.fromhex("94 45 08 bf 8b 42 01 d2 19 46 62 46 c0 e9 06 12 70 47"),
+        "reason": "Write the earlier 64-bit deadline into the normal sync timer.",
+    },
+    {
+        "name": "schedule-after-inserting-a-command",
+        "virtual_address": 0x1CB2226,
+        "file_offset": 0x1CB2226,
+        "original": bytes.fromhex("41 f2 88 32 00 23 ef f7 e0 fa"),
+        "replacement": bytes.fromhex("b6 f5 51 d5 00 bf 00 bf 00 bf"),
+        "reason": "Replace the resetting 5-second delay with the bounded debounce.",
+    },
+    {
+        "name": "schedule-pending-commands-after-ack",
+        "virtual_address": 0x1CB4CF2,
+        "file_offset": 0x1CB4CF2,
+        "original": bytes.fromhex("41 f2 88 32 00 23 ec f7 7a fd"),
+        "replacement": bytes.fromhex("b3 f5 eb d7 00 bf 00 bf 00 bf"),
+        "reason": "Keep the deadlines of queued commands across acknowledgement of the previous request.",
+    },
+    {
+        "name": "schedule-after-restoring-the-queue",
+        "virtual_address": 0x1CB5F46,
+        "file_offset": 0x1CB5F46,
+        "original": bytes.fromhex("41 f2 88 32 00 23 eb f7 50 fc"),
+        "replacement": bytes.fromhex("b2 f5 c1 d6 00 bf 00 bf 00 bf"),
+        "reason": "Use fresh monotonic timestamps on nodes loaded from the persistent request queue.",
+    },
+)
+PATCH_SETS["offline-gameplay-low-latency"] = (
+    PATCH_SETS["offline-gameplay"] + PATCH_SETS["command-sync-deadline"]
+)
+
+# See patches/0006-catalog-child-lookup.S for the assembled Thumb source.
+PATCH_SETS["catalog-child-lookup"] = (
+    {
+        "name": "load-the-catalog-entry-at-the-matcher",
+        "virtual_address": 0x1978B9A,
+        "file_offset": 0x1978B9A,
+        "original": bytes.fromhex("28 46"),
+        "replacement": bytes.fromhex("70 69"),
+        "reason": "Load the next entry when reusing the existing query string.",
+    },
+    {
+        "name": "release-the-query-before-inserting-a-match",
+        "virtual_address": 0x1978BA6,
+        "file_offset": 0x1978BA6,
+        "original": bytes.fromhex("8d f0 0f df"),
+        "replacement": bytes.fromhex("e8 f1 6f f5"),
+        "reason": "Keep the original exception cleanup for matching and insertion.",
+    },
+    {
+        "name": "reuse-the-query-after-a-miss",
+        "virtual_address": 0x1978C04,
+        "file_offset": 0x1978C04,
+        "original": bytes.fromhex("56 45 c2 d1"),
+        "replacement": bytes.fromhex("e8 f1 42 b5"),
+        "reason": "Continue matching with the live string, or release it when the catalog is exhausted.",
+    },
+    {
+        "name": "catalog-query-relays",
+        "virtual_address": 0x1F61688,
+        "file_offset": 0x1F61688,
+        "original": bytes(8),
+        "replacement": bytes.fromhex("de f3 ba 94 de f3 c1 94"),
+        "reason": "Reach the new executable segment using native relative branches.",
+    },
+)
+PATCH_SETS["offline-gameplay-catalog-lookup"] = (
+    PATCH_SETS["offline-gameplay-low-latency"] + PATCH_SETS["catalog-child-lookup"]
+)
+PATCH_SETS["offline-gameplay-extra-object-level-gate"] = PATCH_SETS["offline-gameplay-catalog-lookup"] + (
+    {
+        "name": "check-the-extra-object-level-gate-before-requirements",
+        "virtual_address": 0x175CB72,
+        "file_offset": 0x175CB72,
+        "original": bytes.fromhex("48 46 21 46 53 46 3a f5 d4 d8 04 46 dd f8 18 90"),
+        "replacement": bytes.fromhex("9e f0 51 9c 00 bf c3 f4 02 da 9e f0 4e 9c 00 bf"),
+        "reason": "Use the native call frame for the context getter and requirement evaluator.",
+    },
+    {
+        "name": "extra-object-level-gate-relays",
+        "virtual_address": 0x1FFB418,
+        "file_offset": 0x1FFB418,
+        "original": bytes(8),
+        "replacement": bytes.fromhex("45 f3 f2 95 45 f3 20 96"),
+        "reason": "Reach the two extra-object gate entry points using relative branches.",
+    },
+)
+PATCH_SETS["offline-gameplay-extra-object-room-scope"] = PATCH_SETS["offline-gameplay-extra-object-level-gate"] + (
+    {
+        "name": "advance-over-out-of-room-extra-objects",
+        "virtual_address": 0x175CA90,
+        "file_offset": 0x175CA90,
+        "original": bytes.fromhex("40 f0 12 81"),
+        "replacement": bytes.fromhex("d1 f1 26 9e"),
+        "reason": "Use the already verified room to advance over consecutive out-of-room entries.",
+    },
+    {
+        "name": "extra-object-room-scope-relay",
+        "virtual_address": 0x212E6E0,
+        "file_offset": 0x212E6E0,
+        "original": bytes(4),
+        "replacement": bytes.fromhex("13 f2 8e 94"),
+        "reason": "Reach the room-scope code using a relative branch.",
+    },
+)
+
+# The build-ID note bytes remain in the first PT_LOAD. Reuse their PT_NOTE
+# header slot, keeping the original program-header table size and layout.
+CATALOG_LOOKUP_NOTE_HEADER_OFFSET = 52 + 4 * 32
+CATALOG_LOOKUP_NOTE_HEADER = struct.pack("<8I", 4, 0x114, 0x114, 0x114, 0x24, 0x24, 4, 4)
+CATALOG_LOOKUP_ADDRESS = 0x2F40000
+CATALOG_LOOKUP_CODE = bytes.fromhex(
+    "01 2d 0c bf 00 21 01 21 00 91 00 d0 70 47 c6 f6 db 94 00 98 56 45 0d d0 "
+    "30 b1 df f8 08 c0 00 bf fc 44 60 47 77 8b a3 fe df f8 04 c0 fc 44 60 47 "
+    "61 8b a3 fe 10 b1 58 46 c6 f6 c6 d4 df f8 04 c0 fc 44 60 47 c5 8b a3 fe"
+)
+EXTRA_OBJECT_GATE_ADDRESS = 0x2F41000
+EXTRA_OBJECT_GATE_CODE = bytes.fromhex(
+    "78 68 df f8 08 10 00 bf 79 44 01 e0 17 60 82 fe 88 42 40 d1 d8 f8 48 04 "
+    "01 28 3c d1 70 6d d0 b3 45 f0 01 05 df f8 04 c0 fc 44 01 e0 4d bb 81 fe "
+    "60 47"
+) + bytes(46) + bytes.fromhex(
+    "15 f0 01 0f 0c d0 25 f0 01 05 a0 b1 d0 f8 58 12 02 29 10 d0 c1 6c d8 f8 "
+    "14 20 8a 42 0b dd 00 20 04 46 dd f8 18 90 df f8 08 c0 00 bf fc 44 01 e0 "
+    "f3 ba 81 fe 60 47 48 46 21 46 08 f5 67 72 53 46 df f8 04 e0 fe 44 01 e0 "
+    "d5 ba 81 fe df f8 04 c0 fc 44 01 e0 71 5c d5 fd 60 47"
+)
+EXTRA_OBJECT_ROOM_SCOPE_ADDRESS = 0x2F42000
+EXTRA_OBJECT_ROOM_SCOPE_CODE = bytes.fromhex(
+    "16 d0 79 68 df f8 58 c0 fc 44 61 45 16 d1 ba f1 00 0f 13 d0 d5 f8 50 22 "
+    "0b f1 0c 0b 93 45 19 d0 db f8 00 10 89 68 81 42 0e d0 cb f8 08 60 f3 e7 "
+    "df f8 04 c0 fc 44 60 47 5d aa 81 fe df f8 04 c0 fc 44 60 47 75 ac 81 fe "
+    "df f8 04 c0 fc 44 60 47 0f aa 81 fe df f8 04 c0 fc 44 60 47 ed af 81 fe "
+    "17 50 82 fe"
+)
+
+
+def append_catalog_lookup_code(
+    data: bytearray, *, include_extra_object_gate: bool = False, include_room_scope: bool = False
+) -> list[dict]:
+    offset = CATALOG_LOOKUP_NOTE_HEADER_OFFSET
+    end = offset + len(CATALOG_LOOKUP_NOTE_HEADER)
+    if data[offset:end] != CATALOG_LOOKUP_NOTE_HEADER:
+        raise ValueError("catalog lookup expected the original build-ID note program header")
+    alignment = 4096
+    code_offset = (len(data) + alignment - 1) & -alignment
+    payloads = [
+        (
+            "catalog-query-string-lifetime",
+            CATALOG_LOOKUP_ADDRESS,
+            CATALOG_LOOKUP_CODE,
+            "Reuse the native string between misses without changing native matching or result order.",
+        )
+    ]
+    if include_extra_object_gate or include_room_scope:
+        payloads.append(
+            (
+                "early-level-gate-for-extra-object-requirements",
+                EXTRA_OBJECT_GATE_ADDRESS,
+                EXTRA_OBJECT_GATE_CODE,
+                "Skip requirements only if the native AND gate already rejects the candidate.",
+            )
+        )
+    if include_room_scope:
+        payloads.append(
+            (
+                "advance-through-out-of-room-runs",
+                EXTRA_OBJECT_ROOM_SCOPE_ADDRESS,
+                EXTRA_OBJECT_ROOM_SCOPE_CODE,
+                "Preserve each rejected entry's native bookkeeping and resume in original order.",
+            )
+        )
+    _, last_address, last_code, _ = payloads[-1]
+    size = last_address - CATALOG_LOOKUP_ADDRESS + len(last_code)
+    header = struct.pack(
+        "<8I", 1, code_offset, CATALOG_LOOKUP_ADDRESS, CATALOG_LOOKUP_ADDRESS, size, size, 5, alignment,
+    )
+    data[offset:end] = header
+    data.extend(bytes(code_offset - len(data)))
+    writes = [
+        {
+            "name": "map-the-catalog-lookup-code",
+            "virtual_address": offset,
+            "file_offset": offset,
+            "original_bytes": CATALOG_LOOKUP_NOTE_HEADER.hex(" "),
+            "replacement_bytes": header.hex(" "),
+            "reason": "Map one additional read-execute segment for the lookup code.",
+        },
+    ]
+    for name, address, code, reason in payloads:
+        target_offset = code_offset + address - CATALOG_LOOKUP_ADDRESS
+        data.extend(bytes(target_offset - len(data)))
+        data.extend(code)
+        writes.append(
+            {
+                "name": name,
+                "virtual_address": address,
+                "file_offset": target_offset,
+                "original_bytes": "",
+                "replacement_bytes": code.hex(" "),
+                "reason": reason,
+            }
+        )
+    return writes
+
 
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -147,6 +393,19 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
             }
         )
 
+    if patch_set in {
+        "catalog-child-lookup",
+        "offline-gameplay-catalog-lookup",
+        "offline-gameplay-extra-object-level-gate",
+        "offline-gameplay-extra-object-room-scope",
+    }:
+        applied.extend(
+            append_catalog_lookup_code(
+                data,
+                include_extra_object_gate=patch_set == "offline-gameplay-extra-object-level-gate",
+                include_room_scope=patch_set == "offline-gameplay-extra-object-room-scope",
+            )
+        )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_bytes(data)
     report_path.parent.mkdir(parents=True, exist_ok=True)
@@ -160,7 +419,16 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
                 "output_size": len(data),
                 "patch_set": patch_set,
                 "patches": applied,
-                "status": "feature_patch" if patch_set in {"fixed-lighthouse-barn-placement", "offline-gameplay"} else "diagnostic_candidate",
+                "status": (
+                    "diagnostic_candidate"
+                    if patch_set in {
+                        "skip-version2-repacker-branch",
+                        "force-read-binary-success",
+                        "offline-gameplay-extra-object-level-gate",
+                        "offline-gameplay-extra-object-room-scope",
+                    }
+                    else "feature_patch"
+                ),
             },
             ensure_ascii=False,
             indent=2,

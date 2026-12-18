@@ -1,0 +1,59 @@
+{
+  "patch_set": "command-sync-deadline",
+  "included_in": "offline-gameplay-low-latency",
+  "input_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "combined_output_sha256": "26bd1090b1290f30417c49dfe31ac169b922038ae10cb943114e29c19fd1efa2",
+  "writes": [
+    {
+      "virtual_address": "0x01cbbfc0",
+      "file_offset": "0x01cbbfc0",
+      "original_bytes": "38 20",
+      "replacement_bytes": "40 20"
+    },
+    {
+      "virtual_address": "0x01cbc002",
+      "file_offset": "0x01cbc002",
+      "original_bytes": "48 46 bd e8 00 0b f0 bd",
+      "replacement_bytes": "60 f1 69 b1 00 bf 00 bf"
+    },
+    {
+      "virtual_address": "0x0221c2d8",
+      "file_offset": "0x0221c2d8",
+      "original_bytes": "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "replacement_bytes": "09 f1 20 00 40 f2 2c 12 00 23 85 f6 85 f2 48 46 bd e8 00 0b f0 bd"
+    },
+    {
+      "virtual_address": "0x00e68ccc",
+      "file_offset": "0x00e68ccc",
+      "original_bytes": "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "replacement_bytes": "c2 6d d2 e9 0e 3c 82 6d d2 e9 0e 12 11 f5 2f 71 28 bf 01 32 f4 f3 3e bb"
+    },
+    {
+      "virtual_address": "0x0125d360",
+      "file_offset": "0x0125d360",
+      "original_bytes": "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "replacement_bytes": "94 45 08 bf 8b 42 01 d2 19 46 62 46 c0 e9 06 12 70 47"
+    },
+    {
+      "virtual_address": "0x01cb2226",
+      "file_offset": "0x01cb2226",
+      "original_bytes": "41 f2 88 32 00 23 ef f7 e0 fa",
+      "replacement_bytes": "b6 f5 51 d5 00 bf 00 bf 00 bf"
+    },
+    {
+      "virtual_address": "0x01cb4cf2",
+      "file_offset": "0x01cb4cf2",
+      "original_bytes": "41 f2 88 32 00 23 ec f7 7a fd",
+      "replacement_bytes": "b3 f5 eb d7 00 bf 00 bf 00 bf"
+    },
+    {
+      "virtual_address": "0x01cb5f46",
+      "file_offset": "0x01cb5f46",
+      "original_bytes": "41 f2 88 32 00 23 eb f7 50 fc",
+      "replacement_bytes": "b2 f5 c1 d6 00 bf 00 bf 00 bf"
+    }
+  ],
+  "reason": "Schedule ordinary sync for min(last enqueue + 300 ms, first enqueue + 1000 ms), including after acknowledgement and queue restore. Preserve native single-flight gating and error retry.",
+  "runtime_evidence": "API 28 x86 isolated AVD (ARM native bridge), revision 127. Start-contract put: 6.180 s on previous package, 1.460 s on patched package, same factory; another factory 1.476 s on patched package. Measured host ADB tap invocation to gateway receipt. Eight rapid clean clicks each reached the gateway and persisted with a cooldown; the client executed the clean animations serially. Unicorn ran 3096 deadline assertions across enqueue, ACK, and restore call sites, including bursts over one second, stale and 32-bit rollover cases.",
+  "rollback": "Reinstall Megapolis_4.07_native_static_iap_signed.apk with adb install -r. Move Megapolis_4.07_low_latency_signed.apk out of the launcher path before restarting to keep the previous APK selected."
+}

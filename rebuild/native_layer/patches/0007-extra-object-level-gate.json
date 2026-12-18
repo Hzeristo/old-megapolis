@@ -1,0 +1,71 @@
+{
+  "patch_set": "offline-gameplay-extra-object-level-gate",
+  "status": "isolated_candidate",
+  "input_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "combined_output_sha256": "65470d04ab67b8e56cb0e571d50ec78cdcea17e1873e939661ffea93286926ec",
+  "signed_apk_sha256": "42fe05948436c3b17908c09bfc5b8c8767bfdb544f6b673602981eb1e3e75235",
+  "writes": [
+    {
+      "name": "check-the-extra-object-level-gate-before-requirements",
+      "virtual_address": "0x0175cb72",
+      "file_offset": "0x0175cb72",
+      "original_bytes": "48 46 21 46 53 46 3a f5 d4 d8 04 46 dd f8 18 90",
+      "replacement_bytes": "9e f0 51 9c 00 bf c3 f4 02 da 9e f0 4e 9c 00 bf",
+      "reason": "Use the native call frame for the context getter and requirement evaluator."
+    },
+    {
+      "name": "extra-object-level-gate-relays",
+      "virtual_address": "0x01ffb418",
+      "file_offset": "0x01ffb418",
+      "original_bytes": "00 00 00 00 00 00 00 00",
+      "replacement_bytes": "45 f3 f2 95 45 f3 20 96",
+      "reason": "Reach the two extra-object gate entry points using relative branches."
+    },
+    {
+      "name": "map-the-catalog-lookup-code",
+      "virtual_address": "0x000000b4",
+      "file_offset": "0x000000b4",
+      "original_bytes": "04 00 00 00 14 01 00 00 14 01 00 00 14 01 00 00 24 00 00 00 24 00 00 00 04 00 00 00 04 00 00 00",
+      "replacement_bytes": "01 00 00 00 00 d0 d5 02 00 00 f4 02 00 00 f4 02 ba 10 00 00 ba 10 00 00 05 00 00 00 00 10 00 00",
+      "reason": "Map one additional read-execute segment for the lookup code."
+    },
+    {
+      "name": "early-level-gate-for-extra-object-requirements",
+      "virtual_address": "0x02f41000",
+      "file_offset": "0x02d5e000",
+      "original_bytes": "",
+      "replacement_bytes": "78 68 df f8 08 10 00 bf 79 44 01 e0 17 60 82 fe 88 42 40 d1 d8 f8 48 04 01 28 3c d1 70 6d d0 b3 45 f0 01 05 df f8 04 c0 fc 44 01 e0 4d bb 81 fe 60 47 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 15 f0 01 0f 0c d0 25 f0 01 05 a0 b1 d0 f8 58 12 02 29 10 d0 c1 6c d8 f8 14 20 8a 42 0b dd 00 20 04 46 dd f8 18 90 df f8 08 c0 00 bf fc 44 01 e0 f3 ba 81 fe 60 47 48 46 21 46 08 f5 67 72 53 46 df f8 04 e0 fe 44 01 e0 d5 ba 81 fe df f8 04 c0 fc 44 01 e0 71 5c d5 fd 60 47",
+      "reason": "Skip requirements only if the native AND gate already rejects the candidate."
+    }
+  ],
+  "scope": "At the field modification call site, use the same native level and mode before evaluating an AND requirement. Skip the evaluator only when the required level is higher and the native mode has no level override. Reuse the native frame and return address for unwinding. The native candidate walk, name lookup and object mutation paths still run.",
+  "runtime_evidence": {
+    "environment": "SyncVerify API 28 x86 AVD, Megapolis 4.07.22480, level-36 copies of the same local save",
+    "metric": "Elapsed main-thread ms around the call to add_extra_objects, with the same probe locations in both APKs",
+    "candidate_entries_before": 3667,
+    "candidate_entries_after": 3667,
+    "requirement_evaluations_before": 935,
+    "requirement_evaluations_skipped_by_gate": 123,
+    "catalog_child_walks_before": 156,
+    "catalog_child_walks_after": 59,
+    "yacht_club": {
+      "before_ms": 496,
+      "candidate_ms": 235,
+      "object_id": "8645498",
+      "before_trace": "probe-yacht/probes.log:5234",
+      "candidate_trace": "final-yacht/probes.log:4494",
+      "outcome": "Same completed type, object ID, position and inventory charge. Reload showed the same completed object."
+    },
+    "railroad": {
+      "before_ms": 452,
+      "candidate_ms": 337,
+      "object_id": "8645389",
+      "before_trace": "probe-rail/probes.log:4592",
+      "candidate_trace": "final-rail/probes.log:4495",
+      "outcome": "Same completed type, object ID and position. The next site 8645582 kept its ID after a cold restart with the uninstrumented APK and accepted a sleeper.",
+      "ack_follow_up_trace": "final-rail/client.log:3717"
+    },
+    "additional_checks": "Nine Thumb control-flow cases in Unicorn and 93 local-service unit tests passed. Timed completion and landmark cascades were not replayed."
+  },
+  "rollback": "Use offline-gameplay-catalog-lookup (0006) on the isolated AVD. The candidate is not selected by the formal launcher."
+}

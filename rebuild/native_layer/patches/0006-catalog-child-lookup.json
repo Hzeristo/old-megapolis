@@ -1,0 +1,76 @@
+{
+  "patch_set": "catalog-child-lookup",
+  "included_in": "offline-gameplay-catalog-lookup",
+  "input_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "combined_output_sha256": "465d6f70de3d1e6e94732ca492101c78182a33734d0aea4c7aafc90cf79edef9",
+  "writes": [
+    {
+      "name": "load-the-catalog-entry-at-the-matcher",
+      "virtual_address": "0x01978b9a",
+      "file_offset": "0x01978b9a",
+      "original_bytes": "28 46",
+      "replacement_bytes": "70 69",
+      "reason": "Load the next entry when reusing the existing query string."
+    },
+    {
+      "name": "release-the-query-before-inserting-a-match",
+      "virtual_address": "0x01978ba6",
+      "file_offset": "0x01978ba6",
+      "original_bytes": "8d f0 0f df",
+      "replacement_bytes": "e8 f1 6f f5",
+      "reason": "Keep the original exception cleanup for matching and insertion."
+    },
+    {
+      "name": "reuse-the-query-after-a-miss",
+      "virtual_address": "0x01978c04",
+      "file_offset": "0x01978c04",
+      "original_bytes": "56 45 c2 d1",
+      "replacement_bytes": "e8 f1 42 b5",
+      "reason": "Continue matching with the live string, or release it when the catalog is exhausted."
+    },
+    {
+      "name": "catalog-query-relays",
+      "virtual_address": "0x01f61688",
+      "file_offset": "0x01f61688",
+      "original_bytes": "00 00 00 00 00 00 00 00",
+      "replacement_bytes": "de f3 ba 94 de f3 c1 94",
+      "reason": "Reach the new executable segment using native relative branches."
+    },
+    {
+      "name": "map-the-catalog-lookup-code",
+      "virtual_address": "0x000000b4",
+      "file_offset": "0x000000b4",
+      "original_bytes": "04 00 00 00 14 01 00 00 14 01 00 00 14 01 00 00 24 00 00 00 24 00 00 00 04 00 00 00 04 00 00 00",
+      "replacement_bytes": "01 00 00 00 00 d0 d5 02 00 00 f4 02 00 00 f4 02 48 00 00 00 48 00 00 00 05 00 00 00 00 10 00 00",
+      "reason": "Map one additional read-execute segment for the lookup code."
+    },
+    {
+      "name": "catalog-query-string-lifetime",
+      "virtual_address": "0x02f40000",
+      "file_offset": "0x02d5d000",
+      "original_bytes": "",
+      "replacement_bytes": "01 2d 0c bf 00 21 01 21 00 91 00 d0 70 47 c6 f6 db 94 00 98 56 45 0d d0 30 b1 df f8 08 c0 00 bf fc 44 60 47 77 8b a3 fe df f8 04 c0 fc 44 60 47 61 8b a3 fe 10 b1 58 46 c6 f6 c6 d4 df f8 04 c0 fc 44 60 47 c5 8b a3 fe",
+      "reason": "Reuse the native string between misses without changing native matching or result order."
+    }
+  ],
+  "reason": "Reuse the same native query string across misses in the static catalog child lookup. The matching predicate, ordering and insertion use the original instructions.",
+  "runtime_evidence": {
+    "environment": "Isolated API 28 x86 SyncVerify AVD, Megapolis 4.07.22480, ARM code through the native bridge.",
+    "yacht_club": {
+      "before_ms": 2310,
+      "after_ms": 557,
+      "object_id": 8645498,
+      "persisted_type": "yacht_club"
+    },
+    "railroad": {
+      "before_ms": 2125,
+      "after_ms": 808,
+      "object_id": 8645386,
+      "persisted_type": "railroad52"
+    },
+    "metric": "Main thread time inside sqc_city_field::add_extra_objects.",
+    "signed_apk": "The combined signed APK reached an active room after installing over the isolated diagnostic build.",
+    "scope": "This patch still visits the full extra-object candidate list."
+  },
+  "rollback": "Rebuild with --patch-set offline-gameplay-low-latency and reinstall the previous APK."
+}

@@ -1,0 +1,74 @@
+{
+  "patch_set": "offline-gameplay-extra-object-room-scope",
+  "status": "isolated_candidate",
+  "baseline_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "previous_combined_output_sha256": "65470d04ab67b8e56cb0e571d50ec78cdcea17e1873e939661ffea93286926ec",
+  "combined_output_sha256": "7fb870cf1458798b05266feaaec971e4a79109cf3ec0dc4569753d8ffe9d021d",
+  "signed_apk_sha256": "4885032868b4722397e2d5597fc68eef339c89e74f6b6996d354423ac4555b95",
+  "writes": [
+    {
+      "name": "advance-over-out-of-room-extra-objects",
+      "virtual_address": "0x0175ca90",
+      "file_offset": "0x0175ca90",
+      "original_bytes": "40 f0 12 81",
+      "replacement_bytes": "d1 f1 26 9e",
+      "reason": "Use the already verified room to advance over consecutive out-of-room entries."
+    },
+    {
+      "name": "extra-object-room-scope-relay",
+      "virtual_address": "0x0212e6e0",
+      "file_offset": "0x0212e6e0",
+      "original_bytes": "00 00 00 00",
+      "replacement_bytes": "13 f2 8e 94",
+      "reason": "Reach the room-scope code using a relative branch."
+    },
+    {
+      "name": "map-the-catalog-lookup-code",
+      "virtual_address": "0x000000b4",
+      "file_offset": "0x000000b4",
+      "original_bytes": "01 00 00 00 00 d0 d5 02 00 00 f4 02 00 00 f4 02 ba 10 00 00 ba 10 00 00 05 00 00 00 00 10 00 00",
+      "replacement_bytes": "01 00 00 00 00 d0 d5 02 00 00 f4 02 00 00 f4 02 64 20 00 00 64 20 00 00 05 00 00 00 00 10 00 00",
+      "reason": "Extend the existing executable segment to include the guarded room advance."
+    },
+    {
+      "name": "advance-through-out-of-room-runs",
+      "virtual_address": "0x02f42000",
+      "file_offset": "0x02d5f000",
+      "original_bytes": "",
+      "replacement_bytes": "16 d0 79 68 df f8 58 c0 fc 44 61 45 16 d1 ba f1 00 0f 13 d0 d5 f8 50 22 0b f1 0c 0b 93 45 19 d0 db f8 00 10 89 68 81 42 0e d0 cb f8 08 60 f3 e7 df f8 04 c0 fc 44 60 47 5d aa 81 fe df f8 04 c0 fc 44 60 47 75 ac 81 fe df f8 04 c0 fc 44 60 47 0f aa 81 fe df f8 04 c0 fc 44 60 47 ed af 81 fe 17 50 82 fe",
+      "reason": "Preserve each rejected entry's native bookkeeping and resume in original order."
+    }
+  ],
+  "scope": "Only the forced add_extra_objects pass called at 0x01767020. Use the native current room to advance through consecutive out-of-room entries, clear the same per-entry IDs, and resume at the next in-room entry without changing candidate order. Other callers and unforced cleanup use the original advance.",
+  "runtime_evidence": {
+    "environment": "SyncVerify API 28 x86 AVD, 4.07.22480, isolated copies of the level-36 save",
+    "entries": 3667,
+    "entries_in_current_room": 2002,
+    "native_room_checks_before": 3667,
+    "native_room_checks_with_room_scope": 2396,
+    "counts_trace": {
+      "before": "rooms/probes.log:25711",
+      "room_scope": "proof-yacht/probes.log:18337",
+      "note": "The candidate counting probe also guarded a fixed-point path. It never hit, as the point and prerequisite counts before the level shortcut matched the control. The signed room-only candidate omits it."
+    },
+    "railroad": {
+      "candidate_completion_ms_timing_probe_only": 157,
+      "candidate_trace": "rail-room/probes.log:6",
+      "outcome": "Database geometry matched the 0006 control. Railroad 8645389 completed and next buildsite 8645582 survived reinstall and accepted a sleeper in the signed uninstrumented build.",
+      "state_trace": "rail-room/reloaded-state.txt"
+    },
+    "landmark": {
+      "level_only_ms": 163,
+      "room_scope_ms": 169,
+      "outcome": "Gelicon saved as beltway_gelicon_stage1 in both copies. The matching ring-road buildsite was emitted during initial room load, before the material command. This does not establish a post-completion cascade."
+    },
+    "timed_construction": {
+      "object_id": "8645579",
+      "outcome": "Bungalow settled from state 1 to state 2 and reloaded as completed. No field-modification extra-object call was observed at the timer expiry in this fixture.",
+      "state_trace": "timed-yacht-room/reloaded-state.txt"
+    },
+    "verification": "93 local-service tests passed. Thumb execution covered room match, consecutive and tail skips, unforced cleanup, and another caller."
+  },
+  "remaining": "The candidate vector is still visited for room classification. Within-room prerequisites and placement are still evaluated through the native path. A complete object/condition dependency index has not been proven.",
+  "rollback": "Install the offline-gameplay-catalog-lookup APK in the isolated AVD. The formal launcher still uses 0006."
+}
