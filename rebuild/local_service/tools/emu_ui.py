@@ -9,24 +9,8 @@ wasted live-verification iterations caused by:
   - Missing post-animation wait windows or unnoticed NO-OP frames (auto diff%)
   - PowerShell 5.1 text-redirected PNG corruption (binary exec-out screencap)
 
-Examples:
-  # Capture screenshot + 100px/200px coordinate grid overlay
-  python tools/emu_ui.py shot scratch/city.png --grid
-
-  # Tap a verified 1920x1080 HUD preset (or raw x y) with auto before/after diff
-  python tools/emu_ui.py tap world_map --wait 1.8 --out scratch/wmap.png --grid
-  python tools/emu_ui.py tap 545 875 --wait 1.5 --out scratch/after_show.png
-
-  # Double-tap a building ground tile (select + open dialog)
-  python tools/emu_ui.py double-tap 865 535 --out scratch/dlg.png --grid
-
-  # Pan camera in isometric tile coordinates (+x=SE, -x=NW, +y=NE, -y=SW)
-  # strictly inside the HUD-free safe drag zone [350..1550] x [240..820]
-  python tools/emu_ui.py pan +y --steps 2 --out scratch/ne.png --grid
-
-  # Offline grid overlay & frame diff on existing PNGs (no emulator required)
-  python tools/emu_ui.py grid scratch/city.png scratch/city_grid.png --mark 865,535:tunnel
-  python tools/emu_ui.py diff scratch/before.png scratch/after.png
+Run `python tools ui --help` from the repository root. See tools/README.md
+for device selection, camera directions, screenshots, and offline checks.
 """
 
 from __future__ import annotations
@@ -900,7 +884,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     # pan
     sp = sub.add_parser("pan", help="Pan camera in screen or isometric tile direction (+x/-x/+y/-y/ne/nw/se/sw)")
-    sp.add_argument("direction", help="Camera direction: up/down/left/right/ne/nw/se/sw/+x/-x/+y/-y")
+    # argparse treats the negative isometric axes as options.
+    axes = sp.add_mutually_exclusive_group(required=True)
+    axes.add_argument(
+        "direction", nargs="?", default=argparse.SUPPRESS,
+        help="Camera direction: up/down/left/right/ne/nw/se/sw/+x/-x/+y/-y",
+    )
+    for axis in ("-x", "-y"):
+        axes.add_argument(axis, dest="direction", action="store_const", const=axis, help=f"Pan along {axis}")
     sp.add_argument("--steps", type=int, default=1, help="Number of consecutive swipes (default 1)")
     sp.add_argument("--distance", type=int, default=700, help="Pixel drag distance per step (default 700)")
     sp.add_argument("--duration", type=int, default=400, help="Swipe duration in ms per step (default 400)")

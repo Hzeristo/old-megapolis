@@ -1,0 +1,46 @@
+# 确认后的同步定时器更新
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x01cb4cbc, 0x01cb4d1e)  file offset 0x01cb4cbc  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 覆盖 0005 在 0x01cb4cf2 的定时调度调用点。
+# Linear disassembly can decode inline data as instructions.
+
+01cb4cbc: d0 b5        push {r4, r6, r7, lr}
+01cb4cbe: 02 af        add r7, sp, #8
+01cb4cc0: 0a 46        mov r2, r1
+01cb4cc2: 04 46        mov r4, r0
+01cb4cc4: 50 f8 64 1f  ldr r1, [r0, #100]!
+01cb4cc8: 88 42        cmp r0, r1
+01cb4cca: 06 d0        beq #12
+01cb4ccc: 12 68        ldr r2, [r2]
+01cb4cce: 8b 68        ldr r3, [r1, #8]
+01cb4cd0: 93 42        cmp r3, r2
+01cb4cd2: 1c bf        itt ne
+01cb4cd4: 09 68        ldrne r1, [r1]
+01cb4cd6: 88 42        cmpne r0, r1
+01cb4cd8: f9 d1        bne #-14
+01cb4cda: 88 42        cmp r0, r1
+01cb4cdc: 18 bf        it ne
+01cb4cde: 00 f0 69 f8  blne #210
+01cb4ce2: 20 46        mov r0, r4
+01cb4ce4: 00 22        movs r2, #0
+01cb4ce6: 50 f8 58 1f  ldr r1, [r0, #88]!
+01cb4cea: 81 42        cmp r1, r0
+01cb4cec: 02 75        strb r2, [r0, #20]
+01cb4cee: 06 d0        beq #12
+01cb4cf0: 20 46        mov r0, r4
+01cb4cf2: 41 f2 88 32  movw r2, #5000
+01cb4cf6: 00 23        movs r3, #0
+01cb4cf8: ec f7 7a fd  bl #-79116
+01cb4cfc: 05 e0        b #10
+01cb4cfe: 20 46        mov r0, r4
+01cb4d00: 00 f0 6e f8  bl #220
+01cb4d04: 20 46        mov r0, r4
+01cb4d06: ec f7 b7 fd  bl #-78994
+01cb4d0a: 20 46        mov r0, r4
+01cb4d0c: fb f7 3e fd  bl #-17796
+01cb4d10: 00 b1        cbz r0, #0
+01cb4d12: d0 bd        pop {r4, r6, r7, pc}
+01cb4d14: 20 46        mov r0, r4
+01cb4d16: bd e8 d0 40  pop.w {r4, r6, r7, lr}
+01cb4d1a: ed f7 27 bd  b.w #-75186

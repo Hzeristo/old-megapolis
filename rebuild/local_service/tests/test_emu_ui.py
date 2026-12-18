@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 _EMU_UI_PATH = Path(__file__).resolve().parents[1] / "tools" / "emu_ui.py"
 _SPEC = importlib.util.spec_from_file_location("emu_ui", _EMU_UI_PATH)
@@ -18,6 +19,21 @@ _SPEC.loader.exec_module(emu_ui)
 
 
 class TestEmuUI(unittest.TestCase):
+    def test_pan_cli_accepts_signed_axes(self) -> None:
+        for axis, compass in (("+x", "se"), ("-x", "nw"), ("+y", "ne"), ("-y", "sw")):
+            with self.subTest(axis=axis), patch.object(emu_ui.subprocess, "check_output") as adb:
+                with redirect_stdout(io.StringIO()):
+                    rc = emu_ui.main([
+                        "--adb", "mock-adb", "-s", "emulator-5554", "pan", axis,
+                        "--duration", "350", "--no-diff", "--wait", "0",
+                    ])
+                self.assertEqual(rc, 0)
+                coords = emu_ui.compute_pan_swipe(compass)
+                adb.assert_called_once_with([
+                    "mock-adb", "-s", "emulator-5554", "shell", "input", "swipe",
+                    *map(str, coords), "350",
+                ])
+
     def test_safe_drag_zone_boundaries(self) -> None:
         # HUD margins that historically swallowed swipes -> MUST be rejected
         self.assertFalse(emu_ui.is_in_safe_drag_zone(1450, 140))  # top HUD

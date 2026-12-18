@@ -1,0 +1,47 @@
+# 前置判定附近的结果清理
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x00c952c0, 0x00c9533c)  file offset 0x00c952c0  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 独立入口，包含虚表写入与成员清理。保留原实验的调用边界上下文。
+# Linear disassembly can decode inline data as instructions.
+
+00c952c0: b0 b5        push {r4, r5, r7, lr}
+00c952c2: 02 af        add r7, sp, #8
+00c952c4: 04 46        mov r4, r0
+00c952c6: 1c 48        ldr r0, [pc, #112]
+00c952c8: 78 44        add r0, pc
+00c952ca: 00 f1 08 01  add.w r1, r0, #8
+00c952ce: 20 46        mov r0, r4
+00c952d0: 40 f8 c4 1b  str r1, [r0], #196
+00c952d4: d0 f1 6c eb  blx #1902296
+00c952d8: 04 f1 c0 00  add.w r0, r4, #192
+00c952dc: d0 f1 68 eb  blx #1902288
+00c952e0: 04 f1 bc 00  add.w r0, r4, #188
+00c952e4: d0 f1 64 eb  blx #1902280
+00c952e8: d4 f8 a8 10  ldr.w r1, [r4, #168]
+00c952ec: 04 f1 a0 00  add.w r0, r4, #160
+00c952f0: eb f5 a8 ce  blx #-10568368
+00c952f4: 20 46        mov r0, r4
+00c952f6: bd e8 b0 40  pop.w {r4, r5, r7, lr}
+00c952fa: 16 f0 e9 b8  b.w #90578
+00c952fe: 05 46        mov r5, r0
+00c95300: 12 e0        b #36
+00c95302: 05 46        mov r5, r0
+00c95304: 0a e0        b #20
+00c95306: 05 46        mov r5, r0
+00c95308: 04 e0        b #8
+00c9530a: 05 46        mov r5, r0
+00c9530c: 04 f1 c0 00  add.w r0, r4, #192
+00c95310: d0 f1 4e eb  blx #1902236
+00c95314: 04 f1 bc 00  add.w r0, r4, #188
+00c95318: d0 f1 4a eb  blx #1902228
+00c9531c: d4 f8 a8 10  ldr.w r1, [r4, #168]
+00c95320: 04 f1 a0 00  add.w r0, r4, #160
+00c95324: eb f5 8e ce  blx #-10568420
+00c95328: 20 46        mov r0, r4
+00c9532a: 16 f0 d1 f8  bl #90530
+00c9532e: 28 46        mov r0, r5
+00c95330: d0 f1 46 eb  blx #1902220
+00c95334: 28 f7 68 fb  bl #-882992
+00c95338: 7c 69        ldr r4, [r7, #20]
+00c9533a: fa 01        lsls r2, r7, #7

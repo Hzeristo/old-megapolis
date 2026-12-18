@@ -1,0 +1,79 @@
+# 投料回调的虚调用方
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x0125ac0c, 0x0125acc4)  file offset 0x0125ac0c  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 0x0125ac48 间接调用，返回地址 0x0125ac4b 与铁路观察记录吻合。
+# Linear disassembly can decode inline data as instructions.
+
+0125ac0c: b0 b5        push {r4, r5, r7, lr}
+0125ac0e: 02 af        add r7, sp, #8
+0125ac10: 84 b0        sub sp, #16
+0125ac12: 2a 4a        ldr r2, [pc, #168]
+0125ac14: 7a 44        add r2, pc
+0125ac16: 12 68        ldr r2, [r2]
+0125ac18: 12 68        ldr r2, [r2]
+0125ac1a: 03 92        str r2, [sp, #12]
+0125ac1c: 0a 68        ldr r2, [r1]
+0125ac1e: d0 e9 00 31  ldrd r3, r1, [r0]
+0125ac22: 00 29        cmp r1, #0
+0125ac24: cd e9 01 31  strd r3, r1, [sp, #4]
+0125ac28: 0b d0        beq #22
+0125ac2a: 08 31        adds r1, #8
+0125ac2c: bf f3 5b 8f  dmb ish
+0125ac30: 51 e8 00 3f  ldrex r3, [r1]
+0125ac34: 01 33        adds r3, #1
+0125ac36: 41 e8 00 34  strex r4, r3, [r1]
+0125ac3a: 00 2c        cmp r4, #0
+0125ac3c: f8 d1        bne #-16
+0125ac3e: bf f3 5b 8f  dmb ish
+0125ac42: 00 f1 08 01  add.w r1, r0, #8
+0125ac46: 01 a8        add r0, sp, #4
+0125ac48: 90 47        blx r2
+0125ac4a: 02 98        ldr r0, [sp, #8]
+0125ac4c: 88 b1        cbz r0, #34
+0125ac4e: 00 f1 08 01  add.w r1, r0, #8
+0125ac52: bf f3 5b 8f  dmb ish
+0125ac56: 51 e8 00 2f  ldrex r2, [r1]
+0125ac5a: 53 1e        subs r3, r2, #1
+0125ac5c: 41 e8 00 34  strex r4, r3, [r1]
+0125ac60: 00 2c        cmp r4, #0
+0125ac62: f8 d1        bne #-16
+0125ac64: 01 2a        cmp r2, #1
+0125ac66: bf f3 5b 8f  dmb ish
+0125ac6a: 02 d1        bne #4
+0125ac6c: 01 68        ldr r1, [r0]
+0125ac6e: c9 68        ldr r1, [r1, #12]
+0125ac70: 88 47        blx r1
+0125ac72: 13 48        ldr r0, [pc, #76]
+0125ac74: 03 99        ldr r1, [sp, #12]
+0125ac76: 78 44        add r0, pc
+0125ac78: 00 68        ldr r0, [r0]
+0125ac7a: 00 68        ldr r0, [r0]
+0125ac7c: 40 1a        subs r0, r0, r1
+0125ac7e: 04 bf        itt eq
+0125ac80: 04 b0        addeq sp, #16
+0125ac82: b0 bd        popeq {r4, r5, r7, pc}
+0125ac84: 25 f4 92 c7  blx #-16621788
+0125ac88: 05 46        mov r5, r0
+0125ac8a: 02 98        ldr r0, [sp, #8]
+0125ac8c: 88 b1        cbz r0, #34
+0125ac8e: 00 f1 08 01  add.w r1, r0, #8
+0125ac92: bf f3 5b 8f  dmb ish
+0125ac96: 51 e8 00 2f  ldrex r2, [r1]
+0125ac9a: 53 1e        subs r3, r2, #1
+0125ac9c: 41 e8 00 34  strex r4, r3, [r1]
+0125aca0: 00 2c        cmp r4, #0
+0125aca2: f8 d1        bne #-16
+0125aca4: 01 2a        cmp r2, #1
+0125aca6: bf f3 5b 8f  dmb ish
+0125acaa: 02 d1        bne #4
+0125acac: 01 68        ldr r1, [r0]
+0125acae: c9 68        ldr r1, [r1, #12]
+0125acb0: 88 47        blx r1
+0125acb2: 28 46        mov r0, r5
+0125acb4: b3 f3 f4 d1  bl #16462824
+0125acb8: 62 f5 a6 f6  bl #-6935220
+0125acbc: 18 87        strh r0, [r3, #56]
+0125acbe: af 01        lsls r7, r5, #6
+0125acc0: b6 86        strh r6, [r6, #52]
+0125acc2: af 01        lsls r7, r5, #6

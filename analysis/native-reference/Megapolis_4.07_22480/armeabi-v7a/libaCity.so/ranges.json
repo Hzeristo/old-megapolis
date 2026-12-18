@@ -1,0 +1,417 @@
+{
+  "build": "Megapolis_4.07_22480",
+  "abi": "armeabi-v7a",
+  "sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "ranges": [
+    {
+      "section": ".plt",
+      "module": "platform",
+      "name": "android-log-print-plt",
+      "mode": "arm",
+      "start": "0x00280f54",
+      "end": "0x00280f60",
+      "label": "__android_log_print 的 PLT 槽",
+      "note": "ARM PLT。该跳板算出的 GOT 地址为 0x02d5848c，对应 .rel.plt 的 __android_log_print。"
+    },
+    {
+      "section": ".text",
+      "module": "platform",
+      "name": "jni-on-load",
+      "mode": "thumb",
+      "start": "0x00bc3d3c",
+      "end": "0x00bc3f44",
+      "label": "JNI_OnLoad",
+      "note": "ELF 动态符号，原符号地址的 Thumb bit 已清零。"
+    },
+    {
+      "section": ".text",
+      "module": "platform",
+      "name": "native-gl-render",
+      "mode": "thumb",
+      "start": "0x00bc4c2c",
+      "end": "0x00bc4e74",
+      "label": "GameMain_nativeGLRender",
+      "note": "ELF JNI 动态符号，渲染帧入口。"
+    },
+    {
+      "section": ".text",
+      "module": "platform",
+      "name": "chat-command-message",
+      "mode": "thumb",
+      "start": "0x00c0f13c",
+      "end": "0x00c0f2d0",
+      "label": "ChatClientAdapter_handleCommandMessageReceived",
+      "note": "ELF JNI 动态符号，Java 到原生命令消息入口。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "evaluate-object-requirement-group",
+      "mode": "thumb",
+      "start": "0x00c94c98",
+      "end": "0x00c951a4",
+      "label": "对象条件组查询",
+      "note": "0x00c959fe 的直接调用目标。名称为行为标签。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "evaluate-requirements-core",
+      "mode": "thumb",
+      "start": "0x00c951a8",
+      "end": "0x00c952c0",
+      "label": "前置条件组合入口",
+      "note": "0x00c96d5a 的直接调用目标，含多个子判定分支。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "requirement-result-cleanup",
+      "mode": "thumb",
+      "start": "0x00c952c0",
+      "end": "0x00c9533c",
+      "label": "前置判定附近的结果清理",
+      "note": "独立入口，包含虚表写入与成员清理。保留原实验的调用边界上下文。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "requirement-query-neighbor",
+      "mode": "thumb",
+      "start": "0x00c9533c",
+      "end": "0x00c95940",
+      "label": "前置判定附近的查询例程",
+      "note": "独立入口，原实验组合判定的地址片段延伸到此例程。具体规则名称待证。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "query-excluded-objects",
+      "mode": "thumb",
+      "start": "0x00c95980",
+      "end": "0x00c95d80",
+      "label": "查询排除组中的对象",
+      "note": "调用对象查询接口的不同虚表槽并将结果汇总。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "classify-requirement-token",
+      "mode": "thumb",
+      "start": "0x00c95d80",
+      "end": "0x00c95da0",
+      "label": "选择排除规则查询槽的条件",
+      "note": "0x00c959a8 的直接调用目标。具体 token 语义待核对。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "requirement-check-before-exclusion",
+      "mode": "thumb",
+      "start": "0x00c9619c",
+      "end": "0x00c96280",
+      "label": "排除判定前的条件检查",
+      "note": "0x00c951d8 的直接调用目标。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "check-exclude-objects",
+      "mode": "thumb",
+      "start": "0x00c96280",
+      "end": "0x00c96338",
+      "label": "sqc_city_require::check_exclude_objects",
+      "note": "原生排除规则入口。已核对 ABBA2 753 → 754 → 755。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "requirement-after-exclude-wrapper",
+      "mode": "thumb",
+      "start": "0x00c96338",
+      "end": "0x00c96598",
+      "label": "排除规则包装函数后的独立例程",
+      "note": "原实验的地址片段包含该函数入口。具体规则名称待证。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "check-extra-object-requirements",
+      "mode": "thumb",
+      "start": "0x00c96d24",
+      "end": "0x00c96da0",
+      "label": "附属物前置检查包装函数",
+      "note": "0x0175cb78 的直接调用目标。"
+    },
+    {
+      "section": ".text",
+      "module": "requirements",
+      "name": "get-exclude-objects",
+      "mode": "thumb",
+      "start": "0x00cd54aa",
+      "end": "0x00cd54b0",
+      "label": "sqc_city_object_info::get_exclude_objects",
+      "note": "经虚表 +236 调用的短 getter。"
+    },
+    {
+      "section": ".text",
+      "module": "commands",
+      "name": "apply-material-callback",
+      "mode": "thumb",
+      "start": "0x012532bc",
+      "end": "0x012534c8",
+      "label": "投料观察点所在回调",
+      "note": "实验在函数首地址记录投料。函数身份用行为标签，探针触发顺序与对象写入顺序需要单独核对。"
+    },
+    {
+      "section": ".text",
+      "module": "commands",
+      "name": "apply-material-callback-caller",
+      "mode": "thumb",
+      "start": "0x0125ac0c",
+      "end": "0x0125acc4",
+      "label": "投料回调的虚调用方",
+      "note": "0x0125ac48 间接调用，返回地址 0x0125ac4b 与铁路观察记录吻合。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "read-building-place-info",
+      "mode": "thumb",
+      "start": "0x013bdf64",
+      "end": "0x013be0a0",
+      "label": "sqc_city_buildingplace_info::read_from",
+      "note": "ABBA2 75 和规则组合模式 10436 的读入位置。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "read-item-info",
+      "mode": "thumb",
+      "start": "0x01476804",
+      "end": "0x0147838c",
+      "label": "sqc_city_item_info::read_from_abba2",
+      "note": "目录条目属性读取。0x01476d52 附近包含 753 排除组读入。"
+    },
+    {
+      "section": ".text",
+      "module": "field",
+      "name": "field-bounds-from-country",
+      "mode": "thumb",
+      "start": "0x017581e0",
+      "end": "0x01758a70",
+      "label": "sqc_field_bounds::load_from_country_info",
+      "note": "已记录的房间边界解析范围，参照 native_symbols_407.json。"
+    },
+    {
+      "section": ".text",
+      "module": "extra-objects",
+      "name": "add-extra-objects",
+      "mode": "thumb",
+      "start": "0x0175c9d8",
+      "end": "0x0175d210",
+      "label": "sqc_city_field::add_extra_objects",
+      "note": "循环与退出以外包含末尾的内联字面量和字符串。0x0175ca90 是房间分支，0x0175cc14、0x0175cd8a、0x0175ce1e 对应清理、替换、创建观察点。"
+    },
+    {
+      "section": ".text",
+      "module": "extra-objects",
+      "name": "create-extra-object",
+      "mode": "thumb",
+      "start": "0x0175d210",
+      "end": "0x0175d694",
+      "label": "构造并登记一个附属物",
+      "note": "0x0175cd82 与 0x0175ce14 共用的创建入口。0x0175d2bc 通过字段虚表 +204 进行登记。"
+    },
+    {
+      "section": ".text",
+      "module": "field",
+      "name": "apply-real-object-modify-info",
+      "mode": "thumb",
+      "start": "0x01766b58",
+      "end": "0x017678dc",
+      "label": "sqc_city_field::apply_real_object_modify_info",
+      "note": "0x01766b8e 调基类字段应用，0x01767020 经虚表进入附属物扫描。"
+    },
+    {
+      "section": ".text",
+      "module": "field",
+      "name": "queue-tracked-object-id",
+      "mode": "thumb",
+      "start": "0x0176d32c",
+      "end": "0x0176d378",
+      "label": "按跟踪 ID 更新扫描传入的修改列表",
+      "note": "被附属物的清理分支 0x0175cc1e 调用。名称为行为标签。"
+    },
+    {
+      "section": ".text",
+      "module": "field",
+      "name": "lookup-point",
+      "mode": "thumb",
+      "start": "0x0176d456",
+      "end": "0x0176d4c6",
+      "label": "按格点查占用",
+      "note": "0x0175ccf4 的直接调用目标。名称为行为标签。"
+    },
+    {
+      "section": ".text",
+      "module": "field",
+      "name": "point-index-insert-neighbor",
+      "mode": "thumb",
+      "start": "0x0176d4c6",
+      "end": "0x0176d4fa",
+      "label": "占用查询之后的键索引例程",
+      "note": "按整型键下探后尾调用另一例程。保留原实验格点查询的地址上下文。"
+    },
+    {
+      "section": ".text",
+      "module": "field",
+      "name": "point-index-lookup-neighbor",
+      "mode": "thumb",
+      "start": "0x0176d4fa",
+      "end": "0x0176d57a",
+      "label": "占用查询之后的键查找例程",
+      "note": "比较键和节点字段，独立入口。保留原实验格点查询的地址上下文。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "load-named-storage-items",
+      "mode": "thumb",
+      "start": "0x01972608",
+      "end": "0x01973330",
+      "label": "sqc_city_named_storage::load_items",
+      "note": "4.07 的目录顶层 ABBA2 载入。"
+    },
+    {
+      "section": ".text",
+      "module": "catalog",
+      "name": "lookup-catalog-child",
+      "mode": "thumb",
+      "start": "0x01978b58",
+      "end": "0x01978c6c",
+      "label": "按目录项子类匹配",
+      "note": "覆盖 0006 的 0x01978b9a、0x01978ba6、0x01978c04 三处补丁点。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "read-country-settings",
+      "mode": "thumb",
+      "start": "0x019be7cc",
+      "end": "0x019be7f4",
+      "label": "sqc_country_xml::read_settings",
+      "note": "解析 <country> 的 settings 属性。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "parse-object-process-end",
+      "mode": "thumb",
+      "start": "0x019bebe4",
+      "end": "0x019bec40",
+      "label": "sqc_xml_object::parse_process_end",
+      "note": "来自已核对符号记录的范围。XML process_end 表示剩余毫秒。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "parse-field-bounds-fallback",
+      "mode": "thumb",
+      "start": "0x019c7e40",
+      "end": "0x019c80c8",
+      "label": "sqc_country_parser::parse_field_bounds_fallback",
+      "note": "房间边界回退解析入口。"
+    },
+    {
+      "section": ".text",
+      "module": "protocol",
+      "name": "apply-object-process-end",
+      "mode": "thumb",
+      "start": "0x019d1f14",
+      "end": "0x019d1f96",
+      "label": "sqc_xml_object::apply_process_end_timer",
+      "note": "来自已核对符号记录的范围。把 XML 剩余时间转为本地截止时间。"
+    },
+    {
+      "section": ".text",
+      "module": "field",
+      "name": "apply-base-field-modifications",
+      "mode": "thumb",
+      "start": "0x019dbfe4",
+      "end": "0x019dc554",
+      "label": "基础字段修改应用",
+      "note": "0x01766b8e 的直接调用目标。0x019dc098 与 0x019dc24a 分别经不同虚表槽查对象。"
+    },
+    {
+      "section": ".text",
+      "module": "field",
+      "name": "dispatch-field-extra-objects",
+      "mode": "thumb",
+      "start": "0x019de73c",
+      "end": "0x019deaac",
+      "label": "基础字段流程的附属物调用",
+      "note": "0x019de7a6 通过虚表 +248 调用。该调用者与完工扫描入口独立。"
+    },
+    {
+      "section": ".text",
+      "module": "field",
+      "name": "apply-replacement-on-field",
+      "mode": "thumb",
+      "start": "0x019e1d78",
+      "end": "0x019e1e7c",
+      "label": "附属物替换之前的字段更新",
+      "note": "0x0175cd70 的直接调用目标。名称为调用点标签。"
+    },
+    {
+      "section": ".text",
+      "module": "commands",
+      "name": "schedule-sync-after-enqueue",
+      "mode": "thumb",
+      "start": "0x01cb21b0",
+      "end": "0x01cb227c",
+      "label": "入队后的同步定时器更新",
+      "note": "覆盖 0005 在 0x01cb2226 的定时调度调用点。"
+    },
+    {
+      "section": ".text",
+      "module": "commands",
+      "name": "schedule-sync-after-ack",
+      "mode": "thumb",
+      "start": "0x01cb4cbc",
+      "end": "0x01cb4d1e",
+      "label": "确认后的同步定时器更新",
+      "note": "覆盖 0005 在 0x01cb4cf2 的定时调度调用点。"
+    },
+    {
+      "section": ".text",
+      "module": "commands",
+      "name": "schedule-sync-after-restore",
+      "mode": "thumb",
+      "start": "0x01cb5894",
+      "end": "0x01cb6368",
+      "label": "恢复队列后的同步调度流程",
+      "note": "覆盖 0005 在 0x01cb5f46 的定时调度调用点。"
+    },
+    {
+      "section": ".text",
+      "module": "commands",
+      "name": "initialize-sync-scheduler",
+      "mode": "thumb",
+      "start": "0x01cbbfb8",
+      "end": "0x01cbc040",
+      "label": "命令同步调度对象初始化",
+      "note": "覆盖 0005 在 0x01cbbfc0 与 0x01cbc002 的对象分配与退出路径。"
+    },
+    {
+      "section": ".text",
+      "module": "field",
+      "name": "test-field-modification-flags",
+      "mode": "thumb",
+      "start": "0x01cc6f24",
+      "end": "0x01cc6f4c",
+      "label": "字段修改 flags 检查入口",
+      "note": "0x01766b96 和后续 flag 检查调用的共享尾部入口。"
+    }
+  ]
+}

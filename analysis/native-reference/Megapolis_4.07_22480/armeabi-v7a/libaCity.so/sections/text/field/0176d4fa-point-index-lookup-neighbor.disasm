@@ -1,0 +1,62 @@
+# 占用查询之后的键查找例程
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x0176d4fa, 0x0176d57a)  file offset 0x0176d4fa  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 比较键和节点字段，独立入口。保留原实验格点查询的地址上下文。
+# Linear disassembly can decode inline data as instructions.
+
+0176d4fa: b0 b5        push {r4, r5, r7, lr}
+0176d4fc: 02 af        add r7, sp, #8
+0176d4fe: 8c 68        ldr r4, [r1, #8]
+0176d500: 04 31        adds r1, #4
+0176d502: 12 68        ldr r2, [r2]
+0176d504: 0d 46        mov r5, r1
+0176d506: f4 b1        cbz r4, #60
+0176d508: 21 46        mov r1, r4
+0176d50a: 0b 69        ldr r3, [r1, #16]
+0176d50c: 93 42        cmp r3, r2
+0176d50e: 03 da        bge #6
+0176d510: c9 68        ldr r1, [r1, #12]
+0176d512: 00 29        cmp r1, #0
+0176d514: f9 d1        bne #-14
+0176d516: 16 e0        b #44
+0176d518: 8c 68        ldr r4, [r1, #8]
+0176d51a: 9a 42        cmp r2, r3
+0176d51c: f2 db        blt #-28
+0176d51e: d1 f8 0c e0  ldr.w lr, [r1, #12]
+0176d522: a4 b1        cbz r4, #40
+0176d524: a4 46        mov r12, r4
+0176d526: dc f8 10 30  ldr.w r3, [r12, #16]
+0176d52a: 93 42        cmp r3, r2
+0176d52c: 05 da        bge #10
+0176d52e: dc f8 0c c0  ldr.w r12, [r12, #12]
+0176d532: bc f1 00 0f  cmp.w r12, #0
+0176d536: f6 d1        bne #-20
+0176d538: 09 e0        b #18
+0176d53a: dc f8 08 40  ldr.w r4, [r12, #8]
+0176d53e: 61 46        mov r1, r12
+0176d540: 00 2c        cmp r4, #0
+0176d542: ef d1        bne #-34
+0176d544: 04 e0        b #8
+0176d546: ac 46        mov r12, r5
+0176d548: c0 e9 00 c5  strd r12, r5, [r0]
+0176d54c: b0 bd        pop {r4, r5, r7, pc}
+0176d54e: 8c 46        mov r12, r1
+0176d550: be f1 00 0f  cmp.w lr, #0
+0176d554: f8 d0        beq #-16
+0176d556: 29 46        mov r1, r5
+0176d558: 75 46        mov r5, lr
+0176d55a: 2b 69        ldr r3, [r5, #16]
+0176d55c: 9a 42        cmp r2, r3
+0176d55e: 03 db        blt #6
+0176d560: ed 68        ldr r5, [r5, #12]
+0176d562: 00 2d        cmp r5, #0
+0176d564: f9 d1        bne #-14
+0176d566: 06 e0        b #12
+0176d568: d5 f8 08 e0  ldr.w lr, [r5, #8]
+0176d56c: 29 46        mov r1, r5
+0176d56e: be f1 00 0f  cmp.w lr, #0
+0176d572: f1 d1        bne #-30
+0176d574: e8 e7        b #-48
+0176d576: 0d 46        mov r5, r1
+0176d578: e6 e7        b #-52

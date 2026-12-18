@@ -1,0 +1,112 @@
+# 附属物替换之前的字段更新
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x019e1d78, 0x019e1e7c)  file offset 0x019e1d78  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 0x0175cd70 的直接调用目标。名称为调用点标签。
+# Linear disassembly can decode inline data as instructions.
+
+019e1d78: f0 b5        push {r4, r5, r6, r7, lr}
+019e1d7a: 03 af        add r7, sp, #12
+019e1d7c: 4d f8 04 8d  str r8, [sp, #-4]!
+019e1d80: 86 b0        sub sp, #24
+019e1d82: 05 46        mov r5, r0
+019e1d84: 3b 48        ldr r0, [pc, #236]
+019e1d86: 0c 46        mov r4, r1
+019e1d88: 78 44        add r0, pc
+019e1d8a: 00 68        ldr r0, [r0]
+019e1d8c: 00 68        ldr r0, [r0]
+019e1d8e: 05 90        str r0, [sp, #20]
+019e1d90: 20 68        ldr r0, [r4]
+019e1d92: 00 28        cmp r0, #0
+019e1d94: 61 d0        beq #194
+019e1d96: 4d f0 87 ff  bl #319246
+019e1d9a: 80 46        mov r8, r0
+019e1d9c: 05 f1 e0 00  add.w r0, r5, #224
+019e1da0: 41 46        mov r1, r8
+019e1da2: 00 f0 6b f8  bl #214
+019e1da6: 06 46        mov r6, r0
+019e1da8: 22 46        mov r2, r4
+019e1daa: 30 68        ldr r0, [r6]
+019e1dac: 31 46        mov r1, r6
+019e1dae: 89 f5 51 fb  bl #-2582878
+019e1db2: 02 e0        b #4
+019e1db4: 30 46        mov r0, r6
+019e1db6: c9 f6 28 d6  bl #-13853616
+019e1dba: 01 46        mov r1, r0
+019e1dbc: 8e 42        cmp r6, r1
+019e1dbe: f9 d1        bne #-14
+019e1dc0: 20 68        ldr r0, [r4]
+019e1dc2: 01 68        ldr r1, [r0]
+019e1dc4: d1 f8 20 11  ldr.w r1, [r1, #288]
+019e1dc8: 88 47        blx r1
+019e1dca: 01 28        cmp r0, #1
+019e1dcc: 1b d1        bne #54
+019e1dce: 20 68        ldr r0, [r4]
+019e1dd0: 00 69        ldr r0, [r0, #16]
+019e1dd2: 01 68        ldr r1, [r0]
+019e1dd4: d1 f8 d0 10  ldr.w r1, [r1, #208]
+019e1dd8: 88 47        blx r1
+019e1dda: 00 68        ldr r0, [r0]
+019e1ddc: 50 f8 0c 0c  ldr r0, [r0, #-12]
+019e1de0: 88 b1        cbz r0, #34
+019e1de2: 05 f5 88 70  add.w r0, r5, #272
+019e1de6: 41 46        mov r1, r8
+019e1de8: 00 f0 48 f8  bl #144
+019e1dec: 06 46        mov r6, r0
+019e1dee: 22 46        mov r2, r4
+019e1df0: 30 68        ldr r0, [r6]
+019e1df2: 31 46        mov r1, r6
+019e1df4: 89 f5 2e fb  bl #-2582948
+019e1df8: 02 e0        b #4
+019e1dfa: 30 46        mov r0, r6
+019e1dfc: c9 f6 05 d6  bl #-13853686
+019e1e00: 01 46        mov r1, r0
+019e1e02: 8e 42        cmp r6, r1
+019e1e04: f9 d1        bne #-14
+019e1e06: 28 46        mov r0, r5
+019e1e08: 21 46        mov r1, r4
+019e1e0a: fc f7 a5 fb  bl #-14518
+019e1e0e: 05 f1 c4 00  add.w r0, r5, #196
+019e1e12: 21 46        mov r1, r4
+019e1e14: 8f f5 9a fd  bl #-2557132
+019e1e18: 21 68        ldr r1, [r4]
+019e1e1a: 01 ae        add r6, sp, #4
+019e1e1c: 08 68        ldr r0, [r1]
+019e1e1e: d0 f8 54 21  ldr.w r2, [r0, #340]
+019e1e22: 30 46        mov r0, r6
+019e1e24: 90 47        blx r2
+019e1e26: 05 f5 94 70  add.w r0, r5, #296
+019e1e2a: 31 46        mov r1, r6
+019e1e2c: 02 f0 b6 ff  bl #12140
+019e1e30: 28 68        ldr r0, [r5]
+019e1e32: 01 ae        add r6, sp, #4
+019e1e34: 29 46        mov r1, r5
+019e1e36: 22 46        mov r2, r4
+019e1e38: d0 f8 c8 31  ldr.w r3, [r0, #456]
+019e1e3c: 30 46        mov r0, r6
+019e1e3e: 98 47        blx r3
+019e1e40: 28 46        mov r0, r5
+019e1e42: 31 46        mov r1, r6
+019e1e44: fa f7 68 f8  bl #-24368
+019e1e48: 28 68        ldr r0, [r5]
+019e1e4a: 4f f0 ff 31  mov.w r1, #4294967295
+019e1e4e: a9 67        str r1, [r5, #120]
+019e1e50: 21 46        mov r1, r4
+019e1e52: d0 f8 b8 21  ldr.w r2, [r0, #440]
+019e1e56: 28 46        mov r0, r5
+019e1e58: 90 47        blx r2
+019e1e5a: 07 48        ldr r0, [pc, #28]
+019e1e5c: 05 99        ldr r1, [sp, #20]
+019e1e5e: 78 44        add r0, pc
+019e1e60: 00 68        ldr r0, [r0]
+019e1e62: 00 68        ldr r0, [r0]
+019e1e64: 40 1a        subs r0, r0, r1
+019e1e66: 02 bf        ittt eq
+019e1e68: 06 b0        addeq sp, #24
+019e1e6a: 5d f8 04 8b  ldreq r8, [sp], #4
+019e1e6e: f0 bd        popeq {r4, r5, r6, r7, pc}
+019e1e70: 64 f0 1c ea  blx #410680
+019e1e74: a4 15        asrs r4, r4, #22
+019e1e76: 37 01        lsls r7, r6, #4
+019e1e78: ce 14        asrs r6, r1, #19
+019e1e7a: 37 01        lsls r7, r6, #4

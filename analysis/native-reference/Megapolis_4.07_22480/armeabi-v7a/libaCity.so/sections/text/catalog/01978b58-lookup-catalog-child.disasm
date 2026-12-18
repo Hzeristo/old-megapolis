@@ -1,0 +1,117 @@
+# 按目录项子类匹配
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x01978b58, 0x01978c6c)  file offset 0x01978b58  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 覆盖 0006 的 0x01978b9a、0x01978ba6、0x01978c04 三处补丁点。
+# Linear disassembly can decode inline data as instructions.
+
+01978b58: f0 b5        push {r4, r5, r6, r7, lr}
+01978b5a: 03 af        add r7, sp, #12
+01978b5c: 2d e9 00 0f  push.w {r8, r9, r10, r11}
+01978b60: 85 b0        sub sp, #20
+01978b62: 05 46        mov r5, r0
+01978b64: 3f 48        ldr r0, [pc, #252]
+01978b66: 14 46        mov r4, r2
+01978b68: 88 46        mov r8, r1
+01978b6a: 78 44        add r0, pc
+01978b6c: 00 68        ldr r0, [r0]
+01978b6e: 00 68        ldr r0, [r0]
+01978b70: 04 90        str r0, [sp, #16]
+01978b72: 20 46        mov r0, r4
+01978b74: ba f6 0c d7  bl #-13914600
+01978b78: c4 e9 00 44  strd r4, r4, [r4]
+01978b7c: 05 f1 44 0a  add.w r10, r5, #68
+01978b80: ee 6c        ldr r6, [r5, #76]
+01978b82: 56 45        cmp r6, r10
+01978b84: 40 d0        beq #128
+01978b86: 0d f1 0c 0b  add.w r11, sp, #12
+01978b8a: 0d f1 08 09  add.w r9, sp, #8
+01978b8e: 75 69        ldr r5, [r6, #20]
+01978b90: 58 46        mov r0, r11
+01978b92: 41 46        mov r1, r8
+01978b94: 4a 46        mov r2, r9
+01978b96: 90 f0 41 d8  bl #8978562
+01978b9a: 28 46        mov r0, r5
+01978b9c: 59 46        mov r1, r11
+01978b9e: f7 f7 77 ff  bl #-33042
+01978ba2: 05 46        mov r5, r0
+01978ba4: 58 46        mov r0, r11
+01978ba6: 8d f0 0f df  bl #8969758
+01978baa: 01 2d        cmp r5, #1
+01978bac: 26 d1        bne #76
+01978bae: 70 69        ldr r0, [r6, #20]
+01978bb0: 01 90        str r0, [sp, #4]
+01978bb2: 58 b1        cbz r0, #22
+01978bb4: 04 30        adds r0, #4
+01978bb6: bf f3 5b 8f  dmb ish
+01978bba: 50 e8 00 1f  ldrex r1, [r0]
+01978bbe: 01 31        adds r1, #1
+01978bc0: 40 e8 00 12  strex r2, r1, [r0]
+01978bc4: 00 2a        cmp r2, #0
+01978bc6: f8 d1        bne #-16
+01978bc8: bf f3 5b 8f  dmb ish
+01978bcc: 01 aa        add r2, sp, #4
+01978bce: 20 46        mov r0, r4
+01978bd0: 21 46        mov r1, r4
+01978bd2: c1 f6 7f d2  bl #-13888258
+01978bd6: 01 98        ldr r0, [sp, #4]
+01978bd8: 80 b1        cbz r0, #32
+01978bda: 01 1d        adds r1, r0, #4
+01978bdc: bf f3 5b 8f  dmb ish
+01978be0: 51 e8 00 2f  ldrex r2, [r1]
+01978be4: 53 1e        subs r3, r2, #1
+01978be6: 41 e8 00 35  strex r5, r3, [r1]
+01978bea: 00 2d        cmp r5, #0
+01978bec: f8 d1        bne #-16
+01978bee: 01 2a        cmp r2, #1
+01978bf0: bf f3 5b 8f  dmb ish
+01978bf4: 02 d1        bne #4
+01978bf6: 01 68        ldr r1, [r0]
+01978bf8: 49 68        ldr r1, [r1, #4]
+01978bfa: 88 47        blx r1
+01978bfc: 30 46        mov r0, r6
+01978bfe: 7b f0 b3 df  bl #8896358
+01978c02: 06 46        mov r6, r0
+01978c04: 56 45        cmp r6, r10
+01978c06: c2 d1        bne #-124
+01978c08: 17 48        ldr r0, [pc, #92]
+01978c0a: 04 99        ldr r1, [sp, #16]
+01978c0c: 78 44        add r0, pc
+01978c0e: 00 68        ldr r0, [r0]
+01978c10: 00 68        ldr r0, [r0]
+01978c12: 40 1a        subs r0, r0, r1
+01978c14: 02 bf        ittt eq
+01978c16: 05 b0        addeq sp, #20
+01978c18: bd e8 00 0f  popeq.w {r8, r9, r10, r11}
+01978c1c: f0 bd        popeq {r4, r5, r6, r7, pc}
+01978c1e: cd f0 46 eb  blx #841356
+01978c22: 04 46        mov r4, r0
+01978c24: 01 98        ldr r0, [sp, #4]
+01978c26: c8 b1        cbz r0, #50
+01978c28: 01 1d        adds r1, r0, #4
+01978c2a: bf f3 5b 8f  dmb ish
+01978c2e: 51 e8 00 2f  ldrex r2, [r1]
+01978c32: 53 1e        subs r3, r2, #1
+01978c34: 41 e8 00 36  strex r6, r3, [r1]
+01978c38: 00 2e        cmp r6, #0
+01978c3a: f8 d1        bne #-16
+01978c3c: 01 2a        cmp r2, #1
+01978c3e: bf f3 5b 8f  dmb ish
+01978c42: 0b d1        bne #22
+01978c44: 01 68        ldr r1, [r0]
+01978c46: 49 68        ldr r1, [r1, #4]
+01978c48: 88 47        blx r1
+01978c4a: 07 e0        b #14
+01978c4c: 04 46        mov r4, r0
+01978c4e: 03 a8        add r0, sp, #12
+01978c50: 8d f0 ba de  bl #8969588
+01978c54: 02 e0        b #4
+01978c56: 44 f6 d7 d6  bl #-14398034
+01978c5a: 04 46        mov r4, r0
+01978c5c: 20 46        mov r0, r4
+01978c5e: 95 f0 1f da  bl #8999998
+01978c62: 00 bf        nop
+01978c64: c2 a7        adr r7, #776
+01978c66: 3d 01        lsls r5, r7, #4
+01978c68: 20 a7        adr r7, #128
+01978c6a: 3d 01        lsls r5, r7, #4

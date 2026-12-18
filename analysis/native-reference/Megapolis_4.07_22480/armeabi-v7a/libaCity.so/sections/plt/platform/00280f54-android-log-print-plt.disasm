@@ -1,0 +1,10 @@
+# __android_log_print 的 PLT 槽
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .plt
+# ELF VA [0x00280f54, 0x00280f60)  file offset 0x00280f54  ISA arm
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# ARM PLT。该跳板算出的 GOT 地址为 0x02d5848c，对应 .rel.plt 的 __android_log_print。
+# Linear disassembly can decode inline data as instructions.
+
+00280f54: 2a c6 8f e2  add r12, pc, #44040192
+00280f58: d7 ca 8c e2  add r12, r12, #880640
+00280f5c: 30 f5 bc e5  ldr pc, [r12, #1328]!

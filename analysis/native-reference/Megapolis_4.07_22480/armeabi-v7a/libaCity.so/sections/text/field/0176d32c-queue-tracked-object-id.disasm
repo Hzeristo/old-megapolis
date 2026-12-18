@@ -1,0 +1,41 @@
+# 按跟踪 ID 更新扫描传入的修改列表
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x0176d32c, 0x0176d378)  file offset 0x0176d32c  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 被附属物的清理分支 0x0175cc1e 调用。名称为行为标签。
+# Linear disassembly can decode inline data as instructions.
+
+0176d32c: b0 b5        push {r4, r5, r7, lr}
+0176d32e: 02 af        add r7, sp, #8
+0176d330: 84 b0        sub sp, #16
+0176d332: 04 46        mov r4, r0
+0176d334: 0e 48        ldr r0, [pc, #56]
+0176d336: 0a 46        mov r2, r1
+0176d338: 21 46        mov r1, r4
+0176d33a: 78 44        add r0, pc
+0176d33c: 00 68        ldr r0, [r0]
+0176d33e: 00 68        ldr r0, [r0]
+0176d340: 03 90        str r0, [sp, #12]
+0176d342: 01 a8        add r0, sp, #4
+0176d344: 00 f0 18 f8  bl #48
+0176d348: dd e9 01 12  ldrd r1, r2, [sp, #4]
+0176d34c: 20 46        mov r0, r4
+0176d34e: 65 69        ldr r5, [r4, #20]
+0176d350: 00 f0 52 f8  bl #164
+0176d354: 07 49        ldr r1, [pc, #28]
+0176d356: 60 69        ldr r0, [r4, #20]
+0176d358: 79 44        add r1, pc
+0176d35a: 03 9a        ldr r2, [sp, #12]
+0176d35c: 09 68        ldr r1, [r1]
+0176d35e: 09 68        ldr r1, [r1]
+0176d360: 89 1a        subs r1, r1, r2
+0176d362: 02 bf        ittt eq
+0176d364: 28 1a        subeq r0, r5, r0
+0176d366: 04 b0        addeq sp, #16
+0176d368: b0 bd        popeq {r4, r5, r7, pc}
+0176d36a: d8 f2 a0 ef  blx #2985792
+0176d36e: 00 bf        nop
+0176d370: f2 5f        ldrsh r2, [r6, r7]
+0176d372: 5e 01        lsls r6, r3, #5
+0176d374: d4 5f        ldrsh r4, [r2, r7]
+0176d376: 5e 01        lsls r6, r3, #5

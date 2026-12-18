@@ -1,0 +1,9 @@
+# sqc_city_object_info::get_exclude_objects
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x00cd54aa, 0x00cd54b0)  file offset 0x00cd54aa  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 经虚表 +236 调用的短 getter。
+# Linear disassembly can decode inline data as instructions.
+
+00cd54aa: 00 f5 60 70  add.w r0, r0, #896
+00cd54ae: 70 47        bx lr

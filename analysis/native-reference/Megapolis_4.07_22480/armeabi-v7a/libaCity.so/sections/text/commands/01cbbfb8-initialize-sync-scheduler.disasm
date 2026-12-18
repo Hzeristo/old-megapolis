@@ -1,0 +1,55 @@
+# 命令同步调度对象初始化
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x01cbbfb8, 0x01cbc040)  file offset 0x01cbbfb8  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 覆盖 0005 在 0x01cbbfc0 与 0x01cbc002 的对象分配与退出路径。
+# Linear disassembly can decode inline data as instructions.
+
+01cbbfb8: f0 b5        push {r4, r5, r6, r7, lr}
+01cbbfba: 03 af        add r7, sp, #12
+01cbbfbc: 2d e9 00 0b  push.w {r8, r9, r11}
+01cbbfc0: 38 20        movs r0, #56
+01cbbfc2: 0e 46        mov r6, r1
+01cbbfc4: 7e f1 36 ee  blx #1567852
+01cbbfc8: 81 46        mov r9, r0
+01cbbfca: 1c 48        ldr r0, [pc, #112]
+01cbbfcc: 71 68        ldr r1, [r6, #4]
+01cbbfce: 09 f1 10 08  add.w r8, r9, #16
+01cbbfd2: 78 44        add r0, pc
+01cbbfd4: 00 68        ldr r0, [r0]
+01cbbfd6: 08 30        adds r0, #8
+01cbbfd8: c9 e9 02 01  strd r0, r1, [r9, #8]
+01cbbfdc: 06 f1 08 01  add.w r1, r6, #8
+01cbbfe0: 40 46        mov r0, r8
+01cbbfe2: ee f7 e6 fd  bl #-70708
+01cbbfe6: 06 f1 18 00  add.w r0, r6, #24
+01cbbfea: 09 f1 20 01  add.w r1, r9, #32
+01cbbfee: 3c c8        ldm r0!, {r2, r3, r4, r5}
+01cbbff0: 3c c1        stm r1!, {r2, r3, r4, r5}
+01cbbff2: 00 78        ldrb r0, [r0]
+01cbbff4: 08 70        strb r0, [r1]
+01cbbff6: 09 f1 34 00  add.w r0, r9, #52
+01cbbffa: 06 f1 2c 01  add.w r1, r6, #44
+01cbbffe: 4c f1 ef f2  bl #5555678
+01cbc002: 48 46        mov r0, r9
+01cbc004: bd e8 00 0b  pop.w {r8, r9, r11}
+01cbc008: f0 bd        pop {r4, r5, r6, r7, pc}
+01cbc00a: 06 46        mov r6, r0
+01cbc00c: 40 46        mov r0, r8
+01cbc00e: 7f f1 fc ec  blx #1571320
+01cbc012: 02 e0        b #4
+01cbc014: 7f f1 8e e8  blx #1569052
+01cbc018: 06 46        mov r6, r0
+01cbc01a: 30 46        mov r0, r6
+01cbc01c: 7e f1 10 ee  blx #1567776
+01cbc020: 48 46        mov r0, r9
+01cbc022: 7e f1 14 ee  blx #1567784
+01cbc026: 7e f1 18 ee  blx #1567792
+01cbc02a: 04 46        mov r4, r0
+01cbc02c: 7e f1 1a ee  blx #1567796
+01cbc030: 20 46        mov r0, r4
+01cbc032: 52 f1 35 f0  bl #5578858
+01cbc036: 7f f1 7e e8  blx #1569020
+01cbc03a: 00 bf        nop
+01cbc03c: 9e b4        push {r1, r2, r3, r4, r7}
+01cbc03e: 09 01        lsls r1, r1, #4

@@ -1,0 +1,84 @@
+# 入队后的同步定时器更新
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x01cb21b0, 0x01cb227c)  file offset 0x01cb21b0  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 覆盖 0005 在 0x01cb2226 的定时调度调用点。
+# Linear disassembly can decode inline data as instructions.
+
+01cb21b0: f0 b5        push {r4, r5, r6, r7, lr}
+01cb21b2: 03 af        add r7, sp, #12
+01cb21b4: 2d e9 00 07  push.w {r8, r9, r10}
+01cb21b8: 86 b0        sub sp, #24
+01cb21ba: 82 46        mov r10, r0
+01cb21bc: 2c 48        ldr r0, [pc, #176]
+01cb21be: 0d 46        mov r5, r1
+01cb21c0: 0a f1 58 06  add.w r6, r10, #88
+01cb21c4: 78 44        add r0, pc
+01cb21c6: 00 68        ldr r0, [r0]
+01cb21c8: 00 68        ldr r0, [r0]
+01cb21ca: 05 90        str r0, [sp, #20]
+01cb21cc: 95 f8 28 00  ldrb.w r0, [r5, #40]
+01cb21d0: 08 b3        cbz r0, #66
+01cb21d2: 0d f1 04 09  add.w r9, sp, #4
+01cb21d6: 05 f1 2c 01  add.w r1, r5, #44
+01cb21da: d6 f8 00 80  ldr.w r8, [r6]
+01cb21de: 48 46        mov r0, r9
+01cb21e0: 6c 68        ldr r4, [r5, #4]
+01cb21e2: 56 f1 fd f1  bl #5596154
+01cb21e6: 23 49        ldr r1, [pc, #140]
+01cb21e8: 79 44        add r1, pc
+01cb21ea: 02 a8        add r0, sp, #8
+01cb21ec: 22 46        mov r2, r4
+01cb21ee: 4b 46        mov r3, r9
+01cb21f0: 00 f0 da f8  bl #436
+01cb21f4: 0d f1 08 09  add.w r9, sp, #8
+01cb21f8: 40 46        mov r0, r8
+01cb21fa: 31 46        mov r1, r6
+01cb21fc: 4a 46        mov r2, r9
+01cb21fe: 00 f0 55 f8  bl #170
+01cb2202: 80 46        mov r8, r0
+01cb2204: 09 f1 08 00  add.w r0, r9, #8
+01cb2208: 54 f1 de f3  bl #5588924
+01cb220c: 01 a8        add r0, sp, #4
+01cb220e: 54 f1 db f3  bl #5588918
+01cb2212: 46 45        cmp r6, r8
+01cb2214: 0f d1        bne #30
+01cb2216: 30 46        mov r0, r6
+01cb2218: 29 46        mov r1, r5
+01cb221a: 09 f0 cd fe  bl #40346
+01cb221e: 31 46        mov r1, r6
+01cb2220: 2b f1 96 f2  bl #5420332
+01cb2224: 50 46        mov r0, r10
+01cb2226: 41 f2 88 32  movw r2, #5000
+01cb222a: 00 23        movs r3, #0
+01cb222c: ef f7 e0 fa  bl #-68160
+01cb2230: 01 20        movs r0, #1
+01cb2232: 8a f8 6d 00  strb.w r0, [r10, #109]
+01cb2236: 10 48        ldr r0, [pc, #64]
+01cb2238: 05 99        ldr r1, [sp, #20]
+01cb223a: 78 44        add r0, pc
+01cb223c: 00 68        ldr r0, [r0]
+01cb223e: 00 68        ldr r0, [r0]
+01cb2240: 40 1a        subs r0, r0, r1
+01cb2242: 02 bf        ittt eq
+01cb2244: 06 b0        addeq sp, #24
+01cb2246: bd e8 00 07  popeq.w {r8, r9, r10}
+01cb224a: f0 bd        popeq {r4, r5, r6, r7, pc}
+01cb224c: 88 f1 1c ed  blx #1608248
+01cb2250: 04 46        mov r4, r0
+01cb2252: 09 f1 08 00  add.w r0, r9, #8
+01cb2256: 54 f1 b7 f3  bl #5588846
+01cb225a: 00 e0        b #0
+01cb225c: 04 46        mov r4, r0
+01cb225e: 01 a8        add r0, sp, #4
+01cb2260: 54 f1 b2 f3  bl #5588836
+01cb2264: 20 46        mov r0, r4
+01cb2266: 5b f1 1b f7  bl #5619254
+01cb226a: 88 f1 64 ef  blx #1609416
+01cb226e: 00 bf        nop
+01cb2270: 68 11        asrs r0, r5, #5
+01cb2272: 0a 01        lsls r2, r1, #4
+01cb2274: 91 00        lsls r1, r2, #2
+01cb2276: 00 00        movs r0, r0
+01cb2278: f2 10        asrs r2, r6, #3
+01cb227a: 0a 01        lsls r2, r1, #4

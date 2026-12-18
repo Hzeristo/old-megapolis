@@ -1,0 +1,55 @@
+# 附属物前置检查包装函数
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x00c96d24, 0x00c96da0)  file offset 0x00c96d24  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 0x0175cb78 的直接调用目标。
+# Linear disassembly can decode inline data as instructions.
+
+00c96d24: f0 b5        push {r4, r5, r6, r7, lr}
+00c96d26: 03 af        add r7, sp, #12
+00c96d28: 4d f8 04 bd  str r11, [sp, #-4]!
+00c96d2c: 88 b0        sub sp, #32
+00c96d2e: 19 4c        ldr r4, [pc, #100]
+00c96d30: df f8 64 c0  ldr.w r12, [pc, #100]
+00c96d34: 7c 44        add r4, pc
+00c96d36: fc 44        add r12, pc
+00c96d38: 24 68        ldr r4, [r4]
+00c96d3a: dc f8 00 c0  ldr.w r12, [r12]
+00c96d3e: 24 68        ldr r4, [r4]
+00c96d40: d7 e9 02 6e  ldrd r6, lr, [r7, #8]
+00c96d44: 07 94        str r4, [sp, #28]
+00c96d46: 0c f1 0c 04  add.w r4, r12, #12
+00c96d4a: 06 94        str r4, [sp, #24]
+00c96d4c: 06 ad        add r5, sp, #24
+00c96d4e: 00 24        movs r4, #0
+00c96d50: cd e9 00 65  strd r6, r5, [sp]
+00c96d54: cd e9 02 e4  strd lr, r4, [sp, #8]
+00c96d58: 04 94        str r4, [sp, #16]
+00c96d5a: fe f7 25 fa  bl #-7094
+00c96d5e: 04 46        mov r4, r0
+00c96d60: 06 a8        add r0, sp, #24
+00c96d62: ce f1 26 ee  blx #1895500
+00c96d66: 0d 48        ldr r0, [pc, #52]
+00c96d68: 07 99        ldr r1, [sp, #28]
+00c96d6a: 78 44        add r0, pc
+00c96d6c: 00 68        ldr r0, [r0]
+00c96d6e: 00 68        ldr r0, [r0]
+00c96d70: 40 1a        subs r0, r0, r1
+00c96d72: 01 bf        itttt eq
+00c96d74: 20 46        moveq r0, r4
+00c96d76: 08 b0        addeq sp, #32
+00c96d78: 5d f8 04 bb  ldreq r11, [sp], #4
+00c96d7c: f0 bd        popeq {r4, r5, r6, r7, pc}
+00c96d7e: e9 f5 16 cf  blx #-10576340
+00c96d82: 04 46        mov r4, r0
+00c96d84: 06 a8        add r0, sp, #24
+00c96d86: ce f1 14 ee  blx #1895464
+00c96d8a: 20 46        mov r0, r4
+00c96d8c: ce f1 18 ee  blx #1895472
+00c96d90: 26 f7 3a fe  bl #-889740
+00c96d94: f8 c5        stm r5!, {r3, r4, r5, r6, r7}
+00c96d96: 0b 02        lsls r3, r1, #8
+00c96d98: fa c5        stm r5!, {r1, r3, r4, r5, r6, r7}
+00c96d9a: 0b 02        lsls r3, r1, #8
+00c96d9c: c2 c5        stm r5!, {r1, r6, r7}
+00c96d9e: 0b 02        lsls r3, r1, #8

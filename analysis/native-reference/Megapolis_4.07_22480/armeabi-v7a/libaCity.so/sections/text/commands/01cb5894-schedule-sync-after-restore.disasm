@@ -1,0 +1,1076 @@
+# 恢复队列后的同步调度流程
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x01cb5894, 0x01cb6368)  file offset 0x01cb5894  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 覆盖 0005 在 0x01cb5f46 的定时调度调用点。
+# Linear disassembly can decode inline data as instructions.
+
+01cb5894: f0 b5        push {r4, r5, r6, r7, lr}
+01cb5896: 03 af        add r7, sp, #12
+01cb5898: 2d e9 00 0f  push.w {r8, r9, r10, r11}
+01cb589c: ad f5 cc 6d  sub.w sp, sp, #1632
+01cb58a0: 81 b0        sub sp, #4
+01cb58a2: 05 46        mov r5, r0
+01cb58a4: df f8 90 09  ldr.w r0, [pc, #2448]
+01cb58a8: 4a f2 20 12  movw r2, #41248
+01cb58ac: 0e 46        mov r6, r1
+01cb58ae: 78 44        add r0, pc
+01cb58b0: 0f f6 88 11  addw r1, pc, #2440
+01cb58b4: c0 f2 07 02  movt r2, #7
+01cb58b8: 00 23        movs r3, #0
+01cb58ba: 00 68        ldr r0, [r0]
+01cb58bc: 00 24        movs r4, #0
+01cb58be: 00 68        ldr r0, [r0]
+01cb58c0: 47 f8 20 0c  str r0, [r7, #-32]
+01cb58c4: 3a a8        add r0, sp, #232
+01cb58c6: 85 f1 28 ef  blx #1597008
+01cb58ca: df f8 9c 09  ldr.w r0, [pc, #2460]
+01cb58ce: 01 21        movs r1, #1
+01cb58d0: 85 f8 6d 10  strb.w r1, [r5, #109]
+01cb58d4: a9 46        mov r9, r5
+01cb58d6: 78 44        add r0, pc
+01cb58d8: 00 68        ldr r0, [r0]
+01cb58da: 0c 30        adds r0, #12
+01cb58dc: 39 90        str r0, [sp, #228]
+01cb58de: 59 f8 58 0f  ldr r0, [r9, #88]!
+01cb58e2: 48 45        cmp r0, r9
+01cb58e4: 40 d0        beq #128
+01cb58e6: df f8 84 09  ldr.w r0, [pc, #2436]
+01cb58ea: 03 21        movs r1, #3
+01cb58ec: 47 f8 e0 1c  str r1, [r7, #-224]
+01cb58f0: 78 44        add r0, pc
+01cb58f2: 08 30        adds r0, #8
+01cb58f4: 47 f8 e4 0c  str r0, [r7, #-228]
+01cb58f8: a7 f1 e4 00  sub.w r0, r7, #228
+01cb58fc: 10 21        movs r1, #16
+01cb58fe: 08 30        adds r0, #8
+01cb5900: 3b f1 2a f2  bl #5485652
+01cb5904: df f8 68 09  ldr.w r0, [pc, #2408]
+01cb5908: 0f f6 6c 12  addw r2, pc, #2412
+01cb590c: df f8 64 19  ldr.w r1, [pc, #2404]
+01cb5910: 78 44        add r0, pc
+01cb5912: 47 f8 24 2c  str r2, [r7, #-36]
+01cb5916: 79 44        add r1, pc
+01cb5918: 08 30        adds r0, #8
+01cb591a: 00 22        movs r2, #0
+01cb591c: 07 f8 28 2c  strb r2, [r7, #-40]
+01cb5920: 47 f8 e4 0c  str r0, [r7, #-228]
+01cb5924: a7 f1 e4 00  sub.w r0, r7, #228
+01cb5928: 85 f1 56 ef  blx #1597100
+01cb592c: a7 f1 e4 00  sub.w r0, r7, #228
+01cb5930: 85 f1 08 ec  blx #1595408
+01cb5934: 00 25        movs r5, #0
+01cb5936: 39 a8        add r0, sp, #228
+01cb5938: 51 f1 46 f0  bl #5574796
+01cb593c: 3a a8        add r0, sp, #232
+01cb593e: 85 f1 fa ee  blx #1596916
+01cb5942: df f8 08 0a  ldr.w r0, [pc, #2568]
+01cb5946: 57 f8 20 1c  ldr r1, [r7, #-32]
+01cb594a: 78 44        add r0, pc
+01cb594c: 00 68        ldr r0, [r0]
+01cb594e: 00 68        ldr r0, [r0]
+01cb5950: 40 1a        subs r0, r0, r1
+01cb5952: 01 bf        itttt eq
+01cb5954: 28 46        moveq r0, r5
+01cb5956: 0d f5 cc 6d  addeq.w sp, sp, #1632
+01cb595a: 01 b0        addeq sp, #4
+01cb595c: bd e8 00 0f  popeq.w {r8, r9, r10, r11}
+01cb5960: 08 bf        it eq
+01cb5962: f0 bd        popeq {r4, r5, r6, r7, pc}
+01cb5964: 85 f1 90 e9  blx #1594144
+01cb5968: cd e9 37 44  strd r4, r4, [sp, #220]
+01cb596c: 28 68        ldr r0, [r5]
+01cb596e: d0 f8 a0 20  ldr.w r2, [r0, #160]
+01cb5972: 36 a8        add r0, sp, #216
+01cb5974: 29 46        mov r1, r5
+01cb5976: 90 47        blx r2
+01cb5978: 36 a8        add r0, sp, #216
+01cb597a: b4 f2 6d fc  bl #2836698
+01cb597e: 00 28        cmp r0, #0
+01cb5980: 5a d1        bne #180
+01cb5982: df f8 f8 08  ldr.w r0, [pc, #2296]
+01cb5986: 05 21        movs r1, #5
+01cb5988: cd f8 dc 14  str.w r1, [sp, #1244]
+01cb598c: 78 44        add r0, pc
+01cb598e: 08 30        adds r0, #8
+01cb5990: cd f8 d8 04  str.w r0, [sp, #1240]
+01cb5994: 0d f5 9b 60  add.w r0, sp, #1240
+01cb5998: 10 21        movs r1, #16
+01cb599a: 08 30        adds r0, #8
+01cb599c: 3b f1 dc f1  bl #5485496
+01cb59a0: df f8 dc 08  ldr.w r0, [pc, #2268]
+01cb59a4: 0f f6 d0 04  addw r4, pc, #2256
+01cb59a8: df f8 d8 18  ldr.w r1, [pc, #2264]
+01cb59ac: 00 22        movs r2, #0
+01cb59ae: 78 44        add r0, pc
+01cb59b0: cd f8 98 45  str.w r4, [sp, #1432]
+01cb59b4: 79 44        add r1, pc
+01cb59b6: 08 30        adds r0, #8
+01cb59b8: 8d f8 94 25  strb.w r2, [sp, #1428]
+01cb59bc: cd f8 d8 04  str.w r0, [sp, #1240]
+01cb59c0: 0d f5 9b 60  add.w r0, sp, #1240
+01cb59c4: 85 f1 00 ef  blx #1596928
+01cb59c8: 0d f5 9b 60  add.w r0, sp, #1240
+01cb59cc: 85 f1 ba eb  blx #1595252
+01cb59d0: 01 2e        cmp r6, #1
+01cb59d2: 31 d1        bne #98
+01cb59d4: 36 a8        add r0, sp, #216
+01cb59d6: 0f f6 b0 01  addw r1, pc, #2224
+01cb59da: 03 22        movs r2, #3
+01cb59dc: 51 f1 8a f2  bl #5575956
+01cb59e0: 36 a8        add r0, sp, #216
+01cb59e2: b4 f2 39 fc  bl #2836594
+01cb59e6: 01 28        cmp r0, #1
+01cb59e8: 26 d1        bne #76
+01cb59ea: df f8 a0 08  ldr.w r0, [pc, #2208]
+01cb59ee: 05 21        movs r1, #5
+01cb59f0: cd f8 18 14  str.w r1, [sp, #1048]
+01cb59f4: 78 44        add r0, pc
+01cb59f6: 08 30        adds r0, #8
+01cb59f8: cd f8 14 04  str.w r0, [sp, #1044]
+01cb59fc: 0d f2 14 40  addw r0, sp, #1044
+01cb5a00: 10 21        movs r1, #16
+01cb5a02: 08 30        adds r0, #8
+01cb5a04: 3b f1 a8 f1  bl #5485392
+01cb5a08: df f8 84 08  ldr.w r0, [pc, #2180]
+01cb5a0c: 00 22        movs r2, #0
+01cb5a0e: df f8 84 18  ldr.w r1, [pc, #2180]
+01cb5a12: 78 44        add r0, pc
+01cb5a14: cd f8 d4 44  str.w r4, [sp, #1236]
+01cb5a18: 79 44        add r1, pc
+01cb5a1a: 08 30        adds r0, #8
+01cb5a1c: 8d f8 d0 24  strb.w r2, [sp, #1232]
+01cb5a20: cd f8 14 04  str.w r0, [sp, #1044]
+01cb5a24: 0d f2 14 40  addw r0, sp, #1044
+01cb5a28: 86 f1 e2 e8  blx #1597892
+01cb5a2c: 0d f2 14 40  addw r0, sp, #1044
+01cb5a30: 85 f1 88 eb  blx #1595152
+01cb5a34: 01 24        movs r4, #1
+01cb5a36: 00 e0        b #0
+01cb5a38: 00 24        movs r4, #0
+01cb5a3a: 34 a8        add r0, sp, #208
+01cb5a3c: 36 a9        add r1, sp, #216
+01cb5a3e: b6 f2 b7 f8  bl #2842990
+01cb5a42: 37 a8        add r0, sp, #220
+01cb5a44: 34 a9        add r1, sp, #208
+01cb5a46: 86 f1 9c e8  blx #1597752
+01cb5a4a: 35 9e        ldr r6, [sp, #212]
+01cb5a4c: 26 b3        cbz r6, #72
+01cb5a4e: 30 1d        adds r0, r6, #4
+01cb5a50: bf f3 5b 8f  dmb ish
+01cb5a54: 50 e8 00 1f  ldrex r1, [r0]
+01cb5a58: 4a 1e        subs r2, r1, #1
+01cb5a5a: 40 e8 00 23  strex r3, r2, [r0]
+01cb5a5e: 00 2b        cmp r3, #0
+01cb5a60: f8 d1        bne #-16
+01cb5a62: 01 29        cmp r1, #1
+01cb5a64: bf f3 5b 8f  dmb ish
+01cb5a68: 16 d1        bne #44
+01cb5a6a: 30 68        ldr r0, [r6]
+01cb5a6c: 81 68        ldr r1, [r0, #8]
+01cb5a6e: 30 46        mov r0, r6
+01cb5a70: 88 47        blx r1
+01cb5a72: 06 f1 08 00  add.w r0, r6, #8
+01cb5a76: bf f3 5b 8f  dmb ish
+01cb5a7a: 50 e8 00 1f  ldrex r1, [r0]
+01cb5a7e: 4a 1e        subs r2, r1, #1
+01cb5a80: 40 e8 00 23  strex r3, r2, [r0]
+01cb5a84: 00 2b        cmp r3, #0
+01cb5a86: f8 d1        bne #-16
+01cb5a88: 01 29        cmp r1, #1
+01cb5a8a: bf f3 5b 8f  dmb ish
+01cb5a8e: 03 d1        bne #6
+01cb5a90: 30 68        ldr r0, [r6]
+01cb5a92: c1 68        ldr r1, [r0, #12]
+01cb5a94: 30 46        mov r0, r6
+01cb5a96: 88 47        blx r1
+01cb5a98: 37 a8        add r0, sp, #220
+01cb5a9a: 39 a9        add r1, sp, #228
+01cb5a9c: b4 f2 42 fc  bl #2836612
+01cb5aa0: 00 28        cmp r0, #0
+01cb5aa2: 00 f0 a0 81  beq.w #832
+01cb5aa6: 37 98        ldr r0, [sp, #220]
+01cb5aa8: 01 68        ldr r1, [r0]
+01cb5aaa: 49 6a        ldr r1, [r1, #36]
+01cb5aac: 88 47        blx r1
+01cb5aae: 9c bb        cbnz r4, #102
+01cb5ab0: 28 46        mov r0, r5
+01cb5ab2: ff f7 95 f9  bl #-3286
+01cb5ab6: df f8 24 08  ldr.w r0, [pc, #2084]
+01cb5aba: 05 21        movs r1, #5
+01cb5abc: a4 91        str r1, [sp, #656]
+01cb5abe: 78 44        add r0, pc
+01cb5ac0: 08 30        adds r0, #8
+01cb5ac2: a3 90        str r0, [sp, #652]
+01cb5ac4: a3 a8        add r0, sp, #652
+01cb5ac6: 10 21        movs r1, #16
+01cb5ac8: 08 30        adds r0, #8
+01cb5aca: 3b f1 45 f1  bl #5485194
+01cb5ace: df f8 10 08  ldr.w r0, [pc, #2064]
+01cb5ad2: 0f f2 a4 72  addw r2, pc, #1956
+01cb5ad6: df f8 0c 18  ldr.w r1, [pc, #2060]
+01cb5ada: 78 44        add r0, pc
+01cb5adc: d3 92        str r2, [sp, #844]
+01cb5ade: 79 44        add r1, pc
+01cb5ae0: 08 30        adds r0, #8
+01cb5ae2: 00 22        movs r2, #0
+01cb5ae4: 8d f8 48 23  strb.w r2, [sp, #840]
+01cb5ae8: a3 90        str r0, [sp, #652]
+01cb5aea: a3 a8        add r0, sp, #652
+01cb5aec: 85 f1 6c ee  blx #1596632
+01cb5af0: a3 a8        add r0, sp, #652
+01cb5af2: 85 f1 28 eb  blx #1594960
+01cb5af6: 33 a8        add r0, sp, #204
+01cb5af8: 36 a9        add r1, sp, #216
+01cb5afa: 52 f1 71 f5  bl #5581538
+01cb5afe: 33 a8        add r0, sp, #204
+01cb5b00: 0f f2 84 71  addw r1, pc, #1924
+01cb5b04: 03 22        movs r2, #3
+01cb5b06: 51 f1 f5 f1  bl #5575658
+01cb5b0a: 36 a8        add r0, sp, #216
+01cb5b0c: 33 a9        add r1, sp, #204
+01cb5b0e: b5 f2 cb f8  bl #2838934
+01cb5b12: 33 a8        add r0, sp, #204
+01cb5b14: 50 f1 58 f7  bl #5574320
+01cb5b18: 32 a8        add r0, sp, #200
+01cb5b1a: 39 a9        add r1, sp, #228
+01cb5b1c: c1 f2 f7 fa  bl #2889198
+01cb5b20: 32 a8        add r0, sp, #200
+01cb5b22: c1 f2 57 fc  bl #2889902
+01cb5b26: 01 28        cmp r0, #1
+01cb5b28: 40 f0 7f 81  bne.w #766
+01cb5b2c: 31 a8        add r0, sp, #196
+01cb5b2e: 32 a9        add r1, sp, #200
+01cb5b30: c1 f2 8c fc  bl #2890008
+01cb5b34: 31 98        ldr r0, [sp, #196]
+01cb5b36: 00 28        cmp r0, #0
+01cb5b38: 00 f0 77 81  beq.w #750
+01cb5b3c: 01 1d        adds r1, r0, #4
+01cb5b3e: bf f3 5b 8f  dmb ish
+01cb5b42: 51 e8 00 2f  ldrex r2, [r1]
+01cb5b46: 53 1e        subs r3, r2, #1
+01cb5b48: 41 e8 00 36  strex r6, r3, [r1]
+01cb5b4c: 00 2e        cmp r6, #0
+01cb5b4e: f8 d1        bne #-16
+01cb5b50: 01 2a        cmp r2, #1
+01cb5b52: bf f3 5b 8f  dmb ish
+01cb5b56: 02 d1        bne #4
+01cb5b58: 01 68        ldr r1, [r0]
+01cb5b5a: 49 68        ldr r1, [r1, #4]
+01cb5b5c: 88 47        blx r1
+01cb5b5e: 30 a8        add r0, sp, #192
+01cb5b60: 32 a9        add r1, sp, #200
+01cb5b62: c1 f2 73 fc  bl #2889958
+01cb5b66: df f8 80 17  ldr.w r1, [pc, #1920]
+01cb5b6a: 30 98        ldr r0, [sp, #192]
+01cb5b6c: 79 44        add r1, pc
+01cb5b6e: 00 22        movs r2, #0
+01cb5b70: bf f2 ce ff  bl #2883484
+01cb5b74: e8 67        str r0, [r5, #124]
+01cb5b76: 30 98        ldr r0, [sp, #192]
+01cb5b78: 80 b1        cbz r0, #32
+01cb5b7a: 01 1d        adds r1, r0, #4
+01cb5b7c: bf f3 5b 8f  dmb ish
+01cb5b80: 51 e8 00 2f  ldrex r2, [r1]
+01cb5b84: 53 1e        subs r3, r2, #1
+01cb5b86: 41 e8 00 36  strex r6, r3, [r1]
+01cb5b8a: 00 2e        cmp r6, #0
+01cb5b8c: f8 d1        bne #-16
+01cb5b8e: 01 2a        cmp r2, #1
+01cb5b90: bf f3 5b 8f  dmb ish
+01cb5b94: 02 d1        bne #4
+01cb5b96: 01 68        ldr r1, [r0]
+01cb5b98: 49 68        ldr r1, [r1, #4]
+01cb5b9a: 88 47        blx r1
+01cb5b9c: 2f a8        add r0, sp, #188
+01cb5b9e: 32 a9        add r1, sp, #200
+01cb5ba0: c1 f2 54 fc  bl #2889896
+01cb5ba4: df f8 44 17  ldr.w r1, [pc, #1860]
+01cb5ba8: 2f 98        ldr r0, [sp, #188]
+01cb5baa: 79 44        add r1, pc
+01cb5bac: 00 22        movs r2, #0
+01cb5bae: bf f2 af ff  bl #2883422
+01cb5bb2: 28 67        str r0, [r5, #112]
+01cb5bb4: 2f 98        ldr r0, [sp, #188]
+01cb5bb6: 80 b1        cbz r0, #32
+01cb5bb8: 01 1d        adds r1, r0, #4
+01cb5bba: bf f3 5b 8f  dmb ish
+01cb5bbe: 51 e8 00 2f  ldrex r2, [r1]
+01cb5bc2: 53 1e        subs r3, r2, #1
+01cb5bc4: 41 e8 00 36  strex r6, r3, [r1]
+01cb5bc8: 00 2e        cmp r6, #0
+01cb5bca: f8 d1        bne #-16
+01cb5bcc: 01 2a        cmp r2, #1
+01cb5bce: bf f3 5b 8f  dmb ish
+01cb5bd2: 02 d1        bne #4
+01cb5bd4: 01 68        ldr r1, [r0]
+01cb5bd6: 49 68        ldr r1, [r1, #4]
+01cb5bd8: 88 47        blx r1
+01cb5bda: 2d a8        add r0, sp, #180
+01cb5bdc: 32 a9        add r1, sp, #200
+01cb5bde: 05 95        str r5, [sp, #20]
+01cb5be0: c1 f2 34 fc  bl #2889832
+01cb5be4: 2d 99        ldr r1, [sp, #180]
+01cb5be6: 2e a8        add r0, sp, #184
+01cb5be8: c0 f2 86 fa  bl #2884876
+01cb5bec: 2d 98        ldr r0, [sp, #180]
+01cb5bee: 80 b1        cbz r0, #32
+01cb5bf0: 01 1d        adds r1, r0, #4
+01cb5bf2: bf f3 5b 8f  dmb ish
+01cb5bf6: 51 e8 00 2f  ldrex r2, [r1]
+01cb5bfa: 53 1e        subs r3, r2, #1
+01cb5bfc: 41 e8 00 36  strex r6, r3, [r1]
+01cb5c00: 00 2e        cmp r6, #0
+01cb5c02: f8 d1        bne #-16
+01cb5c04: 01 2a        cmp r2, #1
+01cb5c06: bf f3 5b 8f  dmb ish
+01cb5c0a: 02 d1        bne #4
+01cb5c0c: 01 68        ldr r1, [r0]
+01cb5c0e: 49 68        ldr r1, [r1, #4]
+01cb5c10: 88 47        blx r1
+01cb5c12: df f8 dc 36  ldr.w r3, [pc, #1756]
+01cb5c16: 20 aa        add r2, sp, #128
+01cb5c18: 11 1d        adds r1, r2, #4
+01cb5c1a: 0c 91        str r1, [sp, #48]
+01cb5c1c: 7b 44        add r3, pc
+01cb5c1e: 02 f1 08 01  add.w r1, r2, #8
+01cb5c22: 14 a8        add r0, sp, #80
+01cb5c24: 0f 91        str r1, [sp, #60]
+01cb5c26: 1a 68        ldr r2, [r3]
+01cb5c28: 00 f1 08 01  add.w r1, r0, #8
+01cb5c2c: 08 91        str r1, [sp, #32]
+01cb5c2e: 00 f1 2c 01  add.w r1, r0, #44
+01cb5c32: df f8 c0 c6  ldr.w r12, [pc, #1728]
+01cb5c36: 0d f1 98 08  add.w r8, sp, #152
+01cb5c3a: 10 68        ldr r0, [r2]
+01cb5c3c: 08 f1 04 06  add.w r6, r8, #4
+01cb5c40: 09 90        str r0, [sp, #36]
+01cb5c42: fc 44        add r12, pc
+01cb5c44: df f8 c0 06  ldr.w r0, [pc, #1728]
+01cb5c48: 2c aa        add r2, sp, #176
+01cb5c4a: df f8 ac 36  ldr.w r3, [pc, #1708]
+01cb5c4e: 4f f0 00 0b  mov.w r11, #0
+01cb5c52: 78 44        add r0, pc
+01cb5c54: 00 25        movs r5, #0
+01cb5c56: 7b 44        add r3, pc
+01cb5c58: 07 91        str r1, [sp, #28]
+01cb5c5a: 00 68        ldr r0, [r0]
+01cb5c5c: 08 30        adds r0, #8
+01cb5c5e: 06 90        str r0, [sp, #24]
+01cb5c60: df f8 9c 06  ldr.w r0, [pc, #1692]
+01cb5c64: 78 44        add r0, pc
+01cb5c66: 00 68        ldr r0, [r0]
+01cb5c68: 08 30        adds r0, #8
+01cb5c6a: 0e 90        str r0, [sp, #56]
+01cb5c6c: 2e 9c        ldr r4, [sp, #184]
+01cb5c6e: 00 2c        cmp r4, #0
+01cb5c70: 00 f0 2e 81  beq.w #604
+01cb5c74: 04 f1 04 0a  add.w r10, r4, #4
+01cb5c78: bf f3 5b 8f  dmb ish
+01cb5c7c: 5a e8 00 0f  ldrex r0, [r10]
+01cb5c80: 01 30        adds r0, #1
+01cb5c82: 4a e8 00 01  strex r1, r0, [r10]
+01cb5c86: 00 29        cmp r1, #0
+01cb5c88: f8 d1        bne #-16
+01cb5c8a: bf f3 5b 8f  dmb ish
+01cb5c8e: 10 46        mov r0, r2
+01cb5c90: 21 46        mov r1, r4
+01cb5c92: 62 46        mov r2, r12
+01cb5c94: 0d 94        str r4, [sp, #52]
+01cb5c96: bf f2 bf fe  bl #2882942
+01cb5c9a: 2c 98        ldr r0, [sp, #176]
+01cb5c9c: 85 f1 2a e8  blx #1593428
+01cb5ca0: 0b 90        str r0, [sp, #44]
+01cb5ca2: df f8 b4 16  ldr.w r1, [pc, #1716]
+01cb5ca6: 20 46        mov r0, r4
+01cb5ca8: 00 22        movs r2, #0
+01cb5caa: 79 44        add r1, pc
+01cb5cac: bf f2 30 ff  bl #2883168
+01cb5cb0: 0a 90        str r0, [sp, #40]
+01cb5cb2: 30 46        mov r0, r6
+01cb5cb4: 14 21        movs r1, #20
+01cb5cb6: 84 f1 f6 ef  blx #1593324
+01cb5cba: cd e9 29 66  strd r6, r6, [sp, #164]
+01cb5cbe: 20 46        mov r0, r4
+01cb5cc0: 41 46        mov r1, r8
+01cb5cc2: c0 f2 0f fd  bl #2886174
+01cb5cc6: dd f8 a4 80  ldr.w r8, [sp, #164]
+01cb5cca: cd e9 23 bb  strd r11, r11, [sp, #140]
+01cb5cce: 0c 9c        ldr r4, [sp, #48]
+01cb5cd0: b0 45        cmp r8, r6
+01cb5cd2: cd f8 94 b0  str.w r11, [sp, #148]
+01cb5cd6: 27 d0        beq #78
+01cb5cd8: 08 f1 10 0b  add.w r11, r8, #16
+01cb5cdc: df f8 80 16  ldr.w r1, [pc, #1664]
+01cb5ce0: 58 46        mov r0, r11
+01cb5ce2: 79 44        add r1, pc
+01cb5ce4: 51 f1 b8 f5  bl #5577584
+01cb5ce8: c0 b1        cbz r0, #48
+01cb5cea: df f8 78 16  ldr.w r1, [pc, #1656]
+01cb5cee: 58 46        mov r0, r11
+01cb5cf0: 79 44        add r1, pc
+01cb5cf2: 51 f1 b1 f5  bl #5577570
+01cb5cf6: 88 b1        cbz r0, #34
+01cb5cf8: 08 f1 14 02  add.w r2, r8, #20
+01cb5cfc: 20 a8        add r0, sp, #128
+01cb5cfe: 59 46        mov r1, r11
+01cb5d00: 29 f4 18 d0  bl #-16609232
+01cb5d04: 23 a8        add r0, sp, #140
+01cb5d06: 20 a9        add r1, sp, #128
+01cb5d08: 28 f4 de d7  bl #-16609348
+01cb5d0c: 0e 98        ldr r0, [sp, #56]
+01cb5d0e: 20 90        str r0, [sp, #128]
+01cb5d10: 0f 98        ldr r0, [sp, #60]
+01cb5d12: 50 f1 59 f6  bl #5573810
+01cb5d16: 20 46        mov r0, r4
+01cb5d18: 50 f1 56 f6  bl #5573804
+01cb5d1c: 40 46        mov r0, r8
+01cb5d1e: 3e f1 07 f7  bl #5500430
+01cb5d22: 80 46        mov r8, r0
+01cb5d24: b0 45        cmp r8, r6
+01cb5d26: d7 d1        bne #-82
+01cb5d28: 11 a8        add r0, sp, #68
+01cb5d2a: 23 a9        add r1, sp, #140
+01cb5d2c: f4 f7 41 ff  bl #-45438
+01cb5d30: 4f f0 00 0b  mov.w r11, #0
+01cb5d34: df f8 24 06  ldr.w r0, [pc, #1572]
+01cb5d38: 78 44        add r0, pc
+01cb5d3a: 01 46        mov r1, r0
+01cb5d3c: 08 68        ldr r0, [r1]
+01cb5d3e: 44 1c        adds r4, r0, #1
+01cb5d40: 0c 60        str r4, [r1]
+01cb5d42: 0d f1 40 08  add.w r8, sp, #64
+01cb5d46: 09 99        ldr r1, [sp, #36]
+01cb5d48: 40 46        mov r0, r8
+01cb5d4a: 52 f1 49 f4  bl #5580946
+01cb5d4e: 11 a8        add r0, sp, #68
+01cb5d50: 8d e8 11 08  stm.w sp, {r0, r4, r11}
+01cb5d54: 14 ac        add r4, sp, #80
+01cb5d56: 0b 9a        ldr r2, [sp, #44]
+01cb5d58: 20 46        mov r0, r4
+01cb5d5a: 0a 99        ldr r1, [sp, #40]
+01cb5d5c: cd f8 0c 80  str.w r8, [sp, #12]
+01cb5d60: d3 17        asrs r3, r2, #31
+01cb5d62: fc f7 f1 f9  bl #-15390
+01cb5d66: 48 46        mov r0, r9
+01cb5d68: 21 46        mov r1, r4
+01cb5d6a: 06 f0 25 f9  bl #25162
+01cb5d6e: 49 46        mov r1, r9
+01cb5d70: 27 f1 ee f4  bl #5405148
+01cb5d74: 06 98        ldr r0, [sp, #24]
+01cb5d76: 14 90        str r0, [sp, #80]
+01cb5d78: 07 98        ldr r0, [sp, #28]
+01cb5d7a: 50 f1 25 f6  bl #5573706
+01cb5d7e: 08 98        ldr r0, [sp, #32]
+01cb5d80: 85 f1 42 ee  blx #1596548
+01cb5d84: 40 46        mov r0, r8
+01cb5d86: 50 f1 1f f6  bl #5573694
+01cb5d8a: 11 a8        add r0, sp, #68
+01cb5d8c: 0d 9c        ldr r4, [sp, #52]
+01cb5d8e: 85 f1 3c ee  blx #1596536
+01cb5d92: 23 a8        add r0, sp, #140
+01cb5d94: 85 f1 38 ee  blx #1596528
+01cb5d98: 28 99        ldr r1, [sp, #160]
+01cb5d9a: 0d f1 98 08  add.w r8, sp, #152
+01cb5d9e: 40 46        mov r0, r8
+01cb5da0: 84 f1 b4 ef  blx #1593192
+01cb5da4: 2c a8        add r0, sp, #176
+01cb5da6: 50 f1 0f f6  bl #5573662
+01cb5daa: 01 35        adds r5, #1
+01cb5dac: bf f3 5b 8f  dmb ish
+01cb5db0: 5a e8 00 0f  ldrex r0, [r10]
+01cb5db4: 41 1e        subs r1, r0, #1
+01cb5db6: 4a e8 00 12  strex r2, r1, [r10]
+01cb5dba: 00 2a        cmp r2, #0
+01cb5dbc: f8 d1        bne #-16
+01cb5dbe: 01 28        cmp r0, #1
+01cb5dc0: bf f3 5b 8f  dmb ish
+01cb5dc4: 03 d1        bne #6
+01cb5dc6: 20 68        ldr r0, [r4]
+01cb5dc8: 41 68        ldr r1, [r0, #4]
+01cb5dca: 20 46        mov r0, r4
+01cb5dcc: 88 47        blx r1
+01cb5dce: 2e a8        add r0, sp, #184
+01cb5dd0: c0 f2 4e f9  bl #2884252
+01cb5dd4: df f8 78 25  ldr.w r2, [pc, #1400]
+01cb5dd8: df f8 78 35  ldr.w r3, [pc, #1400]
+01cb5ddc: 7a 44        add r2, pc
+01cb5dde: 7b 44        add r3, pc
+01cb5de0: 94 46        mov r12, r2
+01cb5de2: 2c aa        add r2, sp, #176
+01cb5de4: 42 e7        b #-380
+01cb5de6: df f8 b0 04  ldr.w r0, [pc, #1200]
+01cb5dea: 04 21        movs r1, #4
+01cb5dec: d5 91        str r1, [sp, #852]
+01cb5dee: 78 44        add r0, pc
+01cb5df0: 08 30        adds r0, #8
+01cb5df2: d4 90        str r0, [sp, #848]
+01cb5df4: d4 a8        add r0, sp, #848
+01cb5df6: 10 21        movs r1, #16
+01cb5df8: 08 30        adds r0, #8
+01cb5dfa: 3a f1 ad f7  bl #5484378
+01cb5dfe: df f8 9c 04  ldr.w r0, [pc, #1180]
+01cb5e02: 0f f2 74 41  addw r1, pc, #1140
+01cb5e06: cd f8 10 14  str.w r1, [sp, #1040]
+01cb5e0a: 00 21        movs r1, #0
+01cb5e0c: 78 44        add r0, pc
+01cb5e0e: 8d f8 0c 14  strb.w r1, [sp, #1036]
+01cb5e12: 08 30        adds r0, #8
+01cb5e14: d4 90        str r0, [sp, #848]
+01cb5e16: d4 a8        add r0, sp, #848
+01cb5e18: 0f f2 84 41  addw r1, pc, #1156
+01cb5e1c: 74 f5 04 d4  bl #-15251448
+01cb5e20: d4 a8        add r0, sp, #848
+01cb5e22: 85 f1 90 e9  blx #1594144
+01cb5e26: 00 25        movs r5, #0
+01cb5e28: 23 e0        b #70
+01cb5e2a: df f8 14 05  ldr.w r0, [pc, #1300]
+01cb5e2e: 04 21        movs r1, #4
+01cb5e30: 73 91        str r1, [sp, #460]
+01cb5e32: 78 44        add r0, pc
+01cb5e34: 08 30        adds r0, #8
+01cb5e36: 72 90        str r0, [sp, #456]
+01cb5e38: 72 a8        add r0, sp, #456
+01cb5e3a: 10 21        movs r1, #16
+01cb5e3c: 08 30        adds r0, #8
+01cb5e3e: 3a f1 8b f7  bl #5484310
+01cb5e42: df f8 00 05  ldr.w r0, [pc, #1280]
+01cb5e46: 0f f2 30 42  addw r2, pc, #1072
+01cb5e4a: df f8 fc 14  ldr.w r1, [pc, #1276]
+01cb5e4e: 78 44        add r0, pc
+01cb5e50: a2 92        str r2, [sp, #648]
+01cb5e52: 79 44        add r1, pc
+01cb5e54: 08 30        adds r0, #8
+01cb5e56: 00 22        movs r2, #0
+01cb5e58: 8d f8 84 22  strb.w r2, [sp, #644]
+01cb5e5c: 72 90        str r0, [sp, #456]
+01cb5e5e: 72 a8        add r0, sp, #456
+01cb5e60: 00 f0 82 fa  bl #1284
+01cb5e64: 72 a8        add r0, sp, #456
+01cb5e66: 85 f1 6e e9  blx #1594076
+01cb5e6a: 00 25        movs r5, #0
+01cb5e6c: 32 a8        add r0, sp, #200
+01cb5e6e: c1 f2 95 fa  bl #2889002
+01cb5e72: 36 a8        add r0, sp, #216
+01cb5e74: 50 f1 a8 f5  bl #5573456
+01cb5e78: 38 9c        ldr r4, [sp, #224]
+01cb5e7a: 00 2c        cmp r4, #0
+01cb5e7c: 3f f4 5b ad  beq.w #-1354
+01cb5e80: 20 1d        adds r0, r4, #4
+01cb5e82: bf f3 5b 8f  dmb ish
+01cb5e86: 50 e8 00 1f  ldrex r1, [r0]
+01cb5e8a: 4a 1e        subs r2, r1, #1
+01cb5e8c: 40 e8 00 23  strex r3, r2, [r0]
+01cb5e90: 00 2b        cmp r3, #0
+01cb5e92: f8 d1        bne #-16
+01cb5e94: 01 29        cmp r1, #1
+01cb5e96: bf f3 5b 8f  dmb ish
+01cb5e9a: 7f f4 4c ad  bne.w #-1384
+01cb5e9e: 20 68        ldr r0, [r4]
+01cb5ea0: 81 68        ldr r1, [r0, #8]
+01cb5ea2: 20 46        mov r0, r4
+01cb5ea4: 88 47        blx r1
+01cb5ea6: 04 f1 08 00  add.w r0, r4, #8
+01cb5eaa: bf f3 5b 8f  dmb ish
+01cb5eae: 50 e8 00 1f  ldrex r1, [r0]
+01cb5eb2: 4a 1e        subs r2, r1, #1
+01cb5eb4: 40 e8 00 23  strex r3, r2, [r0]
+01cb5eb8: 00 2b        cmp r3, #0
+01cb5eba: f8 d1        bne #-16
+01cb5ebc: 01 29        cmp r1, #1
+01cb5ebe: bf f3 5b 8f  dmb ish
+01cb5ec2: 7f f4 38 ad  bne.w #-1424
+01cb5ec6: 20 68        ldr r0, [r4]
+01cb5ec8: c1 68        ldr r1, [r0, #12]
+01cb5eca: 20 46        mov r0, r4
+01cb5ecc: 88 47        blx r1
+01cb5ece: 32 e5        b #-1436
+01cb5ed0: df f8 38 04  ldr.w r0, [pc, #1080]
+01cb5ed4: 05 21        movs r1, #5
+01cb5ed6: 42 91        str r1, [sp, #264]
+01cb5ed8: 78 44        add r0, pc
+01cb5eda: 08 30        adds r0, #8
+01cb5edc: 41 90        str r0, [sp, #260]
+01cb5ede: 41 a8        add r0, sp, #260
+01cb5ee0: 10 21        movs r1, #16
+01cb5ee2: 08 30        adds r0, #8
+01cb5ee4: 3a f1 38 f7  bl #5484144
+01cb5ee8: df f8 24 04  ldr.w r0, [pc, #1060]
+01cb5eec: 00 22        movs r2, #0
+01cb5eee: df f8 24 14  ldr.w r1, [pc, #1060]
+01cb5ef2: 78 44        add r0, pc
+01cb5ef4: 8d f8 c0 21  strb.w r2, [sp, #448]
+01cb5ef8: 79 44        add r1, pc
+01cb5efa: 08 30        adds r0, #8
+01cb5efc: 71 91        str r1, [sp, #452]
+01cb5efe: 41 90        str r0, [sp, #260]
+01cb5f00: 41 a8        add r0, sp, #260
+01cb5f02: 0f f2 14 41  addw r1, pc, #1044
+01cb5f06: a6 f7 d3 fe  bl #-365146
+01cb5f0a: 29 46        mov r1, r5
+01cb5f0c: 36 f1 3c f4  bl #5466232
+01cb5f10: 80 46        mov r8, r0
+01cb5f12: df f8 24 14  ldr.w r1, [pc, #1060]
+01cb5f16: 79 44        add r1, pc
+01cb5f18: 40 46        mov r0, r8
+01cb5f1a: 16 22        movs r2, #22
+01cb5f1c: 36 f1 b0 f1  bl #5464928
+01cb5f20: 05 98        ldr r0, [sp, #20]
+01cb5f22: c1 6f        ldr r1, [r0, #124]
+01cb5f24: 40 46        mov r0, r8
+01cb5f26: 36 f1 2f f4  bl #5466206
+01cb5f2a: df f8 10 14  ldr.w r1, [pc, #1040]
+01cb5f2e: 79 44        add r1, pc
+01cb5f30: 00 22        movs r2, #0
+01cb5f32: 36 f1 a5 f1  bl #5464906
+01cb5f36: 41 a8        add r0, sp, #260
+01cb5f38: 85 f1 04 e9  blx #1593864
+01cb5f3c: d9 f8 00 00  ldr.w r0, [r9]
+01cb5f40: 48 45        cmp r0, r9
+01cb5f42: 05 d0        beq #10
+01cb5f44: 05 98        ldr r0, [sp, #20]
+01cb5f46: 41 f2 88 32  movw r2, #5000
+01cb5f4a: 00 23        movs r3, #0
+01cb5f4c: eb f7 50 fc  bl #-83808
+01cb5f50: 00 2d        cmp r5, #0
+01cb5f52: 18 bf        it ne
+01cb5f54: 01 25        movne r5, #1
+01cb5f56: 89 e7        b #-238
+01cb5f58: 04 46        mov r4, r0
+01cb5f5a: 41 a8        add r0, sp, #260
+01cb5f5c: 85 f1 f2 e8  blx #1593828
+01cb5f60: 30 e1        b #608
+01cb5f62: 04 46        mov r4, r0
+01cb5f64: 0d f2 14 40  addw r0, sp, #1044
+01cb5f68: 85 f1 ec e8  blx #1593816
+01cb5f6c: 2d e1        b #602
+01cb5f6e: 04 46        mov r4, r0
+01cb5f70: 2d 98        ldr r0, [sp, #180]
+01cb5f72: 00 28        cmp r0, #0
+01cb5f74: 00 f0 26 81  beq.w #588
+01cb5f78: 01 1d        adds r1, r0, #4
+01cb5f7a: bf f3 5b 8f  dmb ish
+01cb5f7e: 51 e8 00 2f  ldrex r2, [r1]
+01cb5f82: 53 1e        subs r3, r2, #1
+01cb5f84: 41 e8 00 36  strex r6, r3, [r1]
+01cb5f88: 00 2e        cmp r6, #0
+01cb5f8a: f8 d1        bne #-16
+01cb5f8c: 01 2a        cmp r2, #1
+01cb5f8e: bf f3 5b 8f  dmb ish
+01cb5f92: 40 f0 17 81  bne.w #558
+01cb5f96: 01 68        ldr r1, [r0]
+01cb5f98: 49 68        ldr r1, [r1, #4]
+01cb5f9a: 88 47        blx r1
+01cb5f9c: 12 e1        b #548
+01cb5f9e: 04 46        mov r4, r0
+01cb5fa0: 2f 98        ldr r0, [sp, #188]
+01cb5fa2: 00 28        cmp r0, #0
+01cb5fa4: 00 f0 0e 81  beq.w #540
+01cb5fa8: 01 1d        adds r1, r0, #4
+01cb5faa: bf f3 5b 8f  dmb ish
+01cb5fae: 51 e8 00 2f  ldrex r2, [r1]
+01cb5fb2: 53 1e        subs r3, r2, #1
+01cb5fb4: 41 e8 00 36  strex r6, r3, [r1]
+01cb5fb8: 00 2e        cmp r6, #0
+01cb5fba: f8 d1        bne #-16
+01cb5fbc: 01 2a        cmp r2, #1
+01cb5fbe: bf f3 5b 8f  dmb ish
+01cb5fc2: 40 f0 ff 80  bne.w #510
+01cb5fc6: 01 68        ldr r1, [r0]
+01cb5fc8: 49 68        ldr r1, [r1, #4]
+01cb5fca: 88 47        blx r1
+01cb5fcc: fa e0        b #500
+01cb5fce: 04 46        mov r4, r0
+01cb5fd0: 30 98        ldr r0, [sp, #192]
+01cb5fd2: 00 28        cmp r0, #0
+01cb5fd4: 00 f0 f6 80  beq.w #492
+01cb5fd8: 01 1d        adds r1, r0, #4
+01cb5fda: bf f3 5b 8f  dmb ish
+01cb5fde: 51 e8 00 2f  ldrex r2, [r1]
+01cb5fe2: 53 1e        subs r3, r2, #1
+01cb5fe4: 41 e8 00 36  strex r6, r3, [r1]
+01cb5fe8: 00 2e        cmp r6, #0
+01cb5fea: f8 d1        bne #-16
+01cb5fec: 01 2a        cmp r2, #1
+01cb5fee: bf f3 5b 8f  dmb ish
+01cb5ff2: 40 f0 e7 80  bne.w #462
+01cb5ff6: 01 68        ldr r1, [r0]
+01cb5ff8: 49 68        ldr r1, [r1, #4]
+01cb5ffa: 88 47        blx r1
+01cb5ffc: e2 e0        b #452
+01cb5ffe: 5a e0        b #180
+01cb6000: 04 46        mov r4, r0
+01cb6002: 33 a8        add r0, sp, #204
+01cb6004: 50 f1 e0 f4  bl #5573056
+01cb6008: df e0        b #446
+01cb600a: 04 46        mov r4, r0
+01cb600c: 33 a8        add r0, sp, #204
+01cb600e: 50 f1 db f4  bl #5573046
+01cb6012: da e0        b #436
+01cb6014: 85 f1 8e e8  blx #1593628
+01cb6018: 04 46        mov r4, r0
+01cb601a: a3 a8        add r0, sp, #652
+01cb601c: 85 f1 92 e8  blx #1593636
+01cb6020: d3 e0        b #422
+01cb6022: 04 46        mov r4, r0
+01cb6024: 72 a8        add r0, sp, #456
+01cb6026: 85 f1 8e e8  blx #1593628
+01cb602a: cb e0        b #406
+01cb602c: 49 e0        b #146
+01cb602e: 46 e0        b #140
+01cb6030: 47 e0        b #142
+01cb6032: 04 46        mov r4, r0
+01cb6034: d4 a8        add r0, sp, #848
+01cb6036: 85 f1 86 e8  blx #1593612
+01cb603a: c6 e0        b #396
+01cb603c: 04 46        mov r4, r0
+01cb603e: 0d f5 9b 60  add.w r0, sp, #1240
+01cb6042: 85 f1 80 e8  blx #1593600
+01cb6046: c0 e0        b #384
+01cb6048: 2c e0        b #88
+01cb604a: 35 9d        ldr r5, [sp, #212]
+01cb604c: 04 46        mov r4, r0
+01cb604e: 00 2d        cmp r5, #0
+01cb6050: 00 f0 bb 80  beq.w #374
+01cb6054: 28 1d        adds r0, r5, #4
+01cb6056: bf f3 5b 8f  dmb ish
+01cb605a: 50 e8 00 1f  ldrex r1, [r0]
+01cb605e: 4a 1e        subs r2, r1, #1
+01cb6060: 40 e8 00 23  strex r3, r2, [r0]
+01cb6064: 00 2b        cmp r3, #0
+01cb6066: f8 d1        bne #-16
+01cb6068: 01 29        cmp r1, #1
+01cb606a: bf f3 5b 8f  dmb ish
+01cb606e: 40 f0 ac 80  bne.w #344
+01cb6072: 28 68        ldr r0, [r5]
+01cb6074: 81 68        ldr r1, [r0, #8]
+01cb6076: 28 46        mov r0, r5
+01cb6078: 88 47        blx r1
+01cb607a: 05 f1 08 00  add.w r0, r5, #8
+01cb607e: bf f3 5b 8f  dmb ish
+01cb6082: 50 e8 00 1f  ldrex r1, [r0]
+01cb6086: 4a 1e        subs r2, r1, #1
+01cb6088: 40 e8 00 23  strex r3, r2, [r0]
+01cb608c: 00 2b        cmp r3, #0
+01cb608e: f8 d1        bne #-16
+01cb6090: 01 29        cmp r1, #1
+01cb6092: bf f3 5b 8f  dmb ish
+01cb6096: 40 f0 98 80  bne.w #304
+01cb609a: 28 68        ldr r0, [r5]
+01cb609c: c1 68        ldr r1, [r0, #12]
+01cb609e: 28 46        mov r0, r5
+01cb60a0: 88 47        blx r1
+01cb60a2: 92 e0        b #292
+01cb60a4: 04 46        mov r4, r0
+01cb60a6: 93 e0        b #294
+01cb60a8: 0b e0        b #22
+01cb60aa: 04 46        mov r4, r0
+01cb60ac: a7 f1 e4 00  sub.w r0, r7, #228
+01cb60b0: 85 f1 48 e8  blx #1593488
+01cb60b4: b3 e0        b #358
+01cb60b6: 04 46        mov r4, r0
+01cb60b8: 84 e0        b #264
+01cb60ba: 04 46        mov r4, r0
+01cb60bc: b2 e0        b #356
+01cb60be: 04 46        mov r4, r0
+01cb60c0: ad e0        b #346
+01cb60c2: 04 46        mov r4, r0
+01cb60c4: 81 e0        b #258
+01cb60c6: ff e7        b #-2
+01cb60c8: 04 46        mov r4, r0
+01cb60ca: 68 e0        b #208
+01cb60cc: 2c e0        b #88
+01cb60ce: 04 46        mov r4, r0
+01cb60d0: 51 e0        b #162
+01cb60d2: 25 e0        b #74
+01cb60d4: 04 46        mov r4, r0
+01cb60d6: 08 98        ldr r0, [sp, #32]
+01cb60d8: 85 f1 96 ec  blx #1595692
+01cb60dc: 16 e0        b #44
+01cb60de: 85 f1 2a e8  blx #1593428
+01cb60e2: 04 46        mov r4, r0
+01cb60e4: 87 48        ldr r0, [pc, #540]
+01cb60e6: 78 44        add r0, pc
+01cb60e8: 00 68        ldr r0, [r0]
+01cb60ea: 08 30        adds r0, #8
+01cb60ec: 14 90        str r0, [sp, #80]
+01cb60ee: 07 98        ldr r0, [sp, #28]
+01cb60f0: 50 f1 6a f4  bl #5572820
+01cb60f4: 08 98        ldr r0, [sp, #32]
+01cb60f6: 85 f1 88 ec  blx #1595664
+01cb60fa: 07 e0        b #14
+01cb60fc: 04 46        mov r4, r0
+01cb60fe: 08 98        ldr r0, [sp, #32]
+01cb6100: 85 f1 82 ec  blx #1595652
+01cb6104: 95 e0        b #298
+01cb6106: 85 f1 16 e8  blx #1593388
+01cb610a: 04 46        mov r4, r0
+01cb610c: 10 a8        add r0, sp, #64
+01cb610e: 50 f1 5b f4  bl #5572790
+01cb6112: 00 e0        b #0
+01cb6114: 04 46        mov r4, r0
+01cb6116: 11 a8        add r0, sp, #68
+01cb6118: 85 f1 76 ec  blx #1595628
+01cb611c: 24 e0        b #72
+01cb611e: 22 e0        b #68
+01cb6120: 04 46        mov r4, r0
+01cb6122: 24 e0        b #72
+01cb6124: 04 46        mov r4, r0
+01cb6126: 26 e0        b #76
+01cb6128: 04 46        mov r4, r0
+01cb612a: 27 e0        b #78
+01cb612c: 21 46        mov r1, r4
+01cb612e: 04 46        mov r4, r0
+01cb6130: 08 46        mov r0, r1
+01cb6132: 50 f1 49 f4  bl #5572754
+01cb6136: 17 e0        b #46
+01cb6138: 84 f1 fc ef  blx #1593336
+01cb613c: 04 46        mov r4, r0
+01cb613e: 6f 48        ldr r0, [pc, #444]
+01cb6140: 78 44        add r0, pc
+01cb6142: 00 68        ldr r0, [r0]
+01cb6144: 08 30        adds r0, #8
+01cb6146: 20 90        str r0, [sp, #128]
+01cb6148: 0f 98        ldr r0, [sp, #60]
+01cb614a: 50 f1 3d f4  bl #5572730
+01cb614e: 0c 98        ldr r0, [sp, #48]
+01cb6150: 50 f1 3a f4  bl #5572724
+01cb6154: 08 e0        b #16
+01cb6156: 04 46        mov r4, r0
+01cb6158: 0c 98        ldr r0, [sp, #48]
+01cb615a: 50 f1 35 f4  bl #5572714
+01cb615e: 68 e0        b #208
+01cb6160: 84 f1 e8 ef  blx #1593296
+01cb6164: ff e7        b #-2
+01cb6166: 04 46        mov r4, r0
+01cb6168: 23 a8        add r0, sp, #140
+01cb616a: 85 f1 4e ec  blx #1595548
+01cb616e: 28 99        ldr r1, [sp, #160]
+01cb6170: 26 a8        add r0, sp, #152
+01cb6172: 84 f1 cc ed  blx #1592216
+01cb6176: 2c a8        add r0, sp, #176
+01cb6178: 50 f1 26 f4  bl #5572684
+01cb617c: bf f3 5b 8f  dmb ish
+01cb6180: 5a e8 00 0f  ldrex r0, [r10]
+01cb6184: 41 1e        subs r1, r0, #1
+01cb6186: 4a e8 00 12  strex r2, r1, [r10]
+01cb618a: 00 2a        cmp r2, #0
+01cb618c: f8 d1        bne #-16
+01cb618e: 01 28        cmp r0, #1
+01cb6190: bf f3 5b 8f  dmb ish
+01cb6194: 03 d1        bne #6
+01cb6196: 0d 98        ldr r0, [sp, #52]
+01cb6198: 01 68        ldr r1, [r0]
+01cb619a: 49 68        ldr r1, [r1, #4]
+01cb619c: 88 47        blx r1
+01cb619e: 2e 98        ldr r0, [sp, #184]
+01cb61a0: 80 b1        cbz r0, #32
+01cb61a2: 01 1d        adds r1, r0, #4
+01cb61a4: bf f3 5b 8f  dmb ish
+01cb61a8: 51 e8 00 2f  ldrex r2, [r1]
+01cb61ac: 53 1e        subs r3, r2, #1
+01cb61ae: 41 e8 00 36  strex r6, r3, [r1]
+01cb61b2: 00 2e        cmp r6, #0
+01cb61b4: f8 d1        bne #-16
+01cb61b6: 01 2a        cmp r2, #1
+01cb61b8: bf f3 5b 8f  dmb ish
+01cb61bc: 02 d1        bne #4
+01cb61be: 01 68        ldr r1, [r0]
+01cb61c0: 49 68        ldr r1, [r1, #4]
+01cb61c2: 88 47        blx r1
+01cb61c4: 32 a8        add r0, sp, #200
+01cb61c6: c1 f2 e9 f8  bl #2888146
+01cb61ca: 36 a8        add r0, sp, #216
+01cb61cc: 50 f1 fc f3  bl #5572600
+01cb61d0: 38 9d        ldr r5, [sp, #224]
+01cb61d2: 25 b3        cbz r5, #72
+01cb61d4: 28 1d        adds r0, r5, #4
+01cb61d6: bf f3 5b 8f  dmb ish
+01cb61da: 50 e8 00 1f  ldrex r1, [r0]
+01cb61de: 4a 1e        subs r2, r1, #1
+01cb61e0: 40 e8 00 23  strex r3, r2, [r0]
+01cb61e4: 00 2b        cmp r3, #0
+01cb61e6: f8 d1        bne #-16
+01cb61e8: 01 29        cmp r1, #1
+01cb61ea: bf f3 5b 8f  dmb ish
+01cb61ee: 16 d1        bne #44
+01cb61f0: 28 68        ldr r0, [r5]
+01cb61f2: 81 68        ldr r1, [r0, #8]
+01cb61f4: 28 46        mov r0, r5
+01cb61f6: 88 47        blx r1
+01cb61f8: 05 f1 08 00  add.w r0, r5, #8
+01cb61fc: bf f3 5b 8f  dmb ish
+01cb6200: 50 e8 00 1f  ldrex r1, [r0]
+01cb6204: 4a 1e        subs r2, r1, #1
+01cb6206: 40 e8 00 23  strex r3, r2, [r0]
+01cb620a: 00 2b        cmp r3, #0
+01cb620c: f8 d1        bne #-16
+01cb620e: 01 29        cmp r1, #1
+01cb6210: bf f3 5b 8f  dmb ish
+01cb6214: 03 d1        bne #6
+01cb6216: 28 68        ldr r0, [r5]
+01cb6218: c1 68        ldr r1, [r0, #12]
+01cb621a: 28 46        mov r0, r5
+01cb621c: 88 47        blx r1
+01cb621e: 39 a8        add r0, sp, #228
+01cb6220: 50 f1 d2 f3  bl #5572516
+01cb6224: 3a a8        add r0, sp, #232
+01cb6226: 85 f1 86 ea  blx #1594636
+01cb622a: 20 46        mov r0, r4
+01cb622c: 57 f1 38 f7  bl #5602928
+01cb6230: 04 46        mov r4, r0
+01cb6232: 20 46        mov r0, r4
+01cb6234: 84 f1 7e ef  blx #1593084
+01cb6238: 7e da        bge #252
+01cb623a: 09 01        lsls r1, r1, #4
+01cb623c: 73 71        strb r3, [r6, #5]
+01cb623e: 63 5f        ldrsh r3, [r4, r5]
+01cb6240: 6c 6f        ldr r4, [r5, #116]
+01cb6242: 63 61        str r3, [r4, #20]
+01cb6244: 6c 5f        ldrsh r4, [r5, r5]
+01cb6246: 70 72        strb r0, [r6, #9]
+01cb6248: 6f 78        ldrb r7, [r5, #1]
+01cb624a: 79 5f        ldrsh r1, [r7, r5]
+01cb624c: 63 73        strb r3, [r4, #13]
+01cb624e: 3a 3a        subs r2, #58
+01cb6250: 6c 6f        ldr r4, [r5, #116]
+01cb6252: 61 64        str r1, [r4, #68]
+01cb6254: 5f 70        strb r7, [r3, #1]
+01cb6256: 72 6f        ldr r2, [r6, #116]
+01cb6258: 63 65        str r3, [r4, #84]
+01cb625a: 73 73        strb r3, [r6, #13]
+01cb625c: 65 64        str r5, [r4, #68]
+01cb625e: 5f 72        strb r7, [r3, #9]
+01cb6260: 65 71        strb r5, [r4, #5]
+01cb6262: 75 65        str r5, [r6, #84]
+01cb6264: 73 74        strb r3, [r6, #17]
+01cb6266: 73 00        lsls r3, r6, #1
+01cb6268: 5a da        bge #180
+01cb626a: 09 01        lsls r1, r1, #4
+01cb626c: 4c 0a        lsrs r4, r1, #9
+01cb626e: f8 00        lsls r0, r7, #3
+01cb6270: 60 0a        lsrs r0, r4, #9
+01cb6272: f8 00        lsls r0, r7, #3
+01cb6274: 85 4e        ldr r6, [pc, #532]
+01cb6276: df 00        lsls r7, r3, #3
+01cb6278: 53 51        str r3, [r2, r5]
+01cb627a: 43 00        lsls r3, r0, #1
+01cb627c: b0 09        lsrs r0, r6, #6
+01cb627e: f8 00        lsls r0, r7, #3
+01cb6280: a6 09        lsrs r6, r4, #6
+01cb6282: f8 00        lsls r0, r7, #3
+01cb6284: 34 4e        ldr r6, [pc, #208]
+01cb6286: df 00        lsls r7, r3, #3
+01cb6288: 2e 62        str r6, [r5, #32]
+01cb628a: 75 00        lsls r5, r6, #1
+01cb628c: 48 09        lsrs r0, r1, #5
+01cb628e: f8 00        lsls r0, r7, #3
+01cb6290: 42 09        lsrs r2, r0, #5
+01cb6292: f8 00        lsls r0, r7, #3
+01cb6294: 16 4e        ldr r6, [pc, #88]
+01cb6296: df 00        lsls r7, r3, #3
+01cb6298: 4e 05        lsls r6, r1, #21
+01cb629a: f8 00        lsls r0, r7, #3
+01cb629c: 9c 05        lsls r4, r3, #22
+01cb629e: f8 00        lsls r0, r7, #3
+01cb62a0: 5b 73        strb r3, [r3, #13]
+01cb62a2: 71 63        str r1, [r6, #52]
+01cb62a4: 5f 6c        ldr r7, [r3, #68]
+01cb62a6: 6f 63        str r7, [r5, #52]
+01cb62a8: 61 6c        ldr r1, [r4, #68]
+01cb62aa: 5f 70        strb r7, [r3, #1]
+01cb62ac: 72 6f        ldr r2, [r6, #116]
+01cb62ae: 78 79        ldrb r0, [r7, #5]
+01cb62b0: 5f 63        str r7, [r3, #52]
+01cb62b2: 73 5d        ldrb r3, [r6, r5]
+01cb62b4: 20 66        str r0, [r4, #96]
+01cb62b6: 61 69        ldr r1, [r4, #20]
+01cb62b8: 6c 65        str r4, [r5, #84]
+01cb62ba: 64 20        movs r0, #100
+01cb62bc: 74 6f        ldr r4, [r6, #116]
+01cb62be: 20 72        strb r0, [r4, #8]
+01cb62c0: 65 61        str r5, [r4, #20]
+01cb62c2: 64 20        movs r0, #100
+01cb62c4: 73 74        strb r3, [r6, #17]
+01cb62c6: 6f 72        strb r7, [r5, #9]
+01cb62c8: 65 64        str r5, [r4, #68]
+01cb62ca: 20 72        strb r0, [r4, #8]
+01cb62cc: 65 71        strb r5, [r4, #5]
+01cb62ce: 75 65        str r5, [r6, #84]
+01cb62d0: 73 74        strb r3, [r6, #17]
+01cb62d2: 73 20        movs r0, #115
+01cb62d4: 66 69        ldr r6, [r4, #20]
+01cb62d6: 6c 65        str r4, [r5, #84]
+01cb62d8: 00 00        movs r0, r0
+01cb62da: 00 00        movs r0, r0
+01cb62dc: 7e 08        lsrs r6, r7, #1
+01cb62de: f8 00        lsls r0, r7, #3
+01cb62e0: 7a 08        lsrs r2, r7, #1
+01cb62e2: f8 00        lsls r0, r7, #3
+01cb62e4: a0 4d        ldr r5, [pc, #640]
+01cb62e6: df 00        lsls r7, r3, #3
+01cb62e8: e4 4b        ldr r3, [pc, #912]
+01cb62ea: df 00        lsls r7, r3, #3
+01cb62ec: c3 4b        ldr r3, [pc, #780]
+01cb62ee: df 00        lsls r7, r3, #3
+01cb62f0: 9c d7        bvc #-200
+01cb62f2: 09 01        lsls r1, r1, #4
+01cb62f4: 19 4b        ldr r3, [pc, #100]
+01cb62f6: df 00        lsls r7, r3, #3
+01cb62f8: e9 dd        ble #-46
+01cb62fa: d8 00        lsls r0, r3, #3
+01cb62fc: 98 d9        bls #-208
+01cb62fe: 09 01        lsls r1, r1, #4
+01cb6300: 74 de        udf #116
+01cb6302: 09 01        lsls r1, r1, #4
+01cb6304: 8a 13        asrs r2, r1, #14
+01cb6306: 0a 01        lsls r2, r1, #4
+01cb6308: 1e 18        adds r6, r3, r0
+01cb630a: 0a 01        lsls r2, r1, #4
+01cb630c: 64 04        lsls r4, r4, #17
+01cb630e: f8 00        lsls r0, r7, #3
+01cb6310: c2 9b        ldr r3, [sp, #776]
+01cb6312: f8 00        lsls r0, r7, #3
+01cb6314: 75           .byte 0x75
+01cb6315: ff d9        .byte 0xff, 0xd9
+01cb6317: 00 5b        .byte 0x00, 0x5b
+01cb6319: 73 71        .byte 0x73, 0x71
+01cb631b: 63 5f        .byte 0x63, 0x5f
+01cb631d: 6c 6f        .byte 0x6c, 0x6f
+01cb631f: 63 61        .byte 0x63, 0x61
+01cb6321: 6c 5f        .byte 0x6c, 0x5f
+01cb6323: 70 72        .byte 0x70, 0x72
+01cb6325: 6f 78        .byte 0x6f, 0x78
+01cb6327: 79 5f        .byte 0x79, 0x5f
+01cb6329: 63 73        .byte 0x63, 0x73
+01cb632b: 5d 20        .byte 0x5d, 0x20
+01cb632d: 6c 6f        .byte 0x6c, 0x6f
+01cb632f: 61 64        .byte 0x61, 0x64
+01cb6331: 65 64        .byte 0x65, 0x64
+01cb6333: 20 00        .byte 0x20, 0x00
+01cb6335: 00 00        .byte 0x00, 0x00
+01cb6337: 00 6e        .byte 0x00, 0x6e
+01cb6339: 48 df        .byte 0x48, 0xdf
+01cb633b: 00 11        .byte 0x00, 0x11
+01cb633d: db d8        .byte 0xdb, 0xd8
+01cb633f: 00 0a        .byte 0x00, 0x0a
+01cb6341: 05           .byte 0x05
+01cb6342: f8 00        lsls r0, r7, #3
+01cb6344: 5a 05        lsls r2, r3, #21
+01cb6346: f8 00        lsls r0, r7, #3
+01cb6348: 72 4a        ldr r2, [pc, #456]
+01cb634a: df 00        lsls r7, r3, #3
+01cb634c: e2 d9        bls #-60
+01cb634e: 09 01        lsls r1, r1, #4
+01cb6350: 7f 49        ldr r1, [pc, #508]
+01cb6352: df 00        lsls r7, r3, #3
+01cb6354: 61 dc        bgt #194
+01cb6356: d8 00        lsls r0, r3, #3
+01cb6358: ba 4a        ldr r2, [pc, #744]
+01cb635a: df 00        lsls r7, r3, #3
+01cb635c: 58 6c        ldr r0, [r3, #68]
+01cb635e: 25 01        lsls r5, r4, #4
+01cb6360: 79 4a        ldr r2, [pc, #484]
+01cb6362: df 00        lsls r7, r3, #3
+01cb6364: 74 4a        ldr r2, [pc, #464]
+01cb6366: df 00        lsls r7, r3, #3

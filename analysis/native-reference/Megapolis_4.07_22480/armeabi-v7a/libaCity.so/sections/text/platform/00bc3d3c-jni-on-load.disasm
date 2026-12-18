@@ -1,0 +1,215 @@
+# JNI_OnLoad
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x00bc3d3c, 0x00bc3f44)  file offset 0x00bc3d3c  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# ELF 动态符号，原符号地址的 Thumb bit 已清零。
+# Linear disassembly can decode inline data as instructions.
+
+00bc3d3c: f0 b5        push {r4, r5, r6, r7, lr}
+00bc3d3e: 03 af        add r7, sp, #12
+00bc3d40: 4d f8 04 8d  str r8, [sp, #-4]!
+00bc3d44: ea b0        sub sp, #424
+00bc3d46: 65 48        ldr r0, [pc, #404]
+00bc3d48: 01 21        movs r1, #1
+00bc3d4a: 78 44        add r0, pc
+00bc3d4c: 00 68        ldr r0, [r0]
+00bc3d4e: 00 68        ldr r0, [r0]
+00bc3d50: 69 90        str r0, [sp, #420]
+00bc3d52: 48 f2 80 00  movw r0, #32896
+00bc3d56: bc f6 cc cf  blx #-9711720
+00bc3d5a: 61 49        ldr r1, [pc, #388]
+00bc3d5c: 79 44        add r1, pc
+00bc3d5e: 08 60        str r0, [r1]
+00bc3d60: 48 f2 80 01  movw r1, #32896
+00bc3d64: bc f6 88 cf  blx #-9711856
+00bc3d68: 4f f4 00 60  mov.w r0, #2048
+00bc3d6c: 4f f4 00 64  mov.w r4, #2048
+00bc3d70: bc f6 c4 cf  blx #-9711736
+00bc3d74: 5b 49        ldr r1, [pc, #364]
+00bc3d76: 4f f0 00 08  mov.w r8, #0
+00bc3d7a: 06 94        str r4, [sp, #24]
+00bc3d7c: 79 44        add r1, pc
+00bc3d7e: 04 90        str r0, [sp, #16]
+00bc3d80: cd f8 14 80  str.w r8, [sp, #20]
+00bc3d84: 08 60        str r0, [r1]
+00bc3d86: 04 a8        add r0, sp, #16
+00bc3d88: 00 21        movs r1, #0
+00bc3d8a: bc f6 be cf  blx #-9711748
+00bc3d8e: 56 4c        ldr r4, [pc, #344]
+00bc3d90: 05 46        mov r5, r0
+00bc3d92: 4f f4 82 61  mov.w r1, #1040
+00bc3d96: cd f8 0c 80  str.w r8, [sp, #12]
+00bc3d9a: 7c 44        add r4, pc
+00bc3d9c: cd e9 01 88  strd r8, r8, [sp, #4]
+00bc3da0: 20 46        mov r0, r4
+00bc3da2: bc f6 94 cf  blx #-9711832
+00bc3da6: 51 48        ldr r0, [pc, #324]
+00bc3da8: 04 21        movs r1, #4
+00bc3daa: c8 f2 00 01  movt r1, #32768
+00bc3dae: 00 2d        cmp r5, #0
+00bc3db0: 08 bf        it eq
+00bc3db2: 01 f1 00 61  addeq.w r1, r1, #134217728
+00bc3db6: 78 44        add r0, pc
+00bc3db8: 04 f1 40 02  add.w r2, r4, #64
+00bc3dbc: 6d 46        mov r5, sp
+00bc3dbe: 02 91        str r1, [sp, #8]
+00bc3dc0: 29 46        mov r1, r5
+00bc3dc2: 00 90        str r0, [sp]
+00bc3dc4: 04 20        movs r0, #4
+00bc3dc6: bc f6 a6 cf  blx #-9711796
+00bc3dca: 04 f1 60 02  add.w r2, r4, #96
+00bc3dce: 06 20        movs r0, #6
+00bc3dd0: 29 46        mov r1, r5
+00bc3dd2: bc f6 a0 cf  blx #-9711808
+00bc3dd6: 04 f1 70 02  add.w r2, r4, #112
+00bc3dda: 07 20        movs r0, #7
+00bc3ddc: 29 46        mov r1, r5
+00bc3dde: bc f6 9a cf  blx #-9711820
+00bc3de2: 04 f1 80 02  add.w r2, r4, #128
+00bc3de6: 08 20        movs r0, #8
+00bc3de8: 29 46        mov r1, r5
+00bc3dea: bc f6 94 cf  blx #-9711832
+00bc3dee: 04 f1 b0 02  add.w r2, r4, #176
+00bc3df2: 0b 20        movs r0, #11
+00bc3df4: 29 46        mov r1, r5
+00bc3df6: bc f6 8e cf  blx #-9711844
+00bc3dfa: 04 f5 80 72  add.w r2, r4, #256
+00bc3dfe: 10 20        movs r0, #16
+00bc3e00: 29 46        mov r1, r5
+00bc3e02: bc f6 88 cf  blx #-9711856
+00bc3e06: 3a 48        ldr r0, [pc, #232]
+00bc3e08: 38 ac        add r4, sp, #224
+00bc3e0a: 05 25        movs r5, #5
+00bc3e0c: 10 21        movs r1, #16
+00bc3e0e: 78 44        add r0, pc
+00bc3e10: 08 30        adds r0, #8
+00bc3e12: 38 90        str r0, [sp, #224]
+00bc3e14: 04 f1 08 00  add.w r0, r4, #8
+00bc3e18: 39 95        str r5, [sp, #228]
+00bc3e1a: a1 f2 c2 ed  blx #2759556
+00bc3e1e: 35 48        ldr r0, [pc, #212]
+00bc3e20: 35 a6        adr r6, #212
+00bc3e22: 68 96        str r6, [sp, #416]
+00bc3e24: 78 44        add r0, pc
+00bc3e26: 8d f8 9c 81  strb.w r8, [sp, #412]
+00bc3e2a: 08 30        adds r0, #8
+00bc3e2c: 38 90        str r0, [sp, #224]
+00bc3e2e: 33 a1        adr r1, #204
+00bc3e30: 20 46        mov r0, r4
+00bc3e32: 00 f0 87 f8  bl #270
+00bc3e36: 38 a8        add r0, sp, #224
+00bc3e38: f9 f7 78 ff  bl #-24848
+00bc3e3c: ff f7 42 fb  bl #-2428
+00bc3e40: 04 46        mov r4, r0
+00bc3e42: 34 48        ldr r0, [pc, #208]
+00bc3e44: 34 49        ldr r1, [pc, #208]
+00bc3e46: 78 44        add r0, pc
+00bc3e48: 79 44        add r1, pc
+00bc3e4a: 04 60        str r4, [r0]
+00bc3e4c: 01 f1 08 00  add.w r0, r1, #8
+00bc3e50: cd e9 07 05  strd r0, r5, [sp, #28]
+00bc3e54: 07 ad        add r5, sp, #28
+00bc3e56: 05 f1 08 00  add.w r0, r5, #8
+00bc3e5a: 10 21        movs r1, #16
+00bc3e5c: a1 f2 a0 ed  blx #2759488
+00bc3e60: 2e 48        ldr r0, [pc, #184]
+00bc3e62: 37 96        str r6, [sp, #220]
+00bc3e64: 78 44        add r0, pc
+00bc3e66: 8d f8 d8 80  strb.w r8, [sp, #216]
+00bc3e6a: 08 30        adds r0, #8
+00bc3e6c: 07 90        str r0, [sp, #28]
+00bc3e6e: 2c a1        adr r1, #176
+00bc3e70: 28 46        mov r0, r5
+00bc3e72: 00 f0 87 f8  bl #270
+00bc3e76: 05 46        mov r5, r0
+00bc3e78: 28 68        ldr r0, [r5]
+00bc3e7a: 50 f8 0c 0c  ldr r0, [r0, #-12]
+00bc3e7e: 28 44        add r0, r5
+00bc3e80: 08 21        movs r1, #8
+00bc3e82: 4a 22        movs r2, #74
+00bc3e84: fa f7 c6 f8  bl #-24180
+00bc3e88: 28 46        mov r0, r5
+00bc3e8a: 21 46        mov r1, r4
+00bc3e8c: a1 f2 0c ef  blx #2760216
+00bc3e90: 07 a8        add r0, sp, #28
+00bc3e92: f9 f7 4b ff  bl #-24938
+00bc3e96: 29 48        ldr r0, [pc, #164]
+00bc3e98: 78 44        add r0, pc
+00bc3e9a: bc f6 42 cf  blx #-9711996
+00bc3e9e: 28 48        ldr r0, [pc, #160]
+00bc3ea0: 69 99        ldr r1, [sp, #420]
+00bc3ea2: 78 44        add r0, pc
+00bc3ea4: 00 68        ldr r0, [r0]
+00bc3ea6: 00 68        ldr r0, [r0]
+00bc3ea8: 40 1a        subs r0, r0, r1
+00bc3eaa: 01 bf        itttt eq
+00bc3eac: 04 20        moveq r0, #4
+00bc3eae: c0 f2 01 00  movteq r0, #1
+00bc3eb2: 6a b0        addeq sp, #424
+00bc3eb4: 5d f8 04 8b  ldreq r8, [sp], #4
+00bc3eb8: 08 bf        it eq
+00bc3eba: f0 bd        popeq {r4, r5, r6, r7, pc}
+00bc3ebc: bc f6 76 ce  blx #-9712404
+00bc3ec0: 04 46        mov r4, r0
+00bc3ec2: 38 a8        add r0, sp, #224
+00bc3ec4: f9 f7 32 ff  bl #-24988
+00bc3ec8: 03 e0        b #6
+00bc3eca: 04 46        mov r4, r0
+00bc3ecc: 07 a8        add r0, sp, #28
+00bc3ece: f9 f7 2d ff  bl #-24998
+00bc3ed2: 20 46        mov r0, r4
+00bc3ed4: a1 f2 74 ed  blx #2759400
+00bc3ed8: f9 f7 96 fd  bl #-25812
+00bc3edc: e2           .byte 0xe2
+00bc3edd: f5 18        .byte 0xf5, 0x18
+00bc3edf: 02 40        .byte 0x02, 0x40
+00bc3ee1: 90 19        .byte 0x90, 0x19
+00bc3ee3: 02 88        .byte 0x02, 0x88
+00bc3ee5: 96 19        .byte 0x96, 0x19
+00bc3ee7: 02 5a        .byte 0x02, 0x5a
+00bc3ee9: 92 19        .byte 0x92, 0x19
+00bc3eeb: 02 47        .byte 0x02, 0x47
+00bc3eed: f8           .byte 0xf8
+00bc3eee: ff           .byte 0xff
+00bc3eef: ff 2e        .byte 0xff, 0x2e
+00bc3ef1: 25 07        .byte 0x25, 0x07
+00bc3ef3: 02 30        .byte 0x02, 0x30
+00bc3ef5: 25 07        .byte 0x25, 0x07
+00bc3ef7: 02 53        .byte 0x02, 0x53
+00bc3ef9: 51 43        .byte 0x51, 0x43
+00bc3efb: 00 5b        .byte 0x00, 0x5b
+00bc3efd: 6e 61        .byte 0x6e, 0x61
+00bc3eff: 74 69        .byte 0x74, 0x69
+00bc3f01: 76 65        .byte 0x76, 0x65
+00bc3f03: 5d 20        .byte 0x5d, 0x20
+00bc3f05: 6c 69        .byte 0x6c, 0x69
+00bc3f07: 62 72        .byte 0x62, 0x72
+00bc3f09: 61 72        .byte 0x61, 0x72
+00bc3f0b: 79 20        .byte 0x79, 0x20
+00bc3f0d: 6c 6f        .byte 0x6c, 0x6f
+00bc3f0f: 61 64        .byte 0x61, 0x64
+00bc3f11: 00 00        .byte 0x00, 0x00
+00bc3f13: 00 a6        .byte 0x00, 0xa6
+00bc3f15: 91 19        .byte 0x91, 0x19
+00bc3f17: 02 f4 24 07  .byte 0x02, 0xf4, 0x24, 0x07
+00bc3f1b: 02 f0 24 07  .byte 0x02, 0xf0, 0x24, 0x07
+00bc3f1f: 02 5b        .byte 0x02, 0x5b
+00bc3f21: 6e 61        .byte 0x6e, 0x61
+00bc3f23: 74 69        .byte 0x74, 0x69
+00bc3f25: 76 65        .byte 0x76, 0x65
+00bc3f27: 5d 20        .byte 0x5d, 0x20
+00bc3f29: 6c 69        .byte 0x6c, 0x69
+00bc3f2b: 62 72        .byte 0x62, 0x72
+00bc3f2d: 61 72        .byte 0x61, 0x72
+00bc3f2f: 79 20        .byte 0x79, 0x20
+00bc3f31: 61 64        .byte 0x61, 0x64
+00bc3f33: 64 72        .byte 0x64, 0x72
+00bc3f35: 65 73        .byte 0x65, 0x73
+00bc3f37: 73 3a        .byte 0x73, 0x3a
+00bc3f39: 00 00        .byte 0x00, 0x00
+00bc3f3b: 00 41        .byte 0x00, 0x41
+00bc3f3d: fd           .byte 0xfd
+00bc3f3e: ff           .byte 0xff
+00bc3f3f: ff 8a        .byte 0xff, 0x8a
+00bc3f41: f4 18        .byte 0xf4, 0x18
+00bc3f43: 02           .byte 0x02

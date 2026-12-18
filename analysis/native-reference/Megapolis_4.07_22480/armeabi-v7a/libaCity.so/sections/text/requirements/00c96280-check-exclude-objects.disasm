@@ -1,0 +1,82 @@
+# sqc_city_require::check_exclude_objects
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x00c96280, 0x00c96338)  file offset 0x00c96280  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 原生排除规则入口。已核对 ABBA2 753 → 754 → 755。
+# Linear disassembly can decode inline data as instructions.
+
+00c96280: f0 b5        push {r4, r5, r6, r7, lr}
+00c96282: 03 af        add r7, sp, #12
+00c96284: 2d e9 00 0b  push.w {r8, r9, r11}
+00c96288: 84 b0        sub sp, #16
+00c9628a: 80 46        mov r8, r0
+00c9628c: 27 48        ldr r0, [pc, #156]
+00c9628e: 0d 46        mov r5, r1
+00c96290: 16 46        mov r6, r2
+00c96292: 78 44        add r0, pc
+00c96294: 00 68        ldr r0, [r0]
+00c96296: 00 68        ldr r0, [r0]
+00c96298: 03 90        str r0, [sp, #12]
+00c9629a: d5 e9 00 01  ldrd r0, r1, [r5]
+00c9629e: 81 42        cmp r1, r0
+00c962a0: 05 d1        bne #10
+00c962a2: 00 20        movs r0, #0
+00c962a4: c8 e9 00 00  strd r0, r0, [r8]
+00c962a8: c8 f8 08 00  str.w r0, [r8, #8]
+00c962ac: 24 e0        b #72
+00c962ae: 20 49        ldr r1, [pc, #128]
+00c962b0: 79 44        add r1, pc
+00c962b2: 02 a8        add r0, sp, #8
+00c962b4: 01 aa        add r2, sp, #4
+00c962b6: cf f1 98 ec  blx #1898800
+00c962ba: d5 e9 00 40  ldrd r4, r0, [r5]
+00c962be: 84 42        cmp r4, r0
+00c962c0: 0d d0        beq #26
+00c962c2: 0d f1 08 09  add.w r9, sp, #8
+00c962c6: 20 46        mov r0, r4
+00c962c8: 31 46        mov r1, r6
+00c962ca: 4a 46        mov r2, r9
+00c962cc: 00 23        movs r3, #0
+00c962ce: ff f7 57 fb  bl #-2386
+00c962d2: 48 b1        cbz r0, #18
+00c962d4: 68 68        ldr r0, [r5, #4]
+00c962d6: 0c 34        adds r4, #12
+00c962d8: 84 42        cmp r4, r0
+00c962da: f4 d1        bne #-24
+00c962dc: 2c 68        ldr r4, [r5]
+00c962de: 40 46        mov r0, r8
+00c962e0: 21 46        mov r1, r4
+00c962e2: 74 f7 8b f9  bl #-572650
+00c962e6: 04 e0        b #8
+00c962e8: 00 20        movs r0, #0
+00c962ea: c8 e9 00 00  strd r0, r0, [r8]
+00c962ee: c8 f8 08 00  str.w r0, [r8, #8]
+00c962f2: 02 a8        add r0, sp, #8
+00c962f4: cf f1 5c eb  blx #1898168
+00c962f8: 0e 48        ldr r0, [pc, #56]
+00c962fa: 03 99        ldr r1, [sp, #12]
+00c962fc: 78 44        add r0, pc
+00c962fe: 00 68        ldr r0, [r0]
+00c96300: 00 68        ldr r0, [r0]
+00c96302: 40 1a        subs r0, r0, r1
+00c96304: 02 bf        ittt eq
+00c96306: 04 b0        addeq sp, #16
+00c96308: bd e8 00 0b  popeq.w {r8, r9, r11}
+00c9630c: f0 bd        popeq {r4, r5, r6, r7, pc}
+00c9630e: ea f5 4e cc  blx #-10573668
+00c96312: 01 e0        b #2
+00c96314: 04 46        mov r4, r0
+00c96316: 03 e0        b #6
+00c96318: 04 46        mov r4, r0
+00c9631a: 02 a8        add r0, sp, #8
+00c9631c: cf f1 48 eb  blx #1898128
+00c96320: 20 46        mov r0, r4
+00c96322: cf f1 4e eb  blx #1898140
+00c96326: 27 f7 6f fb  bl #-887074
+00c9632a: 00 bf        nop
+00c9632c: 9a d0        beq #-204
+00c9632e: 0b 02        lsls r3, r1, #8
+00c96330: 8f d7        bvc #-226
+00c96332: da 01        lsls r2, r3, #7
+00c96334: 30 d0        beq #96
+00c96336: 0b 02        lsls r3, r1, #8

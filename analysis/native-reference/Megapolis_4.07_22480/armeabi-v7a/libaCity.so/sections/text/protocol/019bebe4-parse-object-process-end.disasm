@@ -1,0 +1,42 @@
+# sqc_xml_object::parse_process_end
+# Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
+# ELF VA [0x019bebe4, 0x019bec40)  file offset 0x019bebe4  ISA thumb
+# Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
+# 来自已核对符号记录的范围。XML process_end 表示剩余毫秒。
+# Linear disassembly can decode inline data as instructions.
+
+019bebe4: d0 b5        push {r4, r6, r7, lr}
+019bebe6: 02 af        add r7, sp, #8
+019bebe8: 04 46        mov r4, r0
+019bebea: 00 f0 17 fe  bl #3118
+019bebee: 04 49        ldr r1, [pc, #16]
+019bebf0: 00 22        movs r2, #0
+019bebf2: 60 68        ldr r0, [r4, #4]
+019bebf4: 00 23        movs r3, #0
+019bebf6: 79 44        add r1, pc
+019bebf8: bd e8 d0 40  pop.w {r4, r6, r7, lr}
+019bebfc: b7 f1 2c b0  b.w #5992536
+019bec00: fd 88        ldrh r5, [r7, #6]
+019bec02: 0c 01        lsls r4, r1, #4
+019bec04: f0 b5        push {r4, r5, r6, r7, lr}
+019bec06: 03 af        add r7, sp, #12
+019bec08: 4d f8 04 bd  str r11, [sp, #-4]!
+019bec0c: 1c 46        mov r4, r3
+019bec0e: 15 46        mov r5, r2
+019bec10: 06 46        mov r6, r0
+019bec12: 00 f0 03 fe  bl #3078
+019bec16: 70 68        ldr r0, [r6, #4]
+019bec18: 69 1e        subs r1, r5, #1
+019bec1a: 74 f1 00 01  sbcs r1, r4, #0
+019bec1e: 09 db        blt #18
+019bec20: 09 49        ldr r1, [pc, #36]
+019bec22: 2a 46        mov r2, r5
+019bec24: 23 46        mov r3, r4
+019bec26: 79 44        add r1, pc
+019bec28: 5d f8 04 bb  ldr r11, [sp], #4
+019bec2c: bd e8 f0 40  pop.w {r4, r5, r6, r7, lr}
+019bec30: b7 f1 4e b0  b.w #5992604
+019bec34: 03 49        ldr r1, [pc, #12]
+019bec36: 79 44        add r1, pc
+019bec38: 5d f8 04 bb  ldr r11, [sp], #4
+019bec3c: bd e8 f0 40  pop.w {r4, r5, r6, r7, lr}
