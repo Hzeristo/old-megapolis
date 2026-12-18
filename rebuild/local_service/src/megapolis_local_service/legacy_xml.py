@@ -650,6 +650,7 @@ def command_ack_to_xml(
     city: dict[str, Any] | None = None,
     template_xml: bytes | None = None,
     include_field: bool = False,
+    partial_field_object: dict[str, Any] | None = None,
     include_barn: bool = False,
     include_gifts: bool = False,
     include_military_orders: bool = False,
@@ -665,14 +666,15 @@ def command_ack_to_xml(
       `<errors><error>` on success.
     - When `<field>` is omitted, the client cleanly commits `commiting_requests`
       (clearing the `OFFLINE` badge) without replacing live client animations.
-    - When `include_field=True` (cooldown rejection, new-object real ID sync,
-      land expansion, or room switch), returning `<field all="true">` forces
-      the client to resync to authoritative SQLite state.
+    - A new rail site can carry its official ID in `<field all="false">`.
+      The client merges it into the existing scene.
+    - Other acknowledgements with `include_field=True` use `<field all="true">`
+      to resync the client to authoritative SQLite state.
     - When `payments` is non-empty (`verify_purchase`), `<payments>` is included
       along with updated `coins`/`gold` on `<country>` so the IAP manager
       completes verification cleanly.
     """
-    if include_field and city is not None:
+    if include_field and partial_field_object is None and city is not None:
         return city_to_xml(
             city,
             template_xml,
@@ -694,6 +696,13 @@ def command_ack_to_xml(
     )
     if city is not None and "profile" in city:
         _apply_profile_attrs(country, city["profile"], city, type_id_resolver=type_id_resolver)
+    if include_field and partial_field_object is not None and city is not None:
+        field = SubElement(country, "field", {"all": "false"})
+        _apply_field_bounds(field, city)
+        _populate_field_objects(
+            field, [partial_field_object], type_id_resolver=type_id_resolver,
+            fill_contract_checker=fill_contract_checker,
+        )
     if include_barn and city is not None:
         barn = SubElement(country, "barn")
         _populate_barn_items(barn, city, type_id_resolver=type_id_resolver)

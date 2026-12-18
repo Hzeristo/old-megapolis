@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections.abc import Iterable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator
@@ -2118,7 +2119,10 @@ class CityRepository:
         ).fetchall()
 
     def build_transport_fleets_payload(
-        self, profile_id: str, now_sec: int, objects: list[dict[str, Any]] | None = None
+        self,
+        profile_id: str,
+        now_sec: int,
+        objects: Iterable[dict[str, Any] | sqlite3.Row] | None = None,
     ) -> dict[str, dict[str, Any]]:
         """Project transport fleets into exact 4.07 `<country buses2='...'>` JSON format.
 
@@ -2144,7 +2148,7 @@ class CityRepository:
         for xml_node, seq in seqs.items():
             fleets[xml_node] = {"id_seq": max(0, seq - 1), "items": {}, "friends": {}}
         # The local create_bus handler needs the station entry even for its first train.
-        if self.catalog is not None and objects:
+        if self.catalog is not None and objects is not None:
             for obj in objects:
                 type_name = obj["type_name"]
                 if not self.catalog.is_regional_station(type_name):
@@ -2288,11 +2292,20 @@ class CityRepository:
         )
 
     def build_city_payload(
-        self, profile_id: str, *, room_id: int | None = None
+        self, profile_id: str, *, room_id: int | None = None, head_only: bool = False
     ) -> dict[str, Any]:
         profile = self.require_profile(profile_id)
         self.ensure_room_states(profile_id)
         target_room = int(profile["active_room_id"] or 0) if room_id is None else int(room_id)
+        if head_only and target_room in ROOM_DEFAULTS:
+            # Fleet headers still need empty station entries from the active field.
+            station_candidates = self._conn.execute(
+                "SELECT object_id, type_name FROM objects "
+                "WHERE profile_id = ? AND room_id = ? ORDER BY object_id",
+                (profile_id, target_room),
+            )
+            return self._build_city_head(profile, target_room, station_candidates)
+
         now_ms = int(profile["logical_time"]) * 1000
         effective_shed_cap = max(int(profile["shed_capacity"] or 0), DEFAULT_SHED_CAPACITY)
         objects = [
@@ -2306,7 +2319,6 @@ class CityRepository:
             if obj["type_name"] in WAREHOUSE_TYPE_NAMES:
                 obj["output_fill"] = max(int(obj.get("output_fill") or 0), effective_shed_cap)
         barn_items = self.list_barn_items(profile_id)
-        shed_items = self.list_shed_items(profile_id)
         inventory = {item["type_name"]: item["quantity"] for item in barn_items}
         relations = [
             dict(row)
@@ -2335,9 +2347,6 @@ class CityRepository:
         room_states = self.list_room_states(profile_id)
         current_room_state = room_states.get(target_room) or self.get_room_state(profile_id, target_room)
         gifts = self.list_gifts(profile_id)
-        wish_list = self.get_wish_list(profile_id)
-        unlocked_items = self.list_unlocked_items(profile_id)
-
         rel_by_id = {row["npc_id"]: row for row in relations}
         friends: list[dict[str, Any]] = []
         if profile_id.startswith("apk_") or len(relations) > len(NPC_IDS):
@@ -2365,6 +2374,27 @@ class CityRepository:
                         "gifts_sent": int(rel.get("gifts_sent") or 0),
                     }
                 )
+        return {
+            **self._build_city_head(profile, target_room, objects),
+            "room_state": current_room_state,
+            "room_states": room_states,
+            "objects": objects,
+            "inventory": inventory,
+            "barn": barn_items,
+            "gifts": gifts,
+            "friends": friends,
+            "npc_relations": relations,
+            "quests": quests,
+            "military_orders": self.build_military_orders_payload(profile_id, int(profile["logical_time"])),
+        }
+
+    def _build_city_head(
+        self,
+        profile: sqlite3.Row,
+        target_room: int,
+        objects: Iterable[dict[str, Any] | sqlite3.Row],
+    ) -> dict[str, Any]:
+        profile_id = profile["profile_id"]
         transport_fleets = self.build_transport_fleets_payload(profile_id, int(profile["logical_time"]), objects)
         resources = self.list_resources(profile_id)
         if target_room == 0 and self.catalog is not None:
@@ -2372,7 +2402,6 @@ class CityRepository:
             capacity = self.railway_terminal_capacity(profile_id)
             if capacity:
                 resources["trains_passengers_capacity"] = capacity
-        military_orders = self.build_military_orders_payload(profile_id, int(profile["logical_time"]))
         visitors = {
             row["object_id"]: json.loads(row["visitors"])
             for row in self._conn.execute(
@@ -2402,27 +2431,17 @@ class CityRepository:
                 "logical_time": profile["logical_time"],
                 "state_version": profile["state_version"],
                 "active_room_id": target_room,
-                "wish_list": wish_list,
-                "unlocked_items": unlocked_items,
+                "wish_list": self.get_wish_list(profile_id),
+                "unlocked_items": self.list_unlocked_items(profile_id),
                 "last_daily_gift_day": str(profile["last_daily_gift_day"] or ""),
                 "bus_region": DEFAULT_PLAYER_BUS_REGION,
-                "shed_capacity": effective_shed_cap,
+                "shed_capacity": max(int(profile["shed_capacity"] or 0), DEFAULT_SHED_CAPACITY),
                 "roll_counter": int(profile["roll_counter"] or 0),
             },
             "room_id": target_room,
-            "room_state": current_room_state,
-            "room_states": room_states,
-            "objects": objects,
-            "inventory": inventory,
-            "barn": barn_items,
-            "shed": shed_items,
-            "gifts": gifts,
-            "friends": friends,
-            "npc_relations": relations,
-            "quests": quests,
+            "shed": self.list_shed_items(profile_id),
             "transport_fleets": transport_fleets,
             "resources": resources,
-            "military_orders": military_orders,
             "visitors": visitors,
         }
 

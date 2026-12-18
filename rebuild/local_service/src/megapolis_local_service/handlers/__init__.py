@@ -94,6 +94,7 @@ class LegacyCommandRouter:
         commands: list[dict[str, Any]],
         *,
         room_id: int | None = None,
+        for_ack: bool = False,
     ) -> dict[str, Any]:
         """Atomically execute a Megapolis 4.07 `POST /check_and_perform` batch."""
         with self.repo.transaction():
@@ -187,7 +188,14 @@ class LegacyCommandRouter:
             final_room = int(refreshed_profile["active_room_id"] or 0) if room_id is None else int(room_id)
             if any(a.get("command") in {"change_room", "switch_room"} and a.get("status") == "room_changed" for a in applied):
                 final_room = int(refreshed_profile["active_room_id"] or 0)
-            city = self.repo.build_city_payload(profile_id, room_id=final_room)
+            head_only = for_ack and not (
+                needs_resync
+                or field_sync_required
+                or barn_sync_required
+                or gifts_sync_required
+                or military_orders_sync_required
+            )
+            city = self.repo.build_city_payload(profile_id, room_id=final_room, head_only=head_only)
             return {
                 "ok": True,
                 "server_time": city["profile"]["logical_time"],

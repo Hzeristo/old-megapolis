@@ -1260,7 +1260,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             self.assertEqual(node.attrib.get("quantity"), "1")
             self.assertEqual(node.attrib.get("new"), "false")
 
-    def test_gateway_http_process_check_android_balance_and_get_user_stat_room_switch(self) -> None:
+    def test_gateway_http_rail_ack_balance_and_room_switch(self) -> None:
         import json
         import threading
         from http.server import ThreadingHTTPServer
@@ -1304,6 +1304,44 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 return ET.fromstring(resp.read())
 
         try:
+            rail_profile = "apk_rail_ack_test"
+            create_rail = {
+                "user_id": rail_profile,
+                "room_id": "0",
+                "cached[0][command]": "create",
+                "cached[0][cmd_id]": "1",
+                "cached[0][klass]": "railroad_buildsite36",
+                "cached[0][x]": "150",
+                "cached[0][y]": "88",
+            }
+            ack_path = "/city_server_local/check_and_perform"
+            field = post_form(ack_path, create_rail).find("field")
+            assert field is not None
+            self.assertEqual(field.get("all"), "false")
+            self.assertEqual([obj.tag for obj in field], ["railroad_buildsite36"])
+            object_id = field[0].attrib["id"]
+            self.assertEqual(self.authority.repo.get_object(rail_profile, object_id)["type_name"], field[0].tag)
+
+            retry_field = post_form(ack_path, create_rail).find("field")
+            assert retry_field is not None
+            self.assertEqual(retry_field.get("all"), "true")
+            self.assertEqual(len(retry_field.findall(f"railroad_buildsite36[@id='{object_id}']")), 1)
+
+            mixed = {
+                **create_rail,
+                "cached[0][cmd_id]": "2",
+                "cached[0][klass]": "railroad_buildsite35",
+                "cached[0][y]": "89",
+                "cached[1][command]": "apply_item_from_barn",
+                "cached[1][cmd_id]": "3",
+                "cached[1][item_id]": "-922410",
+                "cached[1][klass]": "sleeper",
+            }
+            correction = post_form(ack_path, mixed).find("field")
+            assert correction is not None
+            self.assertEqual(correction.get("all"), "true")
+            self.assertIsNotNone(correction.find("railroad_buildsite35"))
+
             pid = "apk_http_wire_test"
             # 1. Cold boot GET/POST `/get_user_stat` with `room_id=0`
             boot_root = post_form(

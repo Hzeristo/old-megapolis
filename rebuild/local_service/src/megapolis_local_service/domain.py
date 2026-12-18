@@ -121,36 +121,43 @@ class LocalAuthority:
     ) -> dict[str, Any]:
         """Idempotently create or load a profile in a single atomic transaction."""
         with self.repo.transaction():
-            self.repo.require_profile_id(profile_id)
-            row = self.repo.get_profile(profile_id)
-            if row is None:
-                self.repo.create_profile(
-                    profile_id, display_name or profile_id, self.clock.now_seconds()
-                )
-                self.repo.seed_profile(
-                    profile_id, default_city_template=self.default_city_template
-                )
-            elif display_name:
-                self.repo.update_display_name(profile_id, display_name)
-            now_sec = self.clock.sync_profile_clock(profile_id)
-            if profile_id.startswith("apk_"):
-                self.repo.migrate_legacy_unsupported_objects(profile_id, catalog=self.catalog_registry)
-                self.repo.ensure_solo_npcs(profile_id)
-                ensure_daily_npc_gifts(self.repo, self.catalog_registry, profile_id, now_sec)
-            profile = self.repo.require_profile(profile_id)
-            self.repo.sync_level_room_unlocks(profile_id, int(profile["level"]))
-            for rid in ROOM_DEFAULTS:
-                st = self.repo.get_room_state(profile_id, rid)
-                if st["unlocked"]:
-                    reconcile_room_zone_unlocks(self.repo, self.catalog_registry, profile_id, rid)
-            if room_id is not None:
-                rid = int(room_id)
-                st = self.repo.get_room_state(profile_id, rid)
-                if st["unlocked"]:
-                    ensure_room_seeded(self.repo, self.catalog_registry, profile_id, rid)
-                    reconcile_room_zone_unlocks(self.repo, self.catalog_registry, profile_id, rid)
-                    self.repo.set_active_room(profile_id, rid)
+            self._prepare_profile(profile_id, display_name=display_name, room_id=room_id)
             return self.repo.build_city_payload(profile_id, room_id=room_id)
+
+    def _prepare_profile(
+        self,
+        profile_id: str,
+        *,
+        display_name: str | None = None,
+        room_id: int | None = None,
+    ) -> None:
+        """Ensure the profile and reconcile persisted state in the caller's transaction."""
+        self.repo.require_profile_id(profile_id)
+        if self.repo.get_profile(profile_id) is None:
+            self.repo.create_profile(
+                profile_id, display_name or profile_id, self.clock.now_seconds()
+            )
+            self.repo.seed_profile(profile_id, default_city_template=self.default_city_template)
+        elif display_name:
+            self.repo.update_display_name(profile_id, display_name)
+        now_sec = self.clock.sync_profile_clock(profile_id)
+        if profile_id.startswith("apk_"):
+            self.repo.migrate_legacy_unsupported_objects(profile_id, catalog=self.catalog_registry)
+            self.repo.ensure_solo_npcs(profile_id)
+            ensure_daily_npc_gifts(self.repo, self.catalog_registry, profile_id, now_sec)
+        profile = self.repo.require_profile(profile_id)
+        self.repo.sync_level_room_unlocks(profile_id, int(profile["level"]))
+        for rid in ROOM_DEFAULTS:
+            st = self.repo.get_room_state(profile_id, rid)
+            if st["unlocked"]:
+                reconcile_room_zone_unlocks(self.repo, self.catalog_registry, profile_id, rid)
+        if room_id is not None:
+            rid = int(room_id)
+            st = self.repo.get_room_state(profile_id, rid)
+            if st["unlocked"]:
+                ensure_room_seeded(self.repo, self.catalog_registry, profile_id, rid)
+                reconcile_room_zone_unlocks(self.repo, self.catalog_registry, profile_id, rid)
+                self.repo.set_active_room(profile_id, rid)
 
     def get_city(self, profile_id: str, *, room_id: int | None = None) -> dict[str, Any]:
         with self.repo.transaction():
@@ -173,7 +180,8 @@ class LocalAuthority:
     ) -> dict[str, Any]:
         """Atomically ensure profile, advance session epoch, settle timers, deliver daily gifts, and return city."""
         with self.repo.transaction():
-            profile = self.ensure_profile(profile_id, room_id=room_id)["profile"]
+            self._prepare_profile(profile_id, room_id=room_id)
+            profile = self.repo.require_profile(profile_id)
             ensure_railway_event(self.repo, profile_id, int(profile["level"]), int(profile["logical_time"]))
             self.repo.advance_session_epoch(profile_id)
             return self.repo.build_city_payload(profile_id, room_id=room_id)
@@ -274,6 +282,18 @@ class LocalAuthority:
     ) -> dict[str, Any]:
         """Atomically execute a Megapolis 4.07 `POST /check_and_perform` batch."""
         return self.legacy_router.apply_batch(profile_id, commands, room_id=room_id)
+
+    def apply_gateway_legacy_batch(
+        self,
+        profile_id: str,
+        commands: list[dict[str, Any]],
+        *,
+        room_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Prepare the profile and execute the batch for an XML acknowledgement."""
+        with self.repo.transaction():
+            self._prepare_profile(profile_id)
+            return self.legacy_router.apply_batch(profile_id, commands, room_id=room_id, for_ack=True)
 
 
 __all__ = [

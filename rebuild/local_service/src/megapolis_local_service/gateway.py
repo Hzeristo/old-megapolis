@@ -31,6 +31,7 @@ from .models import SOLO_NPC_BY_USER_ID
 
 
 _CACHED_CMD_RE = re.compile(r"^cached\[(\d+)\]\[([^\]]+)\]$")
+_RAIL_BUILD_SITE_RE = re.compile(r"railroad_buildsite[0-9]+")
 
 
 def decode_request_path(raw: str) -> str:
@@ -53,6 +54,49 @@ def parse_cached_commands(params: dict[str, str]) -> list[dict[str, str]]:
         field = match.group(2)
         grouped.setdefault(idx, {})[field] = value
     return [grouped[idx] for idx in sorted(grouped)]
+
+
+def _rail_build_site_for_ack(result: dict) -> dict | None:
+    """Confirm one new rail site through the 4.07 partial field merge."""
+    if result["needs_resync"] or result["skipped"] or not result["field_sync_required"]:
+        return None
+
+    creation = None
+    for outcome in result["applied"]:
+        command = outcome["command"]
+        if command == "create":
+            if (
+                creation is not None
+                or outcome["status"] != "created"
+                or not _RAIL_BUILD_SITE_RE.fullmatch(outcome["type_name"])
+                or outcome.get("temporary_id")
+                or outcome.get("unlocked_zones")
+            ):
+                return None
+            creation = outcome
+        elif outcome.get("field_sync_required"):
+            return None
+        elif command == "apply_item_from_barn":
+            if outcome["status"] not in {"material_applied", "upgraded"}:
+                return None
+        elif command not in {"save_settings", "update_in_friends_top"}:
+            return None
+
+    city = result["city"]
+    if creation is None or creation["room_id"] != city["room_id"]:
+        return None
+    if not creation["object_id"].isdigit():
+        return None
+    for obj in city["objects"]:
+        if obj["object_id"] == creation["object_id"]:
+            if (
+                obj["type_name"] == creation["type_name"]
+                and obj["x"] == creation["x"]
+                and obj["y"] == creation["y"]
+            ):
+                return obj
+            break
+    return None
 
 
 _CONFIG_SERVER_VALUE = re.compile(
@@ -242,17 +286,31 @@ class GatewayHandler(BaseHTTPRequestHandler):
                     ),
                 )
                 return
-            if path in {"/check_and_perform", "/verify_purchase", "/mobile_payments"}:
+            if path in {"/check_and_perform", "/verify_purchase", "/mobile_payments", "/process"}:
                 profile_id = self._resolve_profile_id(query)
-                self.authority.ensure_profile(profile_id)
                 raw_room = str(query.get("room_id") or "").strip()
                 req_room_id = int(raw_room) if raw_room.lstrip("-").isdigit() else None
                 commands = parse_cached_commands(query)
+                if path == "/process" and str(query.get("command") or "").strip():
+                    commands.append({k: v for k, v in query.items() if not k.startswith("cached[")})
                 if not commands and path in {"/verify_purchase", "/mobile_payments"}:
                     commands = [{"command": "verify_purchase", **query}]
-                result = self.authority.apply_legacy_batch(
+                if not commands and path == "/process":
+                    city = self.authority.ensure_profile(profile_id)
+                    self._write_xml(
+                        200,
+                        city_to_xml(
+                            city,
+                            self.default_city_template,
+                            type_id_resolver=self.authority.type_id_for,
+                            fill_contract_checker=self.authority.uses_fill_contract_attrs,
+                        ),
+                    )
+                    return
+                result = self.authority.apply_gateway_legacy_batch(
                     profile_id, commands, room_id=req_room_id
                 )
+                rail_build_site = _rail_build_site_for_ack(result) if path == "/check_and_perform" else None
                 self._write_xml(
                     200,
                     command_ack_to_xml(
@@ -261,57 +319,13 @@ class GatewayHandler(BaseHTTPRequestHandler):
                         city=result["city"],
                         template_xml=self.default_city_template,
                         include_field=bool(result["needs_resync"] or result.get("field_sync_required")),
+                        partial_field_object=rail_build_site,
                         include_barn=bool(result.get("barn_sync_required")),
                         include_gifts=bool(result.get("gifts_sync_required")),
                         include_military_orders=bool(result.get("military_orders_sync_required")),
                         type_id_resolver=self.authority.type_id_for,
                         fill_contract_checker=self.authority.uses_fill_contract_attrs,
                         payments=result.get("payments") or None,
-                    ),
-                )
-                return
-            if path == "/process":
-                profile_id = self._resolve_profile_id(query)
-                self.authority.ensure_profile(profile_id)
-                raw_room = str(query.get("room_id") or "").strip()
-                req_room_id = int(raw_room) if raw_room.lstrip("-").isdigit() else None
-                commands = parse_cached_commands(query)
-                if str(query.get("command") or "").strip():
-                    top_cmd = {
-                        k: v for k, v in query.items() if not str(k).startswith("cached[")
-                    }
-                    commands.append(top_cmd)
-                if commands:
-                    result = self.authority.apply_legacy_batch(
-                        profile_id, commands, room_id=req_room_id
-                    )
-                    self._write_xml(
-                        200,
-                        command_ack_to_xml(
-                            profile_id,
-                            result["server_time"],
-                            city=result["city"],
-                            template_xml=self.default_city_template,
-                            include_field=bool(
-                                result["needs_resync"] or result.get("field_sync_required")
-                            ),
-                            include_barn=bool(result.get("barn_sync_required")),
-                            include_gifts=bool(result.get("gifts_sync_required")),
-                            include_military_orders=bool(result.get("military_orders_sync_required")),
-                            type_id_resolver=self.authority.type_id_for,
-                            fill_contract_checker=self.authority.uses_fill_contract_attrs,
-                            payments=result.get("payments") or None,
-                        ),
-                    )
-                    return
-                city = self.authority.ensure_profile(profile_id)
-                self._write_xml(
-                    200,
-                    city_to_xml(
-                        city,
-                        self.default_city_template,
-                        type_id_resolver=self.authority.type_id_for,
-                        fill_contract_checker=self.authority.uses_fill_contract_attrs,
                     ),
                 )
                 return
