@@ -21,7 +21,9 @@ param(
     [switch]$ColdBoot,
     [switch]$UseQuickBoot,
     [switch]$ReinstallApk,
-    [switch]$SkipLaunchApp
+    [switch]$SkipLaunchApp,
+    [ValidateRange(0, 8192)]
+    [int]$VideoMaxSize = 1280
 )
 
 $ErrorActionPreference = "Stop"
@@ -198,9 +200,14 @@ $ErrorActionPreference = $prevEap
 if ($revExit -ne 0) { throw "adb reverse failed with exit code $revExit" }
 Write-Output "Configured adb reverse ($serial) tcp:$Port -> tcp:$Port"
 
-# 4. Ensure Megapolis 4.07 APK is installed (auto-install if missing or -ReinstallApk specified)
+# 4. Install the current local APK or upgrade the previous stock local package.
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$defaultApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_native_static_iap_signed.apk"
+$previousApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_native_static_iap_signed.apk"
+$lowLatencyApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_low_latency_signed.apk"
+$catalogLookupApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_catalog_lookup_signed.apk"
+$defaultApk = $previousApk
+if (Test-Path -LiteralPath $lowLatencyApk) { $defaultApk = $lowLatencyApk }
+if (Test-Path -LiteralPath $catalogLookupApk) { $defaultApk = $catalogLookupApk }
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 $pmPath = ""
@@ -213,7 +220,30 @@ for ($i = 0; $i -lt 10; $i++) {
 }
 $ErrorActionPreference = $prevEap
 
-if (($ReinstallApk -or ($pmPath -notmatch "package:")) -and (Test-Path $defaultApk)) {
+$upgradePreviousApk = $false
+if (-not $ReinstallApk -and $defaultApk -ne $previousApk) {
+    if ($pmPath -match '(?m)^package:(/data/app/[-A-Za-z0-9_./+=]+/base\.apk)\s*$') {
+        $installedPath = $Matches[1]
+        $knownUpgrade = @{
+            # Local 4.07 release from Dec 13, before the fixed lighthouse build.
+            "3ad278cd483cfe1cca2f57715ca2a3139b30d6959657caecf9a1063775993e66" = "54988024"
+        }
+        foreach ($olderApk in @($previousApk, $lowLatencyApk)) {
+            if ($olderApk -ne $defaultApk -and (Test-Path -LiteralPath $olderApk)) {
+                $olderPackage = Get-Item -LiteralPath $olderApk
+                $knownUpgrade[(Get-FileHash -LiteralPath $olderApk).Hash] = [string]$olderPackage.Length
+            }
+        }
+        # Require an exact package hash so deliberately selected custom builds stay installed.
+        $installedSize = (& $adb -s $serial shell stat -c %s $installedPath | Out-String).Trim()
+        if ($knownUpgrade.Values -contains $installedSize) {
+            $installedHash = (& $adb -s $serial shell sha256sum $installedPath | Out-String).Trim().Split(" ")[0]
+            $upgradePreviousApk = $knownUpgrade[$installedHash] -eq $installedSize
+        }
+    }
+}
+
+if (($ReinstallApk -or $upgradePreviousApk -or ($pmPath -notmatch "package:")) -and (Test-Path $defaultApk)) {
     Write-Output "Installing $(Split-Path -Leaf $defaultApk) onto $serial ..."
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -223,7 +253,7 @@ if (($ReinstallApk -or ($pmPath -notmatch "package:")) -and (Test-Path $defaultA
     if ($instExit -ne 0) { throw "Failed to install APK (exit=$instExit)" }
 }
 
-# 4.5. Auto-sync adapted .108 core static files if missing or stale (e.g. after QuickBoot snapshot load or repo update)
+# 4.5. Auto-sync adapted core static files if missing or stale (e.g. after QuickBoot snapshot load or repo update)
 $staticRoot = Join-Path $repoRoot "rebuild\local_service\data\rev83782-test-static-root"
 $remoteDataDir = "/sdcard/Android/data/com.socialquantum.acity"
 $syncCoreFiles = @(
@@ -306,14 +336,18 @@ if (-not $SkipLaunchApp) {
 if ($Desktop) {
     # Force scrcpy to reuse Android SDK's adb.exe so adb reverse tunnel is never reset.
     $env:ADB = $adb
+    $videoBitRate = if ($VideoMaxSize -gt 0 -and $VideoMaxSize -le 1280) { "6M" } else { "12M" }
     $scrcpyArgs = @(
         "--serial=$serial",
         "--window-title=Megapolis 4.07",
         "--no-audio",
         "--max-fps=60",
-        "--video-bit-rate=12M",
+        "--video-bit-rate=$videoBitRate",
         "--stay-awake"
     )
+    if ($VideoMaxSize -gt 0) {
+        $scrcpyArgs += "--max-size=$VideoMaxSize"
+    }
     if ($Fullscreen) {
         $scrcpyArgs += "--fullscreen"
     } else {
@@ -340,7 +374,7 @@ if ($Desktop) {
     } finally {
         if (-not $KeepRunningOnExit) {
             Write-Output "Desktop window closed; shutting down Megapolis cleanly..."
-            & $stopGame -Port $Port -AndroidSdk $AndroidSdk
+            & $stopGame -Port $Port -AndroidSdk $AndroidSdk -AvdName $AvdName
         } else {
             Write-Output "Desktop window closed (-KeepRunningOnExit set; emulator & gateway kept running)."
         }

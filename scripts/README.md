@@ -1,28 +1,39 @@
-# 运行与运维脚本索引 (`scripts/`)
+# Windows 启动与运维
 
-所有启动、停止、设备初始化与语言切换脚本统一收敛在此目录（兼容 Windows PowerShell 5.1）。
+从仓库根目录运行。默认使用玩家库 `rebuild/local_service/data/megapolis-live-verify.db` 和请求日志 `gateway-requests.jsonl`。开发验收见下方[隔离检查](#隔离检查)，截图和划屏见[工具手册](../tools/README.md)。
 
-> **说明**：若本机 PowerShell 执行策略限制直接运行 `.ps1`，可在命令前加 `powershell -ExecutionPolicy Bypass -File .\scripts\<脚本名>.ps1 ...`。
+## 日常操作
 
-| 脚本 | 用途 | 常用示例 |
-|---|---|---|
-| [`../Play_Megapolis_407.bat`](../Play_Megapolis_407.bat) | **Windows 双击开玩（推荐）**：自动绕过 PowerShell 执行策略，调用 `start_game.ps1 -Desktop` 启动 RTX 硬件加速无头模拟器 + `scrcpy` 纯游戏窗口；关窗自动存档退出 | 双击 `Play_Megapolis_407.bat`（或传 `-Fullscreen` / `-Mute`） |
-| [`start_game.ps1`](start_game.ps1) | **一键开玩**：自动后台拉起纯离线网关 → 启动/复用 `Megapolis_X86_API28`（默认 `-Gpu host`）→ 映射 `adb reverse tcp:8765` → 启动 4.07 APK；加 `-Desktop` 启用无头 + `scrcpy` 桌面窗口 | `.\scripts\start_game.ps1 -Desktop` / `-Fullscreen` / `-ReinstallApk` / `-KeepRunningOnExit` / `-Gpu swiftshader_indirect` |
-| [`stop_game.ps1`](stop_game.ps1) | **一键关闭**：关闭 `scrcpy` 窗口 → 强停游戏 → 优雅关闭模拟器 → 停止本地 `gateway` 进程 | `.\scripts\stop_game.ps1` / `.\scripts\stop_game.ps1 -KeepEmulator` |
-| [`start_gateway.ps1`](start_gateway.ps1) | 单独启动本地兼容网关（默认纯离线，含端口占用与依赖资产预检） | `.\scripts\start_gateway.ps1` / `.\scripts\start_gateway.ps1 -OnlineCdn -Background` |
-| [`seed_device.ps1`](seed_device.ps1) | 幂等预置模拟器 `.108` 静态资产、`city_items_2_407.bin`、`textures_2_png.plist`、`city_earth.dat`、`*.strings.108`、`font_zh.zip` 与 `preferences.txt` | `.\scripts\seed_device.ps1 -Lang zh -ClearEarthCache` |
-| [`switch_language.ps1`](switch_language.ps1) | 查看或一键切换游戏语言（绕过俄区 APK 菜单缺失国旗按钮限制） | `.\scripts\switch_language.ps1 -Show` / `.\scripts\switch_language.ps1 -Lang en` |
+```powershell
+.\Play_Megapolis_407.bat                    # 双击也可，打开 scrcpy 桌面窗口
+.\scripts\start_game.ps1                    # 使用模拟器窗口，和上面二选一
+.\scripts\switch_language.ps1 -Show
+.\scripts\switch_language.ps1 -Lang zh      # 也可在启动时传 -Lang zh
+.\scripts\stop_game.ps1
+```
 
-## 桌面窗口键鼠操作（`Play_Megapolis_407.bat` / `-Desktop`）
+- [桌面入口](../Play_Megapolis_407.bat)用 Windows PowerShell 调用 [start_game.ps1](start_game.ps1) 的 `-Desktop` 模式。默认启动离线网关、启用主机 GPU、建立 `adb reverse tcp:8765 tcp:8765`、同步变动的静态文件并启动应用。默认禁用 Quick Boot 快照，模拟器用户数据仍持久化。
+- 默认镜像长边上限 1280，最高 60 FPS、6 Mbps。`-VideoMaxSize 0` 用设备原始分辨率和 12 Mbps。窗口用 `-WindowWidth` 或 `-Fullscreen` 调整。左键点按或拖图，滚轮缩放，Ctrl + 左键拖动连续缩放，右键返回。
+- 关窗默认调用 [stop_game.ps1](stop_game.ps1)。`-KeepRunningOnExit` 保持后台。手动停止时可用 `-KeepEmulator` 或 `-KeepGateway`。停止脚本按 AVD 名称定位模拟器，Android shell 超时后仍会尝试关闭，按端口停止网关。
+- [switch_language.ps1](switch_language.ps1) 支持 `-Serial` 和 `-NoRelaunch`。启动时未指定语言且设备缺少偏好时才初始化为简体中文。
 
-- **左键点击 / 拖拽**：点击建筑、按钮与平移城市地图
-- **鼠标滚轮**：在光标处直接放大 / 缩小地图（由 `classes2.dex` 内 `ACountryView` 滚轮转双指缩放桥实现，零 `libaCity.so` 改动）
-- **Ctrl + 左键拖拽**：`scrcpy` 原生双指连续缩放
-- **右键**：Android 返回 / 关闭弹窗
-- **关闭窗口**：自动强停游戏落盘、保存模拟器快照并关闭后台网关（传 `-KeepRunningOnExit` 可保持后台常驻以便秒开）
+## 本地前提
 
-## 环境初始化与底层工具（位于 `rebuild/`）
+1. Python 3.12+，Android SDK 默认 `D:\Android\Sdk`，AVD 默认 `Megapolis_X86_API28`。桌面模式还要有 scrcpy，可传 `-ScrcpyPath`。首次配置可查看 [setup_android.ps1](../rebuild/local_service/tools/setup_android.ps1)。它会安装 SDK 组件、接受许可证、设置用户环境变量并创建或配置 API 28 x86 AVD。
+2. 在 `rebuild/local_service/data/` 准备 [4.07 适配资源和目录](../rebuild/local_service/README.md)。[start_gateway.ps1](start_gateway.ps1) 会检查 `rev83782-test-static-root/`、其中的 `def_apps_ios.yml`、`city_items_407_catalog.json` 和 `cdn_rev83782_asset_cache/`。`-OnlineCdn` 会开启联网回填，离线验收不传。
+3. 同目录下的签名 APK 依次优先选 `Megapolis_4.07_catalog_lookup_signed.apk`、`Megapolis_4.07_low_latency_signed.apk`、`Megapolis_4.07_native_static_iap_signed.apk`。启动器按包大小和完整 SHA-256 识别可自动升级的旧默认构建。其他自选构建会保留，显式切回默认包用 `.\Play_Megapolis_407.bat -ReinstallApk`。[打包与回退](../rebuild/native_layer/patches/README.md)
+4. 新设备需要完整预置时，在仅有目标设备在线且已装包的条件下运行 `.\scripts\seed_device.ps1 -Lang zh`。[预置脚本](seed_device.ps1) 会停应用，写入 `.108` 文件、字体及偏好。`-ClearEarthCache` 清地表缓存，`-ClearOfflineQueue` 会丢弃未提交的离线请求。
 
-- 首次安装 D 盘 Android SDK 与创建 `Megapolis_X86_API28` AVD：[`rebuild/local_service/tools/setup_android.ps1`](../rebuild/local_service/tools/setup_android.ps1)
-- CMake/NDK 原生底座配置：[`rebuild/native_layer/tools/configure_native.ps1`](../rebuild/native_layer/tools/configure_native.ps1)
-- `abba\x02` 键位适配与目录导出：`python -m megapolis_local_service.abba_adapter`（详见 [`notes/COMPONENT-SPEC.md`](../notes/COMPONENT-SPEC.md)）
+## 隔离检查
+
+- **先查端口和设备。** 已有监听时网关脚本直接返回，传入的新 `-DbPath` 和 `-LogPath` 不生效。已有设备时启动器取首台在线设备。`-AvdName` 指定要新启动的 AVD，无法筛选正在运行的设备。
+- 单独验证网关可用下例。先确认 18765 空闲。从启动输出核对实际 DB，前台运行结束按 Ctrl+C。脚本以服务目录为工作目录，数据库和日志使用绝对路径。
+
+```powershell
+$run = Join-Path $PWD "rebuild/local_service/data/scratch-$([guid]::NewGuid())"
+New-Item -ItemType Directory -Path $run | Out-Null
+.\scripts\start_gateway.ps1 -Port 18765 -DbPath "$run/test.db" -LogPath "$run/requests.jsonl"
+```
+
+- 此例仅启动网关。接入 APK 时核对包内回环端口、隔离设备上的反向映射与主机端口。启动脚本的 `-Port` 会映射两端同号端口，不能改写包内地址。`start_game.ps1` 可传 `-DbPath`，单独指定请求日志使用 `start_gateway.ps1`。
+- 验收后只停止这次启动的 AVD 和网关。详情见[工程守则](../notes/ENGINEERING-LESSONS.md)。
