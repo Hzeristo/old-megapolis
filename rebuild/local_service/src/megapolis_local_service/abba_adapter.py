@@ -416,7 +416,10 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
     },
     "beltway_hoover_bridge_place": {
         "target": "beltway_hoover_bridge_buildsite",
-        "req_replace": {"beltway_road6_project_stage8": "beltway_ring_stage3"},
+        "req_replace": {
+            "beltway_road6_project_stage8": "beltway_ring_stage1",
+            "beltway_ring_stage3": "beltway_ring_stage1",
+        },
     },
     "beltway_novum_place": {
         "target": "beltway_novum_buildsite",
@@ -424,7 +427,10 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
     },
     "beltway_guron_place": {
         "target": "beltway_guron_buildsite",
-        "req_replace": {"beltway_novum_project_stage4": "beltway_novum_stage3"},
+        "req_replace": {
+            "beltway_novum_project_stage4": "beltway_novum_stage1",
+            "beltway_novum_stage3": "beltway_novum_stage1",
+        },
         "image": "beltway_guron_buildsite",
     },
     "beltway_krite_place": {
@@ -518,11 +524,18 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
     },
     "beltway_gelicon_place": {
         "target": "beltway_gelicon_buildsite",
-        "req_replace": {"beltway_road8_project_stage5": "beltway_geo_quantum_stage3"},
+        # The classic Ring Road event builds Gelicon immediately after Nephilim.
+        "req_replace": {
+            "beltway_road8_project_stage5": "beltway_ring_stage1",
+            "beltway_geo_quantum_stage3": "beltway_ring_stage1",
+        },
     },
     "beltway_tiflops_place": {
         "target": "beltway_tiflops_buildsite",
-        "req_replace": {"beltway_gelicon_project_stage4": "beltway_gelicon_stage3"},
+        "req_replace": {
+            "beltway_gelicon_project_stage4": "beltway_gelicon_stage1",
+            "beltway_gelicon_stage3": "beltway_gelicon_stage1",
+        },
     },
     "beltway_stone_tunnel_exit_place": {
         "target": "beltway_stone_tunnel_exit_buildsite",
@@ -545,6 +558,9 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
         "req_replace": {"beltway_boomslang_project_stage4": "beltway_boomslang_stage1"},
     },
     "beltway_suspension_bridge_entry_buildsite": {
+        "req_replace": {"beltway_suspension_bridge_stage1": "beltway_boomslang_stage1"},
+    },
+    "beltway_suspension_bridge_entry_stage1": {
         "req_replace": {"beltway_suspension_bridge_stage1": "beltway_boomslang_stage1"},
     },
     "beltway_suspension_bridge_place": {
@@ -577,6 +593,17 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
         "req_replace": {"coral_island_right_exit_project_stage4": "coral_island_right_exit_stage1"},
     },
 }
+
+# Make unlocked ring projects selectable even when the player cannot yet pay
+# for their foundations. An auto-creatable place silently disappears when
+# the native create command fails its coin check.
+CLASSIC_407_BELTWAY_BUILD_PLACES = frozenset(
+    name
+    for name, spec in CLASSIC_407_MAP_PLACE_REWIRE.items()
+    if "target" in spec
+    and name != "beltway_ring_place"
+    and name.startswith(("beltway_", "bridge_leviathan_", "coral_island_", "tunnel_inlet_"))
+)
 
 # Rev-83782 pairs the 42 Road Junction / Transport Overpass / Ring Road hubs
 # with `moutain_decor_base` companion background decors whose ABBA2
@@ -1227,9 +1254,9 @@ CLASSIC_407_OPTIONS_REQUIRE_REWIRE: dict[str, str] = {
     "beltway_road2_project_stage7": "beltway_costalis_stage3",
     "beltway_road4_project_stage8": "beltway_guron_stage1",
     "beltway_road5_project_stage8": "beltway_hoover_bridge_stage1",
-    "beltway_road6_project_stage8": "beltway_ring_stage3",
+    "beltway_road6_project_stage8": "beltway_ring_stage1",
     "beltway_road7_project_stage8": "bridge_leviathan_stage1",
-    "beltway_road8_project_stage5": "beltway_geo_quantum_stage3",
+    "beltway_road8_project_stage5": "beltway_ring_stage1",
     "beltway_road9_project_stage5": "beltway_stone_tunnel_entry_stage1",
     "beltway_road10_project_stage7": "beltway_rinofis_stage1",
     "beltway_road12_project_stage7": "beltway_smart_stage3",
@@ -3724,6 +3751,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         static_rewire = CLASSIC_407_MAP_PLACE_REWIRE.get(type_name)
         dyn_rewire = dynamic_complex_rewires.get(type_name) if static_rewire is None else None
         rewire_spec = static_rewire if static_rewire is not None else dyn_rewire
+        if static_rewire is not None and type_name in CLASSIC_407_BELTWAY_BUILD_PLACES:
+            rewire_spec = {**static_rewire, "superclass": "building_place"}
         if rewire_spec is not None:
             rewired_any = False
             if "superclass" in rewire_spec:
@@ -5707,6 +5736,114 @@ def adapt_city_hierarchy_for_407(
     }
 
 
+def _restore_beltway_road_buildsites(text: str) -> str:
+    """Use the classic construction classes for the surviving ground and tunnel tiles."""
+    road_numbers = r"(?:1[23]|8[4-9]|9[0-9]|10[0134])"
+    template = re.compile(
+        r"(?m)^  - &(?:beltway_road_template"
+        + road_numbers
+        + r"|beltway_vert_tunnel[56]_template|template_vert_tunnel4_autobuild)\n"
+        r"(?:^    .*\n|^#.*\n)*"
+    )
+
+    def restore_template(match: re.Match[str]) -> str:
+        block = re.sub(
+            rf'(?m)^(    class: ")beltway_road({road_numbers})"$',
+            r'\1beltway_road_buildsite\2"',
+            match[0],
+        )
+        block = re.sub(
+            r'(?m)^(    class: ")(beltway_vert_tunnel[456])(?:_autobuild)?"$',
+            r'\1\2_buildsite"',
+            block,
+        )
+        return re.sub(r'(?m)^    type: "fake"\n', "", block)
+
+    text = template.sub(restore_template, text)
+    ground = re.compile(
+        r'(?m)^      - class: "beltway_road(84|85|86|94)_free"[^\n]*\n'
+        r'(?:^        .*\n)*'
+    )
+
+    def restore_ground(match: re.Match[str]) -> str:
+        block = match[0].replace(f"beltway_road{match[1]}_free", f"beltway_road_buildsite{match[1]}", 1)
+        if "\n        placeholder:" not in block:
+            first, rest = block.split("\n", 1)
+            block = f"{first}\n        placeholder: milestones\n{rest}"
+        return block
+
+    text = ground.sub(restore_ground, text)
+    return re.sub(r'(?m)^(        class: ")(beltway_uw_tunnel[123])_fake"$', r'\1\2_buildsite"', text)
+
+
+def _restore_beltway_route_links(text: str) -> str:
+    """Restore the classic junctions and the route tags on the shared Inlet tunnel."""
+    # These records survive in rev-83782 as commented-out Ring Road tiles.
+    restored_positions = {(-105, y) for y in (*range(18, 26), *range(55, 60))}
+    restored_positions.update({(-87, 2), (-86, 1), *((x, 2) for x in range(-69, -64))})
+    restored_positions.update((x, 176) for x in range(39, 44))
+    commented_node = re.compile(
+        r"(?m)^      # - [^\n]+\n(?:^      #   [^\n]*\n)*"
+        r"|^#       - [^\n]+\n(?:^#         [^\n]*\n)*"
+    )
+    coord = re.compile(r"(?m)^        pos: \[(-?\d+), (-?\d+)\]")
+
+    def restore_node(match: re.Match[str]) -> str:
+        block = re.sub(r"(?m)^      # ", "      ", match[0])
+        block = re.sub(r"(?m)^# ", "", block)
+        pos = coord.search(block)
+        if pos is None or tuple(map(int, pos.groups())) not in restored_positions:
+            return match[0]
+        tags = {
+            "beltway_ring_gelicon": "beltway_ring_stage1",
+            "beltway_costalis_ying_yang": "beltway_ying_yang_stage1",
+            "beltway_solar_costalis": (
+                "beltway_cobra_stage1" if -69 <= int(pos[1]) <= -65 else "beltway_costalis_stage3"
+            ),
+        }
+        route = next((key for key in tags if key in block), None)
+        if route is None:
+            return match[0]
+        if block.startswith("      - <<:"):
+            block += f'        require: "{tags[route]}"\n'
+        return block
+
+    text = commented_node.sub(restore_node, text)
+    node = re.compile(r'(?ms)^      - [^\n]+\n.*?(?=^      - |^ {0,4}[\w\x22\x27]|\Z)')
+    # Match the entry with its route tag as coordinates are also used by railways.
+    edits = {
+        (-114, 35): ("beltway_costalis", "[-114, 64]", "[-105, 55]"),
+        (-114, 64): ("beltway_ying_yang", "prev_pos: [-114, 35]", "prev_pos: [-105, 59]"),
+        (-105, 17): ("beltway_solar_costalis", "# next_pos: [-105, 18]", "next_pos: [-105, 18]"),
+        (-88, 2): ("beltway_solar_costalis", "\n#        prev_pos: [-86, 1]", "\n        prev_pos: [-87, 2]"),
+        (-86, 1): ("beltway_solar_costalis", "prev_pos: [-88, 2]", "prev_pos: [-87, 2]"),
+        (-64, 2): ("beltway_solar_costalis", "# prev_pos: [-65, 2]", "prev_pos: [-65, 2]"),
+        (113, -44): ("beltway_smart_aquamarine", "\n#        prev_pos: [116, -47]", "\n        prev_pos: [116, -47]"),
+        (18, 172): ("beltway_ring_gelicon", "\n        next_pos: [44, 176]", "\n        next_pos: [39, 176]"),
+        (44, 176): ("beltway_ring_gelicon", "prev_pos: [18, 172]", "prev_pos: [43, 176]"),
+    }
+
+    def restore_links(match: re.Match[str]) -> str:
+        block = match[0]
+        pos = coord.search(block)
+        if pos is None:
+            return block
+        xy = tuple(map(int, pos.groups()))
+        edit = edits.get(xy)
+        if edit and edit[0] in block:
+            block = block.replace(edit[1], edit[2], 1)
+            if xy == (-114, 35) and "          - [-105, 25]\n" not in block:
+                block = block.replace("          - [-105, 55]\n", "          - [-105, 55]\n          - [-105, 25]\n", 1)
+        if xy == (116, -47) and "beltway_smart_aquamarine" in block and "next_pos:" not in block:
+            block = block.replace("        pos: [116, -47]\n", "        pos: [116, -47]\n        next_pos: [113, -44]\n", 1)
+        if xy in {(83, -95), (83, -96), (83, -98)} and "tunnel_inlet_out" in block and "beltway_aquamarine_arena" not in block:
+            block = block.replace("        tags: [undersea_tunnel_quest]\n", "")
+            block = block.replace('        require: "tunnel_inlet_out"\n', '        require: "tunnel_inlet_out"\n        tags: [undersea_tunnel_quest, beltway_aquamarine_arena]\n', 1)
+        return block
+
+    return node.sub(restore_links, text)
+
+
 def adapt_city_options_for_407(
     src_path: str | Path,
     dst_path: str | Path,
@@ -5723,6 +5860,7 @@ def adapt_city_options_for_407(
        buildable `*mining_railroad_template16..23` (`train_transport`, rails + sleepers),
        preserving explicit per-tile `type: fake` connectors.
     4. Adds the static connecting tile for Room 0's logistics territory access road.
+    5. Restores the Gelicon fake road corner in the axis-aligned format that 4.07 reads.
     """
     src = Path(src_path)
     dst = Path(dst_path)
@@ -5733,15 +5871,19 @@ def adapt_city_options_for_407(
     r1_tpl_re = re.compile(r'^(\s*-\s*<<:\s*\*?)free_railroad_template(1[6-9]|2[0-3])\b(.*)$')
     r1_feat_re = re.compile(r'^(\s*-\s*)(["\']?)mining_transport(\2)(.*)$')
     zro_obj_id_re = re.compile(r'^(\s*)-\s*(\d+)\b')
+    road_from_re = re.compile(r'^( +)- +from:\s*(\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\])\s*(?:#.*)?$')
+    road_to_re = re.compile(r'^( +)to:\s*\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]\s*(?:#.*)?$')
     beltway_requires_rewired = 0
     room1_rail_templates_restored = 0
     room1_rail_features_restored = 0
     zone_road_objects_restored = 0
+    road_segments_repaired = 0
     in_railroad_sec = False
     in_railroad_room1 = False
     in_roads_sec = False
     cur_roads_room: str | None = None
     cur_roads_section = ""
+    segment_start: tuple[int, re.Match[str]] | None = None
     segment_require_indent: int | None = None
     in_zro_sec = False
     cur_zro_zone: str | None = None
@@ -5775,7 +5917,7 @@ def adapt_city_options_for_407(
         zro_objects_indent = ""
         zro_seen_ids = set()
 
-    for line in text.splitlines(keepends=True):
+    for line_number, line in enumerate(text.splitlines(keepends=True), 1):
         eol = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
         body = line[: len(line) - len(eol)] if eol else line
         stripped = body.lstrip()
@@ -5835,11 +5977,35 @@ def adapt_city_options_for_407(
                 zro_objects_indent = ""
                 zro_seen_ids = set()
 
+        in_road_segments = in_roads_sec and cur_roads_section in {"segments", "fake_segments"}
+        if not in_road_segments or (
+            segment_start is not None and stripped and not stripped.startswith("#")
+            and indent_len <= len(segment_start[1][1])
+        ):
+            segment_start = None
+        if in_road_segments and (endpoint := road_from_re.match(body)):
+            segment_start = len(rebuilt_lines), endpoint
+        elif in_road_segments and segment_start is not None and (endpoint := road_to_re.match(body)):
+            index, start = segment_start
+            from_xy = int(start[3]), int(start[4])
+            to_xy = int(endpoint[2]), int(endpoint[3])
+            if from_xy[0] != to_xy[0] and from_xy[1] != to_xy[1]:
+                if (cur_roads_room, cur_roads_section, from_xy, to_xy) != (
+                    "0", "fake_segments", (72, 149), (73, 148),
+                ):
+                    raise ValueError(
+                        f"{src}:{line_number}: roads room {cur_roads_room} {cur_roads_section}: "
+                        f"4.07 cannot expand {from_xy} -> {to_xy}"
+                    )
+                # The adjacent Gelicon horizontal segment already covers (72,149)-(73,149).
+                original = rebuilt_lines[index]
+                rebuilt_lines[index] = original[:start.start(2)] + "[73, 149]" + original[start.end(2):]
+                road_segments_repaired += 1
+            segment_start = None
+
         if not stripped.startswith("#"):
             if not (
-                in_roads_sec
-                and cur_roads_room == "0"
-                and cur_roads_section in {"segments", "fake_segments"}
+                in_road_segments and cur_roads_room == "0"
             ):
                 segment_require_indent = None
             elif stripped:
@@ -5877,7 +6043,7 @@ def adapt_city_options_for_407(
             rebuilt_lines.append(logistics_connector)
         rebuilt_lines.append(line)
     _flush_zro_extras("\n")
-    out = "".join(rebuilt_lines)
+    out = _restore_beltway_road_buildsites(_restore_beltway_route_links("".join(rebuilt_lines)))
 
     has_templates = any(line.startswith("quest_goals_hints_templates:") for line in out.splitlines())
     if has_templates:
@@ -5897,6 +6063,7 @@ def adapt_city_options_for_407(
         "room1_rail_templates_restored": room1_rail_templates_restored,
         "room1_rail_features_restored": room1_rail_features_restored,
         "zone_road_objects_restored": zone_road_objects_restored,
+        "road_segments_repaired": road_segments_repaired,
         "size": dst.stat().st_size,
     }
 

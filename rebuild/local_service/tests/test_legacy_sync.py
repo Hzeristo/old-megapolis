@@ -3643,6 +3643,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "beltway_ring_place",
             "beltway_ring_project_buildsite",
             "beltway_ring_buildsite",
+            "beltway_ring_stage1",
             "beltway_ring_stage3",
             "beltway_hoover_bridge_place",
             "beltway_hoover_bridge_project_buildsite",
@@ -3914,8 +3915,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(_field("beltway_ring_place", 6), [(8, "beltway_ring_buildsite")])
         self.assertEqual(_field("beltway_ring_place", 46), 31)
         self.assertEqual(_field("beltway_ring_place", 75), [(76, "transport_overpass")])
+        self.assertEqual(_field("beltway_hoover_bridge_place", 59), "building_place")
         self.assertEqual(_field("beltway_hoover_bridge_place", 6), [(8, "beltway_hoover_bridge_buildsite")])
-        self.assertEqual(_field("beltway_hoover_bridge_place", 626), [(627, [(629, "beltway_ring_stage3")])])
+        self.assertEqual(_field("beltway_hoover_bridge_place", 626), [(627, [(629, "beltway_ring_stage1")])])
         self.assertEqual(_field("beltway_greip_bridge_place", 43), 53)
         self.assertEqual(_field("beltway_greip_bridge_place", 75), [(76, "beltway_smart_stage3")])
         self.assertEqual(
@@ -4011,7 +4013,8 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         or1 = adapt_city_options_for_407(opt_src, opt_dst1)
         self.assertEqual(or1["beltway_requires_rewired"], 5)
         opt_out = opt_dst1.read_text(encoding="utf-8")
-        self.assertIn('        require: "beltway_ring_stage3"\n', opt_out)
+        self.assertIn('      - class: "beltway_road_buildsite94"\n', opt_out)
+        self.assertIn('        require: "beltway_ring_stage1"\n', opt_out)
         self.assertIn('      #   require: "beltway_road6_project_stage8"\n', opt_out)
         self.assertIn('        require: "beltway_tunnel_exit1_stage1"\n', opt_out)
         self.assertIn('        require: "bridge_leviathan_stage1"\n', opt_out)
@@ -4066,6 +4069,40 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         hz2 = adapt_city_hierarchy_for_407(hz_dst1, dz_src, hz_dst2)
         self.assertEqual(hz2["zone_unlocks_rewired"], 0)
         self.assertEqual(hz_out, hz_dst2.read_text(encoding="utf-8"))
+
+    def test_city_options_407_repairs_gelicon_and_rejects_unknown_diagonal_roads(self) -> None:
+        from megapolis_local_service.abba_adapter import adapt_city_options_for_407
+
+        source = self.root / "options.yml"
+        adapted = self.root / "options_407.yml"
+        repeated = self.root / "options_407_repeated.yml"
+        roads = (
+            'roads:\n'
+            '  "0":\n'
+            '    fake_segments:\n'
+            '      - from: [72, 149] # Gelicon\n'
+            '        to: [73, 148]\n'
+            '        require:\n'
+            '          - "beltway_gelicon_project_stage1"\n'
+            '      - from: [74, 149]\n'
+            '        to: [72, 149]\n'
+            '  "1":\n'
+            '    segments:\n'
+            '      - from: [-1, 0]\n'
+            '        to: [-1, 0]\n'
+        )
+        source.write_text(roads, encoding="utf-8")
+        self.assertEqual(adapt_city_options_for_407(source, adapted)["road_segments_repaired"], 1)
+        self.assertTrue(adapted.read_text(encoding="utf-8").startswith(
+            roads.replace("from: [72, 149] # Gelicon", "from: [73, 149] # Gelicon")
+        ))
+        self.assertEqual(adapt_city_options_for_407(adapted, repeated)["road_segments_repaired"], 0)
+        self.assertEqual(adapted.read_bytes(), repeated.read_bytes())
+
+        source.write_text(roads.replace("to: [-1, 0]", "to: [0, -1]"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, r"roads room 1 segments: 4\.07 cannot expand"):
+            adapt_city_options_for_407(source, adapted)
+        self.assertEqual(adapted.read_bytes(), repeated.read_bytes())
 
     def test_beltway_map_dialog_abba2_config_hub_keys_and_unbuilt_back_tags(self) -> None:
         import struct
@@ -4202,8 +4239,8 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(rep1["beltway_transport_config_injected"], 1)
         self.assertEqual(rep1["beltway_hubs_remapped"], 2)
         self.assertEqual(rep1["beltway_back_places_patched"], 2)
-        # 1 ("beltway") + 7 missing station tags + 10 missing route tags = 18 strings appended
-        self.assertEqual(rep1["strings_appended"], 18)
+        # Transport and route tags, plus the classic Hoover Bridge prerequisite.
+        self.assertEqual(rep1["strings_appended"], 19)
 
         buf = dst1.read_bytes()
         pool_start, new_offsets = _locate_string_table(buf)

@@ -231,6 +231,7 @@ $syncCoreFiles = @(
     @{ Src = "city_hierarchy_407.yml"; Dst = "city_hierarchy.yml.108" },
     @{ Src = "city_items_2_407.bin"; Dst = "city_items_2.bin.108" },
     @{ Src = "city_options_407.yml"; Dst = "city_options.yml.108" },
+    @{ Src = "city_options_407.yml"; Dst = "city_options.yml.127" },
     @{ Src = "city_quests_407.yml"; Dst = "city_quests.yml.108" },
     @{ Src = "iCity\textures_2_png.plist"; Dst = "textures_2.plist.108" },
     @{ Src = "iCity\ui\object_images.city@2x.zip"; Dst = "object_images.city@2x.zip.108" }
