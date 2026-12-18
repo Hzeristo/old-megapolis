@@ -757,7 +757,7 @@ def handle_buy_all_items_dispatch(
 def handle_hire_bot(
     repo: CityRepository,
     catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
@@ -798,7 +798,7 @@ def handle_hire_bot(
                     ctx.profile_id, coins=mc, gold=gold_cost, clamp=True
                 )
                 attached, all_ready, upgraded = _attach_and_maybe_upgrade(
-                    repo, catalog, ctx, field_row, {mat: 1}
+                    repo, catalog, clock, ctx, field_row, {mat: 1}
                 )
                 out: dict[str, Any] = {
                     "status": "upgraded"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from ..catalog import CatalogRegistry
@@ -86,6 +87,7 @@ def _attach_materials_to_buildsite(
 def upgrade_buildsite_stage(
     repo: CityRepository,
     catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     row: Any,
     *,
@@ -160,6 +162,20 @@ def upgrade_buildsite_stage(
     promoted_warehouse = next_type in WAREHOUSE_TYPE_NAMES
     if promoted_warehouse:
         update_kwargs["output_fill"] = repo.effective_shed_capacity(ctx.profile_id)
+    if row["room_id"] == 0:
+        if any(
+            cur_info.get(key) != next_info.get(key)
+            for key in ("railway_productivity", "railway_productivity_limit")
+        ):
+            clock.bank_railway_station_stock(ctx.profile_id, None, ctx.now_sec)
+        elif catalog.is_railway_route_station(cur_type):
+            clock.bank_railway_station_stock(
+                ctx.profile_id, {cur_info["railway_station_tag"]}, ctx.now_sec
+            )
+        elif new_state == "2" and catalog.is_railway_route_station(next_type):
+            extra = json.loads(row["extra_attrs_json"] or "{}")
+            extra["last_pick_time"] = str(ctx.now_sec)
+            update_kwargs["extra_attrs_json"] = json.dumps(extra)
     repo.update_object(
         ctx.profile_id,
         item_id,
@@ -189,6 +205,7 @@ def upgrade_buildsite_stage(
 def _attach_and_maybe_upgrade(
     repo: CityRepository,
     catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     row: Any,
     additions: dict[str, int],
@@ -206,7 +223,7 @@ def _attach_and_maybe_upgrade(
         refreshed = repo.get_object(ctx.profile_id, str(row["object_id"]))
         if refreshed is not None:
             upgrade_result = upgrade_buildsite_stage(
-                repo, catalog, ctx, refreshed, require_materials=True
+                repo, catalog, clock, ctx, refreshed, require_materials=True
             )
     return attached, all_ready, upgrade_result
 
@@ -214,7 +231,7 @@ def _attach_and_maybe_upgrade(
 def handle_apply(
     repo: CityRepository,
     catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
@@ -227,7 +244,7 @@ def handle_apply(
         return {"status": "ignored_no_material", "item_id": item_id}
     coins, gold = catalog.material_cost(material)
     spent_coins, spent_gold = repo.deduct_currency(ctx.profile_id, coins=coins, gold=gold, clamp=True)
-    attached, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, ctx, row, {material: 1})
+    attached, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, clock, ctx, row, {material: 1})
     result: dict[str, Any] = {
         "status": "upgraded" if upgraded and upgraded.get("status") == "upgraded" else "material_applied",
         "source": "shop",
@@ -248,7 +265,7 @@ def handle_apply(
 def handle_apply_barn(
     repo: CityRepository,
     catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
@@ -266,7 +283,7 @@ def handle_apply_barn(
             "material": material,
             "needs_resync": True,
         }
-    attached, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, ctx, row, {material: 1})
+    attached, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, clock, ctx, row, {material: 1})
     result: dict[str, Any] = {
         "status": "upgraded" if upgraded and upgraded.get("status") == "upgraded" else "material_applied",
         "source": "barn",
@@ -301,7 +318,7 @@ def handle_apply_item(
         return {"status": "object_not_found", "item_id": item_id}
     if not material:
         return {"status": "ignored_no_material", "item_id": item_id}
-    attached, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, ctx, row, {material: 1})
+    attached, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, clock, ctx, row, {material: 1})
     result: dict[str, Any] = {
         "status": "upgraded" if upgraded and upgraded.get("status") == "upgraded" else "material_applied",
         "source": source,
@@ -320,7 +337,7 @@ def handle_apply_item(
 def handle_buy_all_materials(
     repo: CityRepository,
     catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
@@ -359,7 +376,7 @@ def handle_buy_all_materials(
     spent_coins, spent_gold = repo.deduct_currency(
         ctx.profile_id, coins=total_coins, gold=total_gold, clamp=True
     )
-    updated, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, ctx, row, additions)
+    updated, all_ready, upgraded = _attach_and_maybe_upgrade(repo, catalog, clock, ctx, row, additions)
     result: dict[str, Any] = {
         "status": "upgraded" if upgraded and upgraded.get("status") == "upgraded" else "bought_all_materials",
         "item_id": item_id,
@@ -379,7 +396,7 @@ def handle_buy_all_materials(
 def handle_complete_build(
     repo: CityRepository,
     catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
@@ -415,6 +432,7 @@ def handle_complete_build(
     return upgrade_buildsite_stage(
         repo,
         catalog,
+        clock,
         ctx,
         row,
         require_materials=True,
@@ -425,7 +443,7 @@ def handle_complete_build(
 def handle_complete_build_without_materials(
     repo: CityRepository,
     catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
@@ -445,7 +463,7 @@ def handle_complete_build_without_materials(
             total_gold += mg * missing
     if total_coins or total_gold:
         repo.deduct_currency(ctx.profile_id, coins=total_coins, gold=total_gold, clamp=True)
-    return upgrade_buildsite_stage(repo, catalog, ctx, row, require_materials=False)
+    return upgrade_buildsite_stage(repo, catalog, clock, ctx, row, require_materials=False)
 
 
 def handle_create_to_barn(
@@ -572,7 +590,7 @@ def handle_receive_item_from_barn(
 def handle_complete_staff(
     repo: CityRepository,
     catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
@@ -592,7 +610,7 @@ def handle_complete_staff(
             total_gold += mg * missing
     if total_coins or total_gold:
         repo.deduct_currency(ctx.profile_id, coins=total_coins, gold=total_gold, clamp=True)
-    return upgrade_buildsite_stage(repo, catalog, ctx, row, require_materials=False)
+    return upgrade_buildsite_stage(repo, catalog, clock, ctx, row, require_materials=False)
 
 
 def handle_move_to_shed(

@@ -5,6 +5,7 @@ import json
 import re
 import struct
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -6180,6 +6181,50 @@ def extract_catalog_from_abba2(
         11020: "railway_coins_rate",
         11021: "railway_passenger_rate",
     }
+    railway_bonus_root = 11658 if adapted_407 else 11640
+
+    def decode_railway_bonuses(pos: int) -> dict[str, dict[str, float]]:
+        def children(start: int) -> Iterator[tuple[int, int]]:
+            tag = buf[start]
+            if (tag & 0x3F) == 0 and (tag & 0xC0) != 0:
+                count, start = _read_count(buf, start + 1, tag & 0xC0)
+                for _ in range(count):
+                    key = struct.unpack_from("<H", buf, start)[0] - railway_bonus_root
+                    value = start + 2
+                    yield key, value
+                    start = _skip_abba2_value(buf, value)
+
+        def string_at(start: int) -> str:
+            if buf[start] == 0x08:
+                return get_str(struct.unpack_from("<I", buf, start + 1)[0])
+            return ""
+
+        bonuses: dict[str, dict[str, float]] = {}
+        for key, resource_pos in children(pos):
+            if key != 1:  # Resource entry
+                continue
+            resource_fields = dict(children(resource_pos))
+            if not {2, 3}.issubset(resource_fields):
+                continue
+            resource = string_at(resource_fields[2])
+            if resource not in {"coins", "passenger"}:
+                continue
+            for key, modifier_pos in children(resource_fields[3]):
+                if key != 4:  # Modifier entry
+                    continue
+                modifier = dict(children(modifier_pos))
+                if not {5, 6}.issubset(modifier):
+                    continue
+                kind = string_at(modifier[5])
+                if kind not in {"productivity", "productivity_limit"}:
+                    continue
+                try:
+                    amount = float(string_at(modifier[6]))
+                except ValueError:
+                    continue
+                if 0 < amount < float("inf"):
+                    bonuses.setdefault(f"railway_{kind}", {})[resource] = amount
+        return bonuses
 
     def decode_i64_bytes(pos: int) -> tuple[int | None, int]:
         """Decode either scalar i64 (tag 0x06) or 8-byte array (tag 0x42/0x49) into ms int."""
@@ -6663,6 +6708,9 @@ def extract_catalog_from_abba2(
                 if count == 4:
                     entry[railway_rate_keys[k]] = struct.unpack_from("<f", buf, start)[0]
                 pos = start + count
+            elif k == railway_bonus_root:
+                entry.update(decode_railway_bonuses(pos))
+                pos = _skip_abba2_value(buf, pos)
             elif k == 16:
                 contracts, pos = decode_contracts_container(pos)
                 if contracts:
@@ -6703,6 +6751,9 @@ def extract_catalog_from_abba2(
                 *railway_rate_keys.values(),
             ):
                 entry.pop(key, None)
+        if entry.get("superclass") != "railway_up_base":
+            entry.pop("railway_productivity", None)
+            entry.pop("railway_productivity_limit", None)
         if "action_rules" in entry and not _should_keep_action_rules(entry):
             entry.pop("action_rules", None)
         if "extended_variants" in entry:

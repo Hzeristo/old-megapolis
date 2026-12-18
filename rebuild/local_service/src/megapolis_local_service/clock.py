@@ -265,8 +265,27 @@ class ClockAndTimerEngine:
             process_end_ms=0,
         )
 
-    def railway_route_rates(self, profile_id: str) -> dict[str, tuple[float, float]]:
-        rates: dict[str, tuple[float, float]] = {}
+    def railway_station_rates(
+        self, profile_id: str, rows: list[sqlite3.Row] | None = None,
+    ) -> dict[str, tuple[float, float]]:
+        if rows is None:
+            rows = self.repo.list_objects_newest_first(profile_id, room_id=0)
+        upgrades = [
+            self.catalog.get_item(str(row["type_name"]))
+            for row in rows
+            if row["object_state"] == "2" and self.catalog.superclass(str(row["type_name"])) == "railway_up_base"
+        ]
+
+        def bonus(kind: str, resource: str) -> float:
+            return sum(info.get(kind, {}).get(resource, 0.0) for info in upgrades)
+
+        # The collection adds productivity to each train and raises each station's rate limit.
+        train_coins = bonus("railway_productivity", "coins")
+        train_passengers = bonus("railway_productivity", "passenger")
+        limit_coins = bonus("railway_productivity_limit", "coins")
+        limit_passengers = bonus("railway_productivity_limit", "passenger")
+
+        route_rates: dict[str, tuple[float, float]] = {}
         for vehicle in self.repo.list_regional_trains_with_routes(profile_id):
             info = self.catalog.get_item(str(vehicle["type_name"]))
             if info.get("vehicle_mode") != "regional":
@@ -275,11 +294,23 @@ class ClockAndTimerEngine:
             if len(stops) < 2:
                 continue
             for stop in stops:
-                coins, passengers = rates.get(stop, (0.0, 0.0))
-                rates[stop] = (
-                    coins + info.get("railway_coins_rate", 0),
-                    passengers + info.get("railway_passenger_rate", 0),
+                coins, passengers = route_rates.get(stop, (0.0, 0.0))
+                route_rates[stop] = (
+                    coins + info.get("railway_coins_rate", 0) + train_coins,
+                    passengers + info.get("railway_passenger_rate", 0) + train_passengers,
                 )
+
+        rates: dict[str, tuple[float, float]] = {}
+        for row in rows:
+            type_name = str(row["type_name"])
+            if row["object_state"] != "2" or not self.catalog.is_railway_route_station(type_name):
+                continue
+            info = self.catalog.get_item(type_name)
+            coins, passengers = route_rates.get(info["railway_station_tag"], (0.0, 0.0))
+            rates[str(row["object_id"])] = (
+                min(coins, info["railway_coins_rate_limit"] + limit_coins),
+                min(passengers, info["railway_passenger_rate_limit"] + limit_passengers),
+            )
         return rates
 
     def railway_station_stock(
@@ -290,31 +321,30 @@ class ClockAndTimerEngine:
         coins_rate, passenger_rate = rates
         coins = min(
             info["railway_coins_capacity"],
-            safe_int(extra.get("coins_left"), 0)
-            + int(elapsed * min(coins_rate, info["railway_coins_rate_limit"]) + 0.5),
+            safe_int(extra.get("coins_left"), 0) + int(elapsed * coins_rate + 0.5),
         )
         passengers = min(
             info["railway_passenger_capacity"],
-            safe_int(extra.get("passenger_left"), 0)
-            + int(elapsed * min(passenger_rate, info["railway_passenger_rate_limit"]) + 0.5),
+            safe_int(extra.get("passenger_left"), 0) + int(elapsed * passenger_rate + 0.5),
         )
         return coins, passengers
 
-    def bank_railway_station_stock(self, profile_id: str, stops: set[str], now_sec: int) -> None:
-        if not stops:
+    def bank_railway_station_stock(self, profile_id: str, stops: set[str] | None, now_sec: int) -> None:
+        if stops is not None and not stops:
             return
-        rates = self.railway_route_rates(profile_id)
-        for row in self.repo.list_objects_newest_first(profile_id, room_id=0):
-            type_name = str(row["type_name"])
-            if row["object_state"] != "2" or not self.catalog.is_railway_route_station(type_name):
+        rows = self.repo.list_objects_newest_first(profile_id, room_id=0)
+        rates = self.railway_station_rates(profile_id, rows)
+        for row in rows:
+            object_id = str(row["object_id"])
+            if object_id not in rates:
                 continue
-            tag = self.catalog.get_item(type_name)["railway_station_tag"]
-            if tag not in stops:
+            tag = self.catalog.get_item(str(row["type_name"]))["railway_station_tag"]
+            if stops is not None and tag not in stops:
                 continue
             extra = json.loads(row["extra_attrs_json"] or "{}")
-            coins, passengers = self.railway_station_stock(row, extra, rates.get(tag, (0.0, 0.0)), now_sec)
+            coins, passengers = self.railway_station_stock(row, extra, rates[object_id], now_sec)
             extra.update(last_pick_time=str(now_sec), coins_left=str(coins), passenger_left=str(passengers))
-            self.repo.update_object(profile_id, str(row["object_id"]), extra_attrs_json=json.dumps(extra))
+            self.repo.update_object(profile_id, object_id, extra_attrs_json=json.dumps(extra))
 
     def refresh_passive_buildings(self, profile_id: str, now_sec: int) -> int:
         """Repair ready buildings from older saves and accrue passive endgame resources."""

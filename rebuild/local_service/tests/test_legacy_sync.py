@@ -6139,6 +6139,96 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(reloaded.find(f"./field/{busan}").get("passenger_left"), "3")
         self.assertEqual(reloaded.find(f"./field/{busan}").get("coins_left"), "57")
 
+    def test_railway_offline_stock_uses_collection_bonuses_at_each_stage(self) -> None:
+        pid = "apk_railway_bonuses"
+        busan = "train_station_busan_v2_stage4"
+        unity = "train_station_megapolis_unity_stage2"
+        management = "railway_station_management_stage3"
+        upgraded = "railway_station_management_stage4"
+        station = {
+            "superclass": "train_station_x_buildsite_base", "transport_type": "train",
+            "railway_coins_capacity": 44000, "railway_passenger_capacity": 2200,
+        }
+        catalog = self.root / "railway.json"
+        catalog.write_text(json.dumps({"objects": {
+            busan: {
+                **station, "railway_station_tag": "busan_station",
+                "railway_coins_rate_limit": 2.51953125, "railway_passenger_rate_limit": 0.1259765625,
+            },
+            unity: {
+                **station, "railway_station_tag": "station_megapolis_unity",
+                "railway_coins_rate_limit": 1.25, "railway_passenger_rate_limit": 0.0625,
+            },
+            management: {
+                "superclass": "railway_up_base", "produce": upgraded, "materials": {"brick": 1},
+                "railway_productivity": {"coins": 0.0341796875, "passenger": 0.001708984375},
+            },
+            upgraded: {
+                "superclass": "railway_up_base",
+                "railway_productivity": {"coins": 0.0537109375, "passenger": 0.002685546875},
+            },
+            "railway_train_management_stage2": {
+                "superclass": "railway_up_base",
+                "railway_productivity_limit": {"coins": 0.15625, "passenger": 0.0078125},
+            },
+            "train_transport13": {
+                "superclass": "train_transport_base", "vehicle_mode": "regional",
+                "railway_coins_rate": 0.83984375, "railway_passenger_rate": 0.0419921875,
+            },
+            "train_station_global_v2_stage1": {
+                "action_rules": [{"create": [{"item": "trains_passengers_capacity", "qty": 6500}]}],
+            },
+        }}), encoding="utf-8")
+
+        def restart() -> None:
+            self.authority.close()
+            self.authority = LocalAuthority(
+                self.db_path, self.root / "profiles", self.catalog,
+                clock_source=lambda: self.clock[0], default_city_template=self.template,
+                legacy_catalog_path=catalog,
+            )
+
+        restart()
+        self.authority.ensure_profile(pid)
+        repo = self.authority.repo
+        with repo.transaction():
+            busan_id = repo.allocate_object_id(pid)
+            unity_id = repo.allocate_object_id(pid)
+            management_id = repo.allocate_object_id(pid)
+            for object_id, name, x in (
+                (busan_id, busan, 10), (unity_id, unity, 20), (management_id, management, 30),
+                (repo.allocate_object_id(pid), "railway_train_management_stage2", 40),
+                (repo.allocate_object_id(pid), "train_station_global_v2_stage1", 50),
+            ):
+                repo.upsert_object(pid, object_id, type_name=name, x=x, y=50)
+            for _ in range(2):
+                repo.insert_transport_vehicle(
+                    pid, "train", "central", type_name="train_transport13", item_id=10060170,
+                    route=["central_station", "busan_station", "station_megapolis_unity"],
+                )
+        self.authority.open_legacy_session(pid)
+        self.clock[0] += 512
+        upgrade = self.authority.apply_legacy_batch(pid, [
+            {"cmd_id": 1, "command": "buy_all_materials", "item_id": management_id},
+        ])
+        self.assertEqual(upgrade["applied"][0]["upgrade"]["to_type"], upgraded)
+
+        # No gateway requests while the game is closed. Reopen the same database.
+        self.clock[0] += 512
+        restart()
+        city = self.authority.open_legacy_session(pid, room_id=0)
+        wire = ET.fromstring(city_to_xml(city))
+        self.assertEqual(wire.find(f"field/*[@id='{busan_id}']").get("coins_left"), "895")
+        self.assertEqual(wire.find(f"field/*[@id='{unity_id}']").get("coins_left"), "720")
+        result = self.authority.apply_legacy_batch(pid, [
+            {"cmd_id": 1, "command": "pick", "item_id": busan_id, "coins": 1810, "passengers": 91},
+            {"cmd_id": 2, "command": "pick", "item_id": unity_id, "coins": 1440, "passengers": 72},
+        ])
+        self.assertEqual(
+            [(pick["coins_gain"], pick["passengers_gain"]) for pick in result["applied"]],
+            [(1810, 91), (1440, 72)],
+        )
+
     def test_beltway_foundations_clear_legacy_revenue_and_still_upgrade(self) -> None:
         pid = "apk_beltway_foundations"
         self.authority.ensure_profile(pid)

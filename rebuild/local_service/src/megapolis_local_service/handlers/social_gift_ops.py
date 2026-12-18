@@ -137,7 +137,7 @@ def ensure_daily_npc_gifts(
 def handle_apply_gift(
     repo: CityRepository,
     catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
@@ -168,7 +168,7 @@ def handle_apply_gift(
         target_id, target_row = _resolve_target_buildsite(repo, ctx, cmd)
         if target_row is not None:
             attached, all_ready, upgraded = _attach_and_maybe_upgrade(
-                repo, catalog, ctx, target_row, {material: actual_qty}
+                repo, catalog, clock, ctx, target_row, {material: actual_qty}
             )
             result: dict[str, Any] = {
                 "status": "upgraded"

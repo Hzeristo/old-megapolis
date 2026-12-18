@@ -925,7 +925,7 @@ def handle_pick_regional_station(
 
 def handle_pick_railway_route_station(
     repo: CityRepository,
-    catalog: CatalogRegistry,
+    _catalog: CatalogRegistry,
     clock: ClockAndTimerEngine,
     ctx: CommandContext,
     row: Any,
@@ -939,9 +939,8 @@ def handle_pick_railway_route_station(
     if row["object_state"] != "2" or not available_space:
         return {"status": "rejected_station_pick", "item_id": item_id, "needs_resync": True}
 
-    info = catalog.get_item(str(row["type_name"]))
     extra = json.loads(row["extra_attrs_json"] or "{}")
-    rates = clock.railway_route_rates(ctx.profile_id).get(info["railway_station_tag"], (0.0, 0.0))
+    rates = clock.railway_station_rates(ctx.profile_id).get(item_id, (0.0, 0.0))
     coins, passengers = clock.railway_station_stock(row, extra, rates, ctx.now_sec)
     # The 4.07 client sends the amounts shown at tap time, including a
     # proportional coin reduction when the international terminal is near full.
