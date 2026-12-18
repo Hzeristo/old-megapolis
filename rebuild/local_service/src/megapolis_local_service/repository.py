@@ -12,6 +12,7 @@ from .classic_407 import SHIP_RESCUE_LIGHTHOUSE, SHIP_RESCUE_LIGHTHOUSE_TILE
 from .models import (
     BUS_REGIONS,
     BUS_REGION_COUNTRIES,
+    CONTRACT_VISITORS_ATTR,
     CURRENCY_BARN_KEYS,
     DEFAULT_COINS,
     DEFAULT_EXP,
@@ -2372,6 +2373,15 @@ class CityRepository:
             if capacity:
                 resources["trains_passengers_capacity"] = capacity
         military_orders = self.build_military_orders_payload(profile_id, int(profile["logical_time"]))
+        visitors = {
+            row["object_id"]: json.loads(row["visitors"])
+            for row in self._conn.execute(
+                "SELECT object_id, json_extract(extra_attrs_json, ?) AS visitors FROM objects "
+                "WHERE profile_id = ? AND contract_id IS NOT NULL AND object_state IN ('3','4','5') "
+                "AND json_type(extra_attrs_json, ?) = 'array'",
+                (f"$.{CONTRACT_VISITORS_ATTR}", profile_id, f"$.{CONTRACT_VISITORS_ATTR}"),
+            )
+        }
         return {
             "profile": {
                 "profile_id": profile["profile_id"],
@@ -2413,6 +2423,7 @@ class CityRepository:
             "transport_fleets": transport_fleets,
             "resources": resources,
             "military_orders": military_orders,
+            "visitors": visitors,
         }
 
     def object_payload(self, profile_id: str, object_id: str) -> dict[str, Any]:

@@ -190,7 +190,7 @@ def _populate_field_objects(
         for k, v in (obj.get("extra_attrs") or {}).items():
             if (
                 k not in attrs
-                and k not in {"route_stops", "contract_tier", "last_accrual_time"}
+                and k not in {"route_stops", "contract_tier", "last_accrual_time", "contract_visitors"}
                 and v is not None
                 and str(v) != ""
             ):
@@ -433,6 +433,7 @@ _RESERVED_COUNTRY_ATTRS: frozenset[str] = frozenset(
         "server_time",
         "time",
         "room_id",
+        "visitors",
         "wish_list",
         "unlocked_items",
         "bus_region",
@@ -471,6 +472,8 @@ def _apply_profile_attrs(
     country.set("time", str(profile["logical_time"]))
     room_id = int((city or {}).get("room_id", profile.get("active_room_id", 0)))
     country.set("room_id", str(room_id))
+    if city is not None and "visitors" in city:
+        country.set("visitors", json.dumps(city["visitors"], separators=(",", ":")))
     wishes = profile.get("wish_list")
     if isinstance(wishes, list):
         country.set("wish_list", ",".join(str(w) for w in wishes if str(w).strip()))

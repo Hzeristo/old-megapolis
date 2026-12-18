@@ -1,0 +1,21 @@
+{
+  "patch_set": "offline-gameplay",
+  "input_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "writes": [
+    {
+      "virtual_address": "0x0147ad7c",
+      "file_offset": "0x0147ad7c",
+      "original_bytes": "41 69 0d 44",
+      "replacement_bytes": "d7 f1 a8 fa"
+    },
+    {
+      "virtual_address": "0x016522d0",
+      "file_offset": "0x016522d0",
+      "original_bytes": "00 00 00 00 00 00 00 00 00 00",
+      "replacement_bytes": "41 69 8d 42 b8 bf 0d 46 70 47"
+    }
+  ],
+  "reason": "Contract assistance grants one fixed per-seat rate even when multiple building groups contribute seats. Keep native seat counting and only change the reward reducer.",
+  "runtime_evidence": "See notes/CONTRACT-FRIEND-ASSIST.md, rev 126 verification.",
+  "rollback": "Restore the previous signed APK together with the matching city_items_2_407.bin and city_items_407_catalog.json from before rev 126."
+}

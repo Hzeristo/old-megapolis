@@ -96,7 +96,10 @@ class FieldReferences:
         self, name: str, cmd: dict[str, Any], room_id: int, cmd_id: int
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         """Preflight every reference before the handler may consume anything."""
-        for field in _fields(name, cmd):
+        fields = _fields(name, cmd)
+        if name == "send_request" and cmd.get("name") in self.catalog.contract_assistance_requests:
+            fields = ("item_id",)
+        for field in fields:
             raw = str(cmd.get(field) or "")
             if "-" not in raw:
                 continue

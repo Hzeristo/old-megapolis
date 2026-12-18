@@ -13,9 +13,11 @@ runtime_evidence:
 rollback:
 ```
 
-`0001`、`0002` 是早期静态资源诊断实验。4.07 以原始库为构建基线。使用 `fixed-lighthouse-barn-placement` 启用灯塔出库补丁 `0003`。
+`0001`、`0002` 是早期静态资源诊断实验。4.07 以原始库为构建基线。`offline-gameplay` 组合启用灯塔出库补丁 `0003` 和合同席位加成补丁 `0004`。
 
 `0003-fixed-lighthouse-barn-placement` 让主城区救援灯塔 `mayak` 在普通仓库单击「应用」后按 `(68,17)` 直接出库。两个 Thumb 跳转接在仓库工具初始化末尾和原生出库命令的坐标检查处。初始化只给 `mayak` 自动确认，坐标分支仅限库存类型 ID `12489`。网关仍检查固定点位的占用情况。[补丁记录](0003-fixed-lighthouse-barn-placement.json)
+
+`0004-contract-assistance-bonus` 让多个在场的配套建筑组共享一个每席金币加成。原生席位计算继续按建筑组聚合，加成合并取最大值。rev 126 的静态合同表在每个适用建筑阶段写入相同的 15% 金币值。[补丁记录](0004-contract-assistance-bonus.json)
 
 禁止只凭字符串、HTTP 响应或一次启动结果提交 native patch。
 

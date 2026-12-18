@@ -6,7 +6,7 @@ from typing import Any
 from ..catalog import CatalogRegistry
 from ..classic_407 import HIDDEN_407_OBJECTS, SHIP_RESCUE_DEPARTED, SHIP_RESCUE_LIGHTHOUSE
 from ..clock import ClockAndTimerEngine
-from ..models import WAREHOUSE_TYPE_NAMES, CommandContext, parse_bool_flag, safe_int
+from ..models import CONTRACT_VISITORS_ATTR, WAREHOUSE_TYPE_NAMES, CommandContext, parse_bool_flag, safe_int
 from ..repository import CityRepository
 from .expand_room_ops import apply_expand, apply_room_unlocker, unlock_zones_for_object
 
@@ -184,6 +184,7 @@ def handle_clean(
         extra.pop("route", None)
         extra.pop("route_stops", None)
         extra.pop("man_hour", None)
+        extra.pop(CONTRACT_VISITORS_ATTR, None)
         repo.update_object(
             ctx.profile_id,
             item_id,

@@ -1282,6 +1282,10 @@ class CatalogRegistry:
         self.legacy_objects, self.global_configs = self._load_legacy_catalog_and_configs(
             legacy_catalog_path
         )
+        self.contract_assistance = self.global_configs.get("contract_assistance", {})
+        self.contract_assistance_requests = frozenset(
+            spec["request"] for spec in self.contract_assistance.values()
+        )
         self._by_type_id: dict[int, str] = {}
         self._military_enginery_pool: list[dict[str, Any]] = []
         for type_name, entry in self.legacy_objects.items():

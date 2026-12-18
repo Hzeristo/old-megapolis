@@ -1475,7 +1475,6 @@ def register_endgame_ops(
     registry.update(
         {
             "pick_and_sell": handle_pick_and_sell,
-            "cancel": handle_conveyor_cancel,
             "military_get_orders": handle_military_get_orders,
             "military_complete_order": handle_military_complete_order,
             "military_cancel_order": handle_military_cancel_order,

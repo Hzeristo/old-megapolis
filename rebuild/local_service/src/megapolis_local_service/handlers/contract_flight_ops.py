@@ -5,9 +5,10 @@ from typing import Any
 
 from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
-from ..models import CommandContext, safe_int
+from ..models import CONTRACT_VISITORS_ATTR, SOLO_NPC_BY_USER_ID, CommandContext, safe_int
 from ..repository import CityRepository
 from .endgame_ops import (
+    handle_conveyor_cancel,
     handle_conveyor_force,
     handle_conveyor_put,
     handle_petroleum_start_pump,
@@ -23,6 +24,76 @@ def _parse_route_stops(raw_route: str | None) -> list[str]:
         return []
     sep = ";" if ";" in text else ","
     return [tok.strip() for tok in text.split(sep) if tok.strip()]
+
+
+def _contract_assistance_capacity(
+    repo: CityRepository, ctx: CommandContext, spec: dict[str, Any]
+) -> int:
+    active = {row["type_name"] for row in repo.list_objects_newest_first(ctx.profile_id, room_id=ctx.room_id)}
+    by_group: dict[str, int] = {}
+    for building, (group, seats) in spec["variants"].items():
+        if building in active:
+            by_group[group] = max(seats, by_group.get(group, 0))
+    return sum(by_group.values())
+
+
+def handle_contract_assistance_request(
+    repo: CityRepository, catalog: CatalogRegistry, clock: ClockAndTimerEngine,
+    ctx: CommandContext, cmd: dict[str, Any],
+) -> dict[str, Any]:
+    request = cmd.get("name")
+    if request not in catalog.contract_assistance_requests:
+        return {"status": "acked_passthrough"}
+    item_id = str(cmd.get("item_id") or "").strip()
+    row = repo.get_object(ctx.profile_id, item_id)
+    if row is None or int(row["room_id"]) != ctx.room_id:
+        return {"status": "object_not_found", "item_id": item_id}
+    row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
+    spec = catalog.contract_assistance.get(row["contract_id"])
+    if not spec or request != spec["request"] or row["object_state"] != "3":
+        return {"status": "ignored_inactive_contract_request", "item_id": item_id}
+
+    extra = json.loads(row["extra_attrs_json"] or "{}")
+    current = extra.get(CONTRACT_VISITORS_ATTR, [])
+    invited = [token.strip() for token in str(cmd.get("friend_ids") or "").split(",")]
+    eligible = [uid for uid in invited if uid in SOLO_NPC_BY_USER_ID]
+    combined = list(dict.fromkeys([*current, *eligible]))
+    slots = _contract_assistance_capacity(repo, ctx, spec)
+    accepted = combined[:slots]
+    if len(accepted) > len(current):
+        extra[CONTRACT_VISITORS_ATTR] = accepted
+        repo.update_object(ctx.profile_id, item_id, extra_attrs_json=json.dumps(extra, ensure_ascii=False))
+    return {
+        "status": "contract_assistance_accepted",
+        "item_id": item_id,
+        "accepted": accepted[len(current):],
+        "slots": slots,
+    }
+
+
+def handle_cancel_contract(
+    repo: CityRepository, catalog: CatalogRegistry, clock: ClockAndTimerEngine,
+    ctx: CommandContext, cmd: dict[str, Any],
+) -> dict[str, Any]:
+    item_id = str(cmd.get("item_id") or "").strip()
+    row = repo.get_object(ctx.profile_id, item_id)
+    if row is None or row["contract_id"] not in catalog.contract_assistance:
+        return handle_conveyor_cancel(repo, catalog, clock, ctx, cmd)
+    if int(row["room_id"]) != ctx.room_id:
+        return {"status": "object_not_found", "item_id": item_id}
+    row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
+    if row["object_state"] != "3":
+        return {"status": "rejected_inactive_contract", "item_id": item_id, "needs_resync": True}
+    extra = json.loads(row["extra_attrs_json"] or "{}")
+    refund = catalog.contract_spec(row["contract_id"])["cost_coins"] // 2
+    repo.add_profile_rewards(ctx.profile_id, coins_delta=refund)
+    for key in (CONTRACT_VISITORS_ATTR, "contract_tier", "route", "route_stops", "man_hour"):
+        extra.pop(key, None)
+    repo.update_object(
+        ctx.profile_id, item_id, object_state="2", output_fill=None, process_end_ms=0,
+        contract_id=None, extra_attrs_json=json.dumps(extra, ensure_ascii=False),
+    )
+    return {"status": "contract_canceled", "item_id": item_id, "refund_coins": refund}
 
 
 def handle_put_contract_or_flight(
@@ -141,6 +212,7 @@ def handle_put_contract_or_flight(
         )
 
     extra = json.loads(row["extra_attrs_json"] or "{}")
+    extra.pop(CONTRACT_VISITORS_ATTR, None)
     raw_route = str(cmd.get("route") or "").strip()
     stops = _parse_route_stops(raw_route)
     if raw_route:
@@ -206,9 +278,17 @@ def handle_pick_contract_or_flight(
     contract_id = str(row["contract_id"] or "").strip()
     extra = json.loads(row["extra_attrs_json"] or "{}")
     route_stops = max(1, safe_int(extra.get("route_stops"), 1))
+    assistance = catalog.contract_assistance.get(contract_id)
+    if assistance and (row["object_state"] != "4" or int(row["room_id"]) != ctx.room_id):
+        return {"status": "rejected_inactive_contract", "item_id": item_id, "needs_resync": True}
+    if not contract_id and row["object_state"] == "2" and any(
+        name in catalog.contract_assistance for name in catalog.available_contracts(type_name)
+    ):
+        return {"status": "ignored_idle_contract", "item_id": item_id}
 
     produced_barn: dict[str, int] = {}
     unlocked_now: list[str] = []
+    assistance_coins = 0
     if contract_id:
         tier_idx = safe_int(extra.get("contract_tier"), -1) if "contract_tier" in extra else None
         unlocked_items = repo.list_unlocked_items(ctx.profile_id)
@@ -218,6 +298,12 @@ def handle_pick_contract_or_flight(
             tier_index=tier_idx if (tier_idx is not None and tier_idx >= 0) else None,
         )
         coins_gain = spec["reward_coins"] * route_stops
+        if assistance:
+            visitor_count = min(
+                len(extra.get(CONTRACT_VISITORS_ATTR, [])), _contract_assistance_capacity(repo, ctx, assistance)
+            )
+            assistance_coins = visitor_count * assistance["bonus_coins"]
+            coins_gain += assistance_coins
         exp_gain = spec["reward_exp"] * route_stops
         for b_item, b_qty in (spec.get("produce_barn_items") or {}).items():
             if b_item and int(b_qty) > 0:
@@ -241,6 +327,7 @@ def handle_pick_contract_or_flight(
     extra.pop("route_stops", None)
     extra.pop("man_hour", None)
     extra.pop("contract_tier", None)
+    extra.pop(CONTRACT_VISITORS_ATTR, None)
     repo.update_object(
         ctx.profile_id,
         item_id,
@@ -264,6 +351,8 @@ def handle_pick_contract_or_flight(
         out["barn_sync_required"] = True
     if unlocked_now:
         out["unlocked_items"] = unlocked_now
+    if assistance:
+        out["assistance_coins"] = assistance_coins
     return out
 
 
@@ -374,6 +463,8 @@ def register_contract_flight_ops(registry: dict[str, Any]) -> None:
             "put_contract": handle_put_contract_or_flight,
             "force_contract": handle_force_contract,
             "restore_contract": handle_restore_contract,
+            "send_request": handle_contract_assistance_request,
+            "cancel": handle_cancel_contract,
             "put_object": handle_put_object,
             "pick_object": handle_pick_object,
         }

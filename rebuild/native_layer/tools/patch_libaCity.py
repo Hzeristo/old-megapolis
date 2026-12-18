@@ -88,6 +88,26 @@ PATCH_SETS = {
     ),
 }
 
+PATCH_SETS["offline-gameplay"] = PATCH_SETS["fixed-lighthouse-barn-placement"] + (
+    {
+        "name": "combine-slot-bonuses-with-a-maximum",
+        "virtual_address": 0x147AD7C,
+        "file_offset": 0x147AD7C,
+        "original": bytes.fromhex("41 69 0d 44"),
+        "replacement": bytes.fromhex("d7 f1 a8 fa"),
+        "reason": "Call the per-seat reward reducer while preserving the native group iteration and seat count.",
+    },
+    {
+        "name": "take-the-largest-active-per-seat-bonus",
+        "virtual_address": 0x16522D0,
+        "file_offset": 0x16522D0,
+        "original": bytes(10),
+        # ldr r1,[r0,#20]; cmp r5,r1; it lt; movlt r5,r1; bx lr
+        "replacement": bytes.fromhex("41 69 8d 42 b8 bf 0d 46 70 47"),
+        "reason": "Multiple simultaneously active building groups supply one rate per visitor.",
+    },
+)
+
 
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -140,7 +160,7 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
                 "output_size": len(data),
                 "patch_set": patch_set,
                 "patches": applied,
-                "status": "feature_patch" if patch_set == "fixed-lighthouse-barn-placement" else "diagnostic_candidate",
+                "status": "feature_patch" if patch_set in {"fixed-lighthouse-barn-placement", "offline-gameplay"} else "diagnostic_candidate",
             },
             ensure_ascii=False,
             indent=2,

@@ -37,6 +37,7 @@ def load_solo_npc_roster(path: Path = NPC_ROSTER_PATH) -> tuple[dict[str, Any], 
 SOLO_NPC_ROSTER: tuple[dict[str, Any], ...] = load_solo_npc_roster()
 SOLO_NPC_BY_ID: dict[str, dict[str, Any]] = {entry["npc_id"]: entry for entry in SOLO_NPC_ROSTER}
 SOLO_NPC_BY_USER_ID: dict[str, dict[str, Any]] = {entry["user_id"]: entry for entry in SOLO_NPC_ROSTER}
+CONTRACT_VISITORS_ATTR = "contract_visitors"
 
 # Permanent Megapolis 4.07 rooms (verified from city_earth_407.dat, city_options.yml,
 # and city_hierarchy_407.yml `room_zone_unlocks`).

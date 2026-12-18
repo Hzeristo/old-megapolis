@@ -54,6 +54,72 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         )
         self.assertTrue(resp["ok"])
 
+    def test_contract_assistance_survives_reload_and_pays_once(self) -> None:
+        from megapolis_local_service.models import SOLO_NPC_ROSTER
+
+        profile = "apk_test_player"
+        factory = "8645157"
+        contract = "dev_without_screen_displays"
+        request = f"visit_{contract}"
+        friends = [npc["user_id"] for npc in SOLO_NPC_ROSTER[:3]]
+        catalog = self.root / "legacy.json"
+        catalog.write_text(json.dumps({
+            "objects": {
+                contract: {"superclass": "slot_contract_base", "type_id": 10015124,
+                           "cost_buy_game": 47000, "cost_sell_game": 203000,
+                           "stage_length": 32400000},
+                "machine_shop_new": {"contracts": [contract]},
+            },
+            "configs": {"contract_assistance": {
+                contract: {"request": request, "variants": {"machine_shop_new": ["machine_shop", 2]},
+                           "bonus_coins": 30450},
+            }},
+        }), encoding="utf-8")
+
+        def reload_authority() -> None:
+            self.authority.close()
+            self.authority = LocalAuthority(
+                self.db_path, self.root / "profiles", self.catalog,
+                clock_source=lambda: self.clock[0], default_city_template=self.template,
+                legacy_catalog_path=catalog,
+            )
+
+        def cmd(command: str, cmd_id: int, **fields: object) -> dict:
+            return {"command": command, "cmd_id": cmd_id, "item_id": factory,
+                    "uxtime": self.clock[0], **fields}
+
+        reload_authority()
+        self._ensure_apk_profile(profile)
+        invite = cmd("send_request", 2, name=request, friend_ids=",".join([friends[0], friends[0], "bad", *friends[1:]]))
+        result = self.authority.apply_legacy_batch(profile, [cmd("put", 1, klass=contract), invite])
+        self.assertEqual(result["applied"][1]["accepted"], friends[:2])
+        visitors = {factory: friends[:2]}
+        ack = ET.fromstring(command_ack_to_xml(profile, self.clock[0], city=result["city"]))
+        self.assertIsNone(ack.find("field"))
+        self.assertEqual(json.loads(ack.get("visitors")), visitors)
+        self.assertEqual(self.authority.apply_legacy_batch(profile, [invite])["skipped"], [2])
+        reload_authority()
+        city = self.authority.ensure_profile(profile)
+        self.assertEqual(json.loads(ET.fromstring(city_to_xml(city)).get("visitors")), visitors)
+        result = self.authority.apply_legacy_batch(profile, [cmd("send_request", 3, name=request, friend_ids=friends[2], room_id=1)])
+        self.assertEqual(result["applied"][0]["status"], "object_not_found")
+        self.assertEqual(result["city"]["visitors"], visitors)
+        self.clock[0] += 32400
+        before = self.authority.ensure_profile(profile)["profile"]["coins"]
+        result = self.authority.apply_legacy_batch(profile, [cmd("pick", 4), cmd("pick", 5)])
+        self.assertEqual(result["applied"][0]["coins_gain"], 263900)
+        self.assertEqual(result["city"]["profile"]["coins"] - before, 263900)
+        self.assertEqual(result["city"]["visitors"], {})
+
+        result = self.authority.apply_legacy_batch(profile, [
+            cmd("put", 6, klass=contract),
+            cmd("send_request", 7, name=request, friend_ids=friends[2]),
+            cmd("cancel", 8),
+        ])
+        self.assertEqual(result["applied"][1]["accepted"], friends[2:])
+        self.assertEqual(result["applied"][2]["refund_coins"], 23500)
+        self.assertEqual(result["city"]["visitors"], {})
+
     def test_apk_seed_and_log_hut_pick_cooldown_prevents_infinite_farming(self) -> None:
         self._ensure_apk_profile()
         city = self.authority.get_city("apk_test_player")

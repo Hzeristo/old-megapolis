@@ -7809,6 +7809,15 @@ def main() -> None:
     for plist_path in args.patch_textures_plist:
         p_report = patch_textures_plist_anchors(plist_path)
         print(json.dumps(p_report, indent=2))
+    if args.export_catalog:
+        hierarchy_path = args.merge_hierarchy[2] if args.merge_hierarchy else args.dst.with_name("city_hierarchy_407.yml")
+        hierarchy_path = Path(hierarchy_path)
+        requests_path = args.dst.with_name("city_requests.yml")
+        if hierarchy_path.is_file() and requests_path.is_file():
+            from .contract_assistance import compile_contract_assistance
+
+            count = compile_contract_assistance(args.dst, hierarchy_path, requests_path, args.export_catalog)
+            print(f"Configured contract assistance for {count} contracts")
 
 
 if __name__ == "__main__":
