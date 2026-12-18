@@ -1212,12 +1212,17 @@ CLASSIC_407_RAIL_MATERIAL_REWIRE: dict[str, dict[str, str]] = {
     },
 }
 
-# Active `require:` entries in `city_options.yml` (`railroad -> "0" -> map`)
+# Room 0 road segments use exact completed object classes in their `require:` lists.
+CLASSIC_407_ROAD_SEGMENT_REQUIRE_REWIRE: dict[str, str] = {
+    "road_junction_project_stage3": "road_junction",
+    "transport_overpass_project_stage4": "transport_overpass",
+}
+
+# Active scalar `require:` entries in `city_options.yml` (`railroad -> "0" -> map`)
 # gating auto-built Ring Road highway & tunnel stretches behind post-2020
 # `*_project_stage*` buildsites, collapsed to the upstream classic 2018 hub.
 CLASSIC_407_OPTIONS_REQUIRE_REWIRE: dict[str, str] = {
-    "road_junction_project_stage3": "road_junction",
-    "transport_overpass_project_stage4": "transport_overpass",
+    **CLASSIC_407_ROAD_SEGMENT_REQUIRE_REWIRE,
     "beltway_road1_project_stage5": "beltway_cobra_stage1",
     "beltway_road2_project_stage7": "beltway_costalis_stage3",
     "beltway_road4_project_stage8": "beltway_guron_stage1",
@@ -4980,6 +4985,9 @@ def adapt_city_hierarchy_for_407(
     road_links_overrides: dict[str, str] = {
         str(k): str(v) for k, v in dp.get("road_links_overrides", {}).items()
     }
+    road_links_clones: dict[str, str] = {
+        str(dst_k): str(src_k) for dst_k, src_k in dp.get("road_links_clones", {}).items()
+    }
     complex_objects_overrides: dict[str, str] = {
         str(k): str(v) for k, v in dp.get("complex_objects_overrides", {}).items()
     }
@@ -5018,7 +5026,7 @@ def adapt_city_hierarchy_for_407(
     existing_complex_keys: set[str] = set()
     r1_project_complex_blocks: dict[str, list[str]] = {}
     companion_single_secs = ("custom_build_icons", "custom_buy_build_icons", "layer_adjustment")
-    companion_block_secs = ("popup_offset_correction",)
+    companion_block_secs = ("popup_offset_correction", "road_links")
     existing_companion_keys: dict[str, set[str]] = {
         sec: set() for sec in (*companion_single_secs, *companion_block_secs)
     }
@@ -5085,7 +5093,7 @@ def adapt_city_hierarchy_for_407(
                     _ck, _rest = _ln.strip().split(":", 1)
                     _ck = _ck.strip()
                     existing_companion_keys[_scan_subsec].add(_ck)
-                    if "_project_" in _ck:
+                    if "_project_" in _ck or _scan_subsec == "road_links":
                         companion_last_src_line[_scan_subsec][_ck] = _li
                         if _scan_subsec in companion_single_vals:
                             companion_single_vals[_scan_subsec][_ck] = _rest.strip()
@@ -5213,14 +5221,19 @@ def adapt_city_hierarchy_for_407(
         if dst_k not in existing_complex_keys:
             clones_by_src.setdefault(src_k, []).append(dst_k)
 
-    # Mirror the exact inferred Room-1 stage map into the 4 companion drawing sections
-    # without overwriting any pre-existing classic key.
+    # Apply the explicit road link clones and mirror the inferred Room-1 stage map
+    # into its companion drawing sections. Preserve any existing destination key.
     companion_clones_by_src: dict[str, dict[str, list[str]]] = {
         sec: {} for sec in (*companion_single_secs, *companion_block_secs)
     }
     for sec in (*companion_single_secs, *companion_block_secs):
         ex_sec = existing_companion_keys[sec]
         last_sec = companion_last_src_line[sec]
+        if sec == "road_links":
+            for dst_k, src_k in road_links_clones.items():
+                if dst_k not in ex_sec and src_k in last_sec:
+                    companion_clones_by_src[sec].setdefault(src_k, []).append(dst_k)
+            continue
         for dst_k, src_k in r1_inferred_dst_to_src.items():
             if dst_k in ex_sec:
                 continue
@@ -5619,17 +5632,20 @@ def adapt_city_options_for_407(
     1. Restores `quest_goals_hints_templates:` (`options_loader::load_quest_hints_templates`,
        `0x01487c8c`) so every quest goal gets a working jump-to-building / shop / barn button.
     2. Rewires active Ring Road & Room-1 Mining Valley `require:` lines referencing
-       post-2020 `*_project_*` stages back to the upstream classic 2018 hub stages.
+       post-2020 `*_project_*` stages back to the upstream classic 2018 hub stages,
+       including the two Room 0 overpasses whose road lists match exact object classes.
     3. Restores Room-1 (`railroad -> "1" -> map`) railway templates from rev-83782's
        fake `*free_railroad_template16..23` (`mining_transport`) back to classic 2018
        buildable `*mining_railroad_template16..23` (`train_transport`, rails + sleepers),
        preserving explicit per-tile `type: fake` connectors.
+    4. Adds the static connecting tile for Room 0's logistics territory access road.
     """
     src = Path(src_path)
     dst = Path(dst_path)
     text = src.read_text(encoding="utf-8")
 
     req_re = re.compile(r'^(\s*require:\s*)(["\']?)([A-Za-z0-9_]+)(\2)(.*)$')
+    req_item_re = re.compile(r'^(\s*-\s+)(["\']?)([A-Za-z0-9_]+)(\2)(\s*(?:#.*)?)$')
     r1_tpl_re = re.compile(r'^(\s*-\s*<<:\s*\*?)free_railroad_template(1[6-9]|2[0-3])\b(.*)$')
     r1_feat_re = re.compile(r'^(\s*-\s*)(["\']?)mining_transport(\2)(.*)$')
     zro_obj_id_re = re.compile(r'^(\s*)-\s*(\d+)\b')
@@ -5641,12 +5657,24 @@ def adapt_city_options_for_407(
     in_railroad_room1 = False
     in_roads_sec = False
     cur_roads_room: str | None = None
+    cur_roads_section = ""
+    segment_require_indent: int | None = None
     in_zro_sec = False
     cur_zro_zone: str | None = None
     in_zro_objects = False
     zro_objects_indent = ""
     zro_seen_ids: set[int] = set()
     rebuilt_lines: list[str] = []
+    # The static frontage keeps its curb when its only neighbor is a saved road.
+    # This tile opens the curb where the saved (16, 98)–(16, 99) road begins.
+    logistics_connector = (
+        '      - from: [16, 97]\n'
+        '        to: [16, 97]\n'
+        '        feature:\n'
+        '          - "city_fb_release_2014_01_10"\n'
+        '        require:\n'
+        '          - "logistics_center_stage2"\n\n'
+    )
 
     def _flush_zro_extras(default_eol: str = "\n") -> None:
         nonlocal in_zro_objects, zro_objects_indent, zro_seen_ids, zone_road_objects_restored
@@ -5692,24 +5720,27 @@ def adapt_city_options_for_407(
         if line.startswith("roads:"):
             in_roads_sec = True
             cur_roads_room = None
+            cur_roads_section = ""
             in_zro_sec = False
             cur_zro_zone = None
         elif in_roads_sec and line and not line[0].isspace() and not line.startswith("#") and ":" in line:
             _flush_zro_extras(eol or "\n")
             in_roads_sec = False
             cur_roads_room = None
+            cur_roads_section = ""
             in_zro_sec = False
             cur_zro_zone = None
         elif in_roads_sec and stripped and not stripped.startswith("#"):
             if indent_len == 2 and ":" in stripped:
                 _flush_zro_extras(eol or "\n")
                 cur_roads_room = stripped.split(":", 1)[0].strip().strip('"').strip("'")
+                cur_roads_section = ""
                 in_zro_sec = False
                 cur_zro_zone = None
             elif indent_len == 4 and ":" in stripped:
                 _flush_zro_extras(eol or "\n")
-                sec_name = stripped.split(":", 1)[0].strip()
-                in_zro_sec = sec_name == "zone_road_objects"
+                cur_roads_section = stripped.split(":", 1)[0].strip()
+                in_zro_sec = cur_roads_section == "zone_road_objects"
                 cur_zro_zone = None
             elif in_zro_sec and indent_len == 6 and ":" in stripped:
                 _flush_zro_extras(eol or "\n")
@@ -5721,6 +5752,18 @@ def adapt_city_options_for_407(
                 zro_seen_ids = set()
 
         if not stripped.startswith("#"):
+            if not (
+                in_roads_sec
+                and cur_roads_room == "0"
+                and cur_roads_section in {"segments", "fake_segments"}
+            ):
+                segment_require_indent = None
+            elif stripped:
+                if segment_require_indent is not None and indent_len <= segment_require_indent:
+                    segment_require_indent = None
+                if stripped.split("#", 1)[0].rstrip() == "require:":
+                    segment_require_indent = indent_len
+
             if "require:" in stripped:
                 m = req_re.match(body)
                 if m:
@@ -5728,6 +5771,11 @@ def adapt_city_options_for_407(
                     if repl is not None:
                         line = f"{m.group(1)}{m.group(2)}{repl}{m.group(4)}{m.group(5)}{eol}"
                         beltway_requires_rewired += 1
+            elif segment_require_indent is not None and (m := req_item_re.match(body)):
+                repl = CLASSIC_407_ROAD_SEGMENT_REQUIRE_REWIRE.get(m.group(3))
+                if repl is not None:
+                    line = f"{m.group(1)}{m.group(2)}{repl}{m.group(4)}{m.group(5)}{eol}"
+                    beltway_requires_rewired += 1
             elif in_railroad_room1 and "*free_railroad_template" in stripped:
                 m_tpl = r1_tpl_re.match(body)
                 if m_tpl:
@@ -5738,6 +5786,11 @@ def adapt_city_options_for_407(
                 if m_feat:
                     line = f"{m_feat.group(1)}{m_feat.group(2)}train_transport{m_feat.group(3)}{m_feat.group(4)}{eol}"
                     room1_rail_features_restored += 1
+        if (
+            in_roads_sec and cur_roads_room == "0" and cur_roads_section == "fake_segments"
+            and body == "      - from: [-18, 96]" and logistics_connector not in text
+        ):
+            rebuilt_lines.append(logistics_connector)
         rebuilt_lines.append(line)
     _flush_zro_extras("\n")
     out = "".join(rebuilt_lines)
@@ -6329,7 +6382,7 @@ def extract_catalog_from_abba2(
             if k in wanted_int_keys and vtag == 0x04:
                 val_int = struct.unpack_from("<i", buf, pos + 1)[0]
                 # Omit zero values on sparse expand/endgame-only fields to keep catalog compact.
-                if val_int != 0 or k not in (22, 49, 621, 10095, 11028, 11189, 11208, 11215, 11404, 11405):
+                if val_int != 0 or k not in (22, 49, 621, 10095, 11028, 11208, 11215, 11404, 11405):
                     entry[wanted_int_keys[k]] = val_int
                 pos += 5
             elif k in wanted_bool_keys and vtag == 0x01:

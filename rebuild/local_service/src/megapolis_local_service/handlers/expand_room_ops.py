@@ -88,6 +88,36 @@ def _grow_zone_rect(
     return {"x": new_x, "y": new_y, "width": new_w, "height": new_h}
 
 
+def _seed_zone_access_roads(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    profile_id: str,
+    room_id: int,
+    road_tiles: tuple[tuple[int, int], ...],
+) -> None:
+    # Saved coordinates mark the object's origin. A rotated building can also occupy an adjacent tile.
+    available = set(road_tiles)
+    for row in repo.list_objects_newest_first(profile_id, room_id=room_id):
+        info = catalog.get_item(row["type_name"])
+        width = max(1, safe_int(info.get("width"), 1))
+        height = max(1, safe_int(info.get("height"), 1))
+        if row["rotation"]:
+            width, height = height, width
+        x, y = row["x"], row["y"]
+        available.difference_update(
+            (tx, ty) for tx, ty in road_tiles if x <= tx < x + width and y <= ty < y + height
+        )
+    for x, y in sorted(available):
+        repo.upsert_object(
+            profile_id,
+            repo.allocate_object_id(profile_id),
+            type_name="free_road",
+            room_id=room_id,
+            x=x,
+            y=y,
+        )
+
+
 def _apply_zone_unlock_entry(
     repo: CityRepository,
     catalog: CatalogRegistry,
@@ -97,14 +127,30 @@ def _apply_zone_unlock_entry(
     zone_key: str,
     rule: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """Idempotently add an unlocked territory sub-zone & any extra objects to `bounds`."""
-    if zone_key in bounds:
+    """Apply a territory unlock, including access roads for saves that already own the zone."""
+    rect = bounds.get(zone_key)
+    newly_unlocked = rect is None
+    if newly_unlocked:
+        init_size = max(1, int(rule.get("initial_size") or 9))
+        rect = catalog.zone_rect_for_size(room_id, zone_key, init_size)
+        if rect is None:
+            return None
+        bounds[zone_key] = rect
+
+    # Keep the repair separate so previously migrated saves get the missing approach only.
+    road_tiles = ()
+    for field, migration in (
+        ("access_road_tiles", "zone_access_roads"),
+        ("access_road_backfill_tiles", "zone_access_road_backfill"),
+    ):
+        tiles = rule.get(field, ())
+        if tiles and repo.mark_migration_applied(profile_id, f"{migration}:{room_id}:{zone_key}"):
+            road_tiles += tiles
+    if road_tiles:
+        _seed_zone_access_roads(repo, catalog, profile_id, room_id, road_tiles)
+
+    if not newly_unlocked:
         return None
-    init_size = max(1, int(rule.get("initial_size") or 9))
-    rect = catalog.zone_rect_for_size(room_id, zone_key, init_size)
-    if rect is None:
-        return None
-    bounds[zone_key] = rect
     spawned_extras: list[str] = []
     for ex in rule.get("extra_objects") or ():
         ex_type = str(ex.get("type_name") or "").strip()

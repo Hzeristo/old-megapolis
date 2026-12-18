@@ -752,6 +752,9 @@
     "road_links_overrides": {
       "airport_terminal_stage1": "    airport_terminal_stage1:\n      road_west:\n        x: -2\n        y: -4\n        flag: 1\n      road_east:\n        x: 10\n        y: -4\n        flag: 1\n"
     },
+    "road_links_clones": {
+      "road_junction": "road_junction_project_stage3"
+    },
     "complex_objects_overrides": {
       "first_furniture_workshop_place": "    first_furniture_workshop_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"first_furniture_workshop_place_v1\"\n        - forest:\n            stage_textures:\n              - \"first_furniture_workshop_buildsite_bg\"\n            not_selectable: true\n            local_layer: -1\n",
       "second_furniture_workshop_place": "    second_furniture_workshop_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"second_furniture_workshop_place_v1\"\n        - forest:\n            stage_textures:\n              - \"second_furniture_workshop_buildsite_bg\"\n            not_selectable: true\n            local_layer: -1\n",
@@ -867,6 +870,11 @@
       "road_junction_buildsite": "road_junction_project_stage2",
       "road_junction_buildsite_real": "road_junction_project_stage2",
       "road_junction": "road_junction_project_stage3",
+      "beltway_ring_place": "beltway_ring_project_buildsite",
+      "beltway_ring_buildsite": "beltway_ring_buildsite_real",
+      "beltway_ring_stage1": "beltway_ring_project_stage2",
+      "beltway_ring_stage2": "beltway_ring_project_stage3",
+      "beltway_ring_stage3": "beltway_ring_project_stage4",
       "military_pentagon_base_place": "military_pentagon_place",
       "assembly_craft_factory_research_vessels_place": "assembly_plant_research_vessels_place",
       "atmospheric_sounders_assembly_craft_factory_place": "atmospheric_sounders_assembly_factory_place",

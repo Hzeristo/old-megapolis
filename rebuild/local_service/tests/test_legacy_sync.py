@@ -3827,16 +3827,54 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             '      - class: "beltway_vert_tunnel4"\n'
             '        require: "beltway_tunnel6_project_stage8"\n'
             '      - class: "bridge_tile"\n'
-            '        require: "bridge_leviathan_project_stage4"\n',
+            '        require: "bridge_leviathan_project_stage4"\n'
+            'roads:\n'
+            '  "0":\n'
+            '    segments:\n'
+            '      - from: [20, 53]\n'
+            '        to: [20, 58]\n'
+            '        require: # completion\n'
+            '          - "road_junction_project_stage3" # source class\n'
+            '          # - "transport_overpass_project_stage4"\n'
+            '        feature:\n'
+            '          - "road_junction_project_stage3"\n'
+            '    fake_segments:\n'
+            '      - from: [17, 96]\n'
+            '        to: [21, 96]\n'
+            '        require:\n'
+            '          - "transport_overpass_project_stage4"\n'
+            '          - "bridge_leviathan_project_stage4"\n'
+            '      - from: [-18, 96]\n'
+            '        to: [16, 96]\n'
+            '        require:\n'
+            '          - "logistics_center_stage2"\n'
+            '  "1":\n'
+            '    segments:\n'
+            '      - from: [1, 3]\n'
+            '        to: [1, 6]\n'
+            '        require:\n'
+            '          - "transport_overpass_project_stage4"\n',
             encoding="utf-8",
         )
         or1 = adapt_city_options_for_407(opt_src, opt_dst1)
-        self.assertEqual(or1["beltway_requires_rewired"], 3)
+        self.assertEqual(or1["beltway_requires_rewired"], 5)
         opt_out = opt_dst1.read_text(encoding="utf-8")
         self.assertIn('        require: "beltway_ring_stage3"\n', opt_out)
         self.assertIn('      #   require: "beltway_road6_project_stage8"\n', opt_out)
         self.assertIn('        require: "beltway_tunnel_exit1_stage1"\n', opt_out)
         self.assertIn('        require: "bridge_leviathan_stage1"\n', opt_out)
+        self.assertIn('          - "road_junction" # source class\n', opt_out)
+        self.assertIn('          - "transport_overpass"\n', opt_out)
+        self.assertIn('          - "bridge_leviathan_project_stage4"\n', opt_out)
+        self.assertIn('          # - "transport_overpass_project_stage4"\n', opt_out)
+        self.assertIn('        feature:\n          - "road_junction_project_stage3"\n', opt_out)
+        self.assertIn('        to: [1, 6]\n        require:\n          - "transport_overpass_project_stage4"\n', opt_out)
+        self.assertIn(
+            '      - from: [16, 97]\n        to: [16, 97]\n'
+            '        feature:\n          - "city_fb_release_2014_01_10"\n'
+            '        require:\n          - "logistics_center_stage2"\n',
+            opt_out,
+        )
         or2 = adapt_city_options_for_407(opt_dst1, opt_dst2)
         self.assertEqual(or2["beltway_requires_rewired"], 0)
         self.assertEqual(opt_out, opt_dst2.read_text(encoding="utf-8"))
@@ -4419,6 +4457,15 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "      road_west:\n"
             "        x: -2\n"
             "        y: -8\n"
+            "    road_junction_project_stage3:\n"
+            "      east_road:\n"
+            "        x: 12\n"
+            "        y: 11\n"
+            "        flag: 1\n"
+            "      overpassIn:\n"
+            "        x: 1\n"
+            "        y: 0\n"
+            "        flag: 113\n"
             "    furniture_center_place: &painting_workshop\n"
             "      point:\n"
             "        x: 2\n"
@@ -4522,6 +4569,13 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         # popup_offset_correction preserved AND road_links y:-8 -> y:-4 aligned to airport_road (39, 70)
         self.assertIn("      x: -2\n      y: 2\n", h_out)
         self.assertIn("      road_west:\n        x: -2\n        y: -4\n", h_out)
+        junction_links = (
+            "      east_road:\n        x: 12\n        y: 11\n        flag: 1\n"
+            "      overpassIn:\n        x: 1\n        y: 0\n        flag: 113\n"
+        )
+        self.assertIn("    road_junction_project_stage3:\n" + junction_links, h_out)
+        self.assertIn("    road_junction:\n" + junction_links, h_out)
+        self.assertEqual(h_rep["companion_entries_cloned"], 1)
         self.assertIn("- keep_me_passive", h_out)
         # Furniture Factory preserves pine forest layers & fixes +7-tile stage1 anchor bug
         self.assertIn('"first_furniture_workshop_place_v1"', h_out)
@@ -5759,6 +5813,66 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         )
         self.assertEqual(int(xml_root.attrib.get("trains_passengers", "0")), pax_after_gl)
         self.assertIn("train", xml_root.attrib)
+
+    def test_beltway_foundations_clear_legacy_revenue_and_still_upgrade(self) -> None:
+        pid = "apk_beltway_foundations"
+        self.authority.ensure_profile(pid)
+        stage = "beltway_ring_stage1"
+        stale_attrs = {
+            "coins_left": "150000",
+            "last_pick_time": "1699990000",
+            "last_accrual_time": "1699995000",
+            "custom_attr": "preserved",
+        }
+        objects = self.authority.legacy_catalog
+        foundation_ids = []
+        with self.authority.repo.transaction():
+            for index, cap in enumerate(({"coins_limit": 0}, {})):
+                foundation = f"test_beltway_foundation_{index}"
+                objects[foundation] = {
+                    "superclass": objects[stage]["superclass"],
+                    "materials": {"brick": 1},
+                    "produce": stage,
+                    **cap,
+                }
+                item_id = self.authority.repo.allocate_object_id(pid)
+                foundation_ids.append(item_id)
+                self.authority.repo.upsert_object(
+                    pid, item_id, type_name=foundation, x=51 + index, y=50, object_state="2",
+                    extra_attrs=stale_attrs,
+                )
+
+        self.clock[0] += 14400
+        city = self.authority.get_city(pid, room_id=0)
+        wire = ET.fromstring(city_to_xml(city))
+        for item_id in foundation_ids:
+            obj = next(obj for obj in city["objects"] if obj["object_id"] == item_id)
+            self.assertEqual(obj["extra_attrs"], {"custom_attr": "preserved"})
+            elem = wire.find(f"field/*[@id='{item_id}']")
+            self.assertIsNotNone(elem)
+            self.assertNotIn("coins_left", elem.attrib)
+            self.assertNotIn("last_pick_time", elem.attrib)
+
+        item_id, second_id = foundation_ids
+        picks = self.authority.apply_legacy_batch(pid, [
+            {"cmd_id": 1, "command": "pick", "item_id": item_id, "coins": "150000"},
+            {"cmd_id": 2, "command": "multi_pick_object", "picker_up_ids": second_id},
+        ])
+        self.assertEqual([result["coins_gain"] for result in picks["applied"]], [0, 0])
+        self.assertTrue(all(result["needs_resync"] for result in picks["applied"]))
+        self.assertEqual(picks["city"]["profile"]["coins"], city["profile"]["coins"])
+
+        result = self.authority.apply_legacy_batch(pid, [
+            {"cmd_id": 3, "command": "buy_all_materials", "item_id": item_id},
+        ])
+        self.assertEqual(result["applied"][0]["upgrade"]["to_type"], stage)
+        self.authority.get_city(pid, room_id=0)
+        self.clock[0] += 14400
+        city = self.authority.get_city(pid, room_id=0)
+        upgraded = next(obj for obj in city["objects"] if obj["object_id"] == item_id)
+        second = next(obj for obj in city["objects"] if obj["object_id"] == second_id)
+        self.assertEqual(upgraded["extra_attrs"]["coins_left"], "150000")
+        self.assertEqual(second["extra_attrs"], {"custom_attr": "preserved"})
 
     def test_room0_endgame_beltway_telecom_multi_pick_tax_shed_collections(self) -> None:
         """Beltway + Uber Telecom accrual, multi_pick_object, change_tax, shed/capacity, collections."""
@@ -7210,6 +7324,11 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "        - top:\n"
             "            stage_textures:\n"
             "              - \"road_junction_top\"\n"
+            "    beltway_ring_project_stage4:\n"
+            "      subitems:\n"
+            "        - left:\n"
+            "            stage_textures:\n"
+            "              - \"beltway_ring_stage3_left\"\n"
             "    conveyor_strategic_bombers_place:\n"
             "      subitems:\n"
             "        - t1:\n"
@@ -7228,6 +7347,8 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             "    road_junction_buildsite:\n",
             "    road_junction_buildsite_real:\n",
             "    road_junction:\n",
+            '    beltway_ring_stage3:\n      subitems:\n        - left:\n'
+            '            stage_textures:\n              - "beltway_ring_stage3_left"\n',
         ):
             self.assertIn(expected, merged_txt)
 
@@ -7495,6 +7616,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         )
         rj_id = r_rj_create["applied"][0]["object_id"]
         self.assertNotIn("size_x_2", r_rj_create["city"]["room_state"]["bounds"])
+        self.assertIsNone(self.authority.repo.find_object_at(pid, 20, 53, room_id=0))
 
         r_rj_done = self.authority.apply_legacy_batch(
             pid,
@@ -7505,6 +7627,11 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(
             r_rj_done["city"]["room_state"]["bounds"]["size_x_2"],
             {"x": 15, "y": 45, "width": 9, "height": 9},
+        )
+        self.assertEqual(
+            [(obj["x"], obj["y"]) for obj in r_rj_done["city"]["objects"]
+             if obj["type_name"] == "free_road" and obj["x"] == 20 and 53 <= obj["y"] <= 58],
+            [(20, y) for y in range(53, 59)],
         )
 
         # 3. Client follow-up `create(city2_expand9_real)` is idempotent with zero cost,
@@ -7545,6 +7672,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
 
         # 5. Existing-save reconciliation: pre-built `logistics_center_stage2` unlocks `size_x_7`
         #    at exact (13, 97, 9x9) upon next `open_legacy_session` and serializes to `<field bounds>`.
+        self.assertIsNone(self.authority.repo.find_object_at(pid, 16, 98, room_id=0))
         lc_id = self.authority.repo.allocate_object_id(pid)
         self.authority.repo.upsert_object(
             pid, lc_id, room_id=0, type_name="logistics_center_stage2", x=0, y=83, level=2, object_state="3"
@@ -7554,6 +7682,11 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             reloaded["room_state"]["bounds"]["size_x_7"],
             {"x": 13, "y": 97, "width": 9, "height": 9},
         )
+        for y in (98, 99):
+            self.assertIsNotNone(
+                self.authority.repo.find_object_at(pid, 16, y, type_name="free_road", room_id=0)
+            )
+        self.assertIsNone(self.authority.repo.find_object_at(pid, 16, 97, type_name="free_road", room_id=0))
         xml_str = city_to_xml(reloaded, self.template, type_id_resolver=self.authority.type_id_for)
         field = ET.fromstring(xml_str).find("./field")
         assert field is not None
@@ -7591,6 +7724,73 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             r_bk_done["city"]["room_state"]["bounds"]["size_x_2"],
             {"x": 29, "y": 0, "width": 11, "height": 11},
         )
+
+    def test_rev113_junction_save_backfills_the_approach_once(self) -> None:
+        pid = "apk_existing_junction_access"
+        self.authority.open_legacy_session(pid)
+        repo = self.authority.repo
+        state = repo.get_room_state(pid, 0)
+        bounds = {**state["bounds"], "size_x_2": {"x": 15, "y": 45, "width": 9, "height": 9}}
+        with repo.transaction():
+            repo.update_room_bounds(
+                pid, 0, zero_x=state["zero_x"], zero_y=state["zero_y"],
+                size_x=state["size_x"], size_y=state["size_y"], bounds=bounds,
+            )
+            repo.upsert_object(pid, repo.allocate_object_id(pid), type_name="road_junction", x=19, y=59)
+            repo.mark_migration_applied(pid, "zone_access_roads:0:size_x_2")
+            road_id = repo.allocate_object_id(pid)
+            repo.upsert_object(pid, road_id, type_name="road", x=20, y=55)
+
+        def approach(city):
+            return {
+                obj["y"]: obj["object_id"] for obj in city["objects"]
+                if obj["type_name"] == "free_road" and obj["x"] == 20 and 53 <= obj["y"] <= 58
+            }
+
+        roads = approach(self.authority.open_legacy_session(pid))
+        self.assertEqual(set(roads), {54, 56, 57, 58})
+        self.assertEqual(repo.require_object(pid, road_id)["type_name"], "road")
+        self.assertEqual(approach(self.authority.open_legacy_session(pid)), roads)
+        with repo.transaction():
+            repo.delete_object(pid, roads.pop(54))
+        self.assertEqual(approach(self.authority.open_legacy_session(pid)), roads)
+
+    def test_existing_overpass_zone_backfills_only_unoccupied_access_tiles_once(self) -> None:
+        pid = "apk_existing_overpass_access"
+        self.authority.open_legacy_session(pid)
+        repo = self.authority.repo
+        state = repo.get_room_state(pid, 0)
+        bounds = {**state["bounds"], "size_x_5": {"x": 31, "y": 97, "width": 9, "height": 9}}
+        with repo.transaction():
+            repo.update_room_bounds(
+                pid, 0, zero_x=state["zero_x"], zero_y=state["zero_y"],
+                size_x=state["size_x"], size_y=state["size_y"], bounds=bounds,
+            )
+            overpass_id = repo.allocate_object_id(pid)
+            repo.upsert_object(pid, overpass_id, type_name="transport_overpass", x=25, y=72)
+            road_id = repo.allocate_object_id(pid)
+            repo.upsert_object(pid, road_id, type_name="road", x=31, y=97)
+            building_id = repo.allocate_object_id(pid)
+            repo.upsert_object(
+                pid, building_id, type_name="don_mariano_house", x=33, y=96, rotation=1,
+            )
+
+        def access_roads(city):
+            return {
+                obj["x"]: obj["object_id"] for obj in city["objects"]
+                if obj["type_name"] == "free_road" and obj["y"] == 97 and 31 <= obj["x"] <= 40
+            }
+
+        reloaded = self.authority.open_legacy_session(pid)
+        self.assertEqual(reloaded["room_state"]["bounds"], bounds)
+        roads = access_roads(reloaded)
+        self.assertEqual(set(roads), {32, 34, 35, 36, 37, 38, 39})
+        self.assertEqual(repo.require_object(pid, road_id)["type_name"], "road")
+        self.assertEqual(repo.require_object(pid, building_id)["rotation"], 1)
+        self.assertEqual(access_roads(self.authority.open_legacy_session(pid)), roads)
+        with repo.transaction():
+            repo.delete_object(pid, roads.pop(32))
+        self.assertEqual(access_roads(self.authority.open_legacy_session(pid)), roads)
 
     def test_abba_rooms_coordinates_and_zone_road_objects_adaptation(self) -> None:
         import struct

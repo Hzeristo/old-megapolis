@@ -160,6 +160,10 @@ ROOM_ZONE_UNLOCK_RULES: dict[tuple[int, str], dict[str, Any]] = {
         "initial_size": 9,
         "unlock_types": ("road_junction", "road_junction_project_stage3"),
         "extra_objects": (),
+        # In-zone portion of the Room 0 road segment (20, 53)–(20, 58).
+        "access_road_tiles": ((20, 53),),
+        # The approach is also missing in saves that completed the junction before rev 112.
+        "access_road_backfill_tiles": tuple((20, y) for y in range(54, 59)),
     },
     (0, "size_x_3"): {
         "expand_class": "city3_expand9_real",
@@ -181,6 +185,8 @@ ROOM_ZONE_UNLOCK_RULES: dict[tuple[int, str], dict[str, Any]] = {
         "initial_size": 9,
         "unlock_types": ("transport_overpass", "transport_overpass_project_stage4"),
         "extra_objects": (),
+        # In-zone portion of the Room 0 road segment (31, 97)–(71, 97).
+        "access_road_tiles": tuple((x, 97) for x in range(31, 40)),
     },
     (0, "size_x_6"): {
         "expand_class": "city6_expand9_real",
@@ -193,6 +199,8 @@ ROOM_ZONE_UNLOCK_RULES: dict[tuple[int, str], dict[str, Any]] = {
         "initial_size": 9,
         "unlock_types": ("logistics_center_stage2",),
         "extra_objects": (),
+        # Continue the static junction tile at (16, 97) into the logistics territory.
+        "access_road_tiles": ((16, 98), (16, 99)),
     },
     (0, "size_x_8"): {
         "expand_class": "city8_expand9_real",

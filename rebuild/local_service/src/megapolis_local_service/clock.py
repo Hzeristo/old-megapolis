@@ -298,13 +298,28 @@ class ClockAndTimerEngine:
                     updated += 1
                     continue
 
+            beltway = self.catalog.beltway_spec(type_name) if self.catalog.is_beltway(type_name) else None
+            if beltway is not None and beltway["coins_limit"] == 0:
+                # Old catalogs omitted the zero cap and the fallback accrued coins on foundations.
+                extra = json.loads(row["extra_attrs_json"] or "{}")
+                revenue_attrs = {"coins_left", "last_pick_time", "last_accrual_time"}
+                if revenue_attrs.intersection(extra):
+                    for key in revenue_attrs:
+                        extra.pop(key, None)
+                    self.repo.update_object(
+                        profile_id,
+                        str(row["object_id"]),
+                        extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+                    )
+                    updated += 1
+                continue
+
             if str(row["object_state"]) != "2":
                 continue
-            is_bw = self.catalog.is_beltway(type_name)
             is_tel = self.catalog.is_uber_telecom(type_name)
             is_reg = self.catalog.is_regional_station(type_name)
             is_drill = self.catalog.is_drilling_station(type_name)
-            if not (is_bw or is_tel or is_reg or is_drill):
+            if not (beltway is not None or is_tel or is_reg or is_drill):
                 continue
 
             extra = json.loads(row["extra_attrs_json"] or "{}")
@@ -326,12 +341,11 @@ class ClockAndTimerEngine:
                 continue
 
             changed = False
-            if is_bw:
-                spec = self.catalog.beltway_spec(type_name)
+            if beltway is not None:
                 cur = max(0, safe_int(extra.get("coins_left"), 0))
-                gain = int(elapsed * spec["rate_per_sec"])
+                gain = int(elapsed * beltway["rate_per_sec"])
                 if gain > 0:
-                    new_val = min(spec["coins_limit"], cur + gain)
+                    new_val = min(beltway["coins_limit"], cur + gain)
                     if new_val != cur:
                         extra["coins_left"] = str(new_val)
                         changed = True

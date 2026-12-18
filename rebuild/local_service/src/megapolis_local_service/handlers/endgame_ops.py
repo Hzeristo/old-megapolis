@@ -804,6 +804,13 @@ def handle_pick_beltway(
     """`pick` on a `beltway_transportation_base` Ring Road hub."""
     item_id = str(row["object_id"])
     spec = catalog.beltway_spec(str(row["type_name"]))
+    if spec["coins_limit"] == 0:
+        return {
+            "status": "beltway_no_income",
+            "item_id": item_id,
+            "coins_gain": 0,
+            "needs_resync": True,
+        }
     extra = json.loads(row["extra_attrs_json"] or "{}")
     stored = max(0, safe_int(extra.get("coins_left"), 0))
     claimed = max(0, min(spec["coins_limit"], safe_int(cmd.get("coins"), 0)))
@@ -1103,13 +1110,16 @@ def make_multi_pick_handler(
             results.append(sub)
             total_coins += int(sub.get("coins_gain") or 0)
             total_pop += int(sub.get("population_gain") or 0)
-        return {
+        outcome = {
             "status": "multi_picked",
             "owner_picker_id": owner_id or None,
             "picked_count": len(results),
             "coins_gain": total_coins,
             "population_gain": total_pop,
         }
+        if any(result.get("needs_resync") for result in results):
+            outcome["needs_resync"] = True
+        return outcome
 
     return handle_multi_pick_object
 

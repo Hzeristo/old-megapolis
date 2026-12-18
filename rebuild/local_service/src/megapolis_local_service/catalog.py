@@ -1492,11 +1492,11 @@ class CatalogRegistry:
 
     def beltway_spec(self, type_name: str) -> dict[str, Any]:
         info = self.get_item(type_name)
-        limit = max(1000, int(info.get("coins_limit") or 150000))
+        limit = max(0, int(info.get("coins_limit") or 0))
         return {
             "coins_limit": limit,
             "hub_tag": str(info.get("hub_tag") or type_name),
-            "rate_per_sec": max(1.0, limit / 14400.0),
+            "rate_per_sec": max(1.0, limit / 14400.0) if limit > 0 else 0.0,
         }
 
     def telecom_spec(self, type_name: str) -> dict[str, Any]:

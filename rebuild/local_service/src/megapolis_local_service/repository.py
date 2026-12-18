@@ -1221,6 +1221,15 @@ class CityRepository:
                 applied_keys.add(mkey)
         return granted
 
+    def mark_migration_applied(self, profile_id: str, migration_key: str) -> bool:
+        """Record a profile migration in the caller's transaction, returning whether it is new."""
+        result = self._conn.execute(
+            "INSERT OR IGNORE INTO applied_migrations(profile_id, migration_key, applied_at) "
+            "SELECT profile_id, ?, logical_time FROM profiles WHERE profile_id = ?",
+            (migration_key, profile_id),
+        )
+        return result.rowcount == 1
+
     def upsert_object(
         self,
         profile_id: str,
