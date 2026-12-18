@@ -48,7 +48,7 @@ class ClockAndTimerEngine:
             self.repo.set_logical_time(profile_id, effective)
         self.settle_due_objects(profile_id, effective * 1000)
         self.settle_due_transport_vehicles(profile_id, effective)
-        self.accrue_passive_buildings(profile_id, effective)
+        self.refresh_passive_buildings(profile_id, effective)
         return effective
 
     def settle_due_transport_vehicles(self, profile_id: str, now_sec: int) -> int:
@@ -265,14 +265,41 @@ class ClockAndTimerEngine:
             process_end_ms=0,
         )
 
-    def accrue_passive_buildings(self, profile_id: str, now_sec: int) -> int:
-        """Lazily accrue passive revenue/passengers/oil on built Room-0 endgame hubs."""
+    def refresh_passive_buildings(self, profile_id: str, now_sec: int) -> int:
+        """Repair ready buildings from older saves and accrue passive endgame resources."""
         rows = self.repo.list_all_objects(profile_id)
         updated = 0
         for row in rows:
+            type_name = str(row["type_name"])
+            if (
+                str(row["object_state"]) == "2"
+                and not row["process_end_ms"]
+                and not row["contract_id"]
+            ):
+                if self.catalog.superclass(type_name) == "leisure_set_item_base":
+                    # Older gateways finished these as generic buildings and
+                    # already credited their population capacity.
+                    info = self.catalog.get_item(type_name)
+                    self.repo.update_object(
+                        profile_id,
+                        str(row["object_id"]),
+                        object_state="5",
+                        output_fill=int(row["output_fill"] or info.get("max_population_increase") or 250),
+                    )
+                    updated += 1
+                    continue
+                if row["output_fill"] is None and self.catalog.is_house(type_name):
+                    info = self.catalog.get_item(type_name)
+                    self.repo.update_object(
+                        profile_id,
+                        str(row["object_id"]),
+                        output_fill=max(1, int(info.get("population_increase") or 10)),
+                    )
+                    updated += 1
+                    continue
+
             if str(row["object_state"]) != "2":
                 continue
-            type_name = str(row["type_name"])
             is_bw = self.catalog.is_beltway(type_name)
             is_tel = self.catalog.is_uber_telecom(type_name)
             is_reg = self.catalog.is_regional_station(type_name)

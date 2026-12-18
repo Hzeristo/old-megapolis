@@ -199,6 +199,9 @@ def handle_clean(
         }
     cooldown_ms = max(1000, int(info.get("abandoned_length") or 300000))
     coins_gain = max(0, int(info.get("extra_coins") or 5))
+    if catalog.is_leisure(type_name):
+        tax = int(repo.require_profile(ctx.profile_id)["tax"])
+        coins_gain += coins_gain * tax // 100
     exp_gain = max(0, int(info.get("exp") or 1))
     repo.add_profile_rewards(ctx.profile_id, coins_delta=coins_gain, exp_delta=exp_gain)
     repo.update_object(

@@ -1432,13 +1432,19 @@ class CatalogRegistry:
         return str(self.get_item(type_name).get("superclass") or "")
 
     def is_house(self, type_name: str) -> bool:
-        return self.superclass(type_name) in {"house_base", "residential_building_base"} or type_name in {
-            "log_hut",
-            "bungalow_new",
-        }
+        return self.superclass(type_name) in {
+            "house_base",
+            "house_set_item_base",
+            "italian_villa_house_base",
+            "residential_building_base",
+        } or type_name in {"log_hut", "bungalow_new"}
 
     def is_leisure(self, type_name: str) -> bool:
-        return self.superclass(type_name) in {"leisure_base", "commercial_building_base"}
+        return self.superclass(type_name) in {
+            "leisure_base",
+            "leisure_set_item_base",
+            "commercial_building_base",
+        }
 
     def is_contract_factory(self, type_name: str) -> bool:
         sc = self.superclass(type_name)

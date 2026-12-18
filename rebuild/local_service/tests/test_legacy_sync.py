@@ -118,6 +118,120 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertFalse(res3["needs_resync"])
         self.assertEqual(res3["city"]["profile"]["population"], 1135)
 
+    def test_legacy_collection_house_restores_output_and_persists_harvest(self) -> None:
+        profile_id = "apk_test_player"
+        villa_id = "8645456"
+        self.authority.catalog_registry.legacy_objects["villa_be"] = {
+            "superclass": "house_set_item_base",
+            "population_increase": 1800,
+            "stage_length": 72_000_000,
+            "exp": 100,
+        }
+        self._ensure_apk_profile(profile_id)
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards(profile_id, max_population_delta=2000)
+            self.authority.repo.upsert_object(
+                profile_id, villa_id, type_name="villa_be", x=46, y=51, object_state="2"
+            )
+
+        loaded = self.authority.open_legacy_session(profile_id)
+        villa = ET.fromstring(city_to_xml(loaded, self.template)).find(f"./field/villa_be[@id='{villa_id}']")
+        self.assertEqual(villa.get("output_fill"), "1800")
+        self.assertEqual(loaded["profile"]["population"], 1115)
+
+        pick = {"command": "pick", "cmd_id": 1, "item_id": villa_id}
+        harvested = self.authority.apply_legacy_batch(profile_id, [pick])
+        self.assertEqual(harvested["applied"][0]["status"], "picked")
+        self.assertEqual(harvested["applied"][0]["population_gain"], 1800)
+        self.assertEqual(harvested["applied"][0]["exp_gain"], 100)
+        replay = self.authority.apply_legacy_batch(profile_id, [pick])
+        self.assertEqual(replay["skipped"], [1])
+
+        self.clock[0] += 1
+        reloaded = self.authority.open_legacy_session(profile_id)
+        villa = ET.fromstring(city_to_xml(reloaded, self.template)).find(f"./field/villa_be[@id='{villa_id}']")
+        self.assertEqual(villa.get("state"), "3")
+        self.assertEqual(villa.get("output_fill"), "0")
+        self.assertEqual(villa.get("process_end"), "71999000")
+        premature = self.authority.apply_legacy_batch(profile_id, [pick])
+        self.assertEqual(premature["applied"][0]["status"], "rejected_cooldown")
+        self.assertEqual(premature["city"]["profile"]["population"], 2915)
+
+        self.clock[0] += 71_999
+        ready = self.authority.get_city(profile_id)
+        villa = ET.fromstring(city_to_xml(ready, self.template)).find(f"./field/villa_be[@id='{villa_id}']")
+        self.assertEqual(villa.get("state"), "2")
+        self.assertEqual(villa.get("output_fill"), "1800")
+        self.assertIsNone(villa.get("process_end"))
+
+    def test_collection_leisure_placement_and_legacy_income_persist(self) -> None:
+        pid = "apk_test_player"
+        type_name = "buche_flago_apts"
+        item = {
+            "superclass": "leisure_set_item_base",
+            "time_build_length": 60_000,
+            "max_population_increase": 4600,
+            "extra_coins": 210,
+            "exp": 10,
+            "abandoned_length": 18_000_000,
+        }
+        self.authority.catalog_registry.legacy_objects[type_name] = item
+        self._ensure_apk_profile(pid)
+        with self.authority.repo.transaction():
+            self.authority.repo.set_tax(pid, 5)
+            self.authority.repo.add_profile_rewards(pid, max_population_delta=4600)
+            old_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, old_id, type_name=type_name, x=43, y=54, object_state="2"
+            )
+            self.authority.repo.add_barn_item(pid, type_name, 1, now_sec=self.clock[0])
+
+        placed = self.authority.apply_legacy_batch(pid, [
+            {"cmd_id": 1, "command": "receive_item_from_barn", "klass": type_name, "x": 47, "y": 52},
+        ])
+        new_id = placed["applied"][0]["object_id"]
+        self.assertNotIn(type_name, placed["city"]["inventory"])
+        self.assertEqual(self.authority.repo.get_object(pid, old_id)["object_state"], "5")
+        self.assertEqual(self.authority.repo.get_object(pid, new_id)["object_state"], "1")
+        initial = placed["city"]["profile"]
+
+        self.clock[0] += 60
+        batch = [
+            {"cmd_id": 2, "command": "clean", "item_id": old_id},
+            {"cmd_id": 3, "command": "clean", "item_id": new_id},
+        ]
+        collected = self.authority.apply_legacy_batch(pid, batch)
+        self.assertEqual([a["status"] for a in collected["applied"]], ["cleaned", "cleaned"])
+        self.assertEqual([a["coins_gain"] for a in collected["applied"]], [220, 220])
+        self.assertEqual(self.authority.apply_legacy_batch(pid, batch)["skipped"], [2, 3])
+
+        self.authority.close()
+        self.clock[0] += 1
+        self.authority = self._open_authority()
+        self.authority.catalog_registry.legacy_objects[type_name] = item
+        reloaded = self.authority.open_legacy_session(pid)
+        self.assertEqual(reloaded["profile"]["coins"], initial["coins"] + 440)
+        self.assertEqual(reloaded["profile"]["exp"], initial["exp"] + 20)
+        self.assertEqual(reloaded["profile"]["max_population"], 2125 + 2 * 4600)
+        field = ET.fromstring(city_to_xml(reloaded, self.template)).find("field")
+        for object_id, x, y in [(old_id, "43", "54"), (new_id, "47", "52")]:
+            obj = field.find(f"{type_name}[@id='{object_id}']")
+            self.assertEqual((obj.get("x"), obj.get("y")), (x, y))
+            self.assertEqual(obj.get("state"), "4")
+            self.assertEqual(obj.get("process_end"), "17999000")
+        premature = self.authority.apply_legacy_batch(pid, batch)
+        self.assertEqual(
+            [a["status"] for a in premature["applied"]], ["rejected_cooldown", "rejected_cooldown"]
+        )
+
+        self.clock[0] += 17_999
+        ready = self.authority.get_city(pid)
+        recovered = {o["object_id"]: o for o in ready["objects"] if o["type_name"] == type_name}
+        self.assertEqual(set(recovered), {old_id, new_id})
+        for obj in recovered.values():
+            self.assertEqual(obj["state"], "5")
+            self.assertEqual(obj["output_fill"], 4600)
+
     def test_burger_joint_clean_idempotent_replay_and_sqlite_restart_persistence(self) -> None:
         self._ensure_apk_profile()
         batch = [
