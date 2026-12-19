@@ -1538,6 +1538,20 @@ RAIL_FIELD_KEYS = frozenset(
     for mapping in (RAIL_STATION_STRING_KEYS_407, *RAIL_ROUTE_FIELDS_407.values())
     for key in (*mapping, *mapping.values())
 )
+MINING_RESOURCE_FIELDS_407 = {11129: 11139, 11130: 11140, 11131: 11141, 11132: 11142, 11151: 11161}
+MINING_RESOURCE_FIELD_KEYS = frozenset(MINING_RESOURCE_FIELDS_407) | frozenset(MINING_RESOURCE_FIELDS_407.values())
+MINING_WAREHOUSE_FIELDS_407 = {11141: 11151, 11142: 11152, 11159: 11169}
+ROOM1_WAREHOUSE_TYPES = frozenset({
+    "mining_warehouse_buildsite", "mining_warehouse_stage1",
+    "mining_warehouse_stage2", "mining_warehouse_stage3",
+})
+CLASSIC_MINING_CARGO = (
+    "main_platinum_res", "main_coal_res", "main_diamonds_res", "main_uranus_res",
+    "main_oil_res", "main_silicon_res", "main_gold_res", "main_ore_res", "main_gas_res", "main_wood_res",
+    "main_paper_res", "main_graphite_res", "main_timber_res", "main_steel_res", "main_liquefied_gas_res",
+    "main_catalysts_res", "main_optical_fiber_res", "main_fuel_pellets_res", "main_jewelry_res",
+    "main_nuclear_fuel_res", "main_microchips_res",
+)
 
 # Verified key-ID shift inside global config (`root_key == 10200`) transport
 # section (`10505` -> `10523`) between rev-83782 and Megapolis 4.07 (`libaCity.so`):
@@ -3084,6 +3098,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "drawing_mining_draft",
         "drawing_mining_simple",
         "drawing_mining_standard",
+        *CLASSIC_MINING_CARGO,
         BELTWAY_TRANSPORT_TYPE,
         *CLASSIC_407_SUPERCLASS_REMAP.values(),
         *CLASSIC_407_COMPLEX_REWIRE_DISABLED_REQ_FALLBACKS.values(),
@@ -3196,6 +3211,39 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             dpos = _skip_abba2_value(raw, dpos)
         return hits
 
+    def _dict_values(dict_pos: int, key: int) -> Iterator[int]:
+        tag = raw[dict_pos]
+        if (tag & 0x3F) != 0 or not tag & 0xC0:
+            return
+        count, value_pos = _read_count(raw, dict_pos + 1, tag & 0xC0)
+        for _ in range(count):
+            field_key = struct.unpack_from("<H", raw, value_pos)[0]
+            value_pos += 2
+            if field_key == key:
+                yield value_pos
+            value_pos = _skip_abba2_value(raw, value_pos)
+
+    def _cap_create_level(rule_set: int, level: int) -> None:
+        positions = [rule_set]
+        for key in (620, 621, 616, 617):
+            positions = [value for parent in positions for value in _dict_values(parent, key)]
+        for action in positions:
+            if not any(name == "create" for _, name in _collect_nested_str_offs(action, (618,))):
+                continue
+            items = [action]
+            for key in (619, 606, 610, 611):
+                items = [value for parent in items for value in _dict_values(parent, key)]
+            for item in items:
+                if not any(name == "level" for _, name in _collect_nested_str_offs(item, (609,))):
+                    continue
+                for params in _dict_values(item, 612):
+                    for param in _dict_values(params, 613):
+                        if not any(name == "min_quantity" for _, name in _collect_nested_str_offs(param, (614,))):
+                            continue
+                        for offset, quantity in _collect_nested_str_offs(param, (615,)):
+                            if quantity.startswith("-") and quantity[1:].isdigit() and int(quantity) < -level:
+                                struct.pack_into("<I", raw, offset, ensure_str_idx(str(-level)))
+
     def _collect_mat53_pairs(dict_pos: int) -> list[tuple[str, int]]:
         pairs: list[tuple[str, int]] = []
         dtag = raw[dict_pos]
@@ -3234,6 +3282,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     # targets in `city_items_2.bin` and Block 3 early-preview checks know every
     # object before streaming the adapted output.
     pre_obj_meta: dict[str, dict[str, Any]] = {}
+    room1_warehouse_resources: list[str] = []
+    shared_rule_owners: dict[int, list[str]] = {}
     scan_pos = root_entries_start
     for _ in range(root_cnt):
         rk = struct.unpack_from("<H", raw, scan_pos)[0]
@@ -3270,6 +3320,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         p_rooms: list[int] = []
         p_reqs: list[str] = []
         p_reqs626: list[str] = []
+        p_warehouse_resources: list[str] = []
+        p_action_group = 0
         for _ in range(ocnt):
             fk = struct.unpack_from("<H", raw, scan_pos)[0]
             scan_pos += 2
@@ -3350,9 +3402,21 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     for ro in _collect_nested_i32_offs(scan_pos, 10071)
                 )
                 scan_pos = _skip_abba2_value(raw, scan_pos)
+            elif fk == 11133:
+                p_warehouse_resources.extend(
+                    name for _, name in _collect_nested_str_offs(scan_pos, (11134,)) if name
+                )
+                scan_pos = _skip_abba2_value(raw, scan_pos)
+            elif fk == 621 and ft == 0x04:
+                p_action_group = struct.unpack_from("<i", raw, scan_pos + 1)[0]
+                scan_pos += 5
             else:
                 scan_pos = _skip_abba2_value(raw, scan_pos)
+        if p_tn == "mining_resource_capacity":
+            room1_warehouse_resources = list(dict.fromkeys(p_warehouse_resources))
         if p_tn:
+            if p_action_group > 0:
+                shared_rule_owners.setdefault(p_action_group, []).append(p_tn)
             pre_obj_meta[p_tn] = {
                 "level": p_lv,
                 "superclass": p_sc,
@@ -3390,6 +3454,12 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         room1_disabled_places,
         room1_level_caps,
     ) = _compute_classic_room1_rewires(pre_obj_meta)
+    room1_level_rule_groups = {
+        group: room1_level_caps[owners[0]]
+        for group, owners in shared_rule_owners.items()
+        if owners[0] in room1_level_caps
+        and all(room1_level_caps.get(owner) == room1_level_caps[owners[0]] for owner in owners)
+    }
     if room1_rewires:
         dynamic_complex_rewires.update(room1_rewires)
     if room1_req_replace:
@@ -3490,6 +3560,12 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             body += raw[entry_start:pos]
             rk500_body_span = (rk500_body_start, len(body))
             continue
+        if root_key == 620 and room1_level_rule_groups:
+            for group, rule in enumerate(
+                (rule for table in _dict_values(pos, 621) for rule in _dict_values(table, 620)), start=1,
+            ):
+                if group in room1_level_rule_groups:
+                    _cap_create_level(rule, room1_level_rule_groups[group])
         if root_key == GLOBAL_CONFIG_ROOT_KEY:
             gc_val_start = pos
             pos, n_tc, n_uc, n_ut, n_sp, n_rc = _remap_global_config_sections(
@@ -3580,6 +3656,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         qtags_strs: list[str] = []
         present_407_keys: set[int] = set()
         railway_fields: dict[int, tuple[int, int]] = {}
+        mining_resource_fields: dict[int, tuple[int, int]] = {}
+        mining_bonus_fields: list[int] = []
 
         for _ in range(obj_cnt):
             k_off = pos
@@ -3591,6 +3669,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             present_407_keys.add(eff_k)
             if k in RAIL_FIELD_KEYS:
                 railway_fields[k] = (k_off, _skip_abba2_value(raw, pos))
+            if k in MINING_RESOURCE_FIELD_KEYS or k in {11159, 11152, 11169}:
+                mining_resource_fields[k] = (k_off, _skip_abba2_value(raw, pos))
+            if k == 11160 and vtag & 0x3F == 0 and vtag & 0xC0:
+                mining_bonus_fields.append(k_off)
             if k in (
                 BELTWAY_COINS_LIMIT_REV83782_KEY,
                 BELTWAY_STATION_TAG_REV83782_KEY,
@@ -3706,8 +3788,63 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             # 4.07 needs a nonzero stage_length when upgrading a train in service.
             # Use the same six-hour duration as its predecessor, train_transport5.
             extra_kvs.append(struct.pack("<HBi", 86, 0x04, 21_600_000))
-        if transport_type == "train":
-            for source_key, target_key in RAIL_ROUTE_FIELDS_407.get(superclass, {}).items():
+        storage = mining_resource_fields.get(11131)
+        if (
+            type_name.endswith("_res") and superclass == "city_object_base"
+            and storage is not None and raw[storage[0] + 2] == 0x08
+            and get_str(struct.unpack_from("<I", raw, storage[0] + 3)[0])
+            in {"mining_resource_capacity", "transported_resource_capacity"}
+        ):
+            # sqc_room_resource_info reads the prices and warehouse links at 11139..11142.
+            for source_key, target_key in MINING_RESOURCE_FIELDS_407.items():
+                source = mining_resource_fields.get(source_key)
+                if source is not None and target_key not in mining_resource_fields:
+                    struct.pack_into("<H", raw, source[0], target_key)
+                    keys_remapped += 1
+                    remapped_by_id[source_key] = remapped_by_id.get(source_key, 0) + 1
+        if type_name in ROOM1_WAREHOUSE_TYPES and room1_warehouse_resources:
+            # 4.07's resource_warehouse_base reads the capacity key and item list
+            # from the warehouse itself. rev-83782 keeps the list on the capacity item.
+            if 11151 not in mining_resource_fields:
+                extra_kvs.append(struct.pack("<HBI", 11151, 0x08, ensure_str_idx("mining_resource_capacity")))
+            if 11152 not in mining_resource_fields:
+                extra_kvs.append(struct.pack("<H", 11152) + _encode_abba2_dict([
+                    (11152, struct.pack("<BI", 0x08, ensure_str_idx(name)))
+                    for name in room1_warehouse_resources
+                ]))
+        if transport_type == "mining_trains" and superclass in {
+            "train_station_terrain_base", "train_station_with_parts",
+        }:
+            # Warehouse info readers at 0x0144bec0 and 0x0144cae0 use these keys.
+            for source_key, target_key in MINING_WAREHOUSE_FIELDS_407.items():
+                source = mining_resource_fields.get(source_key)
+                if source is None or target_key in mining_resource_fields:
+                    continue
+                struct.pack_into("<H", raw, source[0], target_key)
+                keys_remapped += 1
+                remapped_by_id[source_key] = remapped_by_id.get(source_key, 0) + 1
+                if source_key == 11142:
+                    value = source[0] + 2
+                    existing = _collect_nested_str_offs(value, (11142,))
+                    entries = dict.fromkeys((*CLASSIC_MINING_CARGO, *(name for _, name in existing)))
+                    entries = {name: str_to_idx[name] for name in entries if name in str_to_idx}
+                    span_replacements.append((
+                        value, source[1], _encode_abba2_dict([
+                            (11152, struct.pack("<BI", 0x08, idx)) for idx in entries.values()
+                        ]),
+                    ))
+        route_fields = RAIL_ROUTE_FIELDS_407.get(superclass, {})
+        if transport_type == "mining_trains" and superclass == "train_station_x_buildsite_base":
+            for offset in mining_bonus_fields:
+                struct.pack_into("<H", raw, offset, 11170)
+                keys_remapped += 1
+                remapped_by_id[11160] = remapped_by_id.get(11160, 0) + 1
+                _, remapped = _remap_abba2_subtree_keys(
+                    raw, offset + 2, {11161: 11171, 11162: 11172, 11163: 11173}, remapped_nested
+                )
+                nested_keys_remapped += remapped
+        if transport_type in {"train", "mining_trains"}:
+            for source_key, target_key in route_fields.items():
                 source = railway_fields.get(source_key)
                 if source is None or target_key in railway_fields:
                     continue
@@ -3722,7 +3859,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     nested_keys_remapped += remapped
         if superclass in {
             "train_station_terrain_base", "train_station_global_terrain_base", "train_station_with_parts",
-        } or (superclass == "train_station_x_buildsite_base" and transport_type == "train"):
+        } or (superclass == "train_station_x_buildsite_base" and transport_type in {"train", "mining_trains"}):
             for source_key, target_key in RAIL_STATION_STRING_KEYS_407.items():
                 source = railway_fields.get(source_key)
                 target = railway_fields.get(target_key)
@@ -6189,6 +6326,56 @@ def extract_catalog_from_abba2(
     }
     railway_bonus_root = 11658 if adapted_407 else 11640
 
+    def fields(start: int) -> Iterator[tuple[int, int]]:
+        tag = buf[start]
+        if tag & 0x3F == 0 and tag & 0xC0:
+            count, start = _read_count(buf, start + 1, tag & 0xC0)
+            for _ in range(count):
+                key = struct.unpack_from("<H", buf, start)[0]
+                value = start + 2
+                yield key, value
+                start = _skip_abba2_value(buf, value)
+
+    def text_at(start: int) -> str:
+        return get_str(struct.unpack_from("<I", buf, start + 1)[0]) if buf[start] == 0x08 else ""
+
+    def resource_limits(start: int) -> dict[str, dict[str, float]]:
+        limits = {}
+        for _, item in fields(start):
+            props = {}
+            for _, prop in fields(item):
+                pair = [text_at(value) for _, value in fields(prop)]
+                if len(pair) == 2:
+                    props[pair[0]] = pair[1]
+            if props.get("type"):
+                spec = {}
+                for key in ("limit", "productivity_limit"):
+                    try:
+                        amount = float(props.get(key, ""))
+                    except ValueError:
+                        continue
+                    if 0 < amount < float("inf"):
+                        spec[key] = amount
+                limits[props["type"]] = spec
+        return limits
+
+    def mining_rates(start: int) -> dict[str, float]:
+        rates = {}
+        for _, item in fields(start):
+            values = list(fields(item))
+            if len(values) != 2:
+                continue
+            name = text_at(values[0][1])
+            value = values[1][1]
+            tag = buf[value]
+            if tag == 0x05:
+                rates[name] = struct.unpack_from("<f", buf, value + 1)[0]
+            elif tag & 0x3F == 9 and tag & 0xC0:
+                count, offset = _read_count(buf, value + 1, tag & 0xC0)
+                if count == 4:
+                    rates[name] = struct.unpack_from("<f", buf, offset)[0]
+        return rates
+
     def decode_railway_bonuses(pos: int) -> dict[str, dict[str, float]]:
         def children(start: int) -> Iterator[tuple[int, int]]:
             tag = buf[start]
@@ -6654,7 +6841,7 @@ def extract_catalog_from_abba2(
     objects: dict[str, dict[str, Any]] = {}
     shared_drop_actions: list[list[dict[str, list[dict[str, Any]]]]] = []
 
-    def _should_keep_action_rules(entry: dict[str, Any]) -> bool:
+    def _should_keep_action_rules(entry: dict[str, Any], type_name: str) -> bool:
         sc = str(entry.get("superclass") or "")
         return (
             sc == "city_set_base"
@@ -6665,6 +6852,7 @@ def extract_catalog_from_abba2(
             or "military" in sc
             or "collection" in sc
             or bool(entry.get("transport_type"))
+            or type_name in ROOM1_WAREHOUSE_TYPES
             or bool(entry.get("produce_barn_item"))
             or bool(entry.get("produce_item"))
             or bool(entry.get("produce_model"))
@@ -6687,10 +6875,18 @@ def extract_catalog_from_abba2(
             continue
         obj_cnt, pos = _read_count(buf, pos, obj_tag & 0xC0)
         entry: dict[str, Any] = {}
+        mining_fields: dict[int, int] = {}
+        bonus_fields: list[int] = []
         for _ in range(obj_cnt):
             k = struct.unpack_from("<H", buf, pos)[0]
             pos += 2
             vtag = buf[pos]
+            if k in MINING_RESOURCE_FIELD_KEYS or k in {
+                72, 11118, 11124, 11128, 11134, 11144, 11152, 11154, 11160, 11170,
+            }:
+                mining_fields[k] = pos
+                if k in {11160, 11170}:
+                    bonus_fields.append(pos)
             if k in wanted_int_keys and vtag == 0x04:
                 val_int = struct.unpack_from("<i", buf, pos + 1)[0]
                 # Omit zero values on sparse expand/endgame-only fields to keep catalog compact.
@@ -6751,7 +6947,49 @@ def extract_catalog_from_abba2(
                     entry["consume_items"] = consume_items
             else:
                 pos = _skip_abba2_value(buf, pos)
-        if entry.get("transport_type") != "train" or entry.get("superclass") not in RAIL_ROUTE_FIELDS_407:
+        type_name = entry.get("type_name", "")
+        superclass = entry.get("superclass", "")
+        if entry.get("transport_type") == "mining_trains":
+            if superclass == "train_station_x_buildsite_base":
+                limit_pos = mining_fields.get(11134, mining_fields.get(11124))
+                resource_pos = mining_fields.get(11128, mining_fields.get(11118))
+                if limit_pos is not None and resource_pos is not None and (limits := resource_limits(limit_pos)):
+                    entry["mining_limits"] = limits
+                    entry["mining_resource"] = text_at(resource_pos)
+                bonuses = {}
+                for field in bonus_fields:
+                    props = list(fields(field))
+                    if len(props) == 2:
+                        bonuses[text_at(props[0][1])] = [
+                            text_at(child) for _, child in fields(props[1][1])
+                        ]
+                if bonuses:
+                    entry["mining_bonus_tags"] = bonuses
+            elif superclass == "train_transport_base":
+                rate_pos = mining_fields.get(11154, mining_fields.get(11144))
+                if rate_pos is not None:
+                    entry["mining_rates"] = mining_rates(rate_pos)
+            elif superclass in {"train_station_terrain_base", "train_station_with_parts"}:
+                cargo_pos = mining_fields.get(11152)
+                if cargo_pos is not None:
+                    entry["mining_cargo_resources"], _ = decode_string_list_container(cargo_pos, 11152)
+        elif superclass == "productivity_station_base" and (limit_pos := mining_fields.get(11124)) is not None:
+            entry["mining_limits"] = resource_limits(limit_pos)
+            if (tag_pos := mining_fields.get(72)) is not None:
+                entry["mining_tags"] = [
+                    text_at(value) for _, value in fields(tag_pos) if buf[value] == 0x08
+                ]
+        if type_name.endswith("_res") and superclass == "city_object_base":
+            for key, name in ((11129, "mining_send_cost"), (11130, "mining_sell_value"),
+                              (11131, "mining_storage"), (11132, "mining_destination")):
+                value = mining_fields.get(MINING_RESOURCE_FIELDS_407[key], mining_fields.get(key))
+                if value is not None and buf[value] == 0x04:
+                    entry[name] = struct.unpack_from("<i", buf, value + 1)[0]
+                elif value is not None and (string := text_at(value)):
+                    entry[name] = string
+        if entry.get("transport_type") not in {"train", "mining_trains"} or (
+            entry.get("transport_type") == "train" and superclass not in RAIL_ROUTE_FIELDS_407
+        ):
             for key in (
                 "railway_station_tag", "railway_coins_capacity", "railway_passenger_capacity",
                 *railway_rate_keys.values(),
@@ -6760,7 +6998,7 @@ def extract_catalog_from_abba2(
         if entry.get("superclass") != "railway_up_base":
             entry.pop("railway_productivity", None)
             entry.pop("railway_productivity_limit", None)
-        if "action_rules" in entry and not _should_keep_action_rules(entry):
+        if "action_rules" in entry and not _should_keep_action_rules(entry, type_name):
             entry.pop("action_rules", None)
         if "extended_variants" in entry:
             first_var = entry["extended_variants"][0]
@@ -6778,8 +7016,8 @@ def extract_catalog_from_abba2(
     # shared drop_actions table for contract/spaceport/research/military/transport items.
     if shared_drop_actions:
         table_len = len(shared_drop_actions)
-        for entry in objects.values():
-            if "action_rules" in entry or not _should_keep_action_rules(entry):
+        for type_name, entry in objects.items():
+            if "action_rules" in entry or not _should_keep_action_rules(entry, type_name):
                 continue
             group_idx = entry.get("expand_acts_group")
             if isinstance(group_idx, int) and 1 <= group_idx <= table_len:
@@ -7112,6 +7350,7 @@ def adapt_object_images_zip_for_407(
        the same `get_fast_move_button()` override so notification badges also match.
     5. `regional_route_sounds_impl.lua`: exports the two globals expected by the
        bundled 4.07 station sound scripts while retaining the module return.
+    6. `city_transit_dlg.lua`: guards the scheduled-action query introduced after 4.07.
     """
     src = Path(src_zip)
     dst = Path(dst_zip) if dst_zip is not None else src
@@ -7167,6 +7406,17 @@ def adapt_object_images_zip_for_407(
                     raw = text.replace(_CITY_MAP_NOTIFY_OLD, _CITY_MAP_NOTIFY_NEW).encode("utf-8")
                     patched_members.append(info.filename)
                 elif _CITY_MAP_NOTIFY_NEW in text:
+                    already_patched_members.append(info.filename)
+            elif info.filename == "city_transit_dlg.lua":
+                old = b"if framework:scene_view():get_tool_context():is_action_scheduled("
+                new = (
+                    b"local tool_context = framework:scene_view():get_tool_context()\n\t"
+                    b"if tool_context.is_action_scheduled and tool_context:is_action_scheduled("
+                )
+                if old in raw:
+                    raw = raw.replace(old, new, 1)
+                    patched_members.append(info.filename)
+                elif new in raw:
                     already_patched_members.append(info.filename)
             elif info.filename == "regional_route_sounds_impl.lua":
                 text = raw.decode("utf-8")

@@ -254,7 +254,7 @@ def handle_mass_tick(
 def handle_create(
     repo: CityRepository,
     catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
@@ -313,6 +313,10 @@ def handle_create(
                 "status": "already_placed", "type_name": type_name, "field_sync_required": True,
                 **placement_result(ctx, str(existing["object_id"]), x, y, requested_id),
             }
+    if ctx.room_id == 1:
+        info = catalog.get_item(type_name)
+        if info.get("mining_resource") or info.get("mining_tags"):
+            clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
     obj_id = insert_legacy_object(
         repo,
         catalog,
@@ -406,7 +410,7 @@ def handle_move(
 def handle_sell(
     repo: CityRepository,
     catalog: CatalogRegistry,
-    _clock: ClockAndTimerEngine,
+    clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
 ) -> dict[str, Any]:
@@ -417,6 +421,11 @@ def handle_sell(
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
     info = catalog.get_item(str(row["type_name"]))
+    if row["room_id"] == 1 and (
+        info.get("mining_resource") or info.get("mining_tags")
+        or info.get("railway_station_tag") == "mining_logistics_center"
+    ):
+        clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
     refund = max(0, int(info.get("cost_sell_game") or 0))
     if refund:
         repo.add_profile_rewards(ctx.profile_id, coins_delta=refund)

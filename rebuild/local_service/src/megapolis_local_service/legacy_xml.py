@@ -190,7 +190,7 @@ def _populate_field_objects(
         for k, v in (obj.get("extra_attrs") or {}).items():
             if (
                 k not in attrs
-                and k not in {"route_stops", "contract_tier", "last_accrual_time", "contract_visitors"}
+                and k not in {"route_stops", "contract_tier", "last_accrual_time", "contract_visitors", "mining_fraction"}
                 and v is not None
                 and str(v) != ""
             ):

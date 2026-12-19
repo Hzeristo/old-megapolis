@@ -5995,6 +5995,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
 
         rc, pp = _read_count(buf, 9, buf[8] & 0xC0)
         objs: dict[str, dict[int, list]] = {}
+        shared_actions = None
         for _ in range(rc):
             rk = struct.unpack_from("<H", buf, pp)[0]
             pp += 2
@@ -6002,10 +6003,32 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 dd, pp = dec(pp)
                 if isinstance(dd, dict) and 58 in dd:
                     objs[dd[58][0]] = dd
+            elif rk == 620:
+                shared_actions, pp = dec(pp)
             else:
                 pp = _skip_abba2_value(buf, pp)
 
         self.assertEqual(sorted(active_r1_abp - set(objs)), [])
+        wood_site = objs["mining_wood_station_buildsite"]
+        group = wood_site[621][0]
+        actions = shared_actions[621][0][620][group - 1][620][0][621][0][616][0][617]
+        create = next(action for action in actions if action[618] == ["create"])
+        quantities = {
+            item[609][0]: item[612][0][613][0][615][0]
+            for drop in create[619][0][606]
+            for item in drop[610][0][611]
+        }
+        self.assertEqual(quantities["level"], str(-wood_site[46][0]))
+        self.assertEqual(quantities["coins"], "-50000")
+
+        warehouse_resources = objs["mining_resource_capacity"][11133][0][11134]
+        self.assertIn("ore_res", warehouse_resources)
+        for name in (
+            "mining_warehouse_buildsite", "mining_warehouse_stage1",
+            "mining_warehouse_stage2", "mining_warehouse_stage3",
+        ):
+            self.assertEqual(objs[name][11151], ["mining_resource_capacity"])
+            self.assertEqual(objs[name][11152][0][11152], warehouse_resources)
         classic_bases = sorted(nm[:-5] for nm in active_r1_abp if nm.endswith("_back"))
         self.assertTrue(classic_bases)
         for base in classic_bases:

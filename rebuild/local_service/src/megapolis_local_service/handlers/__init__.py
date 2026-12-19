@@ -4,6 +4,7 @@ from typing import Any, Callable
 
 from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
+from .. import mining_railway
 from ..models import CommandContext, safe_int
 from ..repository import CityRepository
 from .buildsite_ops import register_buildsite_ops
@@ -22,7 +23,7 @@ from .meta_ops import register_meta_ops
 from .object_refs import FieldReferences
 from .payment_ops import register_payment_ops
 from .social_gift_ops import register_social_gift_ops
-from .transport_ops import register_transport_ops
+from .transport_ops import handle_pick_mining_station, register_transport_ops
 
 
 LegacyHandler = Callable[
@@ -46,6 +47,11 @@ def _dispatch_pick(
         return {"status": "object_not_found", "item_id": item_id}
     row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
     type_name = str(row["type_name"])
+    info = catalog.get_item(type_name)
+    if row["room_id"] == 1 and info.get("mining_resource"):
+        return handle_pick_mining_station(repo, catalog, clock, ctx, row, cmd)
+    if catalog.transport_type_for(type_name) == mining_railway.MINING_FLEET and catalog.is_regional_station(type_name):
+        return {"status": "rejected_empty_station", "item_id": item_id, "needs_resync": True}
     if catalog.is_conveyor_factory(type_name):
         return handle_conveyor_pick(repo, catalog, clock, ctx, row, cmd)
     if catalog.is_beltway(type_name):

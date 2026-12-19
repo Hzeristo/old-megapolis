@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Iterator
 from xml.etree import ElementTree as ET
 
 from .classic_407 import BUS_STATION_RELOCATIONS, SHIP_RESCUE_LIGHTHOUSE, SHIP_RESCUE_LIGHTHOUSE_TILE
+from . import mining_railway
 from .models import (
     BUS_REGIONS,
     BUS_REGION_COUNTRIES,
@@ -286,6 +287,7 @@ class CityRepository:
                     process_end_at INTEGER NOT NULL DEFAULT 0,
                     race INTEGER NOT NULL DEFAULT 0,
                     resources TEXT NOT NULL DEFAULT '',
+                    cargo_debited INTEGER NOT NULL DEFAULT 0,
                     repair_count INTEGER NOT NULL DEFAULT 0,
                     repair_end_at INTEGER NOT NULL DEFAULT 0,
                     materials_json TEXT NOT NULL DEFAULT '{}',
@@ -378,6 +380,14 @@ class CityRepository:
             for col, spec in object_additions:
                 if col not in object_cols:
                     self._conn.execute(f"ALTER TABLE objects ADD COLUMN {col} {spec}")
+
+            transport_cols = {
+                row["name"] for row in self._conn.execute("PRAGMA table_info(transport_vehicles)")
+            }
+            if "cargo_debited" not in transport_cols:
+                self._conn.execute(
+                    "ALTER TABLE transport_vehicles ADD COLUMN cargo_debited INTEGER NOT NULL DEFAULT 0"
+                )
 
             inv_cols = {
                 row["name"] for row in self._conn.execute("PRAGMA table_info(inventory)").fetchall()
@@ -978,7 +988,8 @@ class CityRepository:
 
     def list_due_objects(self, profile_id: str, now_ms: int) -> list[sqlite3.Row]:
         return self._conn.execute(
-            "SELECT * FROM objects WHERE profile_id = ? AND process_end_ms > 0 AND process_end_ms <= ?",
+            "SELECT * FROM objects WHERE profile_id = ? AND process_end_ms > 0 AND process_end_ms <= ? "
+            "ORDER BY process_end_ms, object_id",
             (profile_id, now_ms),
         ).fetchall()
 
@@ -2051,11 +2062,13 @@ class CityRepository:
             (profile_id, str(station_id)),
         ).fetchall()
 
-    def list_regional_trains_with_routes(self, profile_id: str) -> list[sqlite3.Row]:
+    def list_regional_trains_with_routes(
+        self, profile_id: str, *, xml_node: str = "train",
+    ) -> list[sqlite3.Row]:
         return self._conn.execute(
-            "SELECT * FROM transport_vehicles WHERE profile_id = ? AND xml_node = 'train' "
+            "SELECT * FROM transport_vehicles WHERE profile_id = ? AND xml_node = ? "
             "AND route_json != '[]'",
-            (profile_id,),
+            (profile_id, xml_node),
         ).fetchall()
 
     def update_transport_vehicle(
@@ -2077,6 +2090,7 @@ class CityRepository:
             "process_end_at",
             "race",
             "resources",
+            "cargo_debited",
             "repair_count",
             "repair_end_at",
             "materials_json",
@@ -2398,6 +2412,11 @@ class CityRepository:
         profile_id = profile["profile_id"]
         transport_fleets = self.build_transport_fleets_payload(profile_id, int(profile["logical_time"]), objects)
         resources = self.list_resources(profile_id)
+        if self.catalog is not None and target_room in {0, 1}:
+            for storage in mining_railway.STORAGE_ROOMS:
+                capacity = mining_railway.storage_capacity(self, self.catalog, profile_id, storage)
+                if capacity or (target_room == 1 and storage == mining_railway.MINING_STORAGE):
+                    resources[storage] = capacity
         if target_room == 0 and self.catalog is not None:
             # The client removes the old station capacity before adding the next stage's.
             capacity = self.railway_terminal_capacity(profile_id)

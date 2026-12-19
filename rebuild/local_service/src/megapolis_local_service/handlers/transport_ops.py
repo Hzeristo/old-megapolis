@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from .. import mining_railway
 from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
 from ..models import (
@@ -34,6 +35,36 @@ def _railway_stops(row: Any) -> set[str]:
         return set()
     stops = {stop for stop in json.loads(row["route_json"]) if isinstance(stop, str)}
     return stops if len(stops) >= 2 else set()
+
+
+def handle_pick_mining_station(
+    repo: CityRepository, catalog: CatalogRegistry, clock: ClockAndTimerEngine,
+    ctx: CommandContext, row: Any, cmd: dict[str, Any],
+) -> dict[str, Any]:
+    item_id = str(row["object_id"])
+    stock = clock.mining_station_stock(ctx.profile_id, ctx.now_sec).get(item_id)
+    if stock is None:
+        return {"status": "rejected_station_pick", "item_id": item_id, "needs_resync": True}
+    coins, resources = stock
+    resource = catalog.get_item(row["type_name"])["mining_resource"]
+    storage = mining_railway.MINING_STORAGE
+    capacity = mining_railway.storage_capacity(repo, catalog, ctx.profile_id, storage)
+    used = mining_railway.storage_used(catalog, repo.list_resources(ctx.profile_id), storage)
+    gain = max(0, min(int(resources), capacity - used, safe_int(cmd.get(resource), int(resources))))
+    coins_gain = min(int(coins), max(0, safe_int(cmd.get("coins"), int(coins))))
+    if int(resources) > 0 and gain < int(resources):
+        coins_gain = min(coins_gain, int(coins) * gain // int(resources))
+    if not (gain or coins_gain):
+        return {"status": "rejected_empty_station", "item_id": item_id, "needs_resync": True}
+    if gain:
+        repo.add_resource(ctx.profile_id, resource, gain)
+    if coins_gain:
+        repo.add_profile_rewards(ctx.profile_id, coins_delta=coins_gain)
+    mining_railway.save_station_stock(repo, ctx.profile_id, row, ctx.now_sec, coins - coins_gain, resources - gain)
+    return {
+        "status": "mining_station_picked", "item_id": item_id, "coins_gain": coins_gain,
+        "resource_gains": {resource: gain}, "field_sync_required": True,
+    }
 
 
 def _resolve_vehicle(
@@ -219,6 +250,10 @@ def handle_route_bus(
             clock.bank_railway_station_stock(
                 ctx.profile_id, previous_stops ^ (new_stops if len(new_stops) >= 2 else set()), ctx.now_sec
             )
+        elif row["xml_node"] == mining_railway.MINING_FLEET:
+            if spec["vehicle_mode"] != "regional":
+                return {"status": "rejected_wrong_vehicle_mode", "needs_resync": True}
+            clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
     else:
         route_payload = [{"id": stop, "state": 0, "pay": False} for stop in tokens]
 
@@ -267,6 +302,8 @@ def handle_send_bus(
         }
 
     spec = catalog.vehicle_spec(str(row["type_name"]))
+    if row["xml_node"] == mining_railway.MINING_FLEET:
+        return _send_mining_cargo(repo, catalog, ctx, row, spec, str(cmd.get("resources") or ""))
     route = json.loads(row["route_json"] or "[]")
     stops_count = max(1, len(route)) if isinstance(route, list) else 1
 
@@ -368,6 +405,8 @@ def handle_pick_bus(
         }
 
     spec = catalog.vehicle_spec(str(row["type_name"]))
+    if row["xml_node"] == mining_railway.MINING_FLEET:
+        return _pick_mining_cargo(repo, catalog, ctx, row, spec)
     route = json.loads(row["route_json"] or "[]")
     stops_count = max(1, len(route)) if isinstance(route, list) else 1
 
@@ -425,6 +464,112 @@ def handle_pick_bus(
     }
 
 
+def _send_mining_cargo(
+    repo: CityRepository, catalog: CatalogRegistry, ctx: CommandContext,
+    row: Any, spec: dict[str, Any], wire: str,
+) -> dict[str, Any]:
+    mode = spec["vehicle_mode"]
+    station_id = str(row["station_id"])
+    station = repo.get_object(ctx.profile_id, station_id)
+    if (
+        mode not in {"transit", "global"} or station is None or station["room_id"] != 0
+        or station["object_state"] != "2"
+        or catalog.get_item(station["type_name"]).get("transport_scope") != mode
+    ):
+        return {"status": "rejected_wrong_cargo_station", "needs_resync": True}
+    storage = mining_railway.MINING_STORAGE if mode == "transit" else mining_railway.CENTRAL_STORAGE
+    cargo = mining_railway.cargo_manifest(catalog, wire, storage)
+    if not cargo or row["resources"]:
+        return {"status": "rejected_cargo_manifest", "needs_resync": True}
+    allowed = catalog.get_item(station["type_name"]).get("mining_cargo_resources")
+    if allowed:
+        destinations = (
+            {catalog.get_item(name).get("mining_destination") for name in cargo}
+            if mode == "transit" else cargo.keys()
+        )
+        if set(destinations).difference(allowed):
+            return {"status": "rejected_cargo_destination", "needs_resync": True}
+    # The cargo UI displays the amount encoded by the vehicle's 10411 field.
+    capacity = spec["max_races"]
+    if sum(cargo.values()) > capacity:
+        return {"status": "rejected_cargo_capacity", "capacity": capacity, "needs_resync": True}
+    if mode == "transit" and any(not catalog.get_item(name).get("mining_destination") for name in cargo):
+        return {"status": "rejected_cargo_destination", "needs_resync": True}
+    if mode == "global" and any(not catalog.get_item(name).get("mining_sell_value") for name in cargo):
+        return {"status": "rejected_cargo_destination", "needs_resync": True}
+    for name, qty in cargo.items():
+        if repo.get_resource(ctx.profile_id, name) < qty:
+            return {"status": "rejected_not_enough_resource", "resource": name, "required": qty, "needs_resync": True}
+    cost = spec["send_coins"] + sum(
+        qty * catalog.get_item(name).get("mining_send_cost", 0) for name, qty in cargo.items()
+    )
+    if int(repo.require_profile(ctx.profile_id)["coins"]) < cost:
+        return {"status": "rejected_not_enough_coins", "required": cost, "needs_resync": True}
+    repo.deduct_currency(ctx.profile_id, coins=cost)
+    for name, qty in cargo.items():
+        repo.consume_resource(ctx.profile_id, name, qty)
+    duration = spec["stage_length_sec"]
+    race = int(row["race"]) + 1
+    repo.update_transport_vehicle(
+        ctx.profile_id, mining_railway.MINING_FLEET, station_id, int(row["vehicle_id"]),
+        state=TRANSPORT_STATE_WORK, cost=cost, total_time=duration,
+        process_end_at=ctx.cmd_now_ms // 1000 + duration, race=race, resources=wire, cargo_debited=1,
+    )
+    return {
+        "status": "bus_sent", "station_id": station_id, "vehicle_id": int(row["vehicle_id"]),
+        "xml_node": mining_railway.MINING_FLEET, "total_time_sec": duration,
+        "spent_coins": cost, "race": race, "field_sync_required": True,
+    }
+
+
+def _pick_mining_cargo(
+    repo: CityRepository, catalog: CatalogRegistry, ctx: CommandContext, row: Any, spec: dict[str, Any],
+) -> dict[str, Any]:
+    mode = spec["vehicle_mode"]
+    storage = mining_railway.MINING_STORAGE if mode == "transit" else mining_railway.CENTRAL_STORAGE
+    cargo = mining_railway.cargo_manifest(catalog, str(row["resources"]), storage)
+    if mode not in {"transit", "global"} or not cargo:
+        return {"status": "rejected_cargo_manifest", "needs_resync": True}
+    if not row["cargo_debited"] and any(repo.get_resource(ctx.profile_id, name) < qty for name, qty in cargo.items()):
+        return {"status": "rejected_unfunded_legacy_cargo", "needs_resync": True}
+    destinations: dict[str, int] = {}
+    coins = 0
+    if mode == "transit":
+        for name, qty in cargo.items():
+            target = catalog.get_item(name).get("mining_destination")
+            if not target or catalog.get_item(target).get("mining_storage") != mining_railway.CENTRAL_STORAGE:
+                return {"status": "rejected_cargo_destination", "needs_resync": True}
+            destinations[target] = destinations.get(target, 0) + qty
+        capacity = mining_railway.storage_capacity(repo, catalog, ctx.profile_id, mining_railway.CENTRAL_STORAGE)
+        used = mining_railway.storage_used(catalog, repo.list_resources(ctx.profile_id), mining_railway.CENTRAL_STORAGE)
+        if used + sum(cargo.values()) > capacity:
+            return {"status": "rejected_cargo_storage_full", "needs_resync": True}
+    else:
+        for name, qty in cargo.items():
+            value = catalog.get_item(name).get("mining_sell_value", 0)
+            if value <= 0:
+                return {"status": "rejected_cargo_destination", "needs_resync": True}
+            coins += qty * value
+    if not row["cargo_debited"]:
+        for name, qty in cargo.items():
+            repo.consume_resource(ctx.profile_id, name, qty)
+    for name, qty in destinations.items():
+        repo.add_resource(ctx.profile_id, name, qty)
+    if coins:
+        repo.add_profile_rewards(ctx.profile_id, coins_delta=coins)
+    worn = spec["needs_repair"] and 0 < spec["max_races"] <= int(row["race"])
+    next_state = TRANSPORT_STATE_NEEDS_REPAIR if worn else TRANSPORT_STATE_WAIT
+    repo.update_transport_vehicle(
+        ctx.profile_id, mining_railway.MINING_FLEET, str(row["station_id"]), int(row["vehicle_id"]),
+        state=next_state, process_end_at=0, resources="", cargo_debited=0,
+    )
+    return {
+        "status": "bus_picked", "station_id": str(row["station_id"]), "vehicle_id": int(row["vehicle_id"]),
+        "xml_node": mining_railway.MINING_FLEET, "coins_gain": coins, "resource_gains": destinations,
+        "next_state": next_state, "field_sync_required": True,
+    }
+
+
 def handle_force_bus(
     repo: CityRepository,
     catalog: CatalogRegistry,
@@ -444,6 +589,13 @@ def handle_force_bus(
     state = int(row["state"])
     spec = catalog.vehicle_spec(str(row["type_name"]))
     gold_cost = max(0, safe_int(cmd.get("gold"), spec["force_gold"]))
+    if row["xml_node"] == mining_railway.MINING_FLEET:
+        if state not in {TRANSPORT_STATE_WORK, TRANSPORT_STATE_REPAIRING}:
+            return {"status": "rejected_wrong_state", "needs_resync": True}
+        end_at = row["process_end_at"] if state == TRANSPORT_STATE_WORK else row["repair_end_at"]
+        gold_cost = catalog.force_gold_cost(int(end_at) * 1000 - ctx.cmd_now_ms)
+        if int(repo.require_profile(ctx.profile_id)["gold"]) < gold_cost:
+            return {"status": "rejected_not_enough_gold", "needs_resync": True}
     if gold_cost > 0:
         repo.deduct_currency(ctx.profile_id, gold=gold_cost, clamp=True)
 
@@ -483,6 +635,7 @@ def handle_force_bus(
         "xml_node": str(row["xml_node"]),
         "next_state": next_state,
         "spent_gold": gold_cost,
+        **({"field_sync_required": True} if row["xml_node"] == mining_railway.MINING_FLEET else {}),
     }
 
 
@@ -555,6 +708,8 @@ def handle_sell_bus(
             "needs_resync": True,
         }
     state = int(row["state"])
+    if row["xml_node"] == mining_railway.MINING_FLEET and row["resources"]:
+        return {"status": "rejected_loaded_vehicle", "needs_resync": True}
     if state in {TRANSPORT_STATE_WORK, TRANSPORT_STATE_REPAIRING}:
         return {
             "status": "rejected_wrong_state",
@@ -565,6 +720,8 @@ def handle_sell_bus(
         }
     spec = catalog.vehicle_spec(str(row["type_name"]))
     clock.bank_railway_station_stock(ctx.profile_id, _railway_stops(row), ctx.now_sec)
+    if row["xml_node"] == mining_railway.MINING_FLEET:
+        clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
     repo.delete_transport_vehicle(ctx.profile_id, str(row["xml_node"]), station_id, vid)
     if spec["sell_coins"] > 0:
         repo.add_profile_rewards(ctx.profile_id, coins_delta=spec["sell_coins"])
@@ -597,6 +754,8 @@ def _maybe_upgrade_vehicle(
     if all(materials.get(m, 0) >= cnt for m, cnt in req.items()):
         next_spec = catalog.vehicle_spec(next_type)
         clock.bank_railway_station_stock(ctx.profile_id, _railway_stops(row), ctx.now_sec)
+        if row["xml_node"] == mining_railway.MINING_FLEET:
+            clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
         repo.update_transport_vehicle(
             ctx.profile_id,
             str(row["xml_node"]),
@@ -604,7 +763,10 @@ def _maybe_upgrade_vehicle(
             int(row["vehicle_id"]),
             type_name=next_type,
             item_id=next_spec["type_id"],
-            total_time=next_spec["stage_length_sec"],
+            total_time=(
+                row["total_time"] if row["xml_node"] == mining_railway.MINING_FLEET and row["resources"]
+                else next_spec["stage_length_sec"]
+            ),
             materials_json="{}",
         )
         return next_type

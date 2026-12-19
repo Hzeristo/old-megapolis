@@ -6,6 +6,7 @@ import time
 from typing import Any, Callable
 
 from .catalog import CatalogRegistry
+from . import mining_railway
 from .models import (
     CONVEYOR_STATE_NEW,
     CONVEYOR_STATE_READY,
@@ -128,6 +129,17 @@ class ClockAndTimerEngine:
         eff_now_ms = int(now_ms if now_ms is not None else self.now_seconds() * 1000)
 
         if state == "1":
+            if int(row["room_id"]) == 1 and (info.get("mining_resource") or info.get("mining_tags")):
+                finished_sec = min(eff_now_ms, int(row["process_end_ms"]) or eff_now_ms) // 1000
+                self.bank_mining_station_stock(profile_id, finished_sec)
+                if info.get("mining_resource"):
+                    extra = json.loads(row["extra_attrs_json"] or "{}")
+                    extra.update(
+                        last_pick_time=str(finished_sec),
+                        coins_left=str(safe_int(extra.get("coins_left"), 0)),
+                        resource_left=str(safe_int(extra.get("resource_left"), 0)),
+                    )
+                    self.repo.update_object(profile_id, object_id, extra_attrs_json=json.dumps(extra))
             # Timed construction completed.
             max_pop_inc = max(0, int(info.get("max_population_increase") or 0))
             if max_pop_inc:
@@ -352,6 +364,23 @@ class ClockAndTimerEngine:
         updated = 0
         for row in rows:
             type_name = str(row["type_name"])
+            info = self.catalog.get_item(type_name)
+            if info.get("mining_resource") and int(row["room_id"]) == 1:
+                if row["object_state"] == "2":
+                    extra = json.loads(row["extra_attrs_json"] or "{}")
+                    if "resource_left" not in extra:
+                        mining_railway.save_station_stock(self.repo, profile_id, row, now_sec, 0, 0)
+                        updated += 1
+                continue
+            if self.catalog.transport_type_for(type_name) == mining_railway.MINING_FLEET:
+                if self.catalog.is_regional_station(type_name):
+                    extra = json.loads(row["extra_attrs_json"] or "{}")
+                    old_keys = {"coins_left", "passenger_left", "last_pick_time", "last_accrual_time"}
+                    if old_keys & extra.keys():
+                        extra = {key: value for key, value in extra.items() if key not in old_keys}
+                        self.repo.update_object(profile_id, str(row["object_id"]), extra_attrs_json=json.dumps(extra))
+                        updated += 1
+                continue
             if (
                 str(row["object_state"]) == "2"
                 and not row["process_end_ms"]
@@ -491,3 +520,15 @@ class ClockAndTimerEngine:
                 )
                 updated += 1
         return updated
+
+    def mining_station_stock(self, profile_id: str, now_sec: int) -> dict[str, tuple[float, float]]:
+        rows = self.repo.list_objects_newest_first(profile_id, room_id=1)
+        return mining_railway.station_stock(self.repo, self.catalog, profile_id, rows, now_sec)
+
+    def bank_mining_station_stock(self, profile_id: str, now_sec: int) -> None:
+        rows = self.repo.list_objects_newest_first(profile_id, room_id=1)
+        stock = mining_railway.station_stock(self.repo, self.catalog, profile_id, rows, now_sec)
+        for row in rows:
+            object_id = str(row["object_id"])
+            if object_id in stock:
+                mining_railway.save_station_stock(self.repo, profile_id, row, now_sec, *stock[object_id])

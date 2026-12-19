@@ -162,6 +162,10 @@ def upgrade_buildsite_stage(
     promoted_warehouse = next_type in WAREHOUSE_TYPE_NAMES
     if promoted_warehouse:
         update_kwargs["output_fill"] = repo.effective_shed_capacity(ctx.profile_id)
+    if row["room_id"] == 1 and any(
+        info.get("mining_resource") or info.get("mining_tags") for info in (cur_info, next_info)
+    ):
+        clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
     if row["room_id"] == 0:
         if any(
             cur_info.get(key) != next_info.get(key)
