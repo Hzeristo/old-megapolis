@@ -6153,6 +6153,78 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(after.get("trains_passengers_capacity"), "16500")
         self.assertEqual(json.loads(after.attrib["train"])["items"][station], {"list": {}})
 
+    def test_international_train_dispatch_persists_one_trip_cost_and_timer(self) -> None:
+        pid = "apk_international_dispatch"
+        self.authority.ensure_profile(pid)
+        station_type = "train_station_global_stage7"
+        vehicle_type = "train_transport14"
+        catalog = self.root / "international-trains.json"
+        catalog.write_text(json.dumps({
+            "objects": {
+                station_type: {"superclass": "train_station_global_terrain_base", "transport_type": "train"},
+                vehicle_type: {
+                    "superclass": "train_transport_base", "vehicle_mode": "global",
+                    "stage_length": 21_600_000, "max_route_points": 14,
+                    "action_rules": [{
+                        "send_train": [{"item": "trains_passengers", "qty": -14_000}],
+                        "pick": [{"item": "coins", "qty": 12_000}],
+                    }],
+                },
+            }
+        }), encoding="utf-8")
+
+        def open_authority() -> LocalAuthority:
+            return LocalAuthority(
+                self.db_path, self.root / "profiles", self.catalog, legacy_catalog_path=catalog,
+                clock_source=lambda: self.clock[0], default_city_template=self.template,
+            )
+
+        self.authority.close()
+        self.authority = open_authority()
+        repo = self.authority.repo
+        with repo.transaction():
+            station = repo.allocate_object_id(pid)
+            repo.upsert_object(pid, station, type_name=station_type, x=-5, y=75, object_state="2")
+            for vehicle_id in (3, 4):
+                repo.insert_transport_vehicle(
+                    pid, "train", station, type_name=vehicle_type, item_id=10_060_171,
+                    vehicle_id=vehicle_id, total_time=21_600,
+                )
+            repo.add_resource(pid, "trains_passengers", 22_251)
+        self.authority.open_legacy_session(pid)
+        route = ",".join(str(900001 + i) for i in range(14))
+        self.authority.apply_gateway_legacy_batch(pid, [
+            {"cmd_id": 1, "command": "bus_route", "item_id": station, "object_id": "3", "route": route},
+            {"cmd_id": 2, "command": "bus_route", "item_id": station, "object_id": "4", "route": route},
+        ])
+        send = {"cmd_id": 3, "command": "send_bus", "item_id": station, "object_id": "3"}
+        result = self.authority.apply_gateway_legacy_batch(pid, [send])
+        self.assertEqual(result["applied"][0]["status"], "bus_sent")
+        self.assertFalse(result["needs_resync"])
+        self.authority.apply_gateway_legacy_batch(pid, [send])
+        rejected = self.authority.apply_gateway_legacy_batch(pid, [{**send, "cmd_id": 4, "object_id": "4"}])
+        self.assertEqual(rejected["applied"][0]["status"], "rejected_not_enough_resource")
+        self.assertEqual(rejected["applied"][0]["required"], 14_000)
+
+        self.authority.close()
+        self.authority = open_authority()
+        self.clock[0] += 60
+        city = self.authority.open_legacy_session(pid)
+        country = ET.fromstring(city_to_xml(city))
+        self.assertEqual(country.get("trains_passengers"), "8251")
+        fleet = json.loads(country.attrib["train"])["items"][station]["list"]
+        self.assertEqual((fleet["3"]["state"], fleet["3"]["race"], fleet["4"]["state"]), (1, 1, 0))
+        self.assertEqual(fleet["3"]["total_time"], 21_600)
+        self.assertEqual(fleet["3"]["process_end"], 21_540)
+        self.assertEqual([stop["id"] for stop in fleet["3"]["route"]], route.split(","))
+
+        self.clock[0] += 21_540
+        picked = self.authority.apply_gateway_legacy_batch(pid, [
+            {"cmd_id": 1, "command": "pick_bus", "item_id": station, "object_id": "3"},
+        ])
+        self.assertEqual(picked["applied"][0]["status"], "bus_picked")
+        self.assertEqual(picked["applied"][0]["coins_gain"], 168_000)
+
     def test_railway_route_accrues_and_collects_busan_stock(self) -> None:
         pid = "apk_railway_route"
         self.authority.ensure_profile(pid)

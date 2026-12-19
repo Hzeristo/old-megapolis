@@ -270,11 +270,18 @@ def handle_send_bus(
     route = json.loads(row["route_json"] or "[]")
     stops_count = max(1, len(route)) if isinstance(route, list) else 1
 
-    # Verified from libaCity.so 0x00cfeb8a & 0x00cfec94:
-    # send cost and duration scale linearly by route stop count.
+    # International trains spend the catalog passenger cost once per trip.
+    # The client also uses the base duration at an international station
+    # (libaCity.so 0x00cfec50..0x00cfeca6).
+    trip_multiplier = stops_count
+    if row["xml_node"] == "train":
+        station = repo.get_object(ctx.profile_id, station_id)
+        if station is not None and catalog.superclass(station["type_name"]) == "train_station_global_terrain_base":
+            trip_multiplier = 1
+
     send_cost = spec["send_coins"] * stops_count
     send_res_reqs = {
-        rname: int(rqty) * stops_count
+        rname: int(rqty) * trip_multiplier
         for rname, rqty in (spec.get("send_resources") or {}).items()
         if rname and int(rqty) > 0
     }
@@ -295,7 +302,7 @@ def handle_send_bus(
     if send_cost > 0:
         spent_coins, _ = repo.deduct_currency(ctx.profile_id, coins=send_cost, clamp=True)
 
-    total_time_sec = max(1, spec["stage_length_sec"] * stops_count)
+    total_time_sec = max(1, spec["stage_length_sec"] * trip_multiplier)
     new_race = int(row["race"] or 0) + 1
     resources = str(cmd.get("resources") or "").strip()
 
