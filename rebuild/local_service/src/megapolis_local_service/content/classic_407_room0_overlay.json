@@ -754,7 +754,6 @@
     ],
     "uncomment_lines": {
       "#    airport_back: -1": "    airport_back: -1",
-      "#    airport_terminal_stage1: 3": "    airport_terminal_stage1: 3",
       "#    airport_repair_buildsite: 1": "    airport_repair_buildsite: 1",
       "#    airport_repair_buildsite_real: 1": "    airport_repair_buildsite_real: 1",
       "#    airport_repair_stage1: 1": "    airport_repair_stage1: 1",

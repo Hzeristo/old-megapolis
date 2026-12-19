@@ -5079,7 +5079,7 @@ def adapt_city_hierarchy_for_407(
     # 1. Remove `first_furniture_workshop_place` & `second_furniture_workshop_place`
     #    from `drawing.passive` so 4.07 hit-testing and bulldozer bubbles work;
     #    uncomment `- airport_back` in `drawing.passive` & layer offsets for
-    #    `airport_back` (-1), `airport_terminal_stage1` (3), and `airport_repair_*` (1).
+    #    `airport_back` (-1) and `airport_repair_*` (1).
     # 2. Align `airport_terminal_stage1` `road_links` (`road_west: y: -4`) to
     #    `airport_road (39, 70)` and restore classic multi-layer `complex_objects`
     #    for Airport & Western Furniture Factory (preserving `- forest:` & `- road:`
