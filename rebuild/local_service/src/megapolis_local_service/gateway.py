@@ -32,6 +32,7 @@ from .models import SOLO_NPC_BY_USER_ID
 
 _CACHED_CMD_RE = re.compile(r"^cached\[(\d+)\]\[([^\]]+)\]$")
 _RAIL_BUILD_SITE_RE = re.compile(r"railroad_buildsite[0-9]+")
+_ADAPTED_CITY_HIERARCHY = "city_hierarchy_407.yml"
 
 
 def decode_request_path(raw: str) -> str:
@@ -370,7 +371,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         if relative.lower() == "city_items_2.bin":
             adapted_override = "city_items_2_407.bin"
         elif relative.lower() == "city_hierarchy.yml":
-            adapted_override = "city_hierarchy_407.yml"
+            adapted_override = _ADAPTED_CITY_HIERARCHY
         elif relative.lower() == "city_options.yml":
             adapted_override = "city_options_407.yml"
         elif relative.lower() == "city_quests.yml":
@@ -734,7 +735,16 @@ def main() -> None:
             legacy_catalog_path = default_legacy_catalog
     city_options_path = (static_root / "city_options.yml") if static_root is not None else None
     city_quests_path = None
+    city_hierarchy_path = None
     if static_root is not None:
+        city_hierarchy_path = next(
+            (
+                static_root / name
+                for name in (_ADAPTED_CITY_HIERARCHY, "city_hierarchy.yml")
+                if (static_root / name).is_file()
+            ),
+            None,
+        )
         for cand in ("city_quests_407.yml", "city_quests.yml"):
             if (static_root / cand).is_file():
                 city_quests_path = static_root / cand
@@ -747,6 +757,7 @@ def main() -> None:
         legacy_catalog_path=legacy_catalog_path,
         city_options_path=city_options_path,
         city_quests_path=city_quests_path,
+        city_hierarchy_path=city_hierarchy_path,
     )
 
     handler = type(

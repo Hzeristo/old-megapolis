@@ -19,6 +19,14 @@ from .models import (
 )
 
 
+_LEGACY_CLIENT_BUILD = 22480
+_HIERARCHY_CLASS_RE = re.compile(r"^  ([\w.-]+):")
+_HIERARCHY_ENTRY_RE = re.compile(
+    r"""^[ \t]+-[ \t]+(?P<quote>["']?)(?P<name>[\w.-]+)[ \t]*"""
+    r"(?::[ \t]*(?P<build>\d+)[ \t]*)?(?P=quote)[ \t]*(?:#.*)?$"
+)
+
+
 # Built-in 4.07 starter catalog fallback (used when no extracted 49k-item JSON
 # catalog is supplied, e.g. in fast unit tests).
 BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
@@ -1277,11 +1285,13 @@ class CatalogRegistry:
         legacy_catalog_path: str | Path | None = None,
         city_options_path: str | Path | None = None,
         city_quests_path: str | Path | None = None,
+        city_hierarchy_path: str | Path | None = None,
     ):
         self.v1_catalog: dict[str, Any] = self._load_v1_catalog(v1_catalog_path)
         self.legacy_objects, self.global_configs = self._load_legacy_catalog_and_configs(
             legacy_catalog_path
         )
+        self._hierarchy_classes = self._load_hierarchy_classes(city_hierarchy_path)
         self.contract_assistance = self.global_configs.get("contract_assistance", {})
         self.contract_assistance_requests = frozenset(
             spec["request"] for spec in self.contract_assistance.values()
@@ -1406,6 +1416,29 @@ class CatalogRegistry:
     def get_item(self, type_name: str) -> dict[str, Any]:
         return self.legacy_objects.get(type_name) or {}
 
+    @staticmethod
+    def _load_hierarchy_classes(path: str | Path | None) -> dict[str, tuple[int, str]]:
+        """Read the versioned scalar entries in the client's hierarchy section."""
+        if path is None:
+            return {}
+        text = Path(path).read_text(encoding="utf-8-sig")
+        section = re.search(
+            r"^hierarchy:[ \t]*(?:#[^\n]*)?\n(.*?)(?=^[^\s#]|\Z)", text, re.M | re.S
+        )
+        if section is None:
+            return {}
+        mappings: dict[str, tuple[int, str]] = {}
+        class_name = ""
+        for line in section[1].splitlines():
+            if header := _HIERARCHY_CLASS_RE.match(line):
+                class_name = header[1]
+            elif class_name and (entry := _HIERARCHY_ENTRY_RE.fullmatch(line)):
+                name = entry["name"]
+                build = int(entry["build"] or 0)
+                if mappings.get(name, (-1, ""))[0] < build <= _LEGACY_CLIENT_BUILD:
+                    mappings[name] = (build, class_name)
+        return mappings
+
     def resolve_type_name(self, key: str | int | None) -> str:
         """Resolve either a `type_name` string or numeric `type_id` into a `type_name`."""
         if key is None:
@@ -1448,7 +1481,21 @@ class CatalogRegistry:
             "leisure_base",
             "leisure_set_item_base",
             "commercial_building_base",
-        }
+        } or self.is_leisure_buildsite(type_name)
+
+    def is_leisure_buildsite(self, type_name: str) -> bool:
+        """Identify stages of the native leisure buildsite class that collect coins."""
+        info = self.get_item(type_name)
+        direct = self._hierarchy_classes.get(type_name, (-1, ""))
+        parent = self._hierarchy_classes.get(str(info.get("superclass") or ""), (-1, ""))
+        # At equal build versions the native lookup prefers the object name.
+        _, class_name = parent if parent[0] > direct[0] else direct
+        return (
+            class_name == "leisure_buildsite_base"
+            and int(info.get("extra_coins") or 0) > 0
+            and int(info.get("abandoned_length") or 0) > 0
+            and not any(info.get(key) for key in ("materials", "consumes", "contracts", "produce"))
+        )
 
     def is_contract_factory(self, type_name: str) -> bool:
         sc = self.superclass(type_name)

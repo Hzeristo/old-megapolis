@@ -5,6 +5,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from megapolis_local_service import LocalAuthority
+from megapolis_local_service.catalog import CatalogRegistry
 from megapolis_local_service.gateway import parse_cached_commands
 from megapolis_local_service.legacy_xml import city_to_xml, command_ack_to_xml
 
@@ -321,6 +322,53 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         for obj in recovered.values():
             self.assertEqual(obj["state"], "5")
             self.assertEqual(obj["output_fill"], 4600)
+
+    def test_leisure_buildsite_class_uses_hierarchy_version_and_stage_fields(self) -> None:
+        hierarchy = self.root / "city_hierarchy_407.yml"
+        hierarchy.write_text(
+            "hierarchy:\n"
+            "  city_buildsite_base:\n"
+            "    - 'buildsite_leisure_base: 2010'\n"
+            "    - 'duplicate:5600'\n"
+            "    - 'mapped_parent_item'\n"
+            "    - 'recent:22481'\n"
+            "  leisure_buildsite_base:\n"
+            '   - "direct:2010"# tie with its directory parent\n'
+            "   - 'shadowed:2009'\n"
+            "   - 'duplicate:5600'\n"
+            "   - 'mapped_parent:2010'\n"
+            "   - recent\n"
+            "   - material_stage\n"
+            "   - contract_stage\n"
+            "   - upgrade_stage\n"
+            "   - input_stage\n"
+            "   - no_cooldown\n"
+            "   - no_income\n"
+            "drawing:\n"
+            "  leisure_buildsite_base:\n"
+            "   - drawing_only\n",
+            encoding="utf-8-sig",
+        )
+        catalog = CatalogRegistry(city_hierarchy_path=hierarchy)
+        income = {"superclass": "terrain_base", "extra_coins": 200, "abandoned_length": 300_000}
+        cases = {
+            "direct": ({"superclass": "buildsite_leisure_base"}, True),
+            "shadowed": ({"superclass": "buildsite_leisure_base"}, False),
+            "mapped_parent_item": ({"superclass": "mapped_parent"}, True),
+            "duplicate": ({}, False),
+            "recent": ({}, True),
+            "material_stage": ({"materials": {"brick": 1}}, False),
+            "contract_stage": ({"contracts": ["contract"]}, False),
+            "upgrade_stage": ({"produce": "next_stage"}, False),
+            "input_stage": ({"consumes": {"brick": 1}}, False),
+            "no_cooldown": ({"abandoned_length": 0}, False),
+            "no_income": ({"extra_coins": 0}, False),
+            "drawing_only": ({}, False),
+        }
+        for name, (fields, expected) in cases.items():
+            with self.subTest(name=name):
+                catalog.legacy_objects[name] = {**income, **fields}
+                self.assertEqual(catalog.is_leisure(name), expected)
 
     def test_burger_joint_clean_idempotent_replay_and_sqlite_restart_persistence(self) -> None:
         self._ensure_apk_profile()
