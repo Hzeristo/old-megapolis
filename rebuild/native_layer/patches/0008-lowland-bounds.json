@@ -1,0 +1,51 @@
+{
+  "patch_set": "offline-gameplay-lowland-bounds",
+  "status": "default_release",
+  "baseline_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "previous_combined_output_sha256": "7fb870cf1458798b05266feaaec971e4a79109cf3ec0dc4569753d8ffe9d021d",
+  "combined_output_sha256": "b29499ba9420c0437bd744388eaa774b2f740a67d2414a721b85d9d3106c74a6",
+  "signed_apk_sha256": "45036afe9783fe62359a7be82a3ce2467d62b60fa9936dd5ce039984944bfc12",
+  "writes": [
+    {
+      "name": "check-live-lowland-bounds-after-room-map-miss",
+      "virtual_address": "0x011dc3a4",
+      "file_offset": "0x011dc3a4",
+      "original_bytes": "04 46 5b e0",
+      "replacement_bytes": "52 f3 9e 91",
+      "reason": "Use the current room's field bounds when Lowland is absent from the room map."
+    },
+    {
+      "name": "lowland-bounds-relay",
+      "virtual_address": "0x0212e6e4",
+      "file_offset": "0x0212e6e4",
+      "original_bytes": "00 00 00 00",
+      "replacement_bytes": "14 f2 8c 94",
+      "reason": "Reach the Lowland fallback with relative Thumb branches."
+    },
+    {
+      "name": "map-the-catalog-lookup-code",
+      "virtual_address": "0x000000b4",
+      "file_offset": "0x000000b4",
+      "original_bytes": "01 00 00 00 00 d0 d5 02 00 00 f4 02 00 00 f4 02 64 20 00 00 64 20 00 00 05 00 00 00 00 10 00 00",
+      "replacement_bytes": "01 00 00 00 00 d0 d5 02 00 00 f4 02 00 00 f4 02 90 30 00 00 90 30 00 00 05 00 00 00 00 10 00 00",
+      "reason": "Map one additional read-execute segment for the lookup code."
+    },
+    {
+      "name": "resolve-lowland-from-current-field-bounds",
+      "virtual_address": "0x02f43000",
+      "file_offset": "0x02d60000",
+      "original_bytes": "",
+      "replacement_bytes": "04 46 9c bb 95 bb d8 f8 00 00 50 f8 0c 1c 08 29 2c d1 90 e8 06 00 1c 4b 99 42 27 d1 1b 4b 9a 42 24 d1 df f8 50 c0 fc 44 e0 47 f8 b1 d0 f8 9c 12 e1 b9 86 6a d6 b1 8c b0 68 46 df f8 3c c0 fc 44 e0 47 30 46 41 46 6a 46 df f8 30 c0 fc 44 e0 47 30 b1 03 98 04 99 00 28 c8 bf 00 29 c8 bf 01 24 68 46 df f8 1c c0 fc 44 e0 47 0c b0 df f8 14 c0 fc 44 60 47 3f 3f cd fd 9b 0d b0 fe f5 5f a9 fe 2b 11 b0 fe ed 93 29 fe 73 69 7a 65 5f 78 5f 35",
+      "reason": "Recognize an existing positive Lowland bound in Room 0."
+    }
+  ],
+  "scope": "On a room-map miss, consult the live field bound only for size_x_5 in the current Room 0. Accept a positive width and height. The native zone activation path still handles navigation.",
+  "runtime_evidence": {
+    "environment": "Gelicon_API28 x86, 4.07.22480, rev 135, gateway on port 18765 and an isolated player save copy",
+    "before": "Gelicon Start opens the build-overpass dialog although the stored Lowland bound is 11x11. See fixed-play-client.log:4435 and stage4-start.png.",
+    "after": "The same Start action focuses Room 0 zone 4 and activates it. See lowland-native.log:3863 and lowland-start-native.png.",
+    "locked_control": "The same patched client still shows the build-overpass dialog with the Lowland bound and completed overpass removed from the control save. See lowland-locked-control.png.",
+    "evidence_directory": "../../local_service/data/scratch-gelicon"
+  },
+  "rollback": "Move Megapolis_4.07_lowland_bounds_signed.apk out of the launcher data directory and run Play_Megapolis_407.bat -ReinstallApk with the room-scope APK present."
+}

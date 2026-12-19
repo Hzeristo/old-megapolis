@@ -7350,7 +7350,9 @@ def adapt_object_images_zip_for_407(
        the same `get_fast_move_button()` override so notification badges also match.
     5. `regional_route_sounds_impl.lua`: exports the two globals expected by the
        bundled 4.07 station sound scripts while retaining the module return.
-    6. `city_transit_dlg.lua`: guards the scheduled-action query introduced after 4.07.
+    6. `beltway_map_dlg.lua`: lets the APK supply its original dialog when the
+       update requires collection fields absent from 4.07's `beltway_params`.
+    7. `city_transit_dlg.lua`: guards the scheduled-action query introduced after 4.07.
     """
     src = Path(src_zip)
     dst = Path(dst_zip) if dst_zip is not None else src
@@ -7361,6 +7363,9 @@ def adapt_object_images_zip_for_407(
     with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(tmp_dst, "w", compression=zipfile.ZIP_DEFLATED) as zout:
         for info in zin.infolist():
             raw = zin.read(info.filename)
+            if info.filename == "beltway_map_dlg.lua" and b"beltway_params.collection_profit_percent" in raw:
+                patched_members.append(info.filename)
+                continue
             if info.filename == "scripts2/airport_new_plane.lua":
                 text = raw.decode("utf-8", "replace")
                 if _AIRPORT_LUA_SHIM_MARKER in text:

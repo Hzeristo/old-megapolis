@@ -254,6 +254,24 @@ PATCH_SETS["offline-gameplay-extra-object-room-scope"] = PATCH_SETS["offline-gam
         "reason": "Reach the room-scope code using a relative branch.",
     },
 )
+PATCH_SETS["offline-gameplay-lowland-bounds"] = PATCH_SETS["offline-gameplay-extra-object-room-scope"] + (
+    {
+        "name": "check-live-lowland-bounds-after-room-map-miss",
+        "virtual_address": 0x11DC3A4,
+        "file_offset": 0x11DC3A4,
+        "original": bytes.fromhex("04 46 5b e0"),
+        "replacement": bytes.fromhex("52 f3 9e 91"),
+        "reason": "Use the current room's field bounds when Lowland is absent from the room map.",
+    },
+    {
+        "name": "lowland-bounds-relay",
+        "virtual_address": 0x212E6E4,
+        "file_offset": 0x212E6E4,
+        "original": bytes(4),
+        "replacement": bytes.fromhex("14 f2 8c 94"),
+        "reason": "Reach the Lowland fallback with relative Thumb branches.",
+    },
+)
 
 # The build-ID note bytes remain in the first PT_LOAD. Reuse their PT_NOTE
 # header slot, keeping the original program-header table size and layout.
@@ -284,10 +302,20 @@ EXTRA_OBJECT_ROOM_SCOPE_CODE = bytes.fromhex(
     "df f8 04 c0 fc 44 60 47 0f aa 81 fe df f8 04 c0 fc 44 60 47 ed af 81 fe "
     "17 50 82 fe"
 )
+LOWLAND_BOUNDS_ADDRESS = 0x2F43000
+LOWLAND_BOUNDS_CODE = bytes.fromhex(
+    "04 46 9c bb 95 bb d8 f8 00 00 50 f8 0c 1c 08 29 2c d1 90 e8 06 00 1c 4b "
+    "99 42 27 d1 1b 4b 9a 42 24 d1 df f8 50 c0 fc 44 e0 47 f8 b1 d0 f8 9c 12 "
+    "e1 b9 86 6a d6 b1 8c b0 68 46 df f8 3c c0 fc 44 e0 47 30 46 41 46 6a 46 "
+    "df f8 30 c0 fc 44 e0 47 30 b1 03 98 04 99 00 28 c8 bf 00 29 c8 bf 01 24 "
+    "68 46 df f8 1c c0 fc 44 e0 47 0c b0 df f8 14 c0 fc 44 60 47 3f 3f cd fd "
+    "9b 0d b0 fe f5 5f a9 fe 2b 11 b0 fe ed 93 29 fe 73 69 7a 65 5f 78 5f 35"
+)
 
 
 def append_catalog_lookup_code(
-    data: bytearray, *, include_extra_object_gate: bool = False, include_room_scope: bool = False
+    data: bytearray, *, include_extra_object_gate: bool = False, include_room_scope: bool = False,
+    include_lowland_bounds: bool = False,
 ) -> list[dict]:
     offset = CATALOG_LOOKUP_NOTE_HEADER_OFFSET
     end = offset + len(CATALOG_LOOKUP_NOTE_HEADER)
@@ -319,6 +347,15 @@ def append_catalog_lookup_code(
                 EXTRA_OBJECT_ROOM_SCOPE_ADDRESS,
                 EXTRA_OBJECT_ROOM_SCOPE_CODE,
                 "Preserve each rejected entry's native bookkeeping and resume in original order.",
+            )
+        )
+    if include_lowland_bounds:
+        payloads.append(
+            (
+                "resolve-lowland-from-current-field-bounds",
+                LOWLAND_BOUNDS_ADDRESS,
+                LOWLAND_BOUNDS_CODE,
+                "Recognize an existing positive Lowland bound in Room 0.",
             )
         )
     _, last_address, last_code, _ = payloads[-1]
@@ -398,12 +435,16 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
         "offline-gameplay-catalog-lookup",
         "offline-gameplay-extra-object-level-gate",
         "offline-gameplay-extra-object-room-scope",
+        "offline-gameplay-lowland-bounds",
     }:
         applied.extend(
             append_catalog_lookup_code(
                 data,
                 include_extra_object_gate=patch_set == "offline-gameplay-extra-object-level-gate",
-                include_room_scope=patch_set == "offline-gameplay-extra-object-room-scope",
+                include_room_scope=patch_set in {
+                    "offline-gameplay-extra-object-room-scope", "offline-gameplay-lowland-bounds",
+                },
+                include_lowland_bounds=patch_set == "offline-gameplay-lowland-bounds",
             )
         )
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -425,7 +466,6 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
                         "skip-version2-repacker-branch",
                         "force-read-binary-success",
                         "offline-gameplay-extra-object-level-gate",
-                        "offline-gameplay-extra-object-room-scope",
                     }
                     else "feature_patch"
                 ),

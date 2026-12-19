@@ -847,12 +847,14 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 "regional_route_sounds_impl.lua",
                 "local regional_route = {}\nreturn regional_route\n",
             )
+            zf.writestr("beltway_map_dlg.lua", "return beltway_params.collection_profit_percent\n")
             zf.writestr("other.txt", "hello")
 
         r1 = adapt_object_images_zip_for_407(zp)
         self.assertTrue(r1["patched"])
         self.assertFalse(r1["already_patched"])
         with zipfile.ZipFile(zp, "r") as zf:
+            self.assertNotIn("beltway_map_dlg.lua", zf.namelist())
             patched_lua = zf.read("scripts2/airport_new_plane.lua").decode("utf-8")
             self.assertIn("local get_table_size", patched_lua)
             patched_heli = zf.read("scripts2/craft_helicopter.lua").decode("utf-8")
@@ -8024,6 +8026,49 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         obj = self.authority.repo.get_object(pid, "770001")
         assert obj is not None
         self.assertEqual((int(obj["x"]), int(obj["y"])), (30, 50))
+
+    def test_gelicon_407_clones_classic_stage_drawings(self) -> None:
+        from megapolis_local_service.abba_adapter import adapt_city_hierarchy_for_407
+
+        hierarchy = self.root / "gelicon_hierarchy.yml"
+        drawings = self.root / "gelicon_drawings.yml"
+        adapted = self.root / "gelicon_hierarchy_407.yml"
+        hierarchy.write_text("root: {}\n", encoding="utf-8")
+        layers = (
+            "      subitems:\n"
+            "        - road:\n"
+            "            stage_textures:\n"
+            '              - "beltway_gelicon_stage_road"\n'
+            "            layer: -1\n"
+        )
+        sources = {
+            "place": "project_buildsite",
+            "buildsite": "project_stage1",
+            "buildsite_real": "project_stage1",
+            "stage1": "project_stage2",
+            "stage2": "project_stage3",
+            "stage3": "project_stage4",
+        }
+        blocks = {
+            source: layers.replace("beltway_gelicon_stage_road", f"{source}_road")
+            for source in sources.values()
+        }
+        drawings.write_text(
+            "drawing:\n  complex_objects:\n"
+            + "".join(
+                f"    beltway_gelicon_{source}:{' &foundation' if source == 'project_stage1' else ''}\n{body}"
+                for source, body in blocks.items()
+            ),
+            encoding="utf-8",
+        )
+
+        adapt_city_hierarchy_for_407(hierarchy, drawings, adapted)
+
+        result = adapted.read_text(encoding="utf-8")
+        for stage, source in sources.items():
+            with self.subTest(stage=stage):
+                self.assertIn(f"    beltway_gelicon_{stage}:\n{blocks[source]}", result)
+        self.assertEqual(result.count("&foundation"), 1)
 
     def test_native_building_storehouse_shed_lifecycle_and_relaxed_capacity(self) -> None:
         """Native 4.07 building storehouse (`warehouse_new` + `/country/@shed`) full lifecycle.
