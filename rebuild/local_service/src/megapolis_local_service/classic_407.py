@@ -29,3 +29,26 @@ SHIP_RESCUE_DEPARTED = "ship_event_departed"
 SHIP_RESCUE_LIGHTHOUSE = "mayak"
 # The fixed Room 0 anchor in the original ABBA2 record (keys 42, 65 and 66).
 SHIP_RESCUE_LIGHTHOUSE_TILE = (68, 17)
+
+# Reconstruct the pre-2020 plot east of Road Junction. The driveway preserves
+# the station-relative offset and meets the highway beside the old airport.
+BUS_STATION_RELOCATIONS = (
+    (
+        (
+            "bus_station_place",
+            "bus_station_buildsite",
+            "bus_station_buildsite_real",
+            "bus_station_new_buildsite",
+            "bus_station_new_buildsite_real",
+            "bus_station_stage1",
+            "bus_station_stage2",
+            "bus_station_stage3",
+            "bus_station_new_stage1",
+            "bus_station_new_stage2",
+            "bus_station_new_stage3",
+        ),
+        (-28, 73),
+        (30, 73),
+    ),
+    (("bus_station_road",), (-26, 70), (32, 70)),
+)

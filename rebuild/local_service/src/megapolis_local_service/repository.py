@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator
 from xml.etree import ElementTree as ET
 
-from .classic_407 import SHIP_RESCUE_LIGHTHOUSE, SHIP_RESCUE_LIGHTHOUSE_TILE
+from .classic_407 import BUS_STATION_RELOCATIONS, SHIP_RESCUE_LIGHTHOUSE, SHIP_RESCUE_LIGHTHOUSE_TILE
 from .models import (
     BUS_REGIONS,
     BUS_REGION_COUNTRIES,
@@ -1049,6 +1049,7 @@ class CityRepository:
     # with `airport_back (38, 72)`, `airport_road (39, 70)`, and city highway
     # `free_road (38, 70)`). Also migrates intermediate `(37, 72)` and `(41, 72)` coords.
     _LEGACY_CLASSIC_COORD_MIGRATIONS: tuple[tuple[tuple[str, ...], int, int, int, int], ...] = (
+        *((types, *origin, *target) for types, origin, target in BUS_STATION_RELOCATIONS),
         (
             ("airport_terminal_stage1", "airport_terminal_buildsite", "airport_terminal_buildsite_real"),
             37,

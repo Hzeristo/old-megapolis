@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from .classic_407 import POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
+    from .classic_407 import BUS_STATION_RELOCATIONS, POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
 else:  # Also support direct invocation of abba_adapter.py.
-    from classic_407 import POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
+    from classic_407 import BUS_STATION_RELOCATIONS, POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
 
 # Verified key-ID shift between 2018 4.07.22480 (`libaCity.so`) and 2026
 # live-rev83782-sidechannel `city_items_2.bin` (`abba\x02`).
@@ -211,6 +211,11 @@ _AIRPORT_TERM_Y = int(_ROOM0_OVERLAY["airport_terminal_relocation"]["y"])
 # coin + megabuck `_real` buildsite targets) and disabling the 7 2026 `*_back`
 # pits brings back the authentic 2018 Room-0 infrastructure progression.
 CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
+    **{
+        name: {"x": x, "y": y}
+        for names, _, (x, y) in BUS_STATION_RELOCATIONS
+        for name in names
+    },
     # Northern Classic Old Airport default terminal: keep `auto_creatable_building_place`
     # spawning `airport_terminal_stage1` by default, relocated from rev-83782's shifted
     # `(37, 78)` to 0-pixel verified `(41, 74)` with its classic image

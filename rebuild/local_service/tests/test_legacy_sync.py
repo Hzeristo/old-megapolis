@@ -54,6 +54,30 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         )
         self.assertTrue(resp["ok"])
 
+    def test_bus_station_relocation_preserves_saved_construction(self) -> None:
+        profile_id = "apk_bus_station_relocation"
+        self._ensure_apk_profile(profile_id)
+        repo = self.authority.repo
+        with repo.transaction():
+            repo.upsert_object(
+                profile_id, "8645701", type_name="bus_station_new_buildsite_real",
+                x=-28, y=73, room_id=0, object_state="2", extra_attrs={"progress": "3"},
+            )
+            repo.upsert_object(
+                profile_id, "8645702", type_name="bus_station_road", x=-26, y=70, room_id=0,
+            )
+        original = dict(repo.get_object(profile_id, "8645701"))
+
+        self.authority.ensure_profile(profile_id)
+        self.assertEqual(
+            dict(repo.get_object(profile_id, "8645701")),
+            {**original, "x": 30, "y": 73},
+        )
+        road = repo.get_object(profile_id, "8645702")
+        self.assertEqual((road["x"], road["y"]), (32, 70))
+        with repo.transaction():
+            self.assertEqual(repo.migrate_legacy_unsupported_objects(profile_id)["migrated"], 0)
+
     def test_contract_assistance_survives_reload_and_pays_once(self) -> None:
         from megapolis_local_service.models import SOLO_NPC_ROSTER
 
