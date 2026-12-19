@@ -79,6 +79,47 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         with repo.transaction():
             self.assertEqual(repo.migrate_legacy_unsupported_objects(profile_id)["migrated"], 0)
 
+    def test_item_only_adaptation_preserves_contract_assistance_bonus(self) -> None:
+        import struct
+        from unittest.mock import patch
+
+        from megapolis_local_service import abba_adapter
+
+        pack_dict = abba_adapter._encode_abba2_dict
+        names = (b"test_contract", b"slot_contract_base", b"slots", b"test_building")
+        pool = b"\0".join(names) + b"\0"
+        offsets = [0, *(sum(len(name) + 1 for name in names[:i]) for i in range(1, len(names)))]
+
+        def integer(value: int) -> bytes:
+            return struct.pack("<Bi", 4, value)
+
+        def string(index: int) -> bytes:
+            return struct.pack("<BI", 8, index)
+
+        slots = pack_dict([(10022, string(3)), (10023, integer(8)),
+                           (10024, integer(0)), (10025, integer(600))])
+        contract = pack_dict([(58, string(0)), (59, string(1)), (24, integer(203000)),
+                              (10011, string(2)), (10020, pack_dict([(10021, slots)]))])
+        strings = pack_dict([
+            (1, bytes([0x42, len(pool)]) + pool),
+            (2, bytes([0x44, len(offsets)]) + struct.pack("<4I", *offsets)),
+        ])
+        source = self.root / "city_items_2.bin"
+        adapted = self.root / "city_items_2_407.bin"
+        source.write_bytes(b"abba\x02\x00\x00\x00" + pack_dict([
+            (1, contract), (2, pack_dict([(58, string(3))])), (500, strings),
+        ]))
+        (self.root / "city_hierarchy_407.yml").write_text(
+            "contract_request_map:\n  test_contract: visit_test_contract\n", encoding="utf-8",
+        )
+        (self.root / "city_requests.yml").write_text(
+            "requests:\n  visit_test_contract:\n    request_type: visit\n    subtype: help_contract\n",
+            encoding="utf-8",
+        )
+        with patch("sys.argv", ["abba_adapter", str(source), str(adapted)]), patch("sys.stdout"):
+            abba_adapter.main()
+        self.assertIn(struct.pack("<H", 10025) + integer(30450), adapted.read_bytes())
+
     def test_contract_assistance_survives_reload_and_pays_once(self) -> None:
         from megapolis_local_service.models import SOLO_NPC_ROSTER
 

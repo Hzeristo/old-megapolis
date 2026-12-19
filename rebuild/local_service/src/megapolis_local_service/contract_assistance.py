@@ -25,9 +25,9 @@ def _fields(buf: bytearray, pos: int) -> Iterator[tuple[int, int]]:
 
 
 def compile_contract_assistance(
-    items_path: Path, hierarchy_path: Path, requests_path: Path, catalog_path: Path
+    items_path: Path, hierarchy_path: Path, requests_path: Path, catalog_path: Path | None = None
 ) -> int:
-    """Set the native per-seat total to 15% and export the same rules for SQLite."""
+    """Set the native per-seat bonus to 15% and optionally export the rules."""
     hierarchy = hierarchy_path.read_text(encoding="utf-8-sig")
     mapping = _extract_top_level_yaml_section(hierarchy, "contract_request_map")
     if not mapping:
@@ -50,8 +50,6 @@ def compile_contract_assistance(
         start = pool + offsets[struct.unpack_from("<I", buf, pos + 1)[0]]
         return buf[start:buf.index(0, start)].decode("utf-8", "replace")
 
-    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-    objects = catalog["objects"]
     object_fields = {}
     for key, pos in _fields(buf, 8):
         if key not in {500, 620, 630, 10200, 10356, 41900}:
@@ -66,7 +64,7 @@ def compile_contract_assistance(
             continue
         if string(fields.get(59)) != "slot_contract_base" or string(fields.get(10011)) != "slots":
             continue
-        if name not in objects or 24 not in fields or buf[fields[24]] != 4:
+        if 24 not in fields or buf[fields[24]] != 4:
             continue
         reward = struct.unpack_from("<i", buf, fields[24] + 1)[0]
         variants: dict[str, list] = {}
@@ -102,20 +100,25 @@ def compile_contract_assistance(
 
     if not rules:
         raise ValueError("No supported contract assistance rules found")
-    catalog["configs"]["contract_assistance"] = rules
     items_tmp = items_path.with_suffix(".bin.tmp")
-    catalog_tmp = catalog_path.with_suffix(".json.tmp")
+    if catalog_path is not None:
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        catalog["configs"]["contract_assistance"] = {
+            name: rule for name, rule in rules.items() if name in catalog["objects"]
+        }
+        catalog_tmp = catalog_path.with_suffix(".json.tmp")
+        catalog_tmp.write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
     items_tmp.write_bytes(buf)
-    catalog_tmp.write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
     items_tmp.replace(items_path)
-    catalog_tmp.replace(catalog_path)
+    if catalog_path is not None:
+        catalog_tmp.replace(catalog_path)
     return len(rules)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("static_root", type=Path)
-    parser.add_argument("catalog", type=Path)
+    parser.add_argument("catalog", nargs="?", type=Path)
     args = parser.parse_args()
     root = args.static_root
     count = compile_contract_assistance(
