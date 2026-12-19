@@ -1,10 +1,10 @@
 # 4.07 原生补丁登记簿
 
-[基线](0000-baseline.json) · [原生证据与 C++ 工程](../README.md) · [启动器选包规则](../../../scripts/README.md) · [候选实验](#candidates)
+[基线](0000-baseline.json) · [原生证据与 C++ 工程](../README.md) · [启动器选包规则](../../../scripts/README.md)
 
 ## 默认组合
 
-[启动器](../../../scripts/start_game.ps1) 优先选择含 `0003` 至 `0006` 的 `offline-gameplay-catalog-lookup`。`0007` 的两个实验均使用隔离包。补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
+[启动器](../../../scripts/start_game.ps1) 优先选择含 `0003` 至 `0008` 的 `offline-gameplay-lowland-bounds`。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
 
 `0001`、`0002` 是早期静态资源诊断实验。4.07 以原始库为构建基线。`offline-gameplay` 组合启用灯塔出库补丁 `0003` 和合同席位加成补丁 `0004`。`offline-gameplay-low-latency` 在此基础上启用命令同步补丁 `0005`。
 
@@ -14,35 +14,35 @@
 
 `0005-command-sync-deadline` 把普通操作的同步期限设为「末条入队后 300 ms」和「首条入队后 1000 ms」中的较早者。ACK 后仍有待发命令时按原入队时间重新排期，恢复落盘队列时为重建的节点记时。HTTP 在途顺序、手动同步和失败后的退避沿用客户端原有逻辑。[补丁记录](0005-command-sync-deadline.json) · [Thumb 源码](0005-command-sync-deadline.S)
 
-`0006-catalog-child-lookup` 在查找静态目录中的子类时复用查询字符串，命中后沿用原生插入路径。隔离 API 28 回放中，`add_extra_objects` 的游艇俱乐部完工耗时从 2.310 s 降到 0.557 s，铁路从 2.125 s 降到 0.808 s，两次完工都已落盘。附属物候选遍历仍待改为按依赖更新。[补丁记录](0006-catalog-child-lookup.json) · [Thumb 源码](0006-catalog-child-lookup.S)
+`0006-catalog-child-lookup` 在查找静态目录中的子类时复用查询字符串，命中后沿用原生插入路径。隔离 API 28 回放中，`add_extra_objects` 的游艇俱乐部完工耗时从 2.310 s 降到 0.557 s，铁路从 2.125 s 降到 0.808 s，两次完工都已落盘。[补丁记录](0006-catalog-child-lookup.json) · [Thumb 源码](0006-catalog-child-lookup.S)
+
+<a id="candidates"></a>
+
+`0007` 同时启用等级门槛短路和房间范围优化。等级不足时，提前排除符合原生短路条件的 AND 规则。`apply_real_object_modify_info` 发起强制扫描时，连续的外房间条目共用一次原生房间判断，并依次清空跟踪 ID。当前房间仍按原生顺序遍历，进图等其他调用点以及非强制扫描仍逐项检查房间。隔离主城回放中，房间判断从 3,667 次降到 2,396 次。铁路完工后生成的下一段工地在重启后保留正式 ID，并能继续投料。按对象变化的增量执行暂停开发。[房间范围记录](0007-extra-object-room-scope.json) · [房间范围源码](0007-extra-object-room-scope.S) · [等级门槛记录](0007-extra-object-level-gate.json) · [等级门槛源码](0007-extra-object-level-gate.S)
 
 ## 构建与回退
+
+`0008` 修复赫利空收益气泡里的「开始」误报低地未解锁。原生房间表查不到低地时，核对当前主城的 `size_x_5` 边界，有效边界沿用原生区域导航。4.07 API 28 用有无低地边界的两份隔离档验证，已解锁时跳到低地，未解锁时仍显示立交桥门槛。[补丁记录](0008-lowland-bounds.json) · [Thumb 源码](0008-lowland-bounds.S)
 
 从仓库根目录构建并签名默认 APK。
 
 ```powershell
 $data = 'rebuild/local_service/data'
-$build = Join-Path $data 'build-catalog-lookup'
+$build = Join-Path $data 'build-lowland-bounds'
 $sdkTools = Join-Path $env:ANDROID_SDK_ROOT 'build-tools/36.0.0'
 python rebuild/native_layer/tools/patch_libaCity.py analysis/runtime/native-baseline/libaCity.so `
-  "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-catalog-lookup
+  "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-lowland-bounds
 python rebuild/local_service/tools/repack_apk.py apks/Megapolis_4.07_22480.apk "$build/unsigned.apk" `
   --endpoint 127.0.0.1:8765 --native-library "$build/libaCity.so" --offline-iap
 & "$sdkTools/zipalign.exe" -f 4 "$build/unsigned.apk" "$build/aligned.apk"
 & "$sdkTools/apksigner.bat" sign --ks "$data/native-static.keystore" --ks-key-alias local `
-  --out "$data/Megapolis_4.07_catalog_lookup_signed.apk" "$build/aligned.apk"
-& "$sdkTools/apksigner.bat" verify "$data/Megapolis_4.07_catalog_lookup_signed.apk"
+  --out "$build/Megapolis_4.07_lowland_bounds_signed.apk" "$build/aligned.apk"
+& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_lowland_bounds_signed.apk"
 ```
 
-回退 `0006` 时把 `Megapolis_4.07_catalog_lookup_signed.apk` 移出默认路径，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk` 安装上一版低延迟签名 APK。
+签名验证通过后，把构建目录里的签名 APK 放到 `rebuild/local_service/data/`。等级门槛单项组合 `offline-gameplay-extra-object-level-gate` 仍可用于隔离对照。
 
-<a id="candidates"></a>
-
-## 隔离候选
-
-`0007` 仍是隔离候选。等级门槛短路提前排除等级不足且使用 AND 规则的前置检查。新增的房间范围优化只用于 `apply_real_object_modify_info` 发起的强制扫描，在一次原生房间判断后依次排除连续的外房间条目，并按原语义清空其跟踪 ID。当前房间的候选沿用原判定及写入顺序。主城存档原始列表有 3,667 项，原生逐项房间检查从 3,667 次降到 2,396 次。进图等其他调用点及非强制扫描走原生路径。同房间按对象、标签、占用和任务变化的增量更新仍待验证。
-
-构建房间范围候选时沿用上面的签名流程，将组合改为 `offline-gameplay-extra-object-room-scope`，并输出到隔离目录的 `Megapolis_4.07_extra_object_room_scope_candidate.apk`。回退时在同一隔离 AVD 装回 `0006`。 [房间范围记录](0007-extra-object-room-scope.json) · [房间范围源码](0007-extra-object-room-scope.S) · [等级门槛记录](0007-extra-object-level-gate.json) · [等级门槛源码](0007-extra-object-level-gate.S)
+回退 `0008` 时，把 `Megapolis_4.07_lowland_bounds_signed.apk` 移出默认路径，保留 `Megapolis_4.07_extra_object_room_scope_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
 
 ## 登记要求
 

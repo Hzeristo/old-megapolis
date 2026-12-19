@@ -1,6 +1,6 @@
 {
   "patch_set": "offline-gameplay-extra-object-room-scope",
-  "status": "isolated_candidate",
+  "status": "default_release",
   "baseline_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
   "previous_combined_output_sha256": "65470d04ab67b8e56cb0e571d50ec78cdcea17e1873e939661ffea93286926ec",
   "combined_output_sha256": "7fb870cf1458798b05266feaaec971e4a79109cf3ec0dc4569753d8ffe9d021d",
@@ -67,8 +67,13 @@
       "outcome": "Bungalow settled from state 1 to state 2 and reloaded as completed. No field-modification extra-object call was observed at the timer expiry in this fixture.",
       "state_trace": "timed-yacht-room/reloaded-state.txt"
     },
-    "verification": "93 local-service tests passed. Thumb execution covered room match, consecutive and tail skips, unforced cleanup, and another caller."
+    "verification": "93 local-service tests passed during the candidate run. Thumb execution covered room match, consecutive and tail skips, unforced cleanup, and another caller.",
+    "release_smoke": {
+      "environment": "SyncVerify API 28 with an isolated save and gateway",
+      "outcome": "The default launcher upgraded the installed 0006 APK to the exact recorded 0007 package. The client loaded city state from the isolated gateway. A second launch kept the installed package. All 94 local-service tests passed for the release checkout.",
+      "launcher_trace": "../../local_service/data/scratch-0007-release-938d3bd0/launcher.log"
+    }
   },
   "remaining": "The candidate vector is still visited for room classification. Within-room prerequisites and placement are still evaluated through the native path. A complete object/condition dependency index has not been proven.",
-  "rollback": "Install the offline-gameplay-catalog-lookup APK in the isolated AVD. The formal launcher still uses 0006."
+  "rollback": "Move Megapolis_4.07_extra_object_room_scope_signed.apk out of the launcher data directory and run Play_Megapolis_407.bat -ReinstallApk with the offline-gameplay-catalog-lookup APK present."
 }

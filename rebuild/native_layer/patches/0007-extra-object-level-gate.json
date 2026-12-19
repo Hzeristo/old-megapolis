@@ -67,5 +67,5 @@
     },
     "additional_checks": "Nine Thumb control-flow cases in Unicorn and 93 local-service unit tests passed. Timed completion and landmark cascades were not replayed."
   },
-  "rollback": "Use offline-gameplay-catalog-lookup (0006) on the isolated AVD. The candidate is not selected by the formal launcher."
+  "rollback": "Use offline-gameplay-catalog-lookup (0006) to disable both this level gate and the room scope included in the default combined APK."
 }
