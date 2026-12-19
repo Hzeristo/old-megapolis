@@ -48,4 +48,10 @@ python -m megapolis_local_service.abba_adapter "$src/city_items_2.bin" "$out/cit
 
 生成物品表时核对 `Configured contract assistance`。适配器在找到适配层级和请求定义时会编译每席 15% 的金币加成，指定 `--export-catalog` 时同时写入网关目录。缺少定义会跳过[合同协助编译](src/megapolis_local_service/contract_assistance.py)并输出警告。此例只检查物品表和目录，完整静态适配另见[组件规格](../../notes/COMPONENT-SPEC.md)。
 
+在仓库根目录运行下列命令，将信号塔气泡的简中修订和高对比布局应用到已准备好的 4.07 静态目录。启动器同步简中字体包，网关通过 rev 133 发布布局。
+
+```powershell
+python rebuild/local_service/tools/adapt_signal_tower_ui.py rebuild/local_service/data/rev83782-test-static-root apks/Megapolis_4.07_22480.apk
+```
+
 [启动与隔离网关](../../scripts/README.md) · [截图、划屏与合图](../../tools/README.md) · [派生 APK 与回退](../native_layer/patches/README.md)

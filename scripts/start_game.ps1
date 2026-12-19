@@ -264,7 +264,8 @@ $syncCoreFiles = @(
     @{ Src = "city_options_407.yml"; Dst = "city_options.yml.127" },
     @{ Src = "city_quests_407.yml"; Dst = "city_quests.yml.108" },
     @{ Src = "iCity\textures_2_png.plist"; Dst = "textures_2.plist.108" },
-    @{ Src = "iCity\ui\object_images.city@2x.zip"; Dst = "object_images.city@2x.zip.108" }
+    @{ Src = "iCity\ui\object_images.city@2x.zip"; Dst = "object_images.city@2x.zip.108" },
+    @{ Src = "iCity\ui\font_zh.zip"; Dst = "font_zh.zip" }
 )
 if (Test-Path $staticRoot) {
     $remotePaths = ($syncCoreFiles | ForEach-Object { "$remoteDataDir/$($_.Dst)" }) -join " "
