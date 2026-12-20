@@ -5714,355 +5714,6 @@ class LegacySyncAndTimerTests(unittest.TestCase):
 
         self.assertNotEqual(len(hier_407.read_bytes()) % 8192, 0)
 
-    def test_room1_mining_valley_classic_restoration_invariants(self) -> None:
-        import re
-        import struct
-
-        from megapolis_local_service.abba_adapter import (
-            DISABLED_PLACE_LEVEL,
-            DISABLED_PLACE_ROOM_ID,
-            _locate_string_table,
-            _read_count,
-            _skip_abba2_value,
-            adapt_city_hierarchy_for_407,
-            adapt_city_items_for_407,
-            adapt_city_options_for_407,
-            extract_catalog_from_abba2,
-        )
-
-        # Part A: Synthetic Room-1 options & hierarchy restoration + Pass-2 idempotency
-        sample_opts = (
-            "railroad:\n"
-            "  \"0\":\n"
-            "    map:\n"
-            "      - <<: *free_railroad_template16\n"
-            "        pos: [10, 10]\n"
-            "  \"1\":\n"
-            "    map:\n"
-            "      - type: \"building\"\n"
-            "        pos: [114, -10]\n"
-            "        feature:\n"
-            "          - \"mining_transport\"\n"
-            "      - <<: *free_railroad_template16\n"
-            "        pos: [119, -3]\n"
-            "        require: \"mining_road1_project_stage3\"\n"
-            "      - <<: *free_railroad_template21\n"
-            "        pos: [124, 53]\n"
-            "        require: \"mining_tunnel1_project_stage3\"\n"
-            "      - <<: *free_railroad_template18\n"
-            "        pos: [124, 29]\n"
-            "        require: \"mining_road3_project_buildsite\"\n"
-        )
-        o_src = self.root / "r1_opts.yml"
-        o_dst = self.root / "r1_opts_407.yml"
-        o_dst2 = self.root / "r1_opts_407_p2.yml"
-        o_src.write_text(sample_opts, encoding="utf-8")
-        ro1 = adapt_city_options_for_407(o_src, o_dst)
-        self.assertEqual(ro1["room1_rail_templates_restored"], 3)
-        self.assertEqual(ro1["room1_rail_features_restored"], 1)
-        self.assertEqual(ro1["beltway_requires_rewired"], 3)
-        out_o = o_dst.read_text(encoding="utf-8")
-        # Room 0 untouched; Room 1 switched to classic mining_railroad_template + train_transport
-        self.assertIn("  \"0\":\n    map:\n      - <<: *free_railroad_template16\n", out_o)
-        self.assertIn("*mining_railroad_template16", out_o)
-        self.assertIn('require: "mining_logistics_center_stage1"', out_o)
-        self.assertIn('require: "mining_tunnel1"', out_o)
-        self.assertIn('require: "mining_train_works_stage1"', out_o)
-        self.assertNotIn("mining_transport", out_o)
-        ro2 = adapt_city_options_for_407(o_dst, o_dst2)
-        self.assertEqual(ro2["room1_rail_templates_restored"], 0)
-        self.assertEqual(ro2["room1_rail_features_restored"], 0)
-        self.assertEqual(o_dst.read_bytes(), o_dst2.read_bytes())
-
-        sample_hier = (
-            "room_zone_unlocks:\n"
-            "  room_1:\n"
-            "    zone_1:\n"
-            "      unlock:\n"
-            "        build_place_class: bridge_kutang_project_place\n"
-            "    zone_7:\n"
-            "      unlock:\n"
-            "        build_place_class: mining_tunnel1_project_place\n"
-            "hierarchy:\n"
-            "  city_buildsite_base:\n"
-            "    - \"tunnel_to_mining_in_buildsite:3630\"\n"
-            "  train_station_x_buildsite_base:\n"
-            "    - \"mining_ore_station_buildsite:7000\"\n"
-            "  craft_station_v2:\n"
-            "    - \"graphite_plant_stage1:13000\"\n"
-            "    - \"graphite_plant_stage2:13000\"\n"
-            "    - \"graphite_plant_stage3:13000\"\n"
-            "  industrial_factory_base: #industrial_complex\n"
-            "    - \"graphite_plant_buildsite:13000\"\n"
-            "  # industrial_complex_port:\n"
-            "  #    - \"industrial_complex_port_base\"\n"
-            "  #    - \"industrial_complex_port_buildsite:13000\"\n"
-            "  # resource_warehouse_base:\n"
-            "  #   - \"mining_warehouse_buildsite:7000\"\n"
-        )
-        sample_draw = (
-            "drawing:\n"
-            "  auto_build_place_room_1:\n"
-            "    - \"woodworking_plant_back\"\n"
-            "    - \"bridge_kutang_back\"\n"
-            "    - \"mining_logistics_center_back\"\n"
-            "    - \"water_well1_back\"\n"
-            "    - \"oil_platform1_back\"\n"
-            "    - \"free_pipe152:12030\"\n"
-            "    # - \"industrial_complex_port_dock1\"\n"
-            "  popup_offset_correction:\n"
-            "    oil_platform1_project_buildsite:\n"
-            "      x: -2\n"
-            "      y: 3\n"
-            "  layer_adjustment:\n"
-            "    mining_logistics_center_project_stage1: 0\n"
-            "  custom_build_icons:\n"
-            "    mining_logistics_center_project_stage1: \"mining_logistics_center_buildsite_1_v1\"\n"
-            "    bridge_kutang_project_buildsite: \"bridge_kutang_buildsite_icon\"\n"
-            "    water_well1_project_buildsite: \"water_well1_stage2_v1\"\n"
-            "  complex_objects:\n"
-            "    woodworking_plant_project_buildsite: &woodworking_plant_buildsite\n"
-            "      subitems:\n"
-            "        - main:\n"
-            "            stage_textures:\n"
-            "              - \"woodworking_plant_buildsite_bg\"\n"
-            "    bridge_kutang_project_buildsite:\n"
-            "      subitems:\n"
-            "        - main:\n"
-            "            stage_textures:\n"
-            "              - \"bridge_kutang_place_left_v1\"\n"
-            "    bridge_kutang_project_stage1: &bridge_kutang_buildsite_complex\n"
-            "      subitems:\n"
-            "        - main:\n"
-            "            stage_textures:\n"
-            "              - \"bridge_kutang_buildsite_left_v1\"\n"
-            "    bridge_kutang_project_stage3:\n"
-            "      subitems:\n"
-            "        - main:\n"
-            "            stage_textures:\n"
-            "              - \"bridge_kutang_left_v1\"\n"
-            "    mining_logistics_center_project_buildsite:\n"
-            "      subitems:\n"
-            "        - main:\n"
-            "            stage_textures:\n"
-            "              - \"mining_logistics_center_place_1_v1\"\n"
-            "    mining_logistics_center_project_stage1:\n"
-            "      subitems:\n"
-            "        - main:\n"
-            "            stage_textures:\n"
-            "              - \"mining_logistics_center_buildsite_1_v1\"\n"
-            "      object_places:\n"
-            "        status_layer: 1\n"
-            "    water_well1_project_buildsite:\n"
-            "      subitems:\n"
-            "        - main:\n"
-            "            stage_textures:\n"
-            "              - \"water_well1_stage2_v1\"\n"
-            "    oil_platform1_project_buildsite:\n"
-            "      subitems:\n"
-            "        - main:\n"
-            "            stage_textures:\n"
-            "              - \"oil_platform2_buildsite_1_v1\"\n"
-        )
-        h_src = self.root / "r1_hier.yml"
-        d_src = self.root / "r1_draw.yml"
-        h_dst = self.root / "r1_hier_407.yml"
-        h_dst2 = self.root / "r1_hier_407_p2.yml"
-        h_src.write_text(sample_hier, encoding="utf-8")
-        d_src.write_text(sample_draw, encoding="utf-8")
-        rh1 = adapt_city_hierarchy_for_407(h_src, d_src, h_dst)
-        self.assertEqual(rh1["zone_unlocks_rewired"], 2)
-        self.assertGreaterEqual(rh1["hierarchy_blocks_uncommented"], 5)
-        self.assertEqual(rh1["room1_abp_fixed"], 2)
-        self.assertGreaterEqual(rh1["complex_objects_cloned"], 8)
-        self.assertGreaterEqual(rh1["companion_entries_cloned"], 5)
-        out_h = h_dst.read_text(encoding="utf-8")
-        self.assertIn("build_place_class: bridge_kutang_place", out_h)
-        self.assertIn("build_place_class: mining_tunnel1_place", out_h)
-        self.assertIn("\n  resource_warehouse_base:\n", out_h)
-        self.assertIn("\n  industrial_complex_port:\n", out_h)
-        self.assertIn("    woodworking_plant_buildsite:\n", out_h)
-        self.assertIn("    bridge_kutang_buildsite:\n", out_h)
-        self.assertIn("    bridge_kutang:\n", out_h)
-        self.assertIn("    mining_logistics_center_buildsite:\n      subitems:\n        - main:\n            stage_textures:\n              - \"mining_logistics_center_buildsite_1_v1\"\n      object_places:\n", out_h)
-        self.assertIn("    water_well1_stage2:\n", out_h)
-        self.assertIn('    mining_logistics_center_buildsite: "mining_logistics_center_buildsite_1_v1"\n', out_h)
-        self.assertIn('    bridge_kutang_buildsite: "bridge_kutang_buildsite_icon"\n', out_h)
-        self.assertIn('    water_well1_stage2: "water_well1_stage2_v1"\n', out_h)
-        self.assertIn("    mining_logistics_center_buildsite: 0\n", out_h)
-        self.assertIn("    oil_platform1_buildsite:\n      x: -2\n      y: 3\n", out_h)
-        self.assertNotIn("free_pipe152", out_h)
-        self.assertIn('    - "industrial_complex_port_dock1"\n', out_h)
-        rh2 = adapt_city_hierarchy_for_407(h_dst, d_src, h_dst2)
-        self.assertEqual(rh2["zone_unlocks_rewired"], 0)
-        self.assertEqual(rh2["hierarchy_blocks_uncommented"], 0)
-        self.assertEqual(rh2["room1_abp_fixed"], 0)
-        self.assertEqual(rh2["complex_objects_cloned"], 0)
-        self.assertEqual(rh2["companion_entries_cloned"], 0)
-
-        # Part B: Real workspace Room-1 L1-L3 engine invariants across bin / hierarchy / options
-        static_root = Path(__file__).resolve().parents[1] / "data" / "rev83782-test-static-root"
-        items_407 = static_root / "city_items_2_407.bin"
-        hier_407 = static_root / "city_hierarchy_407.yml"
-        opts_407 = static_root / "city_options_407.yml"
-        if not (items_407.is_file() and hier_407.is_file() and opts_407.is_file()):
-            return
-
-        # 1. city_options_407.yml Room-1 railroad invariants
-        in_rail = False
-        in_r1 = False
-        r1_bad_opts: list[str] = []
-        r1_classic_rail_cnt = 0
-        for ln in opts_407.read_text(encoding="utf-8", errors="replace").splitlines():
-            if ln.startswith("railroad:"):
-                in_rail, in_r1 = True, False
-                continue
-            if in_rail and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
-                break
-            if in_rail and ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
-                in_r1 = ln.strip().split(":", 1)[0].strip().strip('"') == "1"
-                continue
-            if in_r1 and not ln.lstrip().startswith("#"):
-                if "*mining_railroad_template" in ln:
-                    r1_classic_rail_cnt += 1
-                if any(bad in ln for bad in ("free_railroad_template", "mining_transport", "_project_")):
-                    r1_bad_opts.append(ln.strip())
-        self.assertGreater(r1_classic_rail_cnt, 0)
-        self.assertEqual(r1_bad_opts, [], f"Room-1 city_options_407.yml contains post-2020 refs: {r1_bad_opts[:5]}")
-
-        # 2. city_hierarchy_407.yml Room-1 invariants (zone unlocks, auto_build_place_room_1, surrogate, cloned complex_objects)
-        h_text = hier_407.read_text(encoding="utf-8", errors="replace")
-        m_r1zu = re.search(r"(?m)^  room_1:\n(.*?)(?=^  room_\d+:|\Z)", h_text, re.S)
-        self.assertIsNotNone(m_r1zu)
-        self.assertEqual(re.findall(r"[a-z0-9_]+_project_[a-z0-9_]+", m_r1zu.group(1)), [])
-
-        surrogate_items: set[str] = set()
-        active_r1_abp: set[str] = set()
-        co_keys: set[str] = set()
-        _in_h = False
-        _hp = ""
-        _in_d = False
-        _ds = ""
-        for _ln in h_text.splitlines():
-            if _ln.startswith("hierarchy:"):
-                _in_h, _hp = True, ""
-                continue
-            if _in_h and _ln and not _ln[0].isspace() and not _ln.startswith("#") and ":" in _ln:
-                _in_h, _hp = False, ""
-            if _in_h:
-                if _ln.startswith("  ") and not _ln.startswith("    ") and ":" in _ln and not _ln.lstrip().startswith("#"):
-                    _hp = _ln.strip().split(":", 1)[0].strip()
-                elif _hp == "surrogate" and _ln.lstrip().startswith("- "):
-                    surrogate_items.add(_ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0])
-            if _ln.startswith("drawing:"):
-                _in_d, _ds = True, ""
-                continue
-            if _in_d and _ln and not _ln[0].isspace() and not _ln.startswith("#") and ":" in _ln:
-                _in_d, _ds = False, ""
-            if _in_d:
-                if _ln.startswith("  ") and not _ln.startswith("    ") and ":" in _ln and not _ln.lstrip().startswith("#") and not _ln.lstrip().startswith("-"):
-                    _ds = _ln.split("#", 1)[0].strip().rstrip(":")
-                elif _ds == "auto_build_place_room_1" and _ln.lstrip().startswith("- "):
-                    active_r1_abp.add(_ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0])
-                elif _ds == "complex_objects" and _ln.startswith("    ") and not _ln.startswith("      ") and ":" in _ln and not _ln.lstrip().startswith("#"):
-                    co_keys.add(_ln.strip().split(":", 1)[0].strip())
-
-        self.assertEqual(sorted(active_r1_abp & surrogate_items), [])
-
-        # 3. city_items_2_407.bin Room-1 ABBA2 invariants
-        buf = items_407.read_bytes()
-        ps, offs = _locate_string_table(buf)
-
-        def gs(idx: int) -> str:
-            st = ps + offs[idx]
-            en = buf.find(b"\x00", st)
-            return buf[st:en].decode("utf-8", "replace") if en != -1 else ""
-
-        def dec(p0: int):
-            tg = buf[p0]
-            if tg == 0x08:
-                return gs(struct.unpack_from("<I", buf, p0 + 1)[0]), p0 + 5
-            if tg == 0x04:
-                return struct.unpack_from("<i", buf, p0 + 1)[0], p0 + 5
-            if (tg & 0x3F) == 0 and (tg & 0xC0) != 0:
-                c0, pp = _read_count(buf, p0 + 1, tg & 0xC0)
-                d: dict[int, list] = {}
-                for _ in range(c0):
-                    kk = struct.unpack_from("<H", buf, pp)[0]
-                    pp += 2
-                    vv, pp = dec(pp)
-                    d.setdefault(kk, []).append(vv)
-                return d, pp
-            return None, _skip_abba2_value(buf, p0)
-
-        rc, pp = _read_count(buf, 9, buf[8] & 0xC0)
-        objs: dict[str, dict[int, list]] = {}
-        shared_actions = None
-        for _ in range(rc):
-            rk = struct.unpack_from("<H", buf, pp)[0]
-            pp += 2
-            if rk == 60:
-                dd, pp = dec(pp)
-                if isinstance(dd, dict) and 58 in dd:
-                    objs[dd[58][0]] = dd
-            elif rk == 620:
-                shared_actions, pp = dec(pp)
-            else:
-                pp = _skip_abba2_value(buf, pp)
-
-        self.assertEqual(sorted(active_r1_abp - set(objs)), [])
-        wood_site = objs["mining_wood_station_buildsite"]
-        group = wood_site[621][0]
-        actions = shared_actions[621][0][620][group - 1][620][0][621][0][616][0][617]
-        create = next(action for action in actions if action[618] == ["create"])
-        quantities = {
-            item[609][0]: item[612][0][613][0][615][0]
-            for drop in create[619][0][606]
-            for item in drop[610][0][611]
-        }
-        self.assertEqual(quantities["level"], str(-wood_site[46][0]))
-        self.assertEqual(quantities["coins"], "-50000")
-
-        warehouse_resources = objs["mining_resource_capacity"][11133][0][11134]
-        self.assertIn("ore_res", warehouse_resources)
-        for name in (
-            "mining_warehouse_buildsite", "mining_warehouse_stage1",
-            "mining_warehouse_stage2", "mining_warehouse_stage3",
-        ):
-            self.assertEqual(objs[name][11151], ["mining_resource_capacity"])
-            self.assertEqual(objs[name][11152][0][11152], warehouse_resources)
-        classic_bases = sorted(nm[:-5] for nm in active_r1_abp if nm.endswith("_back"))
-        self.assertTrue(classic_bases)
-        for base in classic_bases:
-            pl = objs[f"{base}_place"]
-            tgts = [s for d6 in pl.get(6, ()) if isinstance(d6, dict) for s in d6.get(8, ())]
-            self.assertEqual(tgts, [f"{base}_buildsite"], f"Room-1 {base}_place target mismatch: {tgts}")
-            reqs = [
-                s for d75 in pl.get(75, ()) if isinstance(d75, dict) for s in d75.get(76, ())
-            ] + [
-                s for d626 in pl.get(626, ()) if isinstance(d626, dict)
-                for d627 in d626.get(627, ()) if isinstance(d627, dict)
-                for s in d627.get(629, ())
-            ]
-            self.assertFalse(any("_project_" in r for r in reqs), f"{base}_place still requires _project_: {reqs}")
-            bk = objs[f"{base}_back"]
-            hides = [
-                s for d753 in bk.get(753, ()) if isinstance(d753, dict)
-                for d754 in d753.get(754, ()) if isinstance(d754, dict)
-                for s in d754.get(755, ())
-            ]
-            self.assertTrue(hides and not any("_project_" in h for h in hides), f"{base}_back hides invalid: {hides}")
-            bs = objs[f"{base}_buildsite"]
-            self.assertLessEqual(bs[46][0], 28, f"{base}_buildsite level exceeds Room-1 open_by_level=28")
-            if f"{base}_project_buildsite" in co_keys:
-                self.assertIn(f"{base}_buildsite", co_keys, f"missing cloned complex_object for {base}_buildsite")
-
-        for rd_nm in sorted(nm for nm in active_r1_abp if nm.startswith("mining_road")):
-            rd = objs[rd_nm]
-            rooms = [r for d10070 in rd.get(10070, ()) if isinstance(d10070, dict) for r in d10070.get(10071, ())]
-            self.assertEqual(rooms, [DISABLED_PLACE_ROOM_ID])
-            self.assertEqual(rd[46][0], DISABLED_PLACE_LEVEL)
-
     def test_room0_endgame_catalog_and_global_configs(self) -> None:
         """Verify upgraded ABBA2 catalog resolves root[620] shared drop_actions and global configs."""
         from megapolis_local_service.catalog import CatalogRegistry
@@ -8619,6 +8270,1856 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         or2 = adapt_city_options_for_407(opt_dst1, opt_dst2)
         self.assertEqual(or2["zone_road_objects_restored"], 0)
         self.assertEqual(txt1, opt_dst2.read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------------------
+# Standalone Room-1 Landmark Expectation Builder, Output Auditor & Regressions
+# ---------------------------------------------------------------------------
+def _load_preview_textures_plist(plist_path: Path) -> dict:
+    import importlib.util
+
+    tool_path = Path(__file__).resolve().parents[1] / "tools" / "preview_layout.py"
+    spec = importlib.util.spec_from_file_location("_preview_layout_test_helper", tool_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.load_textures_plist(plist_path)
+
+
+def _parse_abba2_for_room1_audit(bin_path: Path) -> tuple[dict[str, dict[int, list]], dict[int, list] | None]:
+    import struct
+    from megapolis_local_service.abba_adapter import (
+        _locate_string_table,
+        _read_count,
+        _skip_abba2_value,
+    )
+
+    if not bin_path.is_file():
+        raise ValueError(f"Missing ABBA2 file: {bin_path}")
+    buf = bin_path.read_bytes()
+    if len(buf) < 12 or buf[:4] != b"abba":
+        raise ValueError(f"Invalid ABBA2 header: {bin_path}")
+    ps, offs = _locate_string_table(buf)
+
+    def gs(idx: int) -> str:
+        st = ps + offs[idx]
+        en = buf.find(b"\x00", st)
+        return buf[st:en].decode("utf-8", "replace") if en != -1 else ""
+
+    def dec(p0: int):
+        tg = buf[p0]
+        if tg == 0x08:
+            return gs(struct.unpack_from("<I", buf, p0 + 1)[0]), p0 + 5
+        if tg == 0x04:
+            return struct.unpack_from("<i", buf, p0 + 1)[0], p0 + 5
+        if tg == 0x01:
+            return bool(buf[p0 + 1]), p0 + 2
+        if (tg & 0x3F) == 0 and (tg & 0xC0) != 0:
+            c0, pp = _read_count(buf, p0 + 1, tg & 0xC0)
+            d: dict[int, list] = {}
+            for _ in range(c0):
+                kk = struct.unpack_from("<H", buf, pp)[0]
+                pp += 2
+                vv, pp = dec(pp)
+                d.setdefault(kk, []).append(vv)
+            return d, pp
+        return None, _skip_abba2_value(buf, p0)
+
+    pos = 12 if buf[8:12] == b"\x00\x00\x00\x00" else 8
+    rc, pos = _read_count(buf, pos + 1, buf[pos] & 0xC0)
+    objs: dict[str, dict[int, list]] = {}
+    shared = None
+    want = {
+        6, 7, 11, 42, 43, 44, 46, 53, 58, 59, 65, 66, 69, 72, 73, 75, 76,
+        81, 82, 83, 96, 97, 113, 121, 122, 616, 621, 626, 753, 10069,
+        10070, 10436, 11133, 11151, 11152,
+    }
+    for _ in range(rc):
+        rk = struct.unpack_from("<H", buf, pos)[0]
+        pos += 2
+        if rk == 60:
+            tg = buf[pos]
+            c0, pp = _read_count(buf, pos + 1, tg & 0xC0)
+            dd: dict[int, list] = {}
+            for _ in range(c0):
+                kk = struct.unpack_from("<H", buf, pp)[0]
+                pp += 2
+                if kk in want:
+                    vv, pp = dec(pp)
+                    dd.setdefault(kk, []).append(vv)
+                else:
+                    pp = _skip_abba2_value(buf, pp)
+            pos = pp
+            if 58 in dd:
+                objs[dd[58][0]] = dd
+        elif rk == 620:
+            shared, pos = dec(pos)
+        else:
+            pos = _skip_abba2_value(buf, pos)
+    if not objs:
+        raise ValueError(f"Empty object table in {bin_path}")
+    return objs, shared
+
+
+def _build_independent_room1_expectations(
+    raw_items_path: Path,
+    raw_hierarchy_path: Path,
+    raw_drawings_path: Path,
+) -> dict:
+    """Build expected Room-1 fixed landmark set strictly from read-only inputs
+    (union of raw Room-1 object definitions, `room_zone_unlocks.room_1`, and
+    `drawing.auto_build_place_room_1`, without deriving expectations from adapted
+    `*_back` or adapter output lists)."""
+    import re
+
+    raw_objs, _ = _parse_abba2_for_room1_audit(raw_items_path)
+    if not raw_hierarchy_path.is_file() or not raw_drawings_path.is_file():
+        raise ValueError("Missing raw hierarchy or drawings YAML")
+    h_txt = raw_hierarchy_path.read_text(encoding="utf-8", errors="replace")
+    d_txt = raw_drawings_path.read_text(encoding="utf-8", errors="replace")
+    if "drawing:" not in d_txt:
+        raise ValueError("raw drawings YAML missing 'drawing:' section")
+
+    def rooms_of(dd: dict[int, list]) -> list[int]:
+        return [v for sub in dd.get(10070, ()) if isinstance(sub, dict) for v in sub.get(10071, ()) if isinstance(v, int)]
+
+    def targets_of(dd: dict[int, list]) -> list[str]:
+        return [s for sub in dd.get(6, ()) if isinstance(sub, dict) for s in sub.get(8, ()) if isinstance(s, str)]
+
+    def mats_of(dd: dict[int, list]) -> list[str]:
+        out = [s for sub in dd.get(11, ()) if isinstance(sub, dict) for s in sub.get(12, ()) if isinstance(s, str)]
+        for sub in dd.get(53, ()):
+            if isinstance(sub, dict):
+                for c52 in sub.get(52, ()):
+                    if isinstance(c52, dict):
+                        out.extend(s for s in c52.get(50, ()) if isinstance(s, str))
+        return out
+
+    def is_modern_mat(m: str) -> bool:
+        return (
+            m in {"blueprint", "rebar", "concrete_truck"}
+            or m.startswith(("token_", "craft_", "trade_center_"))
+            or m.endswith("_craft")
+        )
+
+    src_bin_places: set[str] = set()
+    for nm, dd in raw_objs.items():
+        rm = rooms_of(dd)
+        sc = (dd.get(59) or [""])[0]
+        tgts = targets_of(dd)
+        in_r1_only = 1 in rm and 0 not in rm
+        tgt_r1_only = any(1 in rooms_of(raw_objs.get(t, {})) and 0 not in rooms_of(raw_objs.get(t, {})) for t in tgts)
+        if (in_r1_only or tgt_r1_only) and (
+            sc in {"auto_creatable_building_place", "building_place", "restart_event_building_place"} or tgts
+        ):
+            src_bin_places.add(nm)
+
+    src_abp_active: set[str] = set()
+    src_abp_commented: set[str] = set()
+    in_d, sub = False, ""
+    for ln in d_txt.splitlines():
+        if ln.startswith("drawing:"):
+            in_d, sub = True, ""
+            continue
+        if in_d and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+            break
+        if in_d:
+            if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+                sub = ln.split("#", 1)[0].strip().rstrip(":")
+            elif sub == "auto_build_place_room_1":
+                s = ln.strip()
+                if s.startswith("- "):
+                    v = s[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
+                    if v:
+                        src_abp_active.add(v)
+                elif re.match(r"^#\s*-\s*", s):
+                    v = re.sub(r"^#\s*-\s*", "", s).split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
+                    if v:
+                        src_abp_commented.add(v)
+
+    src_zone_unlocks: set[str] = set()
+    in_zu, in_r1 = False, False
+    for ln in h_txt.splitlines():
+        if ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+            in_zu = ln.split(":", 1)[0].strip() == "room_zone_unlocks"
+            in_r1 = False
+            continue
+        if in_zu:
+            if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+                in_r1 = ln.strip().split(":", 1)[0].strip() == "room_1"
+            elif in_r1 and "build_place_class:" in ln and not ln.lstrip().startswith("#"):
+                v = ln.split("build_place_class:", 1)[1].split("#", 1)[0].strip().strip('"').strip("'")
+                if v:
+                    src_zone_unlocks.add(v)
+
+    union_raw = sorted(src_bin_places | src_abp_active | src_abp_commented | src_zone_unlocks)
+    expected: dict[str, dict] = {}
+    excluded: dict[str, dict] = {}
+    unresolved: dict[str, dict] = {}
+
+    canonical_from_alias: set[str] = set()
+    for item in union_raw:
+        if item.endswith("_project_place") and item not in raw_objs:
+            cand_place = item[: -len("_project_place")] + "_place"
+            excluded[item] = {"category": "zone_unlock_project_alias", "maps_to": cand_place}
+            if cand_place in raw_objs:
+                canonical_from_alias.add(cand_place)
+            else:
+                unresolved[item] = {"reason": "zone_unlock_alias_target_missing_in_raw_bin", "maps_to": cand_place}
+
+    all_place_candidates = sorted((set(union_raw) - set(excluded)) | canonical_from_alias)
+    for item in all_place_candidates:
+        if item.endswith("_back"):
+            base_pl = item[:-5] + "_place"
+            if base_pl in raw_objs:
+                excluded[item] = {"category": "companion_back_decor", "landmark": base_pl}
+                continue
+        dd = raw_objs.get(item)
+        if dd is None:
+            if item in src_abp_active:
+                excluded[item] = {"category": "single_sided_missing_in_raw_bin_must_drop"}
+            else:
+                unresolved[item] = {"reason": "commented_only_missing_in_raw_bin"}
+            continue
+        sc = (dd.get(59) or [""])[0]
+        if sc == "moutain_decor_base":
+            excluded[item] = {"category": "passive_ambient_decor"}
+            continue
+        raw_tgts = targets_of(dd)
+        base = item[:-6] if item.endswith("_place") else item
+        if (
+            item.startswith("mining_road")
+            and raw_tgts
+            and raw_tgts[0].endswith("_project_buildsite")
+            and f"{base}_buildsite" not in raw_objs
+        ):
+            excluded[item] = {"category": "post_2020_road_shell_disabled", "raw_target": raw_tgts[0]}
+            continue
+
+        is_classic_rewired = False
+        if (
+            sc == "auto_creatable_building_place"
+            and raw_tgts
+            and raw_tgts[0].endswith("_project_buildsite")
+            and any(is_modern_mat(m) for m in mats_of(raw_objs.get(raw_tgts[0], {})))
+            and f"{base}_buildsite" in raw_objs
+        ):
+            exp_targets = [f"{base}_buildsite"]
+            is_classic_rewired = True
+        else:
+            exp_targets = list(raw_tgts)
+
+        exp_stages: list[str] = []
+        seen_s: set[str] = set()
+        q = list(exp_targets)
+        while q:
+            cur = q.pop(0)
+            if cur in seen_s or cur not in raw_objs:
+                continue
+            seen_s.add(cur)
+            exp_stages.append(cur)
+            nxt = (raw_objs[cur].get(69) or [""])[0]
+            if nxt and nxt in raw_objs and "_project_" not in nxt:
+                q.append(nxt)
+        if is_classic_rewired:
+            for suf in ("stage1", "stage2", "stage3", "stage4", "stage5", "stage6", "stage7", "buildsite_real"):
+                sn = f"{base}_{suf}"
+                if sn in raw_objs and sn not in seen_s:
+                    seen_s.add(sn)
+                    exp_stages.append(sn)
+            if base in raw_objs and base not in seen_s:
+                seen_s.add(base)
+                exp_stages.append(base)
+
+        raw_reqs = [s for sub in dd.get(76, ()) if isinstance(sub, dict) for s in sub.get(77, ()) if isinstance(s, str)]
+        back_nm = f"{base}_back" if f"{base}_back" in raw_objs else None
+        expected[item] = {
+            "place": item,
+            "base": base,
+            "raw_superclass": sc,
+            "is_classic_rewired": is_classic_rewired,
+            "expected_targets": exp_targets,
+            "expected_stages": exp_stages,
+            "expected_back": back_nm,
+            "raw_reqs": raw_reqs,
+        }
+
+    if not expected:
+        raise ValueError("Expected Room-1 landmark set is empty")
+    return {
+        "expected": expected,
+        "excluded": excluded,
+        "unresolved": unresolved,
+        "zone_unlock_raw": sorted(src_zone_unlocks),
+    }
+
+
+def _audit_room1_outputs_independently(
+    expectations: dict,
+    adapted_items_path: Path,
+    adapted_hierarchy_path: Path,
+    textures_plist_path: Path,
+    asset_dir: Path,
+    *,
+    allowed_cpp_classes: set[str] | None = None,
+    room1_earth_overlays: dict[str, dict[str, set[str]]] | None = None,
+) -> dict:
+    """Independently audit adapted 4.07 items, hierarchy/drawings, and real sprite index."""
+    import re
+    from collections import Counter
+    from megapolis_local_service.abba_adapter import (
+        DISABLED_PLACE_LEVEL,
+        DISABLED_PLACE_ROOM_ID,
+        ROOM1_CLASSIC_OPEN_LEVEL,
+    )
+
+    if not expectations or not expectations.get("expected"):
+        raise ValueError("Expectations cannot be empty")
+    objs, shared = _parse_abba2_for_room1_audit(adapted_items_path)
+    if not adapted_hierarchy_path.is_file():
+        raise ValueError(f"Missing adapted hierarchy: {adapted_hierarchy_path}")
+    plist = _load_preview_textures_plist(textures_plist_path)
+    if not plist:
+        raise ValueError(f"Empty textures plist: {textures_plist_path}")
+
+    h_txt = adapted_hierarchy_path.read_text(encoding="utf-8", errors="replace")
+    if "drawing:" not in h_txt or "hierarchy:" not in h_txt:
+        raise ValueError("Adapted hierarchy missing 'hierarchy:' or 'drawing:' section")
+    lines = h_txt.splitlines()
+
+    abp_r1_list: list[str] = []
+    passive_set: set[str] = set()
+    has_no_ff: set[str] = set()
+    has_anim: set[str] = set()
+    sqf_tex: set[str] = set()
+    co_blocks: dict[str, list[str]] = {}
+    co_key_counts: Counter[str] = Counter()
+    co_anchors: dict[str, tuple[str, int, list[str]]] = {}
+    custom_build_icons: dict[str, str] = {}
+    zone_unlocks_r1: list[str] = []
+
+    best_parent: dict[str, tuple[int, int, str]] = {}
+    surrogates: set[str] = set()
+    h_order = 0
+    h_cls_re = re.compile(r"^  ([\w.-]+):")
+    h_ent_re = re.compile(
+        r"""^[ \t]+-[ \t]+(?P<q>["']?)(?P<n>[\w.-]+)[ \t]*(?::[ \t]*(?P<b>\d+)[ \t]*)?(?P=q)[ \t]*(?:#.*)?$"""
+    )
+
+    sec, sub, in_r1_zu = "", "", False
+    i, n = 0, len(lines)
+    while i < n:
+        ln = lines[i]
+        if ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+            sec = ln.split(":", 1)[0].strip()
+            sub = ""
+            in_r1_zu = False
+            i += 1
+            continue
+        if sec == "room_zone_unlocks":
+            if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+                in_r1_zu = ln.strip().split(":", 1)[0].strip() == "room_1"
+            elif in_r1_zu and "build_place_class:" in ln and not ln.lstrip().startswith("#"):
+                zone_unlocks_r1.append(
+                    ln.split("build_place_class:", 1)[1].split("#", 1)[0].strip().strip('"').strip("'")
+                )
+        elif sec == "hierarchy":
+            mc = h_cls_re.match(ln)
+            if mc:
+                sub = mc.group(1)
+            elif sub:
+                me = h_ent_re.match(ln)
+                if me:
+                    nm = me.group("n")
+                    b_num = int(me.group("b")) if me.group("b") else 0
+                    if b_num <= 22480:
+                        if sub == "surrogate":
+                            surrogates.add(nm)
+                        else:
+                            h_order += 1
+                            prev = best_parent.get(nm)
+                            if prev is None or (b_num, h_order) >= (prev[0], prev[1]):
+                                best_parent[nm] = (b_num, h_order, sub)
+        elif sec == "drawing":
+            if (
+                ln.startswith("  ")
+                and not ln.startswith("    ")
+                and ":" in ln
+                and not ln.lstrip().startswith("#")
+                and not ln.lstrip().startswith("-")
+            ):
+                sub = ln.split("#", 1)[0].strip().rstrip(":")
+            elif sub == "auto_build_place_room_1" and ln.lstrip().startswith("- "):
+                v = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
+                if v:
+                    abp_r1_list.append(v)
+            elif sub in {"passive", "has_no_first_frame", "has_animation", "sqf_texture"} and ln.lstrip().startswith("- "):
+                v = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
+                if v:
+                    {
+                        "passive": passive_set,
+                        "has_no_first_frame": has_no_ff,
+                        "has_animation": has_anim,
+                        "sqf_texture": sqf_tex,
+                    }[sub].add(v)
+            elif (
+                sub == "custom_build_icons"
+                and ln.startswith("    ")
+                and not ln.startswith("      ")
+                and ":" in ln
+                and not ln.lstrip().startswith("#")
+            ):
+                ck, cv = ln.strip().split(":", 1)
+                custom_build_icons[ck.strip()] = cv.split("#", 1)[0].strip().strip('"').strip("'")
+            elif (
+                sub == "complex_objects"
+                and ln.startswith("    ")
+                and not ln.startswith("      ")
+                and ":" in ln
+                and not ln.lstrip().startswith("#")
+            ):
+                ck = ln.strip().split(":", 1)[0].strip()
+                co_key_counts[ck] += 1
+                end_i = i + 1
+                while end_i < n:
+                    el = lines[end_i]
+                    if el and not el.lstrip().startswith("#") and not el.startswith("      "):
+                        break
+                    end_i += 1
+                blk = lines[i:end_i]
+                co_blocks[ck] = blk
+                for bi, bl in enumerate(blk):
+                    if bl.lstrip().startswith("#"):
+                        continue
+                    ma = re.search(r"(?:^|\s)&([A-Za-z0-9_]+)(?:\s|$)", bl.split("#", 1)[0])
+                    if ma:
+                        anc_nm = ma.group(1)
+                        anc_ind = len(bl) - len(bl.lstrip())
+                        se = bi + 1
+                        while se < len(blk):
+                            sbl = blk[se]
+                            if sbl.strip() and not sbl.lstrip().startswith("#") and (len(sbl) - len(sbl.lstrip())) <= anc_ind:
+                                break
+                            se += 1
+                        co_anchors[anc_nm] = (ck, anc_ind, blk[bi:se])
+                i = end_i
+                continue
+        i += 1
+
+    abp_r1_counts = Counter(abp_r1_list)
+    abp_r1_set = set(abp_r1_list)
+    eff_parent = {k: v[2] for k, v in best_parent.items()}
+
+    def has_factory(obj_nm: str, sc: str) -> bool:
+        if allowed_cpp_classes is None:
+            return True
+        if obj_nm in eff_parent:
+            return eff_parent[obj_nm] in allowed_cpp_classes
+        if obj_nm in allowed_cpp_classes or sc in allowed_cpp_classes:
+            return True
+        if sc in eff_parent:
+            return eff_parent[sc] in allowed_cpp_classes
+        return False
+
+    def resolve_co(blk_lines: list[str], seen_anc: set[str] | None = None) -> dict:
+        if seen_anc is None:
+            seen_anc = set()
+        texs, anims, unres, res_al = [], [], [], []
+        selectable = False
+        mode, mode_ind, cur_not_sel, cur_tex = "", 0, False, []
+        for bl in blk_lines:
+            rs = bl.split("#", 1)[0]
+            if not rs.strip():
+                continue
+            ind = len(rs) - len(rs.lstrip())
+            s = rs.strip()
+            mal = re.match(r"<<:\s*\*([A-Za-z0-9_]+)", s)
+            if mal:
+                anc = mal.group(1)
+                if anc not in co_anchors:
+                    unres.append(anc)
+                elif anc not in seen_anc:
+                    res_al.append((anc, co_anchors[anc][0]))
+                    sub_r = resolve_co(co_anchors[anc][2][1:], seen_anc | {anc})
+                    texs.extend(sub_r["textures"])
+                    anims.extend(sub_r["anims"])
+                    unres.extend(sub_r["unresolved_aliases"])
+                    res_al.extend(sub_r["resolved_aliases"])
+                    if sub_r["selectable"]:
+                        selectable = True
+                continue
+            if ind == 8 and s.startswith("- ") and s.endswith(":"):
+                if cur_tex and not cur_not_sel and any(t != "no_img" for t in cur_tex):
+                    selectable = True
+                cur_not_sel, cur_tex, mode = False, [], ""
+                continue
+            if "not_selectable" in s and "true" in s.lower():
+                cur_not_sel = True
+            if mode and ind <= mode_ind:
+                mode = ""
+            if s.startswith("stage_textures:"):
+                mode, mode_ind = "st", ind
+                continue
+            if s.startswith("use_custom_animation:"):
+                mode, mode_ind = "an", ind
+                continue
+            if mode and s.startswith("- "):
+                v = s[2:].strip().strip('"').strip("'")
+                if v:
+                    if mode == "st":
+                        texs.append(v)
+                        cur_tex.append(v)
+                    else:
+                        anims.append(v)
+        if cur_tex and not cur_not_sel and any(t != "no_img" for t in cur_tex):
+            selectable = True
+        return {
+            "textures": texs,
+            "anims": anims,
+            "unresolved_aliases": unres,
+            "resolved_aliases": res_al,
+            "selectable": selectable,
+        }
+
+    def sprite_exists(tex: str, *, is_flat: bool) -> bool:
+        if tex == "no_img":
+            return True
+        cands = [f"{tex}_v1", tex, f"{tex}_1_v1", f"{tex}_0_1"] if is_flat else [tex, f"{tex}_v1"]
+        for c in cands:
+            if c in plist and any(
+                (asset_dir / f"{c}{ext}").is_file()
+                for ext in ("@2x.png", ".png", "@2x.jpg", ".jpg", ".sqf", "@2x.sqf", ".plist", ".png4")
+            ):
+                return True
+        return any(
+            (asset_dir / f"{tex}{ext}").is_file()
+            for ext in (".sqf", "@2x.sqf", "_d_animation.plist", "_0_1_animation.plist")
+        )
+
+    def anim_exists(an: str) -> bool:
+        in_p = any(k in plist for k in (f"{an}_d_animation", f"/{an}_d_animation", an))
+        in_f = any(
+            (asset_dir / f"{an}{ext}").is_file()
+            for ext in ("_d_animation.plist", "_d_animation.png4", "_0_1_animation.plist", "_animation.plist", ".plist", ".sqf")
+        )
+        return in_p and in_f
+
+    def rooms_of(dd: dict[int, list]) -> list[int]:
+        return [v for sub in dd.get(10070, ()) if isinstance(sub, dict) for v in sub.get(10071, ()) if isinstance(v, int)]
+
+    def targets_of(dd: dict[int, list]) -> list[str]:
+        return [s for sub in dd.get(6, ()) if isinstance(sub, dict) for s in sub.get(8, ()) if isinstance(s, str)]
+
+    def hides_of(dd: dict[int, list]) -> list[str]:
+        return [
+            s for sub in dd.get(753, ()) if isinstance(sub, dict)
+            for c754 in sub.get(754, ()) if isinstance(c754, dict)
+            for s in c754.get(755, ()) if isinstance(s, str)
+        ]
+
+    def reqs_of(dd: dict[int, list]) -> list[str]:
+        r75 = [s for sub in dd.get(75, ()) if isinstance(sub, dict) for s in sub.get(76, ()) if isinstance(s, str)]
+        r626 = [
+            s for sub in dd.get(626, ()) if isinstance(sub, dict)
+            for c627 in sub.get(627, ()) if isinstance(c627, dict)
+            for s in c627.get(629, ()) if isinstance(s, str)
+        ]
+        return r75 + r626
+
+    rules_list = shared[621][0][620] if (shared and 621 in shared) else []
+
+    def create_rule_level(dd: dict[int, list]) -> int | None:
+        containers = []
+        g = (dd.get(621) or [0])[0]
+        if g and 1 <= g <= len(rules_list):
+            for r620 in rules_list[g - 1].get(620, ()):
+                for r621 in r620.get(621, ()):
+                    containers.extend(r621.get(616, ()))
+        containers.extend(dd.get(616, ()))
+        for c616 in containers:
+            if not isinstance(c616, dict):
+                continue
+            for act in c616.get(617, ()):
+                if isinstance(act, dict) and act.get(618) == ["create"]:
+                    for c619 in act.get(619, ()):
+                        for d606 in c619.get(606, ()):
+                            for d610 in d606.get(610, ()):
+                                for it in d610.get(611, ()):
+                                    if it.get(609) == ["level"]:
+                                        for d612 in it.get(612, ()):
+                                            for d613 in d612.get(613, ()):
+                                                v = (d613.get(615) or [None])[0]
+                                                if v is not None:
+                                                    return -int(v)
+        return None
+
+    failures: list[dict[str, str]] = []
+    pending_unlocks: list[dict] = []
+
+    def fail(obj: str, stage: str, reason: str, detail: str = "") -> None:
+        failures.append({"object": obj, "stage": stage, "reason": reason, "detail": detail})
+
+    for zu in zone_unlocks_r1:
+        if "_project_" in zu:
+            fail(zu, "entrypoint", "zone_unlock_retains_project_alias", zu)
+
+    for nm, cnt in sorted(abp_r1_counts.items()):
+        if cnt > 1:
+            fail(nm, "entrypoint", "duplicate_auto_build_place_entry", f"count={cnt}")
+
+    for nm, cnt in sorted(co_key_counts.items()):
+        if cnt > 1 and any(nm.startswith(exp["base"]) for exp in expectations["expected"].values()):
+            fail(nm, "drawing", "duplicate_complex_object_key", f"count={cnt}")
+
+    for nm in sorted(abp_r1_set):
+        if nm not in objs:
+            fail(nm, "entrypoint", "dangling_auto_build_place_missing_in_bin", nm)
+
+    for place_nm, exp in sorted(expectations["expected"].items()):
+        back_nm = exp["expected_back"]
+        p_dd = objs.get(place_nm)
+        if p_dd is None:
+            fail(place_nm, "entrypoint", "missing_object_in_bin")
+            continue
+        if place_nm not in abp_r1_set:
+            fail(place_nm, "entrypoint", "missing_from_auto_build_place_room_1")
+        if back_nm and back_nm not in abp_r1_set:
+            fail(back_nm, "entrypoint", "missing_back_from_auto_build_place_room_1")
+
+        p_sc = (p_dd.get(59) or [""])[0]
+        p_lv = int((p_dd.get(46) or [1])[0])
+        p_rooms = rooms_of(p_dd)
+        if p_lv >= DISABLED_PLACE_LEVEL or DISABLED_PLACE_ROOM_ID in p_rooms:
+            fail(place_nm, "entrypoint", "expected_landmark_disabled", f"lv={p_lv},rooms={p_rooms}")
+            continue
+
+        if place_nm in surrogates or p_sc in surrogates:
+            fail(place_nm, "interactivity", "trapped_in_surrogate")
+        if p_sc in {"building_place", "restart_event_building_place"} and place_nm in passive_set:
+            fail(place_nm, "interactivity", "clickable_place_in_passive")
+        if not has_factory(place_nm, p_sc):
+            fail(place_nm, "creation", "unresolved_407_cpp_factory", p_sc)
+
+        actual_tgts = targets_of(p_dd)
+        if p_sc == "auto_creatable_building_place":
+            if len(actual_tgts) != 1:
+                fail(place_nm, "creation", "invalid_auto_place_target_count", str(actual_tgts))
+            if (p_dd.get(10436) or [0])[0] != 1:
+                fail(place_nm, "creation", "missing_and_require_mode_10436")
+        if actual_tgts != exp["expected_targets"]:
+            fail(place_nm, "creation", "target_mismatch", f"got={actual_tgts},expected={exp['expected_targets']}")
+        if exp["is_classic_rewired"] and p_lv > ROOM1_CLASSIC_OPEN_LEVEL:
+            fail(place_nm, "creation", "level_exceeds_room1_open_level", str(p_lv))
+
+        p_reqs = reqs_of(p_dd)
+        if any("_project_" in r for r in p_reqs):
+            fail(place_nm, "creation", "place_requires_project_stage", str(p_reqs))
+        elif p_reqs and all(r.endswith("_unlock") and r != "mining_unlock" for r in p_reqs):
+            pending_unlocks.append({"place": place_nm, "unlock_tokens": sorted(set(p_reqs))})
+
+        def check_obj_drawing(onm: str, odd: dict[int, list], *, need_selectable: bool) -> bool:
+            if onm in co_blocks:
+                co = resolve_co(co_blocks[onm][1:])
+                if co["unresolved_aliases"]:
+                    fail(onm, "drawing", "unresolved_yaml_alias", str(co["unresolved_aliases"]))
+                    return False
+                real_t = [t for t in co["textures"] if t != "no_img"]
+                if not real_t:
+                    fail(onm, "drawing", "empty_complex_stage_textures")
+                    return False
+                bad_t = [t for t in real_t if not sprite_exists(t, is_flat=False)]
+                if bad_t:
+                    fail(onm, "drawing", "unresolved_stage_texture", str(bad_t))
+                    return False
+                bad_a = [a for a in co["anims"] if not anim_exists(a)]
+                if bad_a:
+                    fail(onm, "drawing", "unresolved_custom_animation", str(bad_a))
+                    return False
+                if need_selectable and not co["selectable"]:
+                    fail(onm, "interactivity", "no_selectable_subitem_hitbox")
+                    return False
+                return True
+            flat_img = (odd.get(44) or [""])[0]
+            if not flat_img or not sprite_exists(flat_img, is_flat=True):
+                return False
+            if onm in has_no_ff or onm in sqf_tex or onm in has_anim:
+                has_any_anim_asset = any(
+                    (asset_dir / f"{flat_img}{ext}").is_file()
+                    for ext in (".sqf", "@2x.sqf", "_0_1_animation.plist", "_0_2_animation.plist", "_d_animation.plist")
+                )
+                if not has_any_anim_asset:
+                    fail(onm, "drawing", "no_first_frame_missing_animation", flat_img)
+                    return False
+            return True
+
+        p_has_draw = check_obj_drawing(
+            place_nm, p_dd, need_selectable=(p_sc in {"building_place", "restart_event_building_place"})
+        )
+        b_has_draw = False
+        if back_nm and back_nm in objs:
+            b_dd = objs[back_nm]
+            if back_nm in surrogates:
+                fail(back_nm, "interactivity", "trapped_in_surrogate")
+            b_has_draw = (back_nm in abp_r1_set) and check_obj_drawing(back_nm, b_dd, need_selectable=False)
+            hides = hides_of(b_dd)
+            missing_h = [st for st in exp["expected_stages"] if not st.endswith("_real") and st not in hides]
+            if not hides or any("_project_" in h for h in hides) or missing_h:
+                fail(back_nm, "decor_hide", "incomplete_back_hide_if", f"missing={missing_h},hides={hides}")
+
+        if not p_has_draw:
+            if p_sc in {"building_place", "restart_event_building_place"}:
+                fail(place_nm, "drawing", "missing_clickable_place_drawing")
+            elif not b_has_draw:
+                fail(place_nm, "drawing", "missing_pre_spawn_place_and_back_drawing")
+
+        if p_sc in {"building_place", "restart_event_building_place"}:
+            buyable = [
+                t for t in actual_tgts
+                if t in objs and (objs[t].get(82) or [False])[0] and (objs[t].get(10069) or [False])[0]
+            ]
+            if not buyable:
+                fail(place_nm, "interactivity", "clickable_target_not_buyable", str(actual_tgts))
+
+        def qtags_of(odd: dict[int, list]) -> set[str]:
+            return {
+                s
+                for sub in odd.get(72, ())
+                if isinstance(sub, dict)
+                for s in sub.get(73, ())
+                if isinstance(s, str)
+            }
+
+        active_landmark_overlays: list[tuple[str, set[str], set[str]]] = []
+        if room1_earth_overlays:
+            probe_objs = [objs[n] for n in ([back_nm] if back_nm else []) + list(exp["expected_stages"]) if n in objs]
+            union_qtags = set().union(*(qtags_of(od) for od in probe_objs)) if probe_objs else set()
+            for ov_name, ov_spec in sorted(room1_earth_overlays.items()):
+                ov_qtags = set(ov_spec.get("qtags") or ())
+                ov_variants = set(ov_spec.get("variants") or ())
+                if ov_qtags and (union_qtags & ov_qtags):
+                    active_landmark_overlays.append((ov_name, ov_qtags, ov_variants))
+
+        for st_nm in exp["expected_stages"]:
+            s_dd = objs.get(st_nm)
+            if s_dd is None:
+                fail(st_nm, "creation", "missing_stage_in_bin")
+                continue
+            s_sc = (s_dd.get(59) or [""])[0]
+            s_lv = int((s_dd.get(46) or [1])[0])
+            if st_nm in surrogates or s_sc in surrogates:
+                fail(st_nm, "interactivity", "trapped_in_surrogate")
+            if not has_factory(st_nm, s_sc):
+                fail(st_nm, "creation", "unresolved_407_cpp_factory", s_sc)
+            if exp["is_classic_rewired"] and s_lv > ROOM1_CLASSIC_OPEN_LEVEL:
+                fail(st_nm, "creation", "level_exceeds_room1_open_level", str(s_lv))
+            cr_lv = create_rule_level(s_dd)
+            if cr_lv is not None and cr_lv > s_lv:
+                fail(st_nm, "creation", "create_action_level_conflict", f"obj_lv={s_lv},rule_lv={cr_lv}")
+            qlock = (s_dd.get(121) or [0])[0]
+            if isinstance(qlock, int) and qlock != 0:
+                fail(st_nm, "interactivity", "locked_by_quest_key_121", str(qlock))
+            for ov_name, ov_qtags, ov_variants in active_landmark_overlays:
+                st_qtags = qtags_of(s_dd)
+                if not (st_qtags & ov_qtags):
+                    fail(st_nm, "earth_overlay", "missing_overlay_qtag", f"overlay={ov_name},need_any={sorted(ov_qtags)}")
+                st_prog = str((s_dd.get(113) or [""])[0])
+                if ov_variants and st_prog not in ov_variants:
+                    fail(st_nm, "earth_overlay", "invalid_overlay_progress", f"overlay={ov_name},progress={st_prog}")
+
+            if not check_obj_drawing(st_nm, s_dd, need_selectable=True):
+                if st_nm not in co_blocks:
+                    fail(st_nm, "drawing", "missing_stage_drawing", f"icon_only={custom_build_icons.get(st_nm)}")
+            elif st_nm in co_blocks:
+                co = resolve_co(co_blocks[st_nm][1:])
+                real_t = [t for t in co["textures"] if t != "no_img"]
+                first_t = real_t[0] if real_t else ""
+                m_want = re.search(r"_(buildsite|stage\d+)(?:_real)?$", st_nm)
+                want_tok = m_want.group(1) if m_want else "completed"
+                m_got = re.search(r"_(place|buildsite|stage\d+)(?:_|$)", first_t)
+                got_tok = m_got.group(1) if m_got else "completed"
+                if want_tok == "buildsite" and got_tok in {"place", "completed"}:
+                    fail(st_nm, "stage_binding", "stage_texture_mismatch", f"want={want_tok},got_tex={first_t}")
+                elif want_tok == "completed" and got_tok in {"place", "buildsite"}:
+                    fail(st_nm, "stage_binding", "stage_texture_mismatch", f"want={want_tok},got_tex={first_t}")
+                elif want_tok.startswith("stage") and got_tok in {"place", "buildsite"}:
+                    fail(st_nm, "stage_binding", "stage_texture_mismatch", f"want={want_tok},got_tex={first_t}")
+
+    return {
+        "expected_count": len(expectations["expected"]),
+        "failures": failures,
+        "pending_unlocks": pending_unlocks,
+        "objs": objs,
+        "shared": shared,
+        "co_blocks": co_blocks,
+        "custom_build_icons": custom_build_icons,
+        "has_no_ff": has_no_ff,
+        "has_anim": has_anim,
+        "sqf_tex": sqf_tex,
+    }
+
+
+def _build_minimal_room1_synthetic_fixture(base_dir: Path) -> dict[str, Path]:
+    """Minimal standalone Room-1 synthetic fixture (zero local data dependency):
+      1) `bridge_kutang`: classic Room-1 bridge hijacked by `bridge_kutang_project_buildsite`,
+         explicitly declaring registration, stage references, shared `root[620]` create rule,
+         and allowed map textures (while `bridge_kutang_buildsite_icon` is UI-only).
+      2) `water_well2`: positive control with pure-logical-trigger `water_well2_place`
+         (indirectly drawn pre-spawn by `water_well2_back`) and shared YAML alias drawings
+         (`<<: *water_well1_buildsite_complex`, `<<: *water_well1_stage1_complex`).
+      3) `solar_panel_demo`: clickable Room-1 `building_place` positive control using flat sprites.
+    """
+    import struct
+    import zlib
+    from megapolis_local_service.abba_adapter import _encode_abba2_dict
+
+    raw_dir = base_dir / "raw_inputs"
+    asset_dir = base_dir / "assets_iCity"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    asset_dir.mkdir(parents=True, exist_ok=True)
+
+    def make_tiny_png(w: int = 32, h: int = 32) -> bytes:
+        def chunk(tag: bytes, data: bytes) -> bytes:
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+        rows = b"".join(b"\x00" + (b"\x80\x80\x80\xff" * w) for _ in range(h))
+        return (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows))
+            + chunk(b"IEND", b"")
+        )
+
+    def build_abba3_plist(entries: dict[str, tuple[tuple[int, int], tuple[int, int]]]) -> bytes:
+        out = bytearray(b"abba\x03\x00\x00\x00")
+        for name, (anc, sz) in entries.items():
+            nb = name.encode("utf-8") + b"\x00"
+            rec = bytearray([0x40, 3])
+            rec += struct.pack("<HB", 12, 0x47) + bytes([len(nb)]) + nb
+            rec += struct.pack("<HBBii", 19, 0x49, 8, anc[0], anc[1])
+            rec += struct.pack("<HBBii", 20, 0x49, 8, sz[0], sz[1])
+            out += struct.pack("<H", len(rec)) + rec
+        if len(out) % 8192 == 0:
+            out += b"\x00"
+        return bytes(out)
+
+    strings = [
+        "",
+        "bridge_kutang_place",
+        "auto_creatable_building_place",
+        "bridge_kutang_project_buildsite",
+        "bridge_kutang_project_stage1",
+        "bridge_kutang_buildsite",
+        "bridge_kutang",
+        "railroad_bridge_object_base",
+        "bridge_kutang_back",
+        "moutain_decor_base",
+        "token_industrial1",
+        "steel_girder",
+        "buildsite_terrain_base",
+        "materials",
+        "create",
+        "level",
+        "coins",
+        "min_quantity",
+        "-45",
+        "-110000",
+        "water_well2_place",
+        "water_well2_project_buildsite",
+        "water_well2_buildsite",
+        "water_well2_stage1",
+        "water_well1_buildsite",
+        "water_well1_stage1",
+        "water_well2_back",
+        "productivity_station_base",
+        "solar_panel_demo_place",
+        "building_place",
+        "solar_panel_demo_buildsite",
+        "solar_panel_demo_stage1",
+        "power_base",
+        "buildsite",
+    ]
+    s_idx = {s: i for i, s in enumerate(strings)}
+    pool = bytearray()
+    offs: list[int] = []
+    for s in strings:
+        offs.append(len(pool))
+        pool += s.encode("utf-8") + b"\x00"
+
+    def es(val: str) -> bytes:
+        return struct.pack("<BI", 0x08, s_idx[val])
+
+    def ei(val: int) -> bytes:
+        return struct.pack("<Bi", 0x04, val)
+
+    def eb(val: bool) -> bytes:
+        return struct.pack("<BB", 0x01, 1 if val else 0)
+
+    def erooms(r_list: list[int]) -> bytes:
+        return _encode_abba2_dict([(10071, ei(r)) for r in r_list])
+
+    def emats_raw(mat_pairs: list[tuple[str, int]]) -> list[tuple[int, bytes]]:
+        return [
+            (11, _encode_abba2_dict([(12, es(m)) for m, _ in mat_pairs])),
+            (53, _encode_abba2_dict([(52, _encode_abba2_dict([(50, es(m)), (51, ei(q))])) for m, q in mat_pairs])),
+        ]
+
+    def eqtags_raw(tags: list[str]) -> bytes:
+        return _encode_abba2_dict([(74, es(t)) for t in tags])
+
+    def ehide_raw(targets: list[str]) -> bytes:
+        return _encode_abba2_dict([(754, _encode_abba2_dict([(755, es(t)) for t in targets]))])
+
+    create_items = _encode_abba2_dict([
+        (611, _encode_abba2_dict([(609, es("level")), (612, _encode_abba2_dict([(613, _encode_abba2_dict([(614, es("min_quantity")), (615, es("-45"))]))]))])),
+        (611, _encode_abba2_dict([(609, es("coins")), (612, _encode_abba2_dict([(613, _encode_abba2_dict([(614, es("min_quantity")), (615, es("-110000"))]))]))])),
+    ])
+    rule1 = _encode_abba2_dict([
+        (620, _encode_abba2_dict([
+            (621, _encode_abba2_dict([
+                (616, _encode_abba2_dict([
+                    (617, _encode_abba2_dict([
+                        (618, es("create")),
+                        (619, _encode_abba2_dict([(606, _encode_abba2_dict([(610, create_items)]))])),
+                    ])),
+                ])),
+            ])),
+        ])),
+    ])
+    rk620 = _encode_abba2_dict([(621, _encode_abba2_dict([(620, rule1)]))])
+    rk500 = _encode_abba2_dict([
+        (1, b"\x82" + struct.pack("<H", len(pool)) + bytes(pool)),
+        (2, b"\x44" + bytes([len(offs)]) + struct.pack(f"<{len(offs)}I", *offs)),
+    ])
+
+    objs = [
+        _encode_abba2_dict([(58, es("steel_girder")), (59, es("materials")), (82, es("materials"))]),
+        _encode_abba2_dict([
+            (58, es("bridge_kutang_place")),
+            (59, es("auto_creatable_building_place")),
+            (44, es("bridge_kutang_place")),
+            (46, ei(28)),
+            (65, ei(50)),
+            (66, ei(-3)),
+            (6, _encode_abba2_dict([(8, es("bridge_kutang_project_buildsite"))])),
+            (76, _encode_abba2_dict([(77, es("water_well2_project_buildsite"))])),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("bridge_kutang_back")),
+            (59, es("moutain_decor_base")),
+            (44, es("bridge_kutang_back")),
+            (46, ei(1)),
+            (65, ei(50)),
+            (66, ei(-3)),
+            (753, ehide_raw(["bridge_kutang_project_buildsite"])),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("bridge_kutang_project_buildsite")),
+            (59, es("buildsite_terrain_base")),
+            (46, ei(28)),
+            (69, es("bridge_kutang_project_stage1")),
+            *emats_raw([("token_industrial1", 10)]),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("bridge_kutang_project_stage1")),
+            (59, es("buildsite_terrain_base")),
+            (46, ei(28)),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("bridge_kutang_buildsite")),
+            (59, es("railroad_bridge_object_base")),
+            (7, eb(True)),
+            (42, eb(True)),
+            (44, es("bridge_kutang_buildsite")),
+            (46, ei(45)),
+            (65, ei(50)),
+            (66, ei(-3)),
+            (69, es("bridge_kutang")),
+            (73, eqtags_raw(["bridge_kutang_buildsite"])),
+            *emats_raw([("steel_girder", 8)]),
+            (621, ei(1)),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("bridge_kutang")),
+            (59, es("railroad_bridge_object_base")),
+            (42, eb(True)),
+            (44, es("bridge_kutang")),
+            (46, ei(45)),
+            (65, ei(50)),
+            (66, ei(-3)),
+            (73, eqtags_raw(["bridge_kutang"])),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("water_well2_place")),
+            (59, es("auto_creatable_building_place")),
+            (44, es("water_well2_place")),
+            (46, ei(28)),
+            (65, ei(87)),
+            (66, ei(-9)),
+            (6, _encode_abba2_dict([(8, es("water_well2_project_buildsite"))])),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("water_well2_back")),
+            (59, es("moutain_decor_base")),
+            (44, es("water_well2_back")),
+            (46, ei(1)),
+            (65, ei(87)),
+            (66, ei(-9)),
+            (753, ehide_raw(["water_well2_project_buildsite"])),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("water_well2_project_buildsite")),
+            (59, es("buildsite_terrain_base")),
+            (46, ei(28)),
+            *emats_raw([("token_industrial1", 5)]),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("water_well2_buildsite")),
+            (59, es("productivity_station_base")),
+            (7, eb(True)),
+            (42, eb(True)),
+            (44, es("water_well1_buildsite")),
+            (46, ei(28)),
+            (65, ei(87)),
+            (66, ei(-9)),
+            (69, es("water_well2_stage1")),
+            (73, eqtags_raw(["water_well2_buildsite"])),
+            *emats_raw([("steel_girder", 4)]),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("water_well2_stage1")),
+            (59, es("productivity_station_base")),
+            (42, eb(True)),
+            (44, es("water_well1_stage1")),
+            (46, ei(28)),
+            (65, ei(87)),
+            (66, ei(-9)),
+            (73, eqtags_raw(["water_well2_stage1"])),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("solar_panel_demo_place")),
+            (59, es("building_place")),
+            (44, es("solar_panel_demo_place")),
+            (46, ei(1)),
+            (65, ei(19)),
+            (66, ei(162)),
+            (6, _encode_abba2_dict([(8, es("solar_panel_demo_buildsite"))])),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("solar_panel_demo_buildsite")),
+            (59, es("buildsite_terrain_base")),
+            (7, eb(True)),
+            (42, eb(True)),
+            (44, es("solar_panel_demo_buildsite")),
+            (46, ei(45)),
+            (65, ei(19)),
+            (66, ei(162)),
+            (69, es("solar_panel_demo_stage1")),
+            (82, es("buildsite")),
+            (83, eb(True)),
+            (10069, eb(True)),
+            *emats_raw([("steel_girder", 5)]),
+            (10070, erooms([1])),
+        ]),
+        _encode_abba2_dict([
+            (58, es("solar_panel_demo_stage1")),
+            (59, es("power_base")),
+            (42, eb(True)),
+            (44, es("solar_panel_demo_stage1")),
+            (46, ei(45)),
+            (65, ei(19)),
+            (66, ei(162)),
+            (10070, erooms([1])),
+        ]),
+    ]
+
+    raw_items_path = raw_dir / "city_items_2.bin"
+    raw_items_path.write_bytes(
+        b"abba" + struct.pack("<I", 2) + _encode_abba2_dict([(500, rk500), (620, rk620), *((60, o) for o in objs)])
+    )
+
+    raw_hier_path = raw_dir / "hierarchy.yml"
+    raw_hier_path.write_text(
+        "room_zone_unlocks:\n"
+        "  room_1:\n"
+        "    zone_1:\n"
+        "      unlock:\n"
+        "        build_place_class: bridge_kutang_project_place\n"
+        "  room_2: {}\n"
+        "hierarchy:\n"
+        "  surrogate:\n"
+        "    - \"dummy_surrogate_obj\"\n"
+        "  city_buildsite_base:\n"
+        "    - \"railroad_bridge_object_base\"\n"
+        "    - \"productivity_station_base\"\n"
+        "    - \"buildsite_terrain_base\"\n",
+        encoding="utf-8",
+    )
+
+    raw_draw_path = raw_dir / "drawings.yml"
+    raw_draw_path.write_text(
+        "drawing:\n"
+        "  auto_build_place_room_1:\n"
+        "    - \"bridge_kutang_back\"\n"
+        "    - \"bridge_kutang_place\"\n"
+        "    - \"water_well2_back\"\n"
+        "    - \"water_well2_place\"\n"
+        "    - \"solar_panel_demo_place\"\n"
+        "  passive:\n"
+        "    - \"bridge_kutang_back\"\n"
+        "    - \"water_well2_back\"\n"
+        "  has_no_first_frame:\n"
+        "    - \"dummy_no_ff\"\n"
+        "  custom_build_icons:\n"
+        "    bridge_kutang_project_buildsite: \"bridge_kutang_buildsite_icon\"\n"
+        "  complex_objects:\n"
+        "    bridge_kutang_back:\n"
+        "      subitems:\n"
+        "        - main:\n"
+        "            stage_textures:\n"
+        "              - \"bridge_kutang_back1\"\n"
+        "    bridge_kutang_project_buildsite:\n"
+        "      subitems:\n"
+        "        - main:\n"
+        "            stage_textures:\n"
+        "              - \"bridge_kutang_place_left_v1\"\n"
+        "    bridge_kutang_project_stage1: &bridge_kutang_buildsite_complex\n"
+        "      subitems:\n"
+        "        - main:\n"
+        "            stage_textures:\n"
+        "              - \"bridge_kutang_buildsite_left_v1\"\n"
+        "    bridge_kutang_project_stage3:\n"
+        "      subitems:\n"
+        "        - main:\n"
+        "            stage_textures:\n"
+        "              - \"bridge_kutang_left_v1\"\n"
+        "    water_well1_buildsite: &water_well1_buildsite_complex\n"
+        "      subitems:\n"
+        "        - main:\n"
+        "            stage_textures:\n"
+        "              - \"water_well1_buildsite_v1\"\n"
+        "    water_well1_stage1: &water_well1_stage1_complex\n"
+        "      subitems:\n"
+        "        - main:\n"
+        "            stage_textures:\n"
+        "              - \"water_well1_stage1_v1\"\n"
+        "    water_well2_back:\n"
+        "      subitems:\n"
+        "        - main:\n"
+        "            stage_textures:\n"
+        "              - \"water_well2_back\"\n"
+        "    water_well2_buildsite:\n"
+        "      <<: *water_well1_buildsite_complex\n"
+        "    water_well2_stage1:\n"
+        "      <<: *water_well1_stage1_complex\n",
+        encoding="utf-8",
+    )
+
+    allowed_textures = {
+        "bridge_kutang_back1": ((-100, 50), (200, 120)),
+        "bridge_kutang_place_left_v1": ((-100, 50), (200, 120)),
+        "bridge_kutang_buildsite_left_v1": ((-100, 50), (200, 120)),
+        "bridge_kutang_left_v1": ((-100, 50), (200, 120)),
+        "water_well2_back": ((-80, 40), (160, 100)),
+        "water_well1_buildsite_v1": ((-80, 40), (160, 100)),
+        "water_well1_stage1_v1": ((-80, 40), (160, 100)),
+        "solar_panel_demo_place_v1": ((-60, 30), (120, 80)),
+        "solar_panel_demo_buildsite_v1": ((-60, 30), (120, 80)),
+        "solar_panel_demo_stage1_v1": ((-60, 30), (120, 80)),
+    }
+    plist_path = asset_dir / "textures_2_png.plist"
+    plist_path.write_bytes(build_abba3_plist(allowed_textures))
+    png_bytes = make_tiny_png()
+    for tex_nm in allowed_textures:
+        (asset_dir / f"{tex_nm}.png").write_bytes(png_bytes)
+
+    return {
+        "raw_items": raw_items_path,
+        "raw_hier": raw_hier_path,
+        "raw_draw": raw_draw_path,
+        "plist": plist_path,
+        "asset_dir": asset_dir,
+    }
+
+
+class Room1LandmarkSyntheticTests(unittest.TestCase):
+    """Standalone Room-1 synthetic regressions (runs with zero local template or asset data)."""
+
+    ALLOWED_SYNTHETIC_CPP = {
+        "auto_creatable_building_place",
+        "building_place",
+        "moutain_decor_base",
+        "city_buildsite_base",
+        "power_base",
+        "materials",
+    }
+
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp_dir.name)
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def test_room1_options_and_hierarchy_synthetic_adaptation_and_pass2(self) -> None:
+        from megapolis_local_service.abba_adapter import (
+            adapt_city_hierarchy_for_407,
+            adapt_city_items_for_407,
+            adapt_city_options_for_407,
+        )
+
+        # 1. Room-1 railroad options adaptation + Pass-2 byte idempotency
+        sample_opts = (
+            'railroad:\n'
+            '  "0":\n'
+            '    map:\n'
+            '      - <<: *free_railroad_template16\n'
+            '        pos: [10, 10]\n'
+            '  "1":\n'
+            '    map:\n'
+            '      - type: "building"\n'
+            '        pos: [114, -10]\n'
+            '        feature:\n'
+            '          - "mining_transport"\n'
+            '      - <<: *free_railroad_template16\n'
+            '        pos: [119, -3]\n'
+            '        require: "mining_road1_project_stage3"\n'
+            '      - <<: *free_railroad_template21\n'
+            '        pos: [124, 53]\n'
+            '        require: "mining_tunnel1_project_stage3"\n'
+            '      - <<: *free_railroad_template18\n'
+            '        pos: [124, 29]\n'
+            '        require: "mining_road3_project_buildsite"\n'
+        )
+        o_src = self.root / "r1_opts.yml"
+        o_dst1 = self.root / "r1_opts_407.yml"
+        o_dst2 = self.root / "r1_opts_407_p2.yml"
+        o_src.write_text(sample_opts, encoding="utf-8")
+        ro1 = adapt_city_options_for_407(o_src, o_dst1)
+        self.assertEqual(ro1["room1_rail_templates_restored"], 3)
+        self.assertEqual(ro1["room1_rail_features_restored"], 1)
+        self.assertEqual(ro1["beltway_requires_rewired"], 3)
+        out_o = o_dst1.read_text(encoding="utf-8")
+        self.assertIn('  "0":\n    map:\n      - <<: *free_railroad_template16\n', out_o)
+        self.assertIn("*mining_railroad_template16", out_o)
+        self.assertIn('require: "mining_logistics_center_stage1"', out_o)
+        self.assertIn('require: "mining_tunnel1"', out_o)
+        self.assertIn('require: "mining_train_works_stage1"', out_o)
+        self.assertNotIn("mining_transport", out_o)
+        ro2 = adapt_city_options_for_407(o_dst1, o_dst2)
+        self.assertEqual(ro2["room1_rail_templates_restored"], 0)
+        self.assertEqual(ro2["room1_rail_features_restored"], 0)
+        self.assertEqual(o_dst1.read_bytes(), o_dst2.read_bytes())
+
+        # 2. Clean synthetic Pass-1 adaptation (including shared YAML alias & indirect *_back positive control)
+        fx = _build_minimal_room1_synthetic_fixture(self.root / "fx")
+        exp = _build_independent_room1_expectations(fx["raw_items"], fx["raw_hier"], fx["raw_draw"])
+        self.assertEqual(
+            sorted(exp["expected"].keys()),
+            ["bridge_kutang_place", "solar_panel_demo_place", "water_well2_place"],
+        )
+
+        p1 = self.root / "p1"
+        p2 = self.root / "p2"
+        p1.mkdir()
+        p2.mkdir()
+        adapt_city_items_for_407(fx["raw_items"], p1 / "city_items_2_407.bin")
+        rh1 = adapt_city_hierarchy_for_407(
+            fx["raw_hier"],
+            fx["raw_draw"],
+            p1 / "city_hierarchy_407.yml",
+            city_items_bin_path=p1 / "city_items_2_407.bin",
+        )
+        audit1 = _audit_room1_outputs_independently(
+            exp,
+            p1 / "city_items_2_407.bin",
+            p1 / "city_hierarchy_407.yml",
+            fx["plist"],
+            fx["asset_dir"],
+            allowed_cpp_classes=self.ALLOWED_SYNTHETIC_CPP,
+        )
+        self.assertEqual(audit1["failures"], [])
+        self.assertGreaterEqual(rh1["complex_objects_cloned"], 2)
+
+        # 3. Separate Pass-2 adaptation: semantic equivalence, exact bytes, zero duplicate registrations
+        adapt_city_items_for_407(p1 / "city_items_2_407.bin", p2 / "city_items_2_407.bin")
+        rh2 = adapt_city_hierarchy_for_407(
+            p1 / "city_hierarchy_407.yml",
+            p1 / "city_hierarchy_407.yml",
+            p2 / "city_hierarchy_407.yml",
+            city_items_bin_path=p2 / "city_items_2_407.bin",
+        )
+        audit2 = _audit_room1_outputs_independently(
+            exp,
+            p2 / "city_items_2_407.bin",
+            p2 / "city_hierarchy_407.yml",
+            fx["plist"],
+            fx["asset_dir"],
+            allowed_cpp_classes=self.ALLOWED_SYNTHETIC_CPP,
+        )
+        self.assertEqual(audit2["failures"], [])
+        self.assertEqual(rh2["room1_abp_fixed"], 0)
+        self.assertEqual(rh2["complex_objects_cloned"], 0)
+        self.assertEqual(rh2["companion_entries_cloned"], 0)
+        self.assertEqual((p1 / "city_items_2_407.bin").read_bytes(), (p2 / "city_items_2_407.bin").read_bytes())
+        self.assertEqual((p1 / "city_hierarchy_407.yml").read_bytes(), (p2 / "city_hierarchy_407.yml").read_bytes())
+
+    def test_room1_fault_injections_on_isolated_pass1_copies(self) -> None:
+        import shutil
+        from megapolis_local_service.abba_adapter import (
+            adapt_city_hierarchy_for_407,
+            adapt_city_items_for_407,
+        )
+
+        fx = _build_minimal_room1_synthetic_fixture(self.root / "fx")
+        exp = _build_independent_room1_expectations(fx["raw_items"], fx["raw_hier"], fx["raw_draw"])
+        p1 = self.root / "p1_clean"
+        p1.mkdir()
+        adapt_city_items_for_407(fx["raw_items"], p1 / "city_items_2_407.bin")
+        adapt_city_hierarchy_for_407(
+            fx["raw_hier"],
+            fx["raw_draw"],
+            p1 / "city_hierarchy_407.yml",
+            city_items_bin_path=p1 / "city_items_2_407.bin",
+        )
+        clean_raw_items_bytes = fx["raw_items"].read_bytes()
+        clean_p1_hier_bytes = (p1 / "city_hierarchy_407.yml").read_bytes()
+
+        def clone_p1(case_name: str) -> Path:
+            dst = self.root / f"fault_{case_name}"
+            shutil.copytree(p1, dst)
+            return dst
+
+        def audit_case(case_dir: Path) -> tuple[int, list[tuple[str, str, str]]]:
+            res = _audit_room1_outputs_independently(
+                exp,
+                case_dir / "city_items_2_407.bin",
+                case_dir / "city_hierarchy_407.yml",
+                fx["plist"],
+                fx["asset_dir"],
+                allowed_cpp_classes=self.ALLOWED_SYNTHETIC_CPP,
+            )
+            triples = [(f["object"], f["stage"], f["reason"]) for f in res["failures"]]
+            return res["expected_count"], triples
+
+        # Fault 1: Missing *_place entrypoint in auto_build_place_room_1
+        d1 = clone_p1("missing_place_entry")
+        (d1 / "city_hierarchy_407.yml").write_text(
+            (d1 / "city_hierarchy_407.yml").read_text(encoding="utf-8").replace('    - "bridge_kutang_place"\n', ""),
+            encoding="utf-8",
+        )
+        denom1, f1 = audit_case(d1)
+        self.assertEqual(denom1, 3)
+        self.assertEqual(f1, [("bridge_kutang_place", "entrypoint", "missing_from_auto_build_place_room_1")])
+
+        # Fault 2: Deleting an entire landmark's hierarchy/drawing output keeps the expected denominator fixed at 3
+        import re as _re
+
+        d2 = clone_p1("deleted_entire_landmark")
+        h2_txt = (
+            (d2 / "city_hierarchy_407.yml")
+            .read_text(encoding="utf-8")
+            .replace('    - "bridge_kutang_back"\n', "")
+            .replace('    - "bridge_kutang_place"\n', "")
+        )
+        h2_txt = _re.sub(
+            r"    bridge_kutang(?:_back|_place|_buildsite|_project_buildsite|_project_stage1|_project_stage3)?:.*?(?=    water_well1_buildsite:)",
+            "",
+            h2_txt,
+            flags=_re.S,
+        )
+        (d2 / "city_hierarchy_407.yml").write_text(h2_txt, encoding="utf-8")
+        denom2, f2 = audit_case(d2)
+        self.assertEqual(denom2, 3)
+        self.assertEqual(
+            f2,
+            [
+                ("bridge_kutang_place", "entrypoint", "missing_from_auto_build_place_room_1"),
+                ("bridge_kutang_back", "entrypoint", "missing_back_from_auto_build_place_room_1"),
+                ("bridge_kutang_place", "drawing", "missing_pre_spawn_place_and_back_drawing"),
+                ("bridge_kutang_buildsite", "drawing", "missing_stage_drawing"),
+                ("bridge_kutang", "drawing", "missing_stage_drawing"),
+            ],
+        )
+
+        # Fault 3: Clickable building_place trapped in drawing.passive (`可见但点不开`)
+        d3 = clone_p1("clickable_in_passive")
+        (d3 / "city_hierarchy_407.yml").write_text(
+            (d3 / "city_hierarchy_407.yml")
+            .read_text(encoding="utf-8")
+            .replace("  passive:\n", '  passive:\n    - "solar_panel_demo_place"\n', 1),
+            encoding="utf-8",
+        )
+        denom3, f3 = audit_case(d3)
+        self.assertEqual(denom3, 3)
+        self.assertEqual(f3, [("solar_panel_demo_place", "interactivity", "clickable_place_in_passive")])
+
+        # Fault 4: Missing/unresolvable map texture even though custom_build_icons UI icon exists,
+        # plus flat sprite listed in has_no_first_frame without animation (`生成成功但不可见`)
+        d4 = clone_p1("missing_map_drawing_with_icon")
+        (d4 / "city_hierarchy_407.yml").write_text(
+            (d4 / "city_hierarchy_407.yml")
+            .read_text(encoding="utf-8")
+            .replace('"bridge_kutang_buildsite_left_v1"', '"bridge_kutang_buildsite_icon"')
+            .replace("  has_no_first_frame:\n", '  has_no_first_frame:\n    - "solar_panel_demo_stage1"\n', 1),
+            encoding="utf-8",
+        )
+        denom4, f4 = audit_case(d4)
+        self.assertEqual(denom4, 3)
+        self.assertEqual(
+            f4,
+            [
+                ("bridge_kutang_buildsite", "drawing", "unresolved_stage_texture"),
+                ("solar_panel_demo_stage1", "drawing", "no_first_frame_missing_animation"),
+                ("solar_panel_demo_stage1", "drawing", "missing_stage_drawing"),
+            ],
+        )
+
+        # Fault 5: Wrong stage binding (`错绑阶段`: buildsite bound to _place art, completed stage bound to _buildsite art)
+        d5 = clone_p1("wrong_stage_binding")
+        (d5 / "city_hierarchy_407.yml").write_text(
+            (d5 / "city_hierarchy_407.yml")
+            .read_text(encoding="utf-8")
+            .replace(
+                '    bridge_kutang_buildsite:\n      subitems:\n        - main:\n            stage_textures:\n              - "bridge_kutang_buildsite_left_v1"',
+                '    bridge_kutang_buildsite:\n      subitems:\n        - main:\n            stage_textures:\n              - "bridge_kutang_place_left_v1"',
+            )
+            .replace(
+                "    water_well2_stage1:\n      <<: *water_well1_stage1_complex",
+                "    water_well2_stage1:\n      <<: *water_well1_buildsite_complex",
+            ),
+            encoding="utf-8",
+        )
+        denom5, f5 = audit_case(d5)
+        self.assertEqual(denom5, 3)
+        self.assertEqual(
+            f5,
+            [
+                ("bridge_kutang_buildsite", "stage_binding", "stage_texture_mismatch"),
+                ("water_well2_stage1", "stage_binding", "stage_texture_mismatch"),
+            ],
+        )
+
+        # Fault 6: Shared root[620] create action level conflict (`创建被拒`)
+        d6 = clone_p1("create_level_conflict")
+        (d6 / "city_items_2_407.bin").write_bytes(
+            (d6 / "city_items_2_407.bin").read_bytes().replace(b"-28\x00", b"-45\x00")
+        )
+        denom6, f6 = audit_case(d6)
+        self.assertEqual(denom6, 3)
+        self.assertEqual(f6, [("bridge_kutang_buildsite", "creation", "create_action_level_conflict")])
+
+        # Fault 6b: Earth overlay contract gap (`生成成功但地形覆盖层消失`: stage1 carries overlay qtag, buildsite lacks qtag & valid progress)
+        res_ov = _audit_room1_outputs_independently(
+            exp,
+            p1 / "city_items_2_407.bin",
+            p1 / "city_hierarchy_407.yml",
+            fx["plist"],
+            fx["asset_dir"],
+            allowed_cpp_classes=self.ALLOWED_SYNTHETIC_CPP,
+            room1_earth_overlays={
+                "well_pit": {
+                    "qtags": {"water_well2_stage1"},
+                    "variants": {"stage1"},
+                }
+            },
+        )
+        self.assertEqual(res_ov["expected_count"], 3)
+        self.assertEqual(
+            [(f["object"], f["stage"], f["reason"]) for f in res_ov["failures"]],
+            [
+                ("water_well2_buildsite", "earth_overlay", "missing_overlay_qtag"),
+                ("water_well2_buildsite", "earth_overlay", "invalid_overlay_progress"),
+                ("water_well2_stage1", "earth_overlay", "invalid_overlay_progress"),
+            ],
+        )
+
+        # Fault 7: Empty expectations and unparsed inputs cannot pass silently
+        with self.assertRaises(ValueError):
+            _audit_room1_outputs_independently(
+                {"expected": {}},
+                p1 / "city_items_2_407.bin",
+                p1 / "city_hierarchy_407.yml",
+                fx["plist"],
+                fx["asset_dir"],
+            )
+        unparsed_hier = self.root / "unparsed_hier.yml"
+        unparsed_hier.write_text("not_a_hierarchy: true\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            _audit_room1_outputs_independently(
+                exp,
+                p1 / "city_items_2_407.bin",
+                unparsed_hier,
+                fx["plist"],
+                fx["asset_dir"],
+            )
+
+        # Original raw inputs and clean Pass-1 sample remain untouched
+        self.assertEqual(fx["raw_items"].read_bytes(), clean_raw_items_bytes)
+        self.assertEqual((p1 / "city_hierarchy_407.yml").read_bytes(), clean_p1_hier_bytes)
+
+    def test_room1_missing_registration_recovery_and_insufficient_source_errors(self) -> None:
+        import re
+        from megapolis_local_service.abba_adapter import (
+            adapt_city_hierarchy_for_407,
+            adapt_city_items_for_407,
+        )
+
+        fx = _build_minimal_room1_synthetic_fixture(self.root / "fx")
+        exp = _build_independent_room1_expectations(fx["raw_items"], fx["raw_hier"], fx["raw_draw"])
+
+        # 1. Remove bridge_kutang registrations from input drawings.yml while retaining
+        #    independent point evidence in city_items_2.bin + room_zone_unlocks.room_1 + _project_ drawings
+        rec_dir = self.root / "recovery"
+        rec_dir.mkdir()
+        draw_unreg = fx["raw_draw"].read_text(encoding="utf-8").replace(
+            '    - "bridge_kutang_back"\n    - "bridge_kutang_place"\n', ""
+        )
+        draw_unreg_path = rec_dir / "drawings_unreg.yml"
+        draw_unreg_path.write_text(draw_unreg, encoding="utf-8")
+
+        adapt_city_items_for_407(fx["raw_items"], rec_dir / "city_items_2_407.bin")
+        rep1 = adapt_city_hierarchy_for_407(
+            fx["raw_hier"],
+            draw_unreg_path,
+            rec_dir / "city_hierarchy_407.yml",
+            city_items_bin_path=rec_dir / "city_items_2_407.bin",
+        )
+        self.assertEqual(rep1["room1_abp_fixed"], 2)
+        audit_rec = _audit_room1_outputs_independently(
+            exp,
+            rec_dir / "city_items_2_407.bin",
+            rec_dir / "city_hierarchy_407.yml",
+            fx["plist"],
+            fx["asset_dir"],
+            allowed_cpp_classes=self.ALLOWED_SYNTHETIC_CPP,
+        )
+        self.assertEqual(audit_rec["failures"], [])
+
+        # Pass 2 on recovered output: no duplicate registrations
+        rep2 = adapt_city_hierarchy_for_407(
+            rec_dir / "city_hierarchy_407.yml",
+            draw_unreg_path,
+            rec_dir / "city_hierarchy_407_p2.yml",
+            city_items_bin_path=rec_dir / "city_items_2_407.bin",
+        )
+        self.assertEqual(rep2["room1_abp_fixed"], 0)
+        self.assertEqual(
+            (rec_dir / "city_hierarchy_407.yml").read_bytes(),
+            (rec_dir / "city_hierarchy_407_p2.yml").read_bytes(),
+        )
+
+        # 2. Insufficient source evidence (missing _project_ drawing sources for classic buildsite) -> explicit ValueError
+        draw_insuf_path = rec_dir / "drawings_insuf.yml"
+        draw_insuf_path.write_text(
+            re.sub(
+                r"    bridge_kutang_project_(?:buildsite|stage1|stage3):.*?(?=    water_well1_buildsite:)",
+                "",
+                draw_unreg,
+                flags=re.S,
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "bridge_kutang_buildsite"):
+            adapt_city_hierarchy_for_407(
+                fx["raw_hier"],
+                draw_insuf_path,
+                rec_dir / "city_hierarchy_insuf.yml",
+                city_items_bin_path=rec_dir / "city_items_2_407.bin",
+            )
+
+        # 3. Insufficient source evidence (zone unlock references landmark missing from bin) -> explicit ValueError
+        hier_bad_zu = rec_dir / "hier_bad_zu.yml"
+        hier_bad_zu.write_text(
+            fx["raw_hier"].read_text(encoding="utf-8").replace(
+                "bridge_kutang_project_place", "bridge_missing_project_place"
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "bridge_missing_project_place"):
+            adapt_city_hierarchy_for_407(
+                hier_bad_zu,
+                fx["raw_draw"],
+                rec_dir / "city_hierarchy_bad_zu.yml",
+                city_items_bin_path=rec_dir / "city_items_2_407.bin",
+            )
+
+
+class Room1LandmarkIntegrationTests(unittest.TestCase):
+    """Real-data Room-1 integration verification on freshly regenerated isolated outputs."""
+
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.out_root = Path(self.temp_dir.name)
+        service_root = Path(__file__).resolve().parents[1]
+        repo_root = service_root.parent.parent
+        data_root = service_root / "data"
+        snap_dir = data_root / "cdn_rev83782_snapshot" / "unpacked"
+        static_root = data_root / "rev83782-test-static-root"
+        self.required_inputs = {
+            "raw_items": snap_dir / "city_items_2.bin",
+            "raw_hier": snap_dir / "hierarchy.yml",
+            "raw_draw": snap_dir / "drawings.yml",
+            "raw_opts": snap_dir / "city_options.yml",
+            "raw_quests_updates": snap_dir / "quests_updates.yml",
+            "textures_plist": static_root / "iCity" / "textures_2_png.plist",
+            "city_earth_407": static_root / "city_earth_407.dat",
+            "object_images_zip": static_root / "iCity" / "ui" / "object_images.city@2x.zip",
+            "asset_cache_icity": data_root / "cdn_rev83782_asset_cache" / "iCity",
+            "libacity_so": repo_root / "analysis" / "runtime" / "native-baseline" / "libaCity.so",
+        }
+        missing = [
+            f"{k}={p}"
+            for k, p in self.required_inputs.items()
+            if not (p.is_dir() if k == "asset_cache_icity" else p.is_file())
+        ]
+        if missing:
+            self.skipTest("Missing required local Room-1 integration inputs: " + ", ".join(missing))
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def test_room1_real_data_isolated_regeneration_audit_and_pass2(self) -> None:
+        import re
+        from megapolis_local_service.abba_adapter import (
+            DISABLED_PLACE_LEVEL,
+            DISABLED_PLACE_ROOM_ID,
+            adapt_city_hierarchy_for_407,
+            adapt_city_items_for_407,
+            adapt_city_options_for_407,
+        )
+
+        p1_dir = self.out_root / "pass1"
+        p2_dir = self.out_root / "pass2"
+        p1_dir.mkdir()
+        p2_dir.mkdir()
+
+        items_p1 = p1_dir / "city_items_2_407.bin"
+        hier_p1 = p1_dir / "city_hierarchy_407.yml"
+        opts_p1 = p1_dir / "city_options_407.yml"
+        self.assertFalse(items_p1.exists())
+        self.assertFalse(hier_p1.exists())
+        self.assertFalse(opts_p1.exists())
+
+        adapt_city_items_for_407(self.required_inputs["raw_items"], items_p1)
+        adapt_city_hierarchy_for_407(
+            self.required_inputs["raw_hier"],
+            self.required_inputs["raw_draw"],
+            hier_p1,
+            quests_updates_path=self.required_inputs["raw_quests_updates"],
+            city_items_bin_path=items_p1,
+        )
+        adapt_city_options_for_407(self.required_inputs["raw_opts"], opts_p1)
+
+        # Confirm the audited artifacts are the freshly generated isolated files
+        for generated in (items_p1, hier_p1, opts_p1):
+            self.assertTrue(generated.is_file())
+            self.assertEqual(generated.parent, p1_dir)
+            self.assertGreater(generated.stat().st_size, 0)
+            self.assertNotEqual(generated.stat().st_size % 8192, 0)
+
+        # 1. Room-1 railroad options check on freshly generated options
+        in_rail, in_r1 = False, False
+        r1_bad_opts: list[str] = []
+        r1_classic_rail_cnt = 0
+        for ln in opts_p1.read_text(encoding="utf-8", errors="replace").splitlines():
+            if ln.startswith("railroad:"):
+                in_rail, in_r1 = True, False
+                continue
+            if in_rail and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+                break
+            if in_rail and ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+                in_r1 = ln.strip().split(":", 1)[0].strip().strip('"') == "1"
+                continue
+            if in_r1 and not ln.lstrip().startswith("#"):
+                if "*mining_railroad_template" in ln:
+                    r1_classic_rail_cnt += 1
+                if any(bad in ln for bad in ("free_railroad_template", "mining_transport", "_project_")):
+                    r1_bad_opts.append(ln.strip())
+        self.assertGreater(r1_classic_rail_cnt, 0)
+        self.assertEqual(r1_bad_opts, [])
+
+        # 2. Independent expected landmark union vs freshly generated outputs
+        expectations = _build_independent_room1_expectations(
+            self.required_inputs["raw_items"],
+            self.required_inputs["raw_hier"],
+            self.required_inputs["raw_draw"],
+        )
+        import json
+        import zipfile
+
+        earth_doc = json.loads(self.required_inputs["city_earth_407"].read_text(encoding="utf-8"))
+        r1_raw_overlays = (earth_doc.get("descriptor", {}).get("rooms") or [{}, {}])[1].get("overlays") or {}
+        with zipfile.ZipFile(self.required_inputs["object_images_zip"]) as ozf:
+            overlays_lua = ozf.read("scripts2/overlays.lua").decode("utf-8", errors="replace")
+        lua_overlay_tags: dict[str, set[str]] = {}
+        for m_ov in re.finditer(r"([A-Za-z0-9_]+)\s*=\s*\{([^}]*)\}", overlays_lua):
+            ov_k = m_ov.group(1)
+            ov_tags = {t.strip().strip("'").strip('"') for t in m_ov.group(2).split(",") if t.strip()}
+            if ov_tags:
+                lua_overlay_tags[ov_k] = ov_tags
+        room1_earth_overlays = {
+            ov_k: {
+                "qtags": lua_overlay_tags.get(ov_k, set()),
+                "variants": set((ov_v.get("variants") or {}).keys()),
+            }
+            for ov_k, ov_v in r1_raw_overlays.items()
+        }
+        self.assertIn("quarry", room1_earth_overlays)
+
+        so_bytes = self.required_inputs["libacity_so"].read_bytes()
+        so_idents = {
+            m.group(1).decode("ascii")
+            for m in re.finditer(b"\x00([A-Za-z_][A-Za-z0-9_]{2,64})(?=\x00)", so_bytes)
+        }
+        audit1 = _audit_room1_outputs_independently(
+            expectations,
+            items_p1,
+            hier_p1,
+            self.required_inputs["textures_plist"],
+            self.required_inputs["asset_cache_icity"],
+            allowed_cpp_classes=so_idents,
+            room1_earth_overlays=room1_earth_overlays,
+        )
+        self.assertEqual(audit1["failures"], [])
+
+        objs = audit1["objs"]
+        shared = audit1["shared"]
+        co_blocks = audit1["co_blocks"]
+
+        # Verify specific bug-fix regressions on real outputs:
+        # (a) coal_mining_equipment_stage1 uses its authentic stage1_v1 flat sprite, not buildsite complex art
+        self.assertNotIn("coal_mining_equipment_stage1", co_blocks)
+        self.assertEqual(objs["coal_mining_equipment_stage1"][44], ["coal_mining_equipment_stage1"])
+        # (b) platinum_excavator is stripped from no-first-frame / animation / sqf lists
+        self.assertNotIn("platinum_excavator", audit1["has_no_ff"])
+        self.assertNotIn("platinum_excavator", audit1["has_anim"])
+        self.assertNotIn("platinum_excavator", audit1["sqf_tex"])
+        # (b2) mining_quarry_buildsite preserves Room-1 quarry Earth overlay contract & stage5..7 icons
+        mq_bs_qtags = {
+            s
+            for sub in objs["mining_quarry_buildsite"].get(72, ())
+            if isinstance(sub, dict)
+            for s in sub.get(73, ())
+        }
+        self.assertIn("mining_quarry1", mq_bs_qtags)
+        self.assertEqual(objs["mining_quarry_buildsite"].get(113), ["stage1"])
+        for mq_st in (5, 6, 7):
+            self.assertEqual(
+                audit1["custom_build_icons"].get(f"mining_quarry_stage{mq_st}"),
+                f"mining_quarry_stage{mq_st}_icon",
+            )
+        # (c) mining_wood_station_buildsite & _real shared root[620] create rules match capped level
+        for wood_nm in ("mining_wood_station_buildsite", "mining_wood_station_buildsite_real"):
+            wood_site = objs[wood_nm]
+            group = wood_site[621][0]
+            actions = shared[621][0][620][group - 1][620][0][621][0][616][0][617]
+            create = next(a for a in actions if a[618] == ["create"])
+            quantities = {
+                it[609][0]: it[612][0][613][0][615][0]
+                for drop in create[619][0][606]
+                for it in drop[610][0][611]
+            }
+            self.assertEqual(quantities["level"], str(-wood_site[46][0]))
+        # (d) mining_warehouse resource capacity links preserved
+        warehouse_resources = objs["mining_resource_capacity"][11133][0][11134]
+        self.assertIn("ore_res", warehouse_resources)
+        for wh_nm in (
+            "mining_warehouse_buildsite",
+            "mining_warehouse_stage1",
+            "mining_warehouse_stage2",
+            "mining_warehouse_stage3",
+        ):
+            self.assertEqual(objs[wh_nm][11151], ["mining_resource_capacity"])
+            self.assertEqual(objs[wh_nm][11152][0][11152], warehouse_resources)
+        # (e) disabled post-2020 mining_road*_place shells remain disabled
+        disabled_roads = [
+            k for k, v in expectations["excluded"].items() if v.get("category") == "post_2020_road_shell_disabled"
+        ]
+        self.assertTrue(disabled_roads)
+        for rd_nm in disabled_roads:
+            rd = objs[rd_nm]
+            rd_rooms = [r for d10070 in rd.get(10070, ()) if isinstance(d10070, dict) for r in d10070.get(10071, ())]
+            self.assertEqual(rd_rooms, [DISABLED_PLACE_ROOM_ID])
+            self.assertEqual(rd[46][0], DISABLED_PLACE_LEVEL)
+
+        # (f) Full CNF progression reachability across all classic rewired Room-1 landmarks
+        satisfied: set[str] = {"mining_unlock"}
+        built_classic_places: set[str] = set()
+        classic_places = {
+            p: e for p, e in expectations["expected"].items() if e["is_classic_rewired"]
+        }
+        self.assertTrue(classic_places)
+        progressed = True
+        while progressed:
+            progressed = False
+            for place_nm, exp in sorted(classic_places.items()):
+                if place_nm in built_classic_places:
+                    continue
+                p_dd = objs[place_nm]
+                cnf_clauses: list[list[str]] = [
+                    [s] for sub in p_dd.get(75, ()) if isinstance(sub, dict) for s in sub.get(76, ()) if isinstance(s, str)
+                ]
+                for sub in p_dd.get(626, ()):
+                    if isinstance(sub, dict):
+                        for c627 in sub.get(627, ()):
+                            if isinstance(c627, dict):
+                                clause = [s for s in c627.get(629, ()) if isinstance(s, str)]
+                                if clause:
+                                    cnf_clauses.append(clause)
+                if all(any(tok in satisfied for tok in cl) for cl in cnf_clauses):
+                    built_classic_places.add(place_nm)
+                    progressed = True
+                    for st_nm in exp["expected_stages"]:
+                        if st_nm.endswith("_real") or st_nm not in objs:
+                            continue
+                        satisfied.add(st_nm)
+                        for sub in objs[st_nm].get(72, ()):
+                            if isinstance(sub, dict):
+                                satisfied.update(s for s in sub.get(73, ()) if isinstance(s, str))
+        self.assertEqual(set(classic_places.keys()) - built_classic_places, set())
+
+        # 3. Separate Pass-2 verification on real generated outputs
+        items_p2 = p2_dir / "city_items_2_407.bin"
+        hier_p2 = p2_dir / "city_hierarchy_407.yml"
+        opts_p2 = p2_dir / "city_options_407.yml"
+        adapt_city_items_for_407(items_p1, items_p2)
+        rh2 = adapt_city_hierarchy_for_407(
+            hier_p1,
+            hier_p1,
+            hier_p2,
+            quests_updates_path=self.required_inputs["raw_quests_updates"],
+            city_items_bin_path=items_p2,
+        )
+        ro2 = adapt_city_options_for_407(opts_p1, opts_p2)
+        audit2 = _audit_room1_outputs_independently(
+            expectations,
+            items_p2,
+            hier_p2,
+            self.required_inputs["textures_plist"],
+            self.required_inputs["asset_cache_icity"],
+            allowed_cpp_classes=so_idents,
+            room1_earth_overlays=room1_earth_overlays,
+        )
+        self.assertEqual(audit2["failures"], [])
+        self.assertEqual(rh2["room1_abp_fixed"], 0)
+        self.assertEqual(rh2["complex_objects_cloned"], 0)
+        self.assertEqual(rh2["companion_entries_cloned"], 0)
+        self.assertEqual(ro2["room1_rail_templates_restored"], 0)
+        self.assertEqual(items_p1.read_bytes(), items_p2.read_bytes())
+        self.assertEqual(hier_p1.read_bytes(), hier_p2.read_bytes())
+        self.assertEqual(opts_p1.read_bytes(), opts_p2.read_bytes())
 
 
 if __name__ == "__main__":

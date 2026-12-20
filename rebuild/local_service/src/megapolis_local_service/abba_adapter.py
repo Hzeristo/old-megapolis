@@ -906,7 +906,19 @@ CLASSIC_407_COMPLEX_REWIRE_DISABLED_REQ_FALLBACKS: dict[str, str] = {
     str(k): str(v) for k, v in _ROOM0_OVERLAY.get("complex_rewire_disabled_req_fallbacks", {}).items()
 }
 CLASSIC_407_EARTH_OVERLAY_CONTRACT_PATCHES: dict[str, dict[str, Any]] = {
-    str(k): dict(v) for k, v in _ROOM0_OVERLAY.get("earth_overlay_contract_patches", {}).items()
+    **{
+        str(k): dict(v)
+        for k, v in _ROOM0_OVERLAY.get("earth_overlay_contract_patches", {}).items()
+    },
+    # `mining_quarry_back` and `mining_quarry_stage2..7` carry `mining_quarry1`
+    # (`scripts2/overlays.lua :: quarry`) with `progress = stage1..stage6`
+    # (`city_earth_407.dat :: descriptor.rooms[1].overlays.quarry.variants`),
+    # whereas `mining_quarry_buildsite` lacked `mining_quarry1` and carried
+    # `progress = stage0`, triggering `Overlay "quarry" removed` on spawn.
+    "mining_quarry_buildsite": {
+        "add_qtags": ("mining_quarry1",),
+        "progress": "stage1",
+    },
 }
 CLASSIC_407_DRAWINGS_PATCHES: dict[str, Any] = dict(_ROOM0_OVERLAY.get("drawings_patches", {}))
 
@@ -2824,6 +2836,15 @@ def _compute_classic_room1_rewires(
         else:
             classic_req_stage = classic_bs
 
+        hide_and_cap_stages = list(classic_stages)
+        classic_bs_real = f"{base}_buildsite_real"
+        if (
+            classic_bs_real in pre_obj_meta
+            and classic_bs_real not in seen_c
+            and not _is_poisoned(classic_bs_real)
+        ):
+            hide_and_cap_stages.append(classic_bs_real)
+
         cur_old = old_tgt
         seen_old: set[str] = set()
         while cur_old and cur_old not in seen_old and cur_old in pre_obj_meta:
@@ -2833,11 +2854,11 @@ def _compute_classic_room1_rewires(
 
         back_name = f"{base}_back"
         if back_name in pre_obj_meta:
-            r1_decor_hides[back_name] = tuple(classic_stages)
+            r1_decor_hides[back_name] = tuple(hide_and_cap_stages)
 
-        for st_nm in classic_stages:
-            if pre_obj_meta[st_nm].get("level", 1) > ROOM1_CLASSIC_OPEN_LEVEL:
-                r1_level_caps[st_nm] = ROOM1_CLASSIC_OPEN_LEVEL
+        for st_nm in hide_and_cap_stages:
+            st_lv = int(pre_obj_meta[st_nm].get("level", 1) or 1)
+            r1_level_caps[st_nm] = min(st_lv, ROOM1_CLASSIC_OPEN_LEVEL)
 
     # Transitive collapse for the 23 disabled `mining_road*_place` stretches:
     # map every `mining_roadN_project_*` stage to its upstream classic hub stage.
@@ -3013,12 +3034,17 @@ def _compute_classic_room0_unlock_and_decor_rewires(
     return rewires, chain_patches, target_buildsites
 
 
-def _scan_adapted_building_places(bin_path: str | Path) -> set[str]:
-    """Return every active (`level < DISABLED_PLACE_LEVEL`) `building_place`
-    type_name present in an adapted `abba\\x02` `city_items_2.bin`."""
-    raw = Path(bin_path).read_bytes()
+def _scan_adapted_room1_landmarks(bin_path: str | Path) -> dict[str, Any]:
+    """Scan an adapted `abba\\x02` `city_items_2.bin` once for clickable places
+    and active Room-1 fixed landmarks (`1 in rooms`, `0 not in rooms`, not disabled)
+    so hierarchy adaptation can recover missing `auto_build_place_room_1`
+    registrations and reject insufficient inputs."""
+    p = Path(bin_path)
+    if not p.is_file():
+        raise ValueError(f"Missing city_items_bin_path: {p}")
+    raw = p.read_bytes()
     if len(raw) < 12 or raw[:4] != b"abba":
-        return set()
+        raise ValueError(f"{p} is not a valid abba v2 city_items_2.bin file")
     pool_start, offsets = _locate_string_table(raw)
 
     def _gs(idx: int) -> str:
@@ -3028,9 +3054,43 @@ def _scan_adapted_building_places(bin_path: str | Path) -> set[str]:
         e = raw.find(b"\x00", s)
         return raw[s : (s if e == -1 else e)].decode("utf-8", "replace")
 
+    def _nested_strs(
+        dict_pos: int, target_keys: tuple[int, ...], *, child_key: int | None = None
+    ) -> list[str]:
+        out_s: list[str] = []
+        dtag = raw[dict_pos]
+        if (dtag & 0x3F) != 0x00 or (dtag & 0xC0) == 0:
+            return out_s
+        dcnt, dpos = _read_count(raw, dict_pos + 1, dtag & 0xC0)
+        for _ in range(dcnt):
+            ck = struct.unpack_from("<H", raw, dpos)[0]
+            dpos += 2
+            if child_key is not None and ck == child_key:
+                out_s.extend(_nested_strs(dpos, target_keys))
+            elif child_key is None and ck in target_keys and raw[dpos] == 0x08:
+                out_s.append(_gs(struct.unpack_from("<I", raw, dpos + 1)[0]))
+            dpos = _skip_abba2_value(raw, dpos)
+        return out_s
+
+    def _nested_ints(dict_pos: int, target_key: int) -> list[int]:
+        out_i: list[int] = []
+        dtag = raw[dict_pos]
+        if (dtag & 0x3F) != 0x00 or (dtag & 0xC0) == 0:
+            return out_i
+        dcnt, dpos = _read_count(raw, dict_pos + 1, dtag & 0xC0)
+        for _ in range(dcnt):
+            ck = struct.unpack_from("<H", raw, dpos)[0]
+            dpos += 2
+            if ck == target_key and raw[dpos] == 0x04:
+                out_i.append(struct.unpack_from("<i", raw, dpos + 1)[0])
+            dpos = _skip_abba2_value(raw, dpos)
+        return out_i
+
     pos = 12 if raw[8:12] == b"\x00\x00\x00\x00" else 8
     rc, pos = _read_count(raw, pos + 1, raw[pos] & 0xC0)
-    out: set[str] = set()
+    objs: dict[str, dict[str, Any]] = {}
+    building_places: set[str] = set()
+    clickable_places: set[str] = set()
     for _ in range(rc):
         rk = struct.unpack_from("<H", raw, pos)[0]
         pos += 2
@@ -3045,6 +3105,11 @@ def _scan_adapted_building_places(bin_path: str | Path) -> set[str]:
         tn = ""
         sc = ""
         lv = 1
+        img = ""
+        prod = ""
+        tgts: list[str] = []
+        hides: list[str] = []
+        rooms: list[int] = []
         for _ in range(ocnt):
             fk = struct.unpack_from("<H", raw, pos)[0]
             pos += 2
@@ -3055,14 +3120,88 @@ def _scan_adapted_building_places(bin_path: str | Path) -> set[str]:
             elif fk == 59 and ft == 0x08:
                 sc = _gs(struct.unpack_from("<I", raw, pos + 1)[0])
                 pos += 5
+            elif fk == 44 and ft == 0x08:
+                img = _gs(struct.unpack_from("<I", raw, pos + 1)[0])
+                pos += 5
             elif fk == 46 and ft == 0x04:
                 lv = struct.unpack_from("<i", raw, pos + 1)[0]
                 pos += 5
+            elif fk == 69 and ft == 0x08:
+                prod = _gs(struct.unpack_from("<I", raw, pos + 1)[0])
+                pos += 5
+            elif fk == 6 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                tgts.extend(_nested_strs(pos, (8,)))
+                pos = _skip_abba2_value(raw, pos)
+            elif fk == 753 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                hides.extend(_nested_strs(pos, (755,), child_key=754))
+                pos = _skip_abba2_value(raw, pos)
+            elif fk == 10070 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                rooms.extend(_nested_ints(pos, 10071))
+                pos = _skip_abba2_value(raw, pos)
             else:
                 pos = _skip_abba2_value(raw, pos)
-        if tn and sc == "building_place" and lv < DISABLED_PLACE_LEVEL:
-            out.add(tn)
-    return out
+        if not tn:
+            continue
+        objs[tn] = {
+            "superclass": sc,
+            "level": lv,
+            "image": img,
+            "produce": prod,
+            "targets": tuple(tgts),
+            "hides": tuple(hides),
+            "rooms": tuple(rooms),
+        }
+        if lv < DISABLED_PLACE_LEVEL:
+            if sc == "building_place":
+                building_places.add(tn)
+                clickable_places.add(tn)
+            elif sc == "restart_event_building_place":
+                clickable_places.add(tn)
+
+    r1_places: dict[str, dict[str, Any]] = {}
+    r1_backs: dict[str, str] = {}
+    for tn, meta in sorted(objs.items()):
+        rooms = meta["rooms"]
+        if 1 not in rooms or 0 in rooms or DISABLED_PLACE_ROOM_ID in rooms:
+            continue
+        if meta["level"] >= DISABLED_PLACE_LEVEL:
+            continue
+        sc = meta["superclass"]
+        if (
+            sc in {"auto_creatable_building_place", "building_place", "restart_event_building_place"}
+            or meta["targets"]
+        ):
+            r1_places[tn] = meta
+            if tn.endswith("_place"):
+                back_nm = f"{tn[:-6]}_back"
+                b_meta = objs.get(back_nm)
+                if (
+                    b_meta is not None
+                    and 1 in b_meta["rooms"]
+                    and DISABLED_PLACE_ROOM_ID not in b_meta["rooms"]
+                    and b_meta["level"] < DISABLED_PLACE_LEVEL
+                ):
+                    r1_backs[tn] = back_nm
+
+    return {
+        "objs": objs,
+        "building_places": building_places,
+        "clickable_places": clickable_places,
+        "r1_places": r1_places,
+        "r1_backs": r1_backs,
+    }
+
+
+def _scan_adapted_building_places(bin_path: str | Path) -> set[str]:
+    """Return every active (`level < DISABLED_PLACE_LEVEL`) `building_place`
+    type_name present in an adapted `abba\\x02` `city_items_2.bin`."""
+    p = Path(bin_path)
+    if not p.is_file():
+        return set()
+    raw = p.read_bytes()
+    if len(raw) < 12 or raw[:4] != b"abba":
+        return set()
+    return set(_scan_adapted_room1_landmarks(p)["building_places"])
 
 
 def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict[str, Any]:
@@ -3284,6 +3423,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     pre_obj_meta: dict[str, dict[str, Any]] = {}
     room1_warehouse_resources: list[str] = []
     shared_rule_owners: dict[int, list[str]] = {}
+    already_shifted_407 = False
     scan_pos = root_entries_start
     for _ in range(root_cnt):
         rk = struct.unpack_from("<H", raw, scan_pos)[0]
@@ -3326,6 +3466,13 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             fk = struct.unpack_from("<H", raw, scan_pos)[0]
             scan_pos += 2
             ft = raw[scan_pos]
+            if not already_shifted_407 and (
+                fk in (71, BUILDING_PLACE_REQUIRE_MODE_KEY, 11457)
+                or (fk == 81 and ft == 0x08)
+                or (fk == 82 and ft == 0x01)
+                or (fk == 72 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0)
+            ):
+                already_shifted_407 = True
             if fk == 58 and ft == 0x08:
                 p_tn = get_str(struct.unpack_from("<I", raw, scan_pos + 1)[0])
                 scan_pos += 5
@@ -3454,12 +3601,18 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         room1_disabled_places,
         room1_level_caps,
     ) = _compute_classic_room1_rewires(pre_obj_meta)
-    room1_level_rule_groups = {
-        group: room1_level_caps[owners[0]]
-        for group, owners in shared_rule_owners.items()
-        if owners[0] in room1_level_caps
-        and all(room1_level_caps.get(owner) == room1_level_caps[owners[0]] for owner in owners)
-    }
+    room1_level_rule_groups: dict[int, int] = {}
+    for group, owners in shared_rule_owners.items():
+        if not any(owner in room1_level_caps for owner in owners):
+            continue
+        if not all((pre_obj_meta.get(owner, {}).get("rooms") or ()) == (1,) for owner in owners):
+            continue
+        eff_owner_levels = [
+            room1_level_caps.get(owner, int(pre_obj_meta.get(owner, {}).get("level", 1) or 1))
+            for owner in owners
+        ]
+        if max(eff_owner_levels) <= ROOM1_CLASSIC_OPEN_LEVEL:
+            room1_level_rule_groups[group] = max(eff_owner_levels)
     if room1_rewires:
         dynamic_complex_rewires.update(room1_rewires)
     if room1_req_replace:
@@ -3482,6 +3635,16 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         **CLASSIC_407_DECOR_HIDE_REWIRE,
     }
     effective_target_buildsites = CLASSIC_407_PLACE_TARGET_BUILDSITES | dynamic_target_buildsites
+    effective_top_key_map = (
+        {k_id: v_id for k_id, v_id in REV83782_TO_407_TOP_KEY_MAP.items() if k_id >= 1000}
+        if already_shifted_407
+        else REV83782_TO_407_TOP_KEY_MAP
+    )
+    effective_nested_key_spec = (
+        {k_id: spec for k_id, spec in REV83782_TO_407_NESTED_KEY_SPEC.items() if k_id >= 1000}
+        if already_shifted_407
+        else REV83782_TO_407_NESTED_KEY_SPEC
+    )
 
     body = bytearray()
     rk500_raw_span: tuple[int, int] | None = None
@@ -3664,7 +3827,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             k = struct.unpack_from("<H", raw, k_off)[0]
             pos += 2
             vtag = raw[pos]
-            new_k = REV83782_TO_407_TOP_KEY_MAP.get(k)
+            new_k = effective_top_key_map.get(k)
             eff_k = new_k if new_k is not None else k
             present_407_keys.add(eff_k)
             if k in RAIL_FIELD_KEYS:
@@ -3771,7 +3934,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 struct.pack_into("<H", raw, k_off, new_k)
                 keys_remapped += 1
                 remapped_by_id[k] = remapped_by_id.get(k, 0) + 1
-            nested_spec = REV83782_TO_407_NESTED_KEY_SPEC.get(k)
+            nested_spec = effective_nested_key_spec.get(k)
             subtree_spec = REV83782_TO_407_SUBTREE_KEY_SPEC.get(k)
             if nested_spec is not None:
                 pos, n_sub = _remap_nested_dict_keys(raw, pos, nested_spec, remapped_nested)
@@ -5071,21 +5234,46 @@ def adapt_city_hierarchy_for_407(
         )
         room2_adapted = True
 
-    # Rewrite Room-0 territory zone unlock `build_place_class:` lines referencing
-    # post-2020 Ring Road `*_project_buildsite` objects back to classic 4.07 objects.
+    r1_scan: dict[str, Any] | None = (
+        _scan_adapted_room1_landmarks(city_items_bin_path)
+        if city_items_bin_path is not None
+        else None
+    )
+
+    # Rewrite Room-0 & Room-1 territory zone unlock `build_place_class:` lines referencing
+    # post-2020 `*_project_*` objects back to classic 4.07 objects.
     zone_unlocks_rewired = 0
+    r1_zone_unlock_places: list[str] = []
     zone_re = re.compile(r'^(\s*build_place_class:\s*)(["\']?)([A-Za-z0-9_]+)(\2)(.*)$')
     zone_rebuilt: list[str] = []
+    in_zu_sec = False
+    in_r1_zu = False
     for ln in merged.splitlines(keepends=True):
-        if "build_place_class:" in ln and not ln.lstrip().startswith("#"):
+        if ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+            in_zu_sec = ln.split(":", 1)[0].strip() == "room_zone_unlocks"
+            in_r1_zu = False
+        elif in_zu_sec and ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+            in_r1_zu = ln.strip().split(":", 1)[0].strip() == "room_1"
+        elif "build_place_class:" in ln and not ln.lstrip().startswith("#"):
             eol = "\r\n" if ln.endswith("\r\n") else ("\n" if ln.endswith("\n") else "")
             body = ln[: len(ln) - len(eol)] if eol else ln
             m = zone_re.match(body)
             if m:
-                repl = CLASSIC_407_HIERARCHY_ZONE_UNLOCK_REWIRE.get(m.group(3))
+                raw_zu_cls = m.group(3)
+                repl = CLASSIC_407_HIERARCHY_ZONE_UNLOCK_REWIRE.get(raw_zu_cls)
+                if repl is None and in_r1_zu and r1_scan is not None:
+                    for suf in ("_project_place", "_project_buildsite"):
+                        if raw_zu_cls.endswith(suf):
+                            cand_zu = raw_zu_cls[: -len(suf)] + "_place"
+                            if cand_zu in r1_scan["r1_places"]:
+                                repl = cand_zu
+                            break
+                eff_zu_cls = repl if repl is not None else raw_zu_cls
                 if repl is not None:
                     ln = f"{m.group(1)}{m.group(2)}{repl}{m.group(4)}{m.group(5)}{eol}"
                     zone_unlocks_rewired += 1
+                if in_r1_zu and eff_zu_cls not in r1_zone_unlock_places:
+                    r1_zone_unlock_places.append(eff_zu_cls)
         zone_rebuilt.append(ln)
     if zone_unlocks_rewired:
         merged = "".join(zone_rebuilt)
@@ -5096,9 +5284,10 @@ def adapt_city_hierarchy_for_407(
     compat_aliases_injected = 0
     unsurrogated_objects = 0
     adapted_building_places: set[str] = (
-        _scan_adapted_building_places(city_items_bin_path)
-        if (city_items_bin_path is not None and Path(city_items_bin_path).is_file())
-        else set()
+        set(r1_scan["building_places"]) if r1_scan is not None else set()
+    )
+    adapted_clickable_places: set[str] = (
+        set(r1_scan["clickable_places"]) if r1_scan is not None else set()
     )
     classic_unsurrogate_set = frozenset(
         str(x) for x in CLASSIC_407_DRAWINGS_PATCHES.get("unsurrogate_objects", ())
@@ -5234,6 +5423,7 @@ def adapt_city_hierarchy_for_407(
         frozenset(str(x) for x in dp.get("unpassive_places", ()))
         | frozenset(CLASSIC_407_NEUTERED_DECOR_PLACES.keys())
         | adapted_building_places
+        | adapted_clickable_places
     )
     classic_uncomment_lines: dict[str, str] = {
         str(k): str(v) for k, v in dp.get("uncomment_lines", {}).items()
@@ -5279,6 +5469,7 @@ def adapt_city_hierarchy_for_407(
     )
     active_auto_build_places: set[str] = set()
     active_r1_auto_build_places: set[str] = set()
+    has_r1_abp_subsec = False
     existing_complex_keys: set[str] = set()
     r1_project_complex_blocks: dict[str, list[str]] = {}
     companion_single_secs = ("custom_build_icons", "custom_buy_build_icons", "layer_adjustment")
@@ -5310,6 +5501,8 @@ def adapt_city_hierarchy_for_407(
         if _scan_in_drawing:
             if _ln.startswith("  ") and not _ln.startswith("    ") and ":" in _ln and not _ln.lstrip().startswith("#") and not _ln.lstrip().startswith("-"):
                 _scan_subsec = _ln.split("#", 1)[0].strip().rstrip(":")
+                if _scan_subsec == "auto_build_place_room_1":
+                    has_r1_abp_subsec = True
                 _scan_proj_key = ""
             elif _scan_subsec == "auto_build_place":
                 _s = _ln.strip()
@@ -5349,7 +5542,11 @@ def adapt_city_hierarchy_for_407(
                     _ck, _rest = _ln.strip().split(":", 1)
                     _ck = _ck.strip()
                     existing_companion_keys[_scan_subsec].add(_ck)
-                    if "_project_" in _ck or _scan_subsec == "road_links":
+                    if (
+                        "_project_" in _ck
+                        or _scan_subsec == "road_links"
+                        or (_scan_subsec == "custom_build_icons" and _ck == "mining_quarry_stage4")
+                    ):
                         companion_last_src_line[_scan_subsec][_ck] = _li
                         if _scan_subsec in companion_single_vals:
                             companion_single_vals[_scan_subsec][_ck] = _rest.strip()
@@ -5402,9 +5599,17 @@ def adapt_city_hierarchy_for_407(
             return f"{base}_{m_st.group(1)}"
         return base
 
-    r1_classic_bases = sorted(
+    r1_base_set: set[str] = {
         nm[:-5] for nm in active_r1_auto_build_places if nm.endswith("_back")
+    }
+    r1_base_set.update(
+        nm[:-6] for nm in r1_zone_unlock_places if nm.endswith("_place")
     )
+    if r1_scan is not None:
+        r1_base_set.update(
+            nm[:-6] for nm in r1_scan["r1_places"] if nm.endswith("_place")
+        )
+    r1_classic_bases = sorted(r1_base_set)
     r1_inferred_dst_to_src: dict[str, str] = {}
     for base in r1_classic_bases:
         proj_keys = [
@@ -5412,65 +5617,67 @@ def adapt_city_hierarchy_for_407(
             for s in ("buildsite", "stage1", "stage2", "stage3")
             if f"{base}_project_{s}" in r1_project_complex_blocks
         ]
-        if not proj_keys:
-            continue
         base_dst_to_src: dict[str, str] = {}
-        proj_to_inferred: dict[str, str | None] = {}
-        for pk in proj_keys:
-            inferred = _infer_r1_classic_stage(base, r1_project_complex_blocks[pk])
-            proj_to_inferred[pk] = inferred
-            if inferred and inferred not in base_dst_to_src:
-                base_dst_to_src[inferred] = pk
-        # Handle collapsed multi-stage art where later `_project_stageN` blocks
-        # reuse an earlier stage texture (e.g., `diamond_mining_equipment` reuses
-        # `_stage1_1_v1` for stages 2..3; `mining_quarry` squashed stages into
-        # `stage6_new2_v1`).
-        for pk in proj_keys:
-            inferred = proj_to_inferred[pk]
-            psuf = pk[len(base) + len("_project_") :]
-            if inferred is not None and base_dst_to_src.get(inferred) != pk:
-                fallback_dst = f"{base}_{psuf}"
-                if (
-                    fallback_dst not in existing_complex_keys
-                    and fallback_dst not in base_dst_to_src
-                    and not any(
-                        v == base for v in proj_to_inferred.values()
-                    )
-                ):
-                    base_dst_to_src[fallback_dst] = pk
-        # Fill lower stage gaps when higher classic stages exist natively
-        # (e.g., `coal_mining_equipment` has native `stage2..6` + inferred `buildsite`,
-        # leaving `stage1` missing).
-        native_stage_nums = sorted(
-            int(k[len(base) + len("_stage") :])
-            for k in existing_complex_keys
-            if k.startswith(f"{base}_stage") and k[len(base) + len("_stage") :].isdigit()
-        )
-        if native_stage_nums and f"{base}_buildsite" in base_dst_to_src:
-            lowest_native = native_stage_nums[0]
-            highest_non_place = next(
-                (p for p in reversed(proj_keys) if proj_to_inferred.get(p) != f"{base}_place"),
-                proj_keys[-1],
-            )
-            for gap_n in range(1, lowest_native):
-                gap_k = f"{base}_stage{gap_n}"
-                if gap_k not in existing_complex_keys and gap_k not in base_dst_to_src:
-                    base_dst_to_src[gap_k] = highest_non_place
-        # `mining_quarry` classic chain spans `buildsite` + `stage2..stage7`, while
-        # rev-83782 squashed all 4 `_project_*` blocks onto `mining_quarry_stage6_new2_v1`.
-        if base == "mining_quarry":
-            p_bs = f"{base}_project_buildsite"
-            p_s3 = f"{base}_project_stage3"
-            if p_bs in r1_project_complex_blocks:
-                base_dst_to_src.setdefault(f"{base}_buildsite", p_bs)
-            if p_s3 in r1_project_complex_blocks:
-                for qn in (2, 3, 4, 5, 6, 7):
-                    base_dst_to_src.setdefault(f"{base}_stage{qn}", p_s3)
+        if proj_keys:
+            proj_to_inferred: dict[str, str | None] = {}
+            for pk in proj_keys:
+                inferred = _infer_r1_classic_stage(base, r1_project_complex_blocks[pk])
+                proj_to_inferred[pk] = inferred
+                if inferred and inferred not in base_dst_to_src:
+                    base_dst_to_src[inferred] = pk
+            # Handle collapsed multi-stage art where later `_project_stageN` blocks
+            # reuse an earlier stage texture (e.g., `diamond_mining_equipment` reuses
+            # `_stage1_1_v1` for stages 2..3; `mining_quarry` squashed stages into
+            # `stage6_new2_v1`). Do NOT cross-fill lower stages from buildsite blocks
+            # (e.g. `coal_mining_equipment_stage1` has its own native `stage1_v1` flat
+            # sprite while `coal_mining_equipment_project_stage1..3` alias `buildsite`).
+            for pk in proj_keys:
+                inferred = proj_to_inferred[pk]
+                psuf = pk[len(base) + len("_project_") :]
+                if inferred is not None and base_dst_to_src.get(inferred) != pk:
+                    if inferred == f"{base}_buildsite" and psuf.startswith("stage"):
+                        if f"{base}_{psuf}" in existing_complex_keys or (
+                            r1_scan is not None
+                            and r1_scan["objs"].get(f"{base}_{psuf}", {}).get("image") == f"{base}_{psuf}"
+                        ):
+                            continue
+                    fallback_dst = f"{base}_{psuf}"
+                    if (
+                        fallback_dst not in existing_complex_keys
+                        and fallback_dst not in base_dst_to_src
+                        and not any(
+                            v == base for v in proj_to_inferred.values()
+                        )
+                    ):
+                        base_dst_to_src[fallback_dst] = pk
+            # `mining_quarry` classic chain spans `buildsite` + `stage2..stage7`, while
+            # rev-83782 squashed all 4 `_project_*` blocks onto `mining_quarry_stage6_new2_v1`.
+            if base == "mining_quarry":
+                p_bs = f"{base}_project_buildsite"
+                p_s3 = f"{base}_project_stage3"
+                if p_bs in r1_project_complex_blocks:
+                    base_dst_to_src[f"{base}_buildsite"] = p_bs
+                if p_s3 in r1_project_complex_blocks:
+                    for qn in (2, 3, 4, 5, 6, 7):
+                        base_dst_to_src[f"{base}_stage{qn}"] = p_s3
 
         for dst_k, src_k in base_dst_to_src.items():
             r1_inferred_dst_to_src[dst_k] = src_k
             if dst_k not in existing_complex_keys:
                 complex_objects_clones.setdefault(dst_k, src_k)
+
+        if r1_scan is not None:
+            bs_k = f"{base}_buildsite"
+            bs_real_k = f"{base}_buildsite_real"
+            if (
+                bs_real_k in r1_scan["objs"]
+                and bs_real_k not in existing_complex_keys
+                and bs_real_k not in complex_objects_clones
+            ):
+                if bs_k in base_dst_to_src:
+                    complex_objects_clones[bs_real_k] = base_dst_to_src[bs_k]
+                elif bs_k in existing_complex_keys:
+                    complex_objects_clones[bs_real_k] = bs_k
 
     clones_by_src: dict[str, list[str]] = {}
     for dst_k, src_k in complex_objects_clones.items():
@@ -5479,6 +5686,18 @@ def adapt_city_hierarchy_for_407(
 
     # Apply the explicit road link clones and mirror the inferred Room-1 stage map
     # into its companion drawing sections. Preserve any existing destination key.
+    custom_build_icons_explicit_after: dict[str, list[tuple[str, str]]] = {
+        "mining_quarry_stage4": [
+            ("mining_quarry_stage5", ' "mining_quarry_stage5_icon"'),
+            ("mining_quarry_stage6", ' "mining_quarry_stage6_icon"'),
+            ("mining_quarry_stage7", ' "mining_quarry_stage7_icon"'),
+        ],
+    }
+    custom_build_icons_explicit_keys = {
+        dst_k
+        for pairs in custom_build_icons_explicit_after.values()
+        for dst_k, _val in pairs
+    }
     companion_clones_by_src: dict[str, dict[str, list[str]]] = {
         sec: {} for sec in (*companion_single_secs, *companion_block_secs)
     }
@@ -5492,6 +5711,8 @@ def adapt_city_hierarchy_for_407(
             continue
         for dst_k, src_k in r1_inferred_dst_to_src.items():
             if dst_k in ex_sec:
+                continue
+            if sec == "custom_build_icons" and dst_k in custom_build_icons_explicit_keys:
                 continue
             if src_k in last_sec:
                 companion_clones_by_src[sec].setdefault(src_k, []).append(dst_k)
@@ -5525,16 +5746,75 @@ def adapt_city_hierarchy_for_407(
         "industrial_complex_port_dock3",
     }
     r1_abp_drop = {"free_pipe152"}
+    required_r1_auto_build_places: list[str] = []
+    if r1_scan is not None:
+        r1_objs = r1_scan["objs"]
+        effective_complex_keys = existing_complex_keys | set(complex_objects_clones)
+        for zu_cls in r1_zone_unlock_places:
+            if "_project_" in zu_cls or zu_cls not in r1_scan["r1_places"]:
+                raise ValueError(
+                    f"Insufficient Room-1 source evidence for zone unlock build_place_class '{zu_cls}'"
+                )
+        for place_nm, p_meta in sorted(r1_scan["r1_places"].items()):
+            back_nm = r1_scan["r1_backs"].get(place_nm)
+            if back_nm and back_nm not in required_r1_auto_build_places:
+                required_r1_auto_build_places.append(back_nm)
+            if place_nm not in required_r1_auto_build_places:
+                required_r1_auto_build_places.append(place_nm)
+            p_targets = p_meta["targets"]
+            if not p_targets:
+                raise ValueError(
+                    f"Insufficient Room-1 source evidence: landmark '{place_nm}' has no target buildsite"
+                )
+            if back_nm is not None:
+                b_meta = r1_objs[back_nm]
+                if back_nm not in effective_complex_keys and not b_meta["image"]:
+                    raise ValueError(
+                        f"Insufficient Room-1 source evidence: background '{back_nm}' has no drawing binding"
+                    )
+            elif place_nm not in effective_complex_keys and not p_meta["image"]:
+                raise ValueError(
+                    f"Insufficient Room-1 source evidence: landmark '{place_nm}' has neither back decor nor drawing binding"
+                )
+            visited_stages: set[str] = set()
+            stage_queue = list(p_targets)
+            while stage_queue:
+                st_nm = stage_queue.pop(0)
+                if st_nm in visited_stages:
+                    continue
+                visited_stages.add(st_nm)
+                st_meta = r1_objs.get(st_nm)
+                if (
+                    st_meta is None
+                    or st_meta["level"] >= DISABLED_PLACE_LEVEL
+                    or DISABLED_PLACE_ROOM_ID in st_meta["rooms"]
+                ):
+                    raise ValueError(
+                        f"Insufficient Room-1 source evidence: target/stage '{st_nm}' for '{place_nm}' is missing or disabled"
+                    )
+                if st_nm not in effective_complex_keys and not st_meta["image"]:
+                    raise ValueError(
+                        f"Insufficient Room-1 source evidence: stage '{st_nm}' for '{place_nm}' has no drawing binding"
+                    )
+                if back_nm is not None and st_nm == p_targets[0] and st_nm not in effective_complex_keys:
+                    raise ValueError(
+                        f"Insufficient Room-1 source evidence: classic Room-1 buildsite '{st_nm}' for '{place_nm}' lacks complex_objects binding"
+                    )
+                nxt = st_meta["produce"]
+                if nxt:
+                    stage_queue.append(nxt)
+    missing_r1_auto_build_places = [
+        nm
+        for nm in required_r1_auto_build_places
+        if nm not in active_r1_auto_build_places and nm not in r1_abp_uncomment
+    ]
     r1_abp_fixed = 0
+    seen_emitted_r1_abp: set[str] = set()
 
-    # Sync animation metadata with `CLASSIC_407_3RD_GEN_ART_OVERRIDES`:
-    # - `log_hut` (`woods_house_new`) and `burger_joint` (`burger_new2`) are
-    #   static 3rd-gen PNGs without animation plists;
-    # - `machine_shop_new` / `blamco_inc_new` (`*_new2_art`) only have stages
-    #   `[2, 3]` (not legacy `[2, 3, 4, 5/6]`);
-    # - `machine_shop`, `blamco_inc`, `solar_power*`, `thermal_power*` 3rd-gen
-    #   art have normal `v1`/`v2` first frames (drop from `has_no_first_frame`).
-    art_3rd_drop_has_animation = frozenset({"log_hut", "burger_joint"})
+    # Sync animation metadata with `CLASSIC_407_3RD_GEN_ART_OVERRIDES` and static
+    # Room-1 sprites lacking `.sqf` / animation plists (`platinum_excavator` only
+    # ships static `platinum_excavator_v1.png` plus a `13x13` `_no_ff` stub):
+    art_3rd_drop_has_animation = frozenset({"log_hut", "burger_joint", "platinum_excavator"})
     art_3rd_drop_no_first_frame = frozenset({
         "machine_shop",
         "blamco_inc",
@@ -5542,7 +5822,9 @@ def adapt_city_hierarchy_for_407(
         "solar_power_real",
         "thermal_power",
         "thermal_power_real",
+        "platinum_excavator",
     })
+    art_3rd_drop_sqf_texture = frozenset({"platinum_excavator"})
     art_3rd_custom_anim_drop = frozenset({"burger_joint"})
     art_3rd_custom_anim_stages: dict[str, tuple[int, ...]] = {
         "machine_shop_new": (2, 3),
@@ -5567,6 +5849,15 @@ def adapt_city_hierarchy_for_407(
             cur_drawing_subsec = ""
             cur_complex_blk_key = ""
             draw_rebuilt.append(ln)
+            if missing_r1_auto_build_places and not has_r1_abp_subsec:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                draw_rebuilt.append(f"  auto_build_place_room_1:{eol}")
+                for abp_nm in missing_r1_auto_build_places:
+                    draw_rebuilt.append(f'    - "{abp_nm}"{eol}')
+                    active_r1_auto_build_places.add(abp_nm)
+                    seen_emitted_r1_abp.add(abp_nm)
+                    r1_abp_fixed += 1
+                missing_r1_auto_build_places = []
             idx += 1
             continue
         if in_drawing_sec and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
@@ -5590,25 +5881,46 @@ def adapt_city_hierarchy_for_407(
                     draw_rebuilt.append(f'    - "{abp_nm}"{eol}')
                     auto_build_places_added += 1
                 missing_auto_build_places = []
+            elif cur_drawing_subsec == "auto_build_place_room_1" and missing_r1_auto_build_places:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                for abp_nm in missing_r1_auto_build_places:
+                    draw_rebuilt.append(f'    - "{abp_nm}"{eol}')
+                    active_r1_auto_build_places.add(abp_nm)
+                    seen_emitted_r1_abp.add(abp_nm)
+                    r1_abp_fixed += 1
+                missing_r1_auto_build_places = []
             idx += 1
             continue
         if in_drawing_sec and cur_drawing_subsec == "auto_build_place_room_1":
             s_r1 = ln.strip()
             if s_r1.startswith("- "):
                 nm_r1 = s_r1[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0]
-                if nm_r1 in r1_abp_drop:
+                if nm_r1 in r1_abp_drop or nm_r1 in seen_emitted_r1_abp:
                     r1_abp_fixed += 1
                     idx += 1
                     continue
+                if nm_r1:
+                    seen_emitted_r1_abp.add(nm_r1)
             elif s_r1.startswith("# - "):
                 nm_r1 = s_r1[4:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0]
-                if nm_r1 in r1_abp_uncomment and nm_r1 not in active_r1_auto_build_places:
+                if (
+                    nm_r1 in r1_abp_uncomment
+                    and nm_r1 not in active_r1_auto_build_places
+                    and nm_r1 not in seen_emitted_r1_abp
+                ):
                     eol = "\r\n" if ln.endswith("\r\n") else "\n"
                     draw_rebuilt.append(f'    - "{nm_r1}"{eol}')
                     active_r1_auto_build_places.add(nm_r1)
+                    seen_emitted_r1_abp.add(nm_r1)
                     r1_abp_fixed += 1
                     idx += 1
                     continue
+        if in_drawing_sec and cur_drawing_subsec == "sqf_texture" and ln.lstrip().startswith("- "):
+            sqf_name = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
+            if sqf_name in art_3rd_drop_sqf_texture:
+                art_3rd_anim_synced += 1
+                idx += 1
+                continue
         if in_drawing_sec and cur_drawing_subsec == "has_animation" and ln.lstrip().startswith("- "):
             ha_name = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
             if ha_name in art_3rd_drop_has_animation:
@@ -5793,18 +6105,31 @@ def adapt_city_hierarchy_for_407(
             ck_single, val_single = ln.strip().split(":", 1)
             ck_single = ck_single.strip()
             sec_map = companion_clones_by_src[cur_drawing_subsec]
-            if (
+            has_sec_clone = (
                 ck_single in sec_map
                 and companion_last_src_line[cur_drawing_subsec].get(ck_single) == idx
-            ):
+            )
+            has_explicit_cbi = (
+                cur_drawing_subsec == "custom_build_icons"
+                and ck_single in custom_build_icons_explicit_after
+                and companion_last_src_line[cur_drawing_subsec].get(ck_single) == idx
+            )
+            if has_sec_clone or has_explicit_cbi:
                 eol = "\r\n" if ln.endswith("\r\n") else "\n"
                 draw_rebuilt.append(ln)
                 ex_sec = existing_companion_keys[cur_drawing_subsec]
-                for dst_k in sec_map.pop(ck_single):
-                    if dst_k not in ex_sec:
-                        draw_rebuilt.append(f"    {dst_k}:{val_single}{eol}")
-                        ex_sec.add(dst_k)
-                        companion_entries_cloned += 1
+                if has_sec_clone:
+                    for dst_k in sec_map.pop(ck_single):
+                        if dst_k not in ex_sec:
+                            draw_rebuilt.append(f"    {dst_k}:{val_single}{eol}")
+                            ex_sec.add(dst_k)
+                            companion_entries_cloned += 1
+                if has_explicit_cbi:
+                    for dst_k, dst_val in custom_build_icons_explicit_after.pop(ck_single):
+                        if dst_k not in ex_sec:
+                            draw_rebuilt.append(f"    {dst_k}:{dst_val}{eol}")
+                            ex_sec.add(dst_k)
+                            companion_entries_cloned += 1
                 idx += 1
                 continue
         if (
