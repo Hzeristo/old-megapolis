@@ -1,6 +1,6 @@
 # Windows 启动与运维
 
-从仓库根目录运行。默认使用玩家库 `rebuild/local_service/data/megapolis-live-verify.db` 和请求日志 `gateway-requests.jsonl`。开发验收见下方[隔离检查](#隔离检查)，截图和划屏见[工具手册](../tools/README.md)。
+从仓库根目录运行。默认使用玩家库 `rebuild/local_service/data/megapolis-live-verify.db` 和请求日志 `gateway-requests.jsonl`。开发验收见下方[隔离检查](#隔离检查)，镜头定位、点按与截图见[工具手册](../tools/README.md)。
 
 ## 日常操作
 

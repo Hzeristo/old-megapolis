@@ -13,7 +13,7 @@
 
 - 服务保持标准库依赖。`LocalAuthority` 负责协调，SQL 与事务归 `CityRepository`，命令分发见 [handlers](rebuild/local_service/src/megapolis_local_service/handlers/)，协议约束查[组件规格](notes/COMPONENT-SPEC.md)。
 - 运行 `python tools test`，或用 `python tools test -p test_object_refs.py -v` 缩小范围。报告失败和跳过项。文档变更核查相对链接、路径和命令，工具变更覆盖对应 CLI，均无需启动玩家环境。
-- 新机制、视觉或坐标改动按[工程验收要求](notes/ENGINEERING-LESSONS.md)在隔离 API 28 上离线复验。区分静态推断、请求回放和实机结果。查地址用 `python tools ref 0x01767020`，查按钮和划屏方向用 `python tools ui presets`。操作设备前先按[工具手册](tools/README.md)核对序列号和原始截图。
+- 新机制、视觉或坐标改动按[工程验收要求](notes/ENGINEERING-LESSONS.md)在隔离 API 28 上离线复验。区分静态推断、请求回放和实机结果。查地址用 `python tools ref 0x01767020`；移动镜头、缩放与场内点选建筑统一用 `python tools ui` 的 TA 接口（`ta-enable --relaunch`、`goto`/`focus`/`zoom`/`tap-id`），禁止靠手动拖屏找坐标，HUD 按钮查 `python tools ui presets`。操作设备前先按[工具手册](tools/README.md)核对序列号和原始截图，验收结束后用 `ta-disable` 清理临时 `settings.ini`。
 
 ## 记录去向
 

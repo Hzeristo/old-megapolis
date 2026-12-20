@@ -16,7 +16,7 @@ python tools test -p test_legacy_sync.py -v
 | [test_authority.py](tests/test_authority.py) | 档案、时钟、命令幂等与持久化 |
 | [test_legacy_sync.py](tests/test_legacy_sync.py) | XML、网关、玩法、静态适配与跨文件校验 |
 | [test_object_refs.py](tests/test_object_refs.py) | 临时对象引用、跨批重放、歧义处理 |
-| [test_emu_ui.py](tests/test_emu_ui.py) | 离线检查坐标、划屏、网格和帧差 |
+| [test_emu_ui.py](tests/test_emu_ui.py) | 离线检查 TA 定位协议、`settings.ini`、预设坐标、网格和帧差 |
 
 在本目录也可直接运行 `$env:PYTHONPATH = 'src'` 后执行 `python -m unittest discover -s tests -v`。部分用例依赖本地适配文件，检查测试输出中的 `skipped`。玩法和视觉验收见[工程守则](../../notes/ENGINEERING-LESSONS.md)。
 
@@ -54,4 +54,4 @@ python -m megapolis_local_service.abba_adapter "$src/city_items_2.bin" "$out/cit
 python rebuild/local_service/tools/adapt_signal_tower_ui.py rebuild/local_service/data/rev83782-test-static-root apks/Megapolis_4.07_22480.apk
 ```
 
-[启动与隔离网关](../../scripts/README.md) · [截图、划屏与合图](../../tools/README.md) · [派生 APK 与回退](../native_layer/patches/README.md)
+[启动与隔离网关](../../scripts/README.md) · [镜头定位、截图与合图](../../tools/README.md) · [派生 APK 与回退](../native_layer/patches/README.md)

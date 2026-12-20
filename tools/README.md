@@ -21,31 +21,39 @@ python tools re --help
 - [re_query.py](../rebuild/local_service/tools/re_query.py) 默认读 `analysis/runtime/libaCity_407_index.db`。索引缺失会从 `analysis/runtime/native-baseline/libaCity.so` 自动建库。`build` 重建索引，`annotate` 会改写符号 JSON。仅浏览已有片段时用 `ref`。
 - 本机 JADX 输出在 `analysis/apk-dump/Megapolis_4.07_22480/jadx-cli/sources/com/socialquantum/`。原包资源在同级构建目录的 `apk-contents/assets/`。两者均由 Git 忽略。别把反编译结果与[离线桥的 Java 源文件](../rebuild/local_service/tools/offline_iap/src/)混用。
 
-## 截图、划屏与点按
+## 镜头定位、点按与截图
 
-[emu_ui.py](../rebuild/local_service/tools/emu_ui.py) 按 **1920×1080 设备像素**取点。先确认隔离 AVD 的序列号和原始截图尺寸。scrcpy 的窗口缩放不改变设备坐标。`-s` 和 `--adb` 放在操作名前。
+[emu_ui.py](../rebuild/local_service/tools/emu_ui.py) 面向无头与有窗 API 28 模拟器：镜头定位、缩放、查对象和点击场内建筑直接走 4.07 客户端内置的 `sqc_mt_agent` TA HTTP 服务（默认端口 `16863`，无需改 APK 或打原生补丁），**已移除低效的拖屏 `pan` / `swipe` 命令**；HUD/弹窗像素点按和截图仍走 ADB（按 **1920×1080 设备像素**，scrcpy 缩放不改变设备坐标）。先确认隔离 AVD 序列号，`-s`、`--adb`、`--ta-port` 放在操作名前。
 
 ```powershell
 python tools ui presets
 $serial = 'emulator-5554'   # 换成已核对的隔离设备
 $out = 'rebuild/local_service/data/scratch-ui'
-python tools ui -s $serial shot "$out/city.png" --grid
-python tools ui -s $serial pan -x --steps 2 --out "$out/nw.png" --grid
-python tools ui -s $serial swipe 1300 540 600 540 --duration 400 --out "$out/right.png"
+python tools ui -s $serial ta-enable --relaunch
+python tools ui -s $serial goto 41 74 --zoom 0.5 --out "$out/airport.png" --grid
+python tools ui -s $serial focus 8645305 --out "$out/focus.png"
+python tools ui -s $serial tap-id 8645305 --out "$out/bubble.png"
+python tools ui -s $serial obj --at 41 74
 python tools ui -s $serial tap world_map --wait 1.8 --out "$out/map.png" --grid
+python tools ui -s $serial ta-disable
 ```
 
-| 操作 | 如何判断方向和结果 |
+| 操作 | 说明与注意事项 |
 | --- | --- |
-| `pan` 移镜头 | `+x` 东南、`-x` 西北、`+y` 东北、`-y` 西南。也可用 `left`、`right`、`up`、`down`。工具反向拖动手指。 |
-| `swipe x1 y1 x2 y2` 划屏 | 参数是手指起点和终点。默认起点限于 `[350,1550] × [240,820]`。越界返回 3。弹窗滚动确需越界才加 `--allow-unsafe`。 |
-| `tap 865 535`、`double-tap 865 535` | 从 `*_grid.png` 读坐标。`--wait` 用秒，`--duration` 用毫秒。先看前后帧差，再核对实际界面。动作加 `--fail-on-noop` 可在判定无变化时返回 2。 |
+| `ta-enable [--relaunch]` / `ta-disable` | 读写设备端 `/sdcard/Android/data/com.socialquantum.acity/settings.ini`（`[test]` 下 `server_enable=1`、`server_port=16863`，`sstl_ini` 不裁剪空格故等号两侧不能有空格）并维护 `adb forward`。加 `--relaunch` 会重启应用并等待 `game_ready=true`。验收结束后用 `ta-disable` 清理临时配置。 |
+| `ping` | 检查 TA 服务是否就绪，输出 `game_ready`、`screen_size`、`fps`、`gameErrors`。TA 不可达返回 4，命令报错返回 5。 |
+| `goto x y [--zoom v]` | 调 `field.ScrollToFieldPos(x, y)` 将地块 `(x, y)` 直接居中到视口中央（指定 `--zoom` 时先缩放再居中，典型范围 `0.1..0.9`）。参数由工具自动 Base64 编码。 |
+| `focus id [--zoom v]` / `zoom v` | 按运行时对象 ID 聚焦（`ScrollToObjectById`）或精确设置缩放（`game.setZoom`）。 |
+| `tap-id id [--focus]` | 调 `field.tap_by_id` 直接点选场内对象，无需估算屏幕像素；加 `--focus` 可先居中再点。 |
+| `obj --at x y \| --id id \| --tile-screen x y` | 查询某地块对象、对象详情/逻辑坐标，或地块对应的当前逻辑视口坐标与滚动位置。 |
+| `dumptree [--out file]` | 通过 `GET /dumptree` 导出实时 UI 控件树 JSON（自动去掉 `onJsonp(...)` 包装）。 |
+| `shot out` / `tap target` / `double-tap x y` | 无损二进制 PNG 截图及 HUD/弹窗点按。`--wait` 用秒；动作加 `--fail-on-noop` 在帧差判定无变化时返回 2。 |
 
 已有两张设备 PNG 时，可以脱离 ADB 叠网格和比较帧。`diff` 输出 `"status": "NO-OP"` 时返回 2。
 
 ```powershell
-python tools ui grid "$out/city.png" "$out/marked.png" --mark 865,535:target
-python tools ui diff "$out/city.png" "$out/nw.png"
+python tools ui grid "$out/airport.png" "$out/marked.png" --mark 960,540:target
+python tools ui diff "$out/airport.png" "$out/bubble.png"
 ```
 
 ## 离线合图与资产

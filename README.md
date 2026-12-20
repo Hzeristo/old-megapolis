@@ -11,7 +11,7 @@
 ```powershell
 python tools                       # 查看开发入口
 python tools ref 0x01767020        # 定位已保存的反汇编文件和行号
-python tools ui presets            # 查按钮坐标、划屏安全区和镜头方向
+python tools ui presets            # 查 HUD 按钮坐标与 TA 默认端口
 python tools test                  # 本地服务回归测试
 ```
 
@@ -21,7 +21,7 @@ python tools test                  # 本地服务回归测试
 | --- | --- |
 | 接手、查待办与验收结果 | [协作规则](AGENTS.md) · [问题清单](notes/KNOWN-BUGS.md) · [工程约束](notes/ENGINEERING-LESSONS.md) |
 | 启停、选设备、切换语言、回退 APK | [运行脚本](scripts/README.md) · [补丁登记与回退](rebuild/native_layer/patches/README.md) |
-| 查 Java 反编译结果、原生地址、截图、划屏、离线合图 | [开发工具](tools/README.md) · [按模块浏览原生参考](analysis/native-reference/README.md) |
+| 查 Java 反编译结果、原生地址、截图、精准定位、离线合图 | [开发工具](tools/README.md) · [按模块浏览原生参考](analysis/native-reference/README.md) |
 | 改网关、存档、XML 或静态适配 | [本地服务与测试](rebuild/local_service/README.md) · [组件、数据表与协议](notes/COMPONENT-SPEC.md) |
 | 查客户端与内容证据 | [原生工程](rebuild/native_layer/README.md) · [建筑类映射](notes/BUILDING-CLASS-AUDIT.md) · [合同好友协助](notes/CONTRACT-FRIEND-ASSIST.md) |
 | 核对样本、资源与格式 | [样本及来源](notes/SOURCES.md) · [CDN 与 SQA](notes/WEB-ASSET-RECOVERY-AUDIT.md) · [Named-storage](notes/NAMED-STORAGE-RECOVERY.md) |

@@ -41,8 +41,8 @@
 
 - 默认玩家存档为 `rebuild/local_service/data/megapolis-live-verify.db`。实验使用新库或一致的隔离副本。需要复现旧档时，优先使用已有副本或 SQLite 一致性备份。直接复制活动库的单个 `.db` 会漏掉 WAL 中的提交。保留隔离前后的校验记录。
 - [启动器与网关](../scripts/README.md#隔离检查)可能复用现有服务和设备。核对 AVD 序列号、DB 路径、端口、APK 构建与资源 revision。只在隔离设备上重置实验状态，注意旧的 `social_quantum_*_requests.xml*` 和 `*_state.xml*` 可能跨档回放。
-- 设备端 `.108` 预置文件及 `curr_console.log` 位于 `/sdcard/Android/data/com.socialquantum.acity/` 根目录。更换 `/iCity/*` 资源后检查设备缓存。修改 `preferences.txt` 前停应用。
-- 命令行默认用 PowerShell 7。双击入口仍使用 Windows PowerShell 5.1，改启动脚本要保留兼容性。5.1 的文本重定向会损坏二进制 PNG，截图用[设备工具](../tools/README.md#截图划屏与点按)。
+- 设备端 `.108` 预置文件、`settings.ini` 及 `curr_console.log` 位于 `/sdcard/Android/data/com.socialquantum.acity/` 根目录。更换 `/iCity/*` 资源后检查设备缓存。修改 `preferences.txt` 前停应用。无头验收通过 `python tools ui -s <serial> ta-enable --relaunch` 启用客户端内置 TA 端口（`16863`）直接按地块坐标/对象 ID 定位与点击，**不再手动拖屏找坐标**；结束后执行 `ta-disable` 清理临时 `settings.ini` 与端口转发。
+- 命令行默认用 PowerShell 7。双击入口仍使用 Windows PowerShell 5.1，改启动脚本要保留兼容性。5.1 的文本重定向会损坏二进制 PNG，截图和 TA 定位统一用[设备工具](../tools/README.md#镜头定位点按与截图)。
 
 ## 四、按改动验收
 
