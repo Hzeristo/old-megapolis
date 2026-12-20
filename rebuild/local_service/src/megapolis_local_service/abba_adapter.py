@@ -469,6 +469,15 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
         "target": "beltway_tunnel_exit1_buildsite",
         "req_replace": {"beltway_road14_project_stage8": "beltway_poloz_stage1"},
     },
+    # Room-1 junction texture fixes: `railroad_turn21`/`railroad_turn23` pointed to
+    # missing `railroad_turn24` (not in `textures_2_png.plist` or cache); `railroad_turn23`
+    # sits at the 4-way junction `(114, 95)` matching `railroad_turn21_new_v1.png`.
+    # `railroad_turn32`/`railroad_turn33` similarly pointed to missing `railroad_turn21/22`
+    # while their own `railroad_turn32_v1.png`/`railroad_turn33_v1.png` ship in the plist.
+    "railroad_turn21": {"image": "railroad_turn21_new"},
+    "railroad_turn23": {"image": "railroad_turn21_new"},
+    "railroad_turn32": {"image": "railroad_turn32"},
+    "railroad_turn33": {"image": "railroad_turn33"},
     "beltway_entry_harbor_place": {
         "target": "beltway_entry_harbor_buildsite",
         "req_replace": {"beltway_tunnel6_project_stage8": "beltway_tunnel_exit1_stage1"},
@@ -919,8 +928,43 @@ CLASSIC_407_EARTH_OVERLAY_CONTRACT_PATCHES: dict[str, dict[str, Any]] = {
         "add_qtags": ("mining_quarry1",),
         "progress": "stage1",
     },
+    # Higher stages of Room-1 opening hubs dropped their `*_stage1` qtag in rev-83782,
+    # breaking any rule or quest requiring `mining_train_works_stage1` /
+    # `mining_logistics_center_stage1` once upgraded.
+    "mining_train_works_stage2": {"add_qtags": ("mining_train_works_stage1",)},
+    "mining_train_works_stage3": {"add_qtags": ("mining_train_works_stage1",)},
+    "mining_train_works_stage4": {"add_qtags": ("mining_train_works_stage1",)},
+    "mining_logistics_center_stage2": {"add_qtags": ("mining_logistics_center_stage1",)},
+    "mining_logistics_center_stage3": {"add_qtags": ("mining_logistics_center_stage1",)},
+    # Room-1 junctions rendered via `type: "fake"` in `city_options_407.yml` must use
+    # `new_free_railroad` (matching `railroad_turn22` and `free_railroad_turn1`); raw
+    # `railroad_object_base` without `complex_objects` falls back to a dashed placeholder box.
+    **{
+        f"railroad_turn{idx}": {"superclass": "new_free_railroad"}
+        for idx in range(15, 31)
+        if idx != 22
+    },
 }
-CLASSIC_407_DRAWINGS_PATCHES: dict[str, Any] = dict(_ROOM0_OVERLAY.get("drawings_patches", {}))
+CLASSIC_407_DRAWINGS_PATCHES: dict[str, Any] = {
+    **dict(_ROOM0_OVERLAY.get("drawings_patches", {})),
+    "complex_objects_overrides": {
+        **dict(_ROOM0_OVERLAY.get("drawings_patches", {}).get("complex_objects_overrides", {})),
+        # `drawings.yml` wrongly assigned `quarry_4_1_anim` (a `mining_quarry` stage-4
+        # excavator animation) to `diamond_mining_equipment_back`, while its own two-part
+        # distant-view PNGs (`diamond_mining_equipment_back1/2`, MD5-identical to
+        # `diamond_mining_equipment_buildsite_1/2_v1`) ship in `textures_2_png.plist`.
+        "diamond_mining_equipment_back": (
+            "    diamond_mining_equipment_back:\n"
+            "      subitems:\n"
+            "        - t1:\n"
+            "            stage_textures:\n"
+            '              - "diamond_mining_equipment_back1"\n'
+            "        - t2:\n"
+            "            stage_textures:\n"
+            '              - "diamond_mining_equipment_back2"\n'
+        ),
+    },
+}
 
 # 2018 classic Research Base superclasses renamed or split after 4.07 that map
 # cleanly 1-to-1 onto registered native 4.07 C++ factories (`libaCity.so`).
@@ -2736,6 +2780,37 @@ def _compute_classic_endgame_complex_rewires(
 ROOM1_CLASSIC_OPEN_LEVEL = 28
 
 
+# Room 1 (Mining Valley / Industrial Complex) raw-material level progression
+# and classic clickable `building_place` sets (see `notes/ROOM1-INDUSTRIAL-PROGRESSION.md`).
+ROOM1_RAW_EXTRACTOR_LEVELS: dict[str, int] = {
+    "mining_wood_station": 28,
+    "mining_ore_station": 30,
+    "mining_coal_station": 30,
+    "mining_oil_station1": 32,
+    "mining_oil_station2": 32,
+    "mining_gas_station": 32,
+    "mining_silicon_station": 34,
+    "mining_gold_station": 34,
+    "mining_diamonds_station": 36,
+    "mining_platinum_station": 38,
+    "mining_uranus_station": 40,
+}
+
+ROOM1_CLASSIC_CLICKABLE_INFRA: frozenset[str] = frozenset(
+    {
+        "industrial_complex_port",
+        "bridge_kutang",
+        "bridge_mont_blanc",
+        "bridge_diamir",
+        "bridge_everest",
+        "mining_tunnel1",
+        "mining_tunnel2",
+        "water_well1",
+        "water_well2",
+    }
+)
+
+
 def _compute_classic_room1_rewires(
     pre_obj_meta: dict[str, dict[str, Any]],
 ) -> tuple[
@@ -2744,25 +2819,32 @@ def _compute_classic_room1_rewires(
     dict[str, tuple[str, ...]],
     set[str],
     dict[str, int],
+    dict[str, dict[str, Any]],
+    set[str],
 ]:
     """Auto-discover rev-83782 `token_industrial*` / `*_project_buildsite` hijacks
-    in Room 1 (Mining Valley / Industrial Complex) and derive their classic 2018
-    4.07 restoration plans without hand-typed coordinate tables.
+    in Room 1 (Mining Valley / Industrial Complex) and derive classic 2018 4.07
+    restoration + clickable dual-target `building_place` progression plans
+    (raw-material level ladder + contract-derived factory prerequisites + Rule-A
+    Megabuck early level unlock).
 
     Returns:
-      - `r1_rewires`: `{place_name: {"targets": (classic_buildsite,)}}` (40 landmarks)
+      - `r1_rewires`: place-level rewires (clickable `building_place` + auto-chain)
       - `r1_req_replace`: `{retired_project_stage: classic_completed_stage}` (covers
         all 40 classic landmarks + transitive collapse of the 23 disabled `mining_road*`)
       - `r1_decor_hides`: `{<base>_back: (classic_buildsite, ..., final_stage)}`
       - `r1_disabled_places`: `{mining_road1..3,6..25_place}` (23 post-2020 road shells)
-      - `r1_level_caps`: `{classic_stage: 28}` aligning old Lv.45/48 buildsites with
-        Room 1's `open_by_level: 28` unlock so the valley is immediately playable.
+      - `r1_level_caps`: exact per-object level caps for classic Room-1 buildsites/stages
+      - `r1_chain_patches`: per-target `set_requires_cnf` / `level` / `cost_buy_game` patches
+      - `r1_target_buildsites`: Room-1 `building_place` targets requiring `shop_department=buildsite`
     """
     r1_rewires: dict[str, dict[str, Any]] = {}
     r1_req_replace: dict[str, str] = {}
     r1_decor_hides: dict[str, tuple[str, ...]] = {}
     r1_disabled_places: set[str] = set()
     r1_level_caps: dict[str, int] = {}
+    r1_chain_patches: dict[str, dict[str, Any]] = {}
+    r1_target_buildsites: set[str] = set()
 
     def _is_poisoned(obj_name: str) -> bool:
         meta = pre_obj_meta.get(obj_name)
@@ -2774,6 +2856,7 @@ def _compute_classic_room1_rewires(
         )
 
     pending_roads: list[tuple[str, str, tuple[str, ...]]] = []
+    discovered_classic: dict[str, dict[str, Any]] = {}
 
     for place_name, pm in pre_obj_meta.items():
         if pm.get("superclass") != "auto_creatable_building_place":
@@ -2806,8 +2889,6 @@ def _compute_classic_room1_rewires(
         if classic_bs not in pre_obj_meta or _is_poisoned(classic_bs):
             continue
 
-        r1_rewires[place_name] = {"targets": (classic_bs,)}
-
         # Collect the full classic stage chain (following `produce`, plus known
         # restored stages for quarry / graphite / port / bridges / tunnels).
         classic_stages: list[str] = []
@@ -2827,10 +2908,6 @@ def _compute_classic_room1_rewires(
             seen_c.add(base)
             classic_stages.append(base)
 
-        # Classic completed stage satisfying `key 75`/`626` prerequisites:
-        # first completed stage (`stage1`, or `stage2` for `mining_quarry`, or
-        # `base` for 1-stage bridges/tunnels), which satisfies all higher stages
-        # via `key 72` kindred tags.
         if len(classic_stages) >= 2:
             classic_req_stage = classic_stages[1]
         else:
@@ -2838,11 +2915,12 @@ def _compute_classic_room1_rewires(
 
         hide_and_cap_stages = list(classic_stages)
         classic_bs_real = f"{base}_buildsite_real"
-        if (
+        has_real = (
             classic_bs_real in pre_obj_meta
             and classic_bs_real not in seen_c
             and not _is_poisoned(classic_bs_real)
-        ):
+        )
+        if has_real:
             hide_and_cap_stages.append(classic_bs_real)
 
         cur_old = old_tgt
@@ -2856,28 +2934,239 @@ def _compute_classic_room1_rewires(
         if back_name in pre_obj_meta:
             r1_decor_hides[back_name] = tuple(hide_and_cap_stages)
 
-        for st_nm in hide_and_cap_stages:
-            st_lv = int(pre_obj_meta[st_nm].get("level", 1) or 1)
-            r1_level_caps[st_nm] = min(st_lv, ROOM1_CLASSIC_OPEN_LEVEL)
+        discovered_classic[base] = {
+            "place_name": place_name,
+            "classic_bs": classic_bs,
+            "classic_bs_real": classic_bs_real if has_real else None,
+            "classic_stages": classic_stages,
+            "hide_and_cap_stages": hide_and_cap_stages,
+        }
 
-    # Transitive collapse for the 23 disabled `mining_road*_place` stretches:
-    # map every `mining_roadN_project_*` stage to its upstream classic hub stage.
-    for _road_place, old_road_tgt, road_reqs in pending_roads:
-        upstream_classic = ""
-        for req_s in road_reqs:
-            if req_s in r1_req_replace:
-                upstream_classic = r1_req_replace[req_s]
-                break
-        if not upstream_classic:
-            continue
-        cur_r = old_road_tgt
-        seen_r: set[str] = set()
-        while cur_r and cur_r not in seen_r and cur_r in pre_obj_meta:
-            seen_r.add(cur_r)
-            r1_req_replace[cur_r] = upstream_classic
-            cur_r = pre_obj_meta[cur_r].get("produce") or ""
+    def _completed_stages(base_name: str) -> tuple[str, ...]:
+        info = discovered_classic.get(base_name)
+        if info is not None and len(info["classic_stages"]) >= 2:
+            return tuple(info["classic_stages"][1:])
+        found = [
+            f"{base_name}_stage{n}"
+            for n in range(1, 8)
+            if f"{base_name}_stage{n}" in pre_obj_meta
+        ]
+        if found:
+            return tuple(found)
+        if base_name in pre_obj_meta:
+            return (base_name,)
+        return ()
 
-    return r1_rewires, r1_req_replace, r1_decor_hides, r1_disabled_places, r1_level_caps
+    # Derive Room-1 raw-material producers (`key 11120`) and processing-factory
+    # contract recipes (`key 16` -> `contract_base` `key 11278` / `key 11318`).
+    res_to_producers: dict[str, set[str]] = {}
+    factory_input_res: dict[str, set[str]] = {}
+    for base, info in discovered_classic.items():
+        st1 = f"{base}_stage1"
+        st1_meta = pre_obj_meta.get(st1) or {}
+        mres = st1_meta.get("mining_resource") or ""
+        if mres:
+            res_to_producers.setdefault(mres, set()).add(base)
+        contracts = (
+            st1_meta.get("contracts")
+            or (CLASSIC_407_ITEM_CHAIN_PATCHES.get(st1) or {}).get("contracts")
+            or ()
+        )
+        if contracts:
+            in_set: set[str] = set()
+            for cname in contracts:
+                cmeta = pre_obj_meta.get(cname) or {}
+                for out_r in cmeta.get("contract_outputs") or ():
+                    res_to_producers.setdefault(out_r, set()).add(base)
+                for in_r in cmeta.get("contract_inputs") or ():
+                    in_set.add(in_r)
+            if in_set:
+                factory_input_res[base] = in_set
+
+    factory_upstreams: dict[str, tuple[str, ...]] = {}
+    for base, in_res_set in factory_input_res.items():
+        ups: set[str] = set()
+        for rname in in_res_set:
+            prods = res_to_producers.get(rname)
+            if not prods:
+                continue
+            for p_base in prods:
+                if p_base != base:
+                    ups.add(p_base)
+        factory_upstreams[base] = tuple(sorted(ups))
+
+    # Resolve processing-factory unlock levels as max(upstream unlock levels).
+    unlock_levels: dict[str, int] = dict(ROOM1_RAW_EXTRACTOR_LEVELS)
+    changed_lv = True
+    while changed_lv:
+        changed_lv = False
+        for base, ups in factory_upstreams.items():
+            if not ups:
+                continue
+            if all(u in unlock_levels for u in ups):
+                cand_lv = max(unlock_levels[u] for u in ups)
+                if unlock_levels.get(base) != cand_lv:
+                    unlock_levels[base] = cand_lv
+                    changed_lv = True
+
+    train_works_done = (
+        _completed_stages("mining_train_works")
+        if "mining_train_works_stage1" in pre_obj_meta
+        else ()
+    )
+
+    for base, info in discovered_classic.items():
+        place_name = info["place_name"]
+        classic_bs = info["classic_bs"]
+        classic_bs_real = info["classic_bs_real"]
+        classic_stages = info["classic_stages"]
+        hide_and_cap_stages = info["hide_and_cap_stages"]
+
+        is_clickable_bp = (
+            classic_bs_real is not None
+            and (
+                base in ROOM1_RAW_EXTRACTOR_LEVELS
+                or base in factory_upstreams
+                or base in ROOM1_CLASSIC_CLICKABLE_INFRA
+            )
+        )
+        if is_clickable_bp:
+            place_spec: dict[str, Any] = {
+                "superclass": "building_place",
+                "level": 1,
+                "clear_requires": True,
+                "set_qtags": (place_name, "building_place"),
+                "targets": (classic_bs, classic_bs_real),
+            }
+            if place_name == "water_well2_place" and "water_well1_place" in pre_obj_meta:
+                place_spec["image"] = "water_well1_place"
+            r1_rewires[place_name] = place_spec
+            r1_target_buildsites.add(classic_bs)
+            r1_target_buildsites.add(classic_bs_real)
+
+            target_lv = unlock_levels.get(base, ROOM1_CLASSIC_OPEN_LEVEL)
+            bs_raw_lv = int(pre_obj_meta[classic_bs].get("level", 1) or 1)
+            r1_level_caps[classic_bs] = min(bs_raw_lv, target_lv)
+            if bs_raw_lv < target_lv:
+                r1_chain_patches.setdefault(classic_bs, {})["level"] = target_lv
+
+            br_raw_lv = int(pre_obj_meta[classic_bs_real].get("level", 1) or 1)
+            r1_level_caps[classic_bs_real] = min(br_raw_lv, ROOM1_CLASSIC_OPEN_LEVEL)
+            for st_nm in classic_stages[1:]:
+                st_lv = int(pre_obj_meta[st_nm].get("level", 1) or 1)
+                r1_level_caps[st_nm] = min(st_lv, ROOM1_CLASSIC_OPEN_LEVEL)
+
+            # Preserve authentic 2018 `key 626` prerequisites already present on the
+            # classic buildsite (quarry depth on ore/coal/diamonds, tunnel/bridge topology);
+            # otherwise derive factory recipe AND clauses or opening-hub prerequisite.
+            if not (pre_obj_meta[classic_bs].get("reqs_626") or ()):
+                cnf_clauses: list[tuple[str, ...]] = []
+                if base in factory_upstreams and factory_upstreams[base]:
+                    for up_base in factory_upstreams[base]:
+                        up_stages = _completed_stages(up_base)
+                        if up_stages:
+                            cnf_clauses.append(up_stages)
+                elif train_works_done:
+                    cnf_clauses.append(train_works_done)
+                if cnf_clauses:
+                    cnf_tuple = tuple(cnf_clauses)
+                    r1_chain_patches.setdefault(classic_bs, {})["set_requires_cnf"] = cnf_tuple
+                    r1_chain_patches.setdefault(classic_bs_real, {})["set_requires_cnf"] = cnf_tuple
+        else:
+            place_spec = {"targets": (classic_bs,)}
+            if place_name == "mining_quarry_place" and train_works_done:
+                place_spec["set_requires_any"] = train_works_done
+            elif (
+                place_name == "mining_warehouse_place"
+                and "mining_logistics_center_stage1" in pre_obj_meta
+            ):
+                place_spec["set_requires_any"] = _completed_stages("mining_logistics_center")
+            r1_rewires[place_name] = place_spec
+            for st_nm in hide_and_cap_stages:
+                st_lv = int(pre_obj_meta[st_nm].get("level", 1) or 1)
+                r1_level_caps[st_nm] = min(st_lv, ROOM1_CLASSIC_OPEN_LEVEL)
+
+    # Close the two formerly orphaned Room-1 `*_unlock` reward buildings cleanly:
+    # 1) `bioenergy_power_plant`: clickable `building_place` unlocked after both
+    #    basic wood-processing plants (`woodworking_plant` AND `pulp_paper_mill`).
+    bio_pm = pre_obj_meta.get("bioenergy_power_plant_place")
+    if (
+        bio_pm is not None
+        and "bioenergy_power_plant" in pre_obj_meta
+        and "woodworking_plant_stage1" in pre_obj_meta
+        and "pulp_paper_mill_stage1" in pre_obj_meta
+        and (
+            "bioenergy_power_plant_unlock" in (bio_pm.get("reqs") or ())
+            or "bioenergy_power_plant_unlock" in (bio_pm.get("reqs_626") or ())
+        )
+    ):
+        r1_rewires["bioenergy_power_plant_place"] = {
+            "superclass": "building_place",
+            "level": 1,
+            "clear_requires": True,
+            "set_qtags": ("bioenergy_power_plant_place", "building_place"),
+            "targets": ("bioenergy_power_plant",),
+        }
+        r1_chain_patches["bioenergy_power_plant"] = {
+            "level": ROOM1_CLASSIC_OPEN_LEVEL,
+            "cost_buy_game": 200_000,
+            "set_requires_cnf": (
+                _completed_stages("woodworking_plant"),
+                _completed_stages("pulp_paper_mill"),
+            ),
+        }
+        r1_target_buildsites.add("bioenergy_power_plant")
+
+    # 2) `platinum_excavator`: auto-spawns once `mining_platinum_station` completes stage1+.
+    plat_pm = pre_obj_meta.get("platinum_excavator_place")
+    if (
+        plat_pm is not None
+        and "platinum_excavator" in pre_obj_meta
+        and "mining_platinum_station_stage1" in pre_obj_meta
+        and (
+            "platinum_excavator_unlock" in (plat_pm.get("reqs") or ())
+            or "platinum_excavator_unlock" in (plat_pm.get("reqs_626") or ())
+        )
+    ):
+        r1_rewires["platinum_excavator_place"] = {
+            "set_requires_any": _completed_stages("mining_platinum_station"),
+        }
+
+    # Fixed-point transitive collapse for the 23 disabled `mining_road*_place` stretches:
+    # map every `mining_roadN_project_*` stage to its upstream classic hub stage regardless of dict order.
+    unresolved_roads = list(pending_roads)
+    road_progressed = True
+    while road_progressed and unresolved_roads:
+        road_progressed = False
+        remaining_roads: list[tuple[str, str, tuple[str, ...]]] = []
+        for road_entry in unresolved_roads:
+            _road_place, old_road_tgt, road_reqs = road_entry
+            upstream_classic = ""
+            for req_s in road_reqs:
+                if req_s in r1_req_replace:
+                    upstream_classic = r1_req_replace[req_s]
+                    break
+            if not upstream_classic:
+                remaining_roads.append(road_entry)
+                continue
+            road_progressed = True
+            cur_r = old_road_tgt
+            seen_r: set[str] = set()
+            while cur_r and cur_r not in seen_r and cur_r in pre_obj_meta:
+                seen_r.add(cur_r)
+                r1_req_replace[cur_r] = upstream_classic
+                cur_r = pre_obj_meta[cur_r].get("produce") or ""
+        unresolved_roads = remaining_roads
+
+    return (
+        r1_rewires,
+        r1_req_replace,
+        r1_decor_hides,
+        r1_disabled_places,
+        r1_level_caps,
+        r1_chain_patches,
+        r1_target_buildsites,
+    )
 
 
 def _estimate_classic_landmark_coin_cost(meta: dict[str, Any], min_level: int = 1) -> int:
@@ -3462,6 +3751,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         p_reqs626: list[str] = []
         p_warehouse_resources: list[str] = []
         p_action_group = 0
+        p_mining_res = ""
+        p_contracts: list[str] = []
+        p_contract_in: list[str] = []
+        p_contract_out: list[str] = []
         for _ in range(ocnt):
             fk = struct.unpack_from("<H", raw, scan_pos)[0]
             scan_pos += 2
@@ -3554,6 +3847,22 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     name for _, name in _collect_nested_str_offs(scan_pos, (11134,)) if name
                 )
                 scan_pos = _skip_abba2_value(raw, scan_pos)
+            elif fk == 16 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                p_contracts.extend(s for _o, s in _collect_nested_str_offs(scan_pos, (15,)))
+                scan_pos = _skip_abba2_value(raw, scan_pos)
+            elif fk == 11120 and ft == 0x08:
+                p_mining_res = get_str(struct.unpack_from("<I", raw, scan_pos + 1)[0])
+                scan_pos += 5
+            elif fk == 11278 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                p_contract_in.extend(
+                    s for _o, s in _collect_nested_str_offs(scan_pos, (11280,), nested_child_key=11279)
+                )
+                scan_pos = _skip_abba2_value(raw, scan_pos)
+            elif fk == 11318 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                p_contract_out.extend(
+                    s for _o, s in _collect_nested_str_offs(scan_pos, (11320,), nested_child_key=11319)
+                )
+                scan_pos = _skip_abba2_value(raw, scan_pos)
             elif fk == 621 and ft == 0x04:
                 p_action_group = struct.unpack_from("<i", raw, scan_pos + 1)[0]
                 scan_pos += 5
@@ -3586,6 +3895,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 "rooms": tuple(p_rooms),
                 "reqs": tuple(dict.fromkeys(p_reqs)),
                 "reqs_626": tuple(dict.fromkeys(p_reqs626)),
+                "mining_resource": p_mining_res,
+                "contracts": tuple(dict.fromkeys(p_contracts)),
+                "contract_inputs": tuple(dict.fromkeys(p_contract_in)),
+                "contract_outputs": tuple(dict.fromkeys(p_contract_out)),
             }
 
     (
@@ -3600,6 +3913,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         room1_decor_hides,
         room1_disabled_places,
         room1_level_caps,
+        room1_chain_patches,
+        room1_target_buildsites,
     ) = _compute_classic_room1_rewires(pre_obj_meta)
     room1_level_rule_groups: dict[int, int] = {}
     for group, owners in shared_rule_owners.items():
@@ -3611,12 +3926,17 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             room1_level_caps.get(owner, int(pre_obj_meta.get(owner, {}).get("level", 1) or 1))
             for owner in owners
         ]
-        if max(eff_owner_levels) <= ROOM1_CLASSIC_OPEN_LEVEL:
+        if eff_owner_levels:
             room1_level_rule_groups[group] = max(eff_owner_levels)
     if room1_rewires:
         dynamic_complex_rewires.update(room1_rewires)
     if room1_req_replace:
         global_req_replace.update(room1_req_replace)
+    for k_cp, v_cp in room1_chain_patches.items():
+        existing_cp = dynamic_chain_patches.setdefault(k_cp, {})
+        for f_k, f_v in v_cp.items():
+            existing_cp.setdefault(f_k, f_v)
+    dynamic_target_buildsites.update(room1_target_buildsites)
     (
         room0_unlock_rewires,
         room0_unlock_chain_patches,
@@ -4602,6 +4922,34 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     patched_chain = True
                 has_requires = False
                 req_str_offs.clear()
+            cnf_clauses = chain_patch.get("set_requires_cnf")
+            if cnf_clauses:
+                desired_clauses = [[str(r) for r in cl] for cl in cnf_clauses if cl]
+                if desired_clauses:
+                    desired_626 = _encode_abba2_dict(
+                        [
+                            (
+                                627,
+                                _encode_abba2_dict(
+                                    [
+                                        (629, struct.pack("<BI", 0x08, ensure_str_idx(r)))
+                                        for r in cl
+                                    ]
+                                ),
+                            )
+                            for cl in desired_clauses
+                        ]
+                    )
+                    if req626_val_span is not None:
+                        if bytes(raw[req626_val_span[0] : req626_val_span[1]]) != desired_626:
+                            span_replacements.append((req626_val_span[0], req626_val_span[1], desired_626))
+                            patched_chain = True
+                    elif 626 not in present_407_keys:
+                        extra_kvs.append(struct.pack("<H", 626) + desired_626)
+                        present_407_keys.add(626)
+                        patched_chain = True
+                    has_requires = True
+                    req_str_offs.clear()
             if "level" in chain_patch and 46 in i32_val_offs:
                 desired_lv = int(chain_patch["level"])
                 if struct.unpack_from("<i", raw, i32_val_offs[46])[0] != desired_lv:
@@ -5486,17 +5834,21 @@ def adapt_city_hierarchy_for_407(
     _scan_in_drawing = False
     _scan_subsec = ""
     _scan_proj_key = ""
+    _scan_back_key = ""
+    r1_back_complex_blocks: dict[str, list[str]] = {}
     draw_lines = merged.splitlines(keepends=True)
     for _li, _ln in enumerate(draw_lines):
         if _ln.startswith("drawing:"):
             _scan_in_drawing = True
             _scan_subsec = ""
             _scan_proj_key = ""
+            _scan_back_key = ""
             continue
         if _scan_in_drawing and _ln and not _ln[0].isspace() and not _ln.startswith("#") and ":" in _ln:
             _scan_in_drawing = False
             _scan_subsec = ""
             _scan_proj_key = ""
+            _scan_back_key = ""
             continue
         if _scan_in_drawing:
             if _ln.startswith("  ") and not _ln.startswith("    ") and ":" in _ln and not _ln.lstrip().startswith("#") and not _ln.lstrip().startswith("-"):
@@ -5504,6 +5856,7 @@ def adapt_city_hierarchy_for_407(
                 if _scan_subsec == "auto_build_place_room_1":
                     has_r1_abp_subsec = True
                 _scan_proj_key = ""
+                _scan_back_key = ""
             elif _scan_subsec == "auto_build_place":
                 _s = _ln.strip()
                 if _s.startswith("- "):
@@ -5527,11 +5880,19 @@ def adapt_city_hierarchy_for_407(
                     existing_complex_keys.add(_ck)
                     if "_project_" in _ck:
                         _scan_proj_key = _ck
+                        _scan_back_key = ""
                         r1_project_complex_blocks[_ck] = [_ln]
+                    elif _ck.endswith("_back"):
+                        _scan_back_key = _ck
+                        _scan_proj_key = ""
+                        r1_back_complex_blocks[_ck] = [_ln]
                     else:
                         _scan_proj_key = ""
+                        _scan_back_key = ""
                 elif _scan_proj_key:
                     r1_project_complex_blocks[_scan_proj_key].append(_ln)
+                elif _scan_back_key:
+                    r1_back_complex_blocks[_scan_back_key].append(_ln)
             elif _scan_subsec in existing_companion_keys:
                 if (
                     _ln.startswith("    ")
@@ -5679,6 +6040,28 @@ def adapt_city_hierarchy_for_407(
                 elif bs_k in existing_complex_keys:
                     complex_objects_clones[bs_real_k] = bs_k
 
+    r1_abp_drop = {"free_pipe152"}
+    if r1_scan is not None:
+        for place_nm, p_meta in sorted(r1_scan["r1_places"].items()):
+            if p_meta["superclass"] != "building_place" or not place_nm.endswith("_place"):
+                continue
+            base = place_nm[:-6]
+            back_nm = r1_scan["r1_backs"].get(place_nm)
+            if back_nm:
+                r1_abp_drop.add(back_nm)
+            if place_nm not in existing_complex_keys and place_nm not in complex_objects_clones:
+                if (
+                    place_nm == "mining_oil_station2_place"
+                    and "mining_oil_station1_back" in existing_complex_keys
+                ):
+                    complex_objects_clones[place_nm] = "mining_oil_station1_back"
+                elif (
+                    back_nm
+                    and back_nm in r1_back_complex_blocks
+                    and f"{base}_place" in "".join(r1_back_complex_blocks[back_nm])
+                ):
+                    complex_objects_clones[place_nm] = back_nm
+
     clones_by_src: dict[str, list[str]] = {}
     for dst_k, src_k in complex_objects_clones.items():
         if dst_k not in existing_complex_keys:
@@ -5745,7 +6128,6 @@ def adapt_city_hierarchy_for_407(
         "industrial_complex_port_dock2",
         "industrial_complex_port_dock3",
     }
-    r1_abp_drop = {"free_pipe152"}
     required_r1_auto_build_places: list[str] = []
     if r1_scan is not None:
         r1_objs = r1_scan["objs"]
@@ -5757,7 +6139,8 @@ def adapt_city_hierarchy_for_407(
                 )
         for place_nm, p_meta in sorted(r1_scan["r1_places"].items()):
             back_nm = r1_scan["r1_backs"].get(place_nm)
-            if back_nm and back_nm not in required_r1_auto_build_places:
+            is_clickable_bp = p_meta["superclass"] == "building_place"
+            if back_nm and not is_clickable_bp and back_nm not in required_r1_auto_build_places:
                 required_r1_auto_build_places.append(back_nm)
             if place_nm not in required_r1_auto_build_places:
                 required_r1_auto_build_places.append(place_nm)
@@ -5766,7 +6149,12 @@ def adapt_city_hierarchy_for_407(
                 raise ValueError(
                     f"Insufficient Room-1 source evidence: landmark '{place_nm}' has no target buildsite"
                 )
-            if back_nm is not None:
+            if is_clickable_bp:
+                if place_nm not in effective_complex_keys and not p_meta["image"]:
+                    raise ValueError(
+                        f"Insufficient Room-1 source evidence: clickable building_place '{place_nm}' has no drawing binding"
+                    )
+            elif back_nm is not None:
                 b_meta = r1_objs[back_nm]
                 if back_nm not in effective_complex_keys and not b_meta["image"]:
                     raise ValueError(
@@ -6313,6 +6701,411 @@ def _restore_beltway_route_links(text: str) -> str:
     return node.sub(restore_links, text)
 
 
+# Disabled post-2020 `mining_road1..25` shells that replaced 2018 Room-1 rail tiles
+# with `type: "building"` placeholders in `city_options.yml -> railroad -> "1" -> map`.
+# Mapping each shell coordinate to its original straight pre-built track template
+# (`free_railroad_template16` = horizontal, `free_railroad_template19` = vertical)
+# removes the 22 dead blockers while keeping all real stations/bridges/tunnels intact.
+ROOM1_DISABLED_MINING_ROAD_RAIL_TILES: dict[tuple[int, int], str] = {
+    # Horizontal segments (`free_railroad59` / `railroad7_v1`)
+    (78, -3): "free_railroad_template16",    # mining_road9
+    (17, -3): "free_railroad_template16",    # mining_road13
+    (8, 41): "free_railroad_template16",     # mining_road11
+    (98, 41): "free_railroad_template16",    # mining_road7
+    (122, 41): "free_railroad_template16",   # mining_road6
+    (8, 125): "free_railroad_template16",    # mining_road22
+    (38, 125): "free_railroad_template16",   # mining_road21
+    (95, 140): "free_railroad_template16",   # mining_road16
+    (9, 81): "free_railroad_template16",     # mining_road24
+    (33, 81): "free_railroad_template16",    # mining_road25
+    (118, 140): "free_railroad_template16",  # mining_road20
+    (118, 96): "free_railroad_template16",   # mining_road18
+    (135, 96): "free_railroad_template16",   # mining_road19
+    # Vertical segments (`free_railroad56` / `railroad10_v1`)
+    (-4, 9): "free_railroad_template19",     # mining_road12
+    (-4, 102): "free_railroad_template19",   # mining_road23
+    (40, 1): "free_railroad_template19",     # mining_road10
+    (80, 16): "free_railroad_template19",    # mining_road8
+    (70, 138): "free_railroad_template19",   # mining_road17
+    (114, 89): "free_railroad_template19",   # mining_road15
+    (124, 1): "free_railroad_template19",    # mining_road2
+    (124, 29): "free_railroad_template19",   # mining_road3
+    (124, 53): "free_railroad_template19",   # mining_road14
+}
+
+# Commented-out Room-1 rail positions that must NOT be uncommented because they sit
+# inside a real factory's own built-in-track footprint (`pulp_paper_mill` 4x10 at
+# (118,41), `high_tech_plant` 3x10 at (32,125)) or duplicate an active tile `(123,140)`.
+ROOM1_COMMENTED_RAIL_SKIP_POSITIONS: frozenset[tuple[int, int]] = frozenset({
+    (118, 41), (119, 41), (120, 41), (121, 41),
+    (32, 125), (33, 125), (34, 125),
+    (123, 140),
+})
+
+ROOM1_PREBUILT_RAIL_TEMPLATE_ANCHORS: frozenset[str] = frozenset({
+    "free_railroad_template16", "free_railroad_template17", "free_railroad_template18",
+    "free_railroad_template19", "free_railroad_template20", "free_railroad_template21",
+    "free_railroad19", "free_railroad20", "free_railroad21",
+    "free_railroad22", "free_railroad23", "free_railroad24",
+})
+
+
+def _adapt_room1_prebuilt_railroads(text: str) -> tuple[str, dict[str, int]]:
+    """Convert Room-1 (`railroad -> "1" -> map`) to pre-built `type: "fake"` tracks
+    matching Room 0's passenger railway (`*railroad_template_7/8/9`), restore the 22
+    disabled `mining_road` placeholders and non-overlapping commented-out 2018 rail
+    segments/junctions, and normalize template features (`train_transport`).
+
+    Idempotent on Pass 2: returns zero-change stats and byte-identical YAML.
+    """
+    lines = text.splitlines(keepends=True)
+    default_eol = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    stats = {
+        "room1_prebuilt_rail_tiles": 0,
+        "room1_mining_road_shells_restored": 0,
+        "room1_commented_rail_tiles_restored": 0,
+        "room1_rail_features_restored": 0,
+    }
+
+    pos_re = re.compile(r"(?<![a-z_])pos:\s*\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]")
+    feat_re = re.compile(r'^(\s*-\s*)(["\']?)mining_transport(\2)(.*)$')
+    tpl_anchor_re = re.compile(r"^\s*-\s*&([A-Za-z0-9_]+)\b")
+    type_line_re = re.compile(r'^(\s*(?:-\s+)?)type:\s*(["\']?)([A-Za-z0-9_]+)\2(\s*(?:#.*)?)$')
+    req_line_re = re.compile(r"^\s*require:\s*")
+    mining_tpl_re = re.compile(r"(<<:\s*\*?)mining_railroad_template(1[6-9]|2[0-1])\b")
+    legacy_22_23_tpl_re = re.compile(r"(<<:\s*\*?)(?:free|mining)_railroad_template(2[23])\b")
+    crossing_bs_re = re.compile(r'(class:\s*["\']?)mining_crossing_buildsite(2?)(["\']?)')
+
+    def _split_eol(s: str) -> tuple[str, str]:
+        if s.endswith("\r\n"):
+            return s[:-2], "\r\n"
+        if s.endswith("\n"):
+            return s[:-1], "\n"
+        return s, ""
+
+    def _extract_pos(block: list[str]) -> tuple[int, int] | None:
+        for ln in block:
+            body, _ = _split_eol(ln)
+            if body.lstrip().startswith("#"):
+                continue
+            m = pos_re.search(body)
+            if m:
+                return int(m.group(1)), int(m.group(2))
+        return None
+
+    def _normalize_r1_rail_block(
+        orig_block: list[str],
+        *,
+        is_disabled_shell: bool = False,
+        shell_tpl: str | None = None,
+        was_commented: bool = False,
+    ) -> list[str]:
+        pos = _extract_pos(orig_block)
+        new_block: list[str] = []
+        has_fake_type = False
+        has_third_pos = any(
+            not _split_eol(ln)[0].lstrip().startswith("#") and "third_pos:" in ln
+            for ln in orig_block
+        )
+
+        for idx, raw_ln in enumerate(orig_block):
+            body, eol = _split_eol(raw_ln)
+            eol = eol or default_eol
+            stripped = body.lstrip()
+
+            # Preserve inline/trailing comment lines untouched inside active blocks.
+            if stripped.startswith("#"):
+                new_block.append(raw_ln)
+                continue
+
+            # Replace `- type: "building"` on disabled `mining_road` shells.
+            if is_disabled_shell and idx == 0 and re.match(r'^      -\s+type:\s*["\']?building["\']?', body):
+                comment_sfx = ""
+                if "#" in body:
+                    comment_sfx = " " + body[body.index("#"):].strip()
+                new_block.append(f"      - <<: *{shell_tpl}{comment_sfx}{eol}")
+                new_block.append(f'        type: "fake"{eol}')
+                has_fake_type = True
+                continue
+
+            # Strip `require:` on pre-built non-building tiles (e.g., broken *_stage1 gates).
+            if req_line_re.match(body):
+                continue
+
+            # Rewrite templates & crossing buildsites to pre-built finished equivalents.
+            body = mining_tpl_re.sub(r"\1free_railroad_template\2", body)
+            body = legacy_22_23_tpl_re.sub(r"\1free_railroad_template17", body)
+            body = crossing_bs_re.sub(r"\1mining_crossing\2\3", body)
+
+            # Rewrite feature `mining_transport` -> `train_transport`.
+            if "mining_transport" in body:
+                mf = feat_re.match(body)
+                if mf:
+                    body = f"{mf.group(1)}{mf.group(2)}train_transport{mf.group(3)}{mf.group(4)}"
+                    stats["room1_rail_features_restored"] += 1
+
+            # Exact link repairs for restored corridors (zero dangling links).
+            if pos == (122, -3) and "prev_pos: [114, -10]" in body:
+                body = body.replace("prev_pos: [114, -10]", "prev_pos: [121, -3]")
+            elif pos == (124, 1) and "next_pos: [124, 5]" in body:
+                body = body.replace("next_pos: [124, 5]", "next_pos: [124, 2]")
+            elif pos == (124, 3) and "next_pos: [127, -11]" in body:
+                body = body.replace("next_pos: [127, -11]", "next_pos: [124, 4]")
+            elif pos == (124, 4) and "prev_pos: [127, -11]" in body:
+                body = body.replace("prev_pos: [127, -11]", "prev_pos: [124, 3]")
+            elif pos == (124, 26) and "next_pos: [124, 30]" in body:
+                body = body.replace("next_pos: [124, 30]", "next_pos: [124, 29]")
+            elif pos == (124, 30) and "prev_pos: [124, 26]" in body:
+                body = body.replace("prev_pos: [124, 26]", "prev_pos: [124, 29]")
+            elif pos == (122, 41) and "prev_pos: [121, 41]" in body:
+                body = body.replace("prev_pos: [121, 41]", "prev_pos: [117, 41]")
+            elif pos == (118, 140) and "prev_pos: [123, 140]" in body:
+                body = body.replace("prev_pos: [123, 140]", "prev_pos: [115, 140]")
+
+            # Normalize `type:` lines -> single `type: "fake"`.
+            mt = type_line_re.match(body)
+            if mt:
+                if has_fake_type:
+                    # Drop duplicate `type:` line (e.g., `(122, -3)` had both fake & start_point).
+                    continue
+                if mt.group(3) != "fake":
+                    body = f'{mt.group(1)}type: "fake"{mt.group(4)}'
+                has_fake_type = True
+
+            new_block.append(body + eol)
+            if pos == (124, 30) and not has_third_pos and "next_pos:" in body:
+                new_block.append(f"        third_pos: [128, 31]{eol}")
+                has_third_pos = True
+
+        if not has_fake_type:
+            # Insert `type: "fake"` right after `pos:` (or after the first item line).
+            insert_at = 1
+            for k, ln in enumerate(new_block):
+                if pos_re.search(ln):
+                    insert_at = k + 1
+                    break
+            new_block.insert(insert_at, f'        type: "fake"{default_eol}')
+
+        if not is_disabled_shell and not was_commented and new_block != orig_block:
+            stats["room1_prebuilt_rail_tiles"] += 1
+        return new_block
+
+    def _try_uncomment_r1_block(cmt_lines: list[str]) -> list[str] | None:
+        # Uncomment a `# - <<: *free_railroad_template...` or `# - class: "free_railroad_turn1"` block.
+        uncommented: list[str] = []
+        for idx, raw_ln in enumerate(cmt_lines):
+            body, eol = _split_eol(raw_ln)
+            eol = eol or default_eol
+            if not body.strip():
+                continue
+            # Strip ONE leading `#` marker (`#      - ...` or `      # - ...`).
+            m_hash = re.match(r"^\s*#(.*)$", body)
+            if not m_hash:
+                return None
+            inner = m_hash.group(1)
+            # Keep double-commented notes (e.g. `#        tags: [...]`) as comments.
+            if inner.lstrip().startswith("#"):
+                uncommented.append(f"#{inner.lstrip()[1:]}{eol}")
+                continue
+            inner_s = inner.lstrip()
+            if idx == 0:
+                if not re.match(r'^-\s+(?:<<:\s*\*free_railroad_template|class:\s*["\']?free_railroad_turn1["\']?)', inner_s):
+                    return None
+                uncommented.append(f"      {inner_s}{eol}")
+            else:
+                uncommented.append(f"        {inner_s}{eol}")
+        pos = _extract_pos(uncommented)
+        if pos is None or pos in ROOM1_COMMENTED_RAIL_SKIP_POSITIONS:
+            return None
+        return uncommented
+
+    # Pass A: Normalize Room-1 templates inside `railroad_templates:` (`L1..railroad:`)
+    out_lines: list[str] = []
+    in_templates = False
+    cur_tpl_anchor: str | None = None
+    cur_tpl_buf: list[str] = []
+
+    def _flush_tpl() -> None:
+        nonlocal cur_tpl_anchor, cur_tpl_buf
+        if not cur_tpl_buf:
+            return
+        if cur_tpl_anchor in ROOM1_PREBUILT_RAIL_TEMPLATE_ANCHORS:
+            has_type = any(
+                not _split_eol(ln)[0].lstrip().startswith("#") and re.match(r"^\s*type:\s*", ln)
+                for ln in cur_tpl_buf
+            )
+            rebuilt_tpl: list[str] = []
+            inserted_type = False
+            for ln in cur_tpl_buf:
+                body, eol = _split_eol(ln)
+                if not body.lstrip().startswith("#") and "mining_transport" in body:
+                    mf = feat_re.match(body)
+                    if mf:
+                        ln = f"{mf.group(1)}{mf.group(2)}train_transport{mf.group(3)}{mf.group(4)}{eol}"
+                        stats["room1_rail_features_restored"] += 1
+                rebuilt_tpl.append(ln)
+                if not has_type and not inserted_type and re.match(r"^\s*class:\s*", body):
+                    rebuilt_tpl.append(f'    type: "fake"{eol or default_eol}')
+                    inserted_type = True
+            out_lines.extend(rebuilt_tpl)
+        else:
+            out_lines.extend(cur_tpl_buf)
+        cur_tpl_anchor = None
+        cur_tpl_buf = []
+
+    i = 0
+    n = len(lines)
+    in_railroad_sec = False
+    in_railroad_room1 = False
+
+    while i < n:
+        ln = lines[i]
+        body, eol = _split_eol(ln)
+
+        if ln.startswith("railroad_templates:"):
+            in_templates = True
+            out_lines.append(ln)
+            i += 1
+            continue
+
+        if in_templates:
+            if ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+                _flush_tpl()
+                in_templates = False
+            else:
+                ma = tpl_anchor_re.match(body)
+                if ma:
+                    _flush_tpl()
+                    cur_tpl_anchor = ma.group(1)
+                    cur_tpl_buf = [ln]
+                elif cur_tpl_anchor is not None:
+                    cur_tpl_buf.append(ln)
+                else:
+                    out_lines.append(ln)
+                i += 1
+                continue
+
+        if ln.startswith("railroad:"):
+            in_railroad_sec = True
+            in_railroad_room1 = False
+            out_lines.append(ln)
+            i += 1
+            continue
+        if in_railroad_sec and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+            in_railroad_sec = False
+            in_railroad_room1 = False
+            out_lines.append(ln)
+            i += 1
+            continue
+        if in_railroad_sec and ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+            room_key = ln.strip().split(":", 1)[0].strip().strip('"').strip("'")
+            in_railroad_room1 = room_key == "1"
+            out_lines.append(ln)
+            i += 1
+            continue
+
+        if in_railroad_room1 and re.match(r"^    map:\s*(?:#.*)?$", body):
+            out_lines.append(ln)
+            i += 1
+            # Process all entries inside `railroad -> "1" -> map:`
+            while i < n:
+                ml = lines[i]
+                mb, _ = _split_eol(ml)
+                # End of `map:` block when indentation drops to <= 4 on non-comment content
+                if mb.strip() and not mb.lstrip().startswith("#") and (len(mb) - len(mb.lstrip())) <= 4:
+                    break
+
+                # Case 1: Active item (`      - ...`)
+                if re.match(r"^      -\s+", mb):
+                    blk = [ml]
+                    j = i + 1
+                    while j < n:
+                        nl = lines[j]
+                        nb, _ = _split_eol(nl)
+                        if not nb.strip():
+                            break
+                        if re.match(r"^      -\s+", nb):
+                            break
+                        if nb.lstrip().startswith("#"):
+                            if "---" in nb or re.match(r"^\s*#\s*-\s+(?:<<:|class:|type:)", nb):
+                                break
+                            # Inline comment belonging to this item
+                            blk.append(nl)
+                            j += 1
+                            continue
+                        if (len(nb) - len(nb.lstrip())) <= 6:
+                            break
+                        blk.append(nl)
+                        j += 1
+
+                    # Determine whether this item is a real building, disabled mining_road shell, or rail tile
+                    first_b = _split_eol(blk[0])[0]
+                    is_building_item = any(
+                        not _split_eol(x)[0].lstrip().startswith("#")
+                        and re.match(r'^\s*(?:-\s+)?type:\s*["\']?building["\']?', _split_eol(x)[0])
+                        for x in blk
+                    )
+                    pos = _extract_pos(blk)
+                    if is_building_item and pos in ROOM1_DISABLED_MINING_ROAD_RAIL_TILES:
+                        out_lines.extend(
+                            _normalize_r1_rail_block(
+                                blk,
+                                is_disabled_shell=True,
+                                shell_tpl=ROOM1_DISABLED_MINING_ROAD_RAIL_TILES[pos],
+                            )
+                        )
+                        stats["room1_mining_road_shells_restored"] += 1
+                    elif is_building_item:
+                        # Real building (station, bridge, tunnel, factory): keep intact, only normalize feature.
+                        for bl in blk:
+                            b_body, b_eol = _split_eol(bl)
+                            if not b_body.lstrip().startswith("#") and "mining_transport" in b_body:
+                                mf = feat_re.match(b_body)
+                                if mf:
+                                    bl = f"{mf.group(1)}{mf.group(2)}train_transport{mf.group(3)}{mf.group(4)}{b_eol}"
+                                    stats["room1_rail_features_restored"] += 1
+                            out_lines.append(bl)
+                    else:
+                        out_lines.extend(_normalize_r1_rail_block(blk))
+                    i = j
+                    continue
+
+                # Case 2: Commented-out 2018 rail/junction block (`# - <<: *free_railroad_template...` / `# - class: "free_railroad_turn1"`)
+                if re.match(r'^\s*#\s*-\s+(?:<<:\s*\*free_railroad_template|class:\s*["\']?free_railroad_turn1["\']?)', mb):
+                    cblk = [ml]
+                    j = i + 1
+                    while j < n:
+                        nl = lines[j]
+                        nb, _ = _split_eol(nl)
+                        if not nb.strip() or not nb.lstrip().startswith("#"):
+                            break
+                        if "---" in nb or re.match(r"^\s*#\s*-\s+(?:<<:|class:|type:)", nb):
+                            break
+                        # Stop if a pure `#` separator line precedes another commented item
+                        if nb.strip() == "#":
+                            break
+                        cblk.append(nl)
+                        j += 1
+                    uncommented = _try_uncomment_r1_block(cblk)
+                    if uncommented is not None:
+                        out_lines.extend(_normalize_r1_rail_block(uncommented, was_commented=True))
+                        stats["room1_commented_rail_tiles_restored"] += 1
+                    else:
+                        out_lines.extend(cblk)
+                    i = j
+                    continue
+
+                out_lines.append(ml)
+                i += 1
+            continue
+
+        out_lines.append(ln)
+        i += 1
+
+    _flush_tpl()
+    return "".join(out_lines), stats
+
+
 def adapt_city_options_for_407(
     src_path: str | Path,
     dst_path: str | Path,
@@ -6324,10 +7117,11 @@ def adapt_city_options_for_407(
     2. Rewires active Ring Road & Room-1 Mining Valley `require:` lines referencing
        post-2020 `*_project_*` stages back to the upstream classic 2018 hub stages,
        including the two Room 0 overpasses whose road lists match exact object classes.
-    3. Restores Room-1 (`railroad -> "1" -> map`) railway templates from rev-83782's
-       fake `*free_railroad_template16..23` (`mining_transport`) back to classic 2018
-       buildable `*mining_railroad_template16..23` (`train_transport`, rails + sleepers),
-       preserving explicit per-tile `type: fake` connectors.
+    3. Converts Room-1 (`railroad -> "1" -> map`) tracks, junctions, and crossings to
+       pre-built `type: "fake"` (`free_railroad56..67`, `mining_crossing`, `railroad_turn*`,
+       `free_railroad_turn1`, `railway_crossing1/5`) matching Room 0's passenger railway,
+       replaces the 22 disabled post-2020 `mining_road` placeholders, and restores the
+       non-overlapping commented-out 2018 connecting segments and junctions.
     4. Adds the static connecting tile for Room 0's logistics territory access road.
     5. Restores the Gelicon fake road corner in the axis-aligned format that 4.07 reads.
     """
@@ -6337,18 +7131,12 @@ def adapt_city_options_for_407(
 
     req_re = re.compile(r'^(\s*require:\s*)(["\']?)([A-Za-z0-9_]+)(\2)(.*)$')
     req_item_re = re.compile(r'^(\s*-\s+)(["\']?)([A-Za-z0-9_]+)(\2)(\s*(?:#.*)?)$')
-    r1_tpl_re = re.compile(r'^(\s*-\s*<<:\s*\*?)free_railroad_template(1[6-9]|2[0-3])\b(.*)$')
-    r1_feat_re = re.compile(r'^(\s*-\s*)(["\']?)mining_transport(\2)(.*)$')
     zro_obj_id_re = re.compile(r'^(\s*)-\s*(\d+)\b')
     road_from_re = re.compile(r'^( +)- +from:\s*(\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\])\s*(?:#.*)?$')
     road_to_re = re.compile(r'^( +)to:\s*\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]\s*(?:#.*)?$')
     beltway_requires_rewired = 0
-    room1_rail_templates_restored = 0
-    room1_rail_features_restored = 0
     zone_road_objects_restored = 0
     road_segments_repaired = 0
-    in_railroad_sec = False
-    in_railroad_room1 = False
     in_roads_sec = False
     cur_roads_room: str | None = None
     cur_roads_section = ""
@@ -6391,16 +7179,6 @@ def adapt_city_options_for_407(
         body = line[: len(line) - len(eol)] if eol else line
         stripped = body.lstrip()
         indent_len = len(body) - len(stripped)
-
-        if line.startswith("railroad:"):
-            in_railroad_sec = True
-            in_railroad_room1 = False
-        elif in_railroad_sec and line and not line[0].isspace() and not line.startswith("#") and ":" in line:
-            in_railroad_sec = False
-            in_railroad_room1 = False
-        elif in_railroad_sec and line.startswith("  ") and not line.startswith("    ") and ":" in line and not line.lstrip().startswith("#"):
-            room_key = line.strip().split(":", 1)[0].strip().strip('"').strip("'")
-            in_railroad_room1 = room_key == "1"
 
         # Track `roads: -> "<room>": -> zone_road_objects: -> "<zone>": -> objects:`
         if in_zro_objects:
@@ -6495,16 +7273,6 @@ def adapt_city_options_for_407(
                 if repl is not None:
                     line = f"{m.group(1)}{m.group(2)}{repl}{m.group(4)}{m.group(5)}{eol}"
                     beltway_requires_rewired += 1
-            elif in_railroad_room1 and "*free_railroad_template" in stripped:
-                m_tpl = r1_tpl_re.match(body)
-                if m_tpl:
-                    line = f"{m_tpl.group(1)}mining_railroad_template{m_tpl.group(2)}{m_tpl.group(3)}{eol}"
-                    room1_rail_templates_restored += 1
-            elif in_railroad_room1 and "mining_transport" in stripped:
-                m_feat = r1_feat_re.match(body)
-                if m_feat:
-                    line = f"{m_feat.group(1)}{m_feat.group(2)}train_transport{m_feat.group(3)}{m_feat.group(4)}{eol}"
-                    room1_rail_features_restored += 1
         if (
             in_roads_sec and cur_roads_room == "0" and cur_roads_section == "fake_segments"
             and body == "      - from: [-18, 96]" and logistics_connector not in text
@@ -6513,6 +7281,7 @@ def adapt_city_options_for_407(
         rebuilt_lines.append(line)
     _flush_zro_extras("\n")
     out = _restore_beltway_road_buildsites(_restore_beltway_route_links("".join(rebuilt_lines)))
+    out, r1_rail_stats = _adapt_room1_prebuilt_railroads(out)
 
     has_templates = any(line.startswith("quest_goals_hints_templates:") for line in out.splitlines())
     if has_templates:
@@ -6529,8 +7298,10 @@ def adapt_city_options_for_407(
         "dst": str(dst),
         "injected_quest_goals_hints_templates": injected,
         "beltway_requires_rewired": beltway_requires_rewired,
-        "room1_rail_templates_restored": room1_rail_templates_restored,
-        "room1_rail_features_restored": room1_rail_features_restored,
+        "room1_prebuilt_rail_tiles": r1_rail_stats["room1_prebuilt_rail_tiles"],
+        "room1_mining_road_shells_restored": r1_rail_stats["room1_mining_road_shells_restored"],
+        "room1_commented_rail_tiles_restored": r1_rail_stats["room1_commented_rail_tiles_restored"],
+        "room1_rail_features_restored": r1_rail_stats["room1_rail_features_restored"],
         "zone_road_objects_restored": zone_road_objects_restored,
         "road_segments_repaired": road_segments_repaired,
         "size": dst.stat().st_size,
@@ -8158,8 +8929,35 @@ def adapt_city_quests_for_407(
     gated_obsolete_promo = 0
     revived_roots = 0
     revived_airport_followups = 0
+    revived_room1_events = 0
+    rewired_room1_badges = 0
     promoted_show_rewards = 0
     airport_anchor_adapted = False
+
+    # Intact Room-1 `*_unlock` event quest chains whose 12 child quests, contracts,
+    # thumbnails, and zh/en/ru strings all exist in 4.07, blocked by expired fixed
+    # calendar windows on their `city_event_base` wrappers (`libaCity.so` neither
+    # supports `involved_in_restarting_events` nor auto-starts `city_event_base` on
+    # already-Lv.30+ saves). Adapt them with the same `airport_quest` pattern:
+    # gate the wrapper, convert child steps from `*quest_event` to visible `*quest`,
+    # move the wrapper's Lv.30 requirement onto step 1, and promote the wrapper's
+    # `*_unlock` completion reward onto step 12.
+    _room1_unlock_chain_wrappers = {
+        "quest10082280": (30, "processor_quantum_line_unlock"),
+        "quest10085020": (30, "diamond_electric_generator_unlock"),
+    }
+    _room1_unlock_chain_step1 = {
+        "quest10082281": (10082280, 30),
+        "quest10085021": (10085020, 30),
+    }
+    _room1_unlock_chain_children = frozenset(
+        [f"quest{qid}" for qid in range(10082281, 10082293)]
+        + [f"quest{qid}" for qid in range(10085021, 10085033)]
+    )
+    _room1_unlock_chain_finals = {
+        "quest10082292": {"processor_quantum_line_unlock": 1},
+        "quest10085032": {"diamond_electric_generator_unlock": 1},
+    }
 
     # Pre-scan disabled/flash-only `city_event_base` wrapper quests (e.g.
     # `quest10076550` -> `quest10076562` granting `menara_tower`) so any revived
@@ -8265,7 +9063,59 @@ def adapt_city_quests_for_407(
             or "quest_type: badge" in blk_text
         )
         if is_badge:
-            out_lines.extend(blk)
+            if '"industrial_complex_up"' in blk_text and "_project_stage3" in blk_text:
+                rewired_blk: list[str] = []
+                did_rewire_badge = False
+                for line in blk:
+                    m_bproj = re.search(r"\bklass:\s*([a-z0-9_]+)_project_stage3\b", line)
+                    if m_bproj:
+                        classic_st1 = f"{m_bproj.group(1)}_stage1"
+                        if catalog is None or classic_st1 in catalog:
+                            line = line.replace(f"{m_bproj.group(1)}_project_stage3", classic_st1)
+                            did_rewire_badge = True
+                    rewired_blk.append(line)
+                if did_rewire_badge:
+                    rewired_room1_badges += 1
+                out_lines.extend(rewired_blk)
+            else:
+                out_lines.extend(blk)
+            continue
+
+        if key in _room1_unlock_chain_wrappers:
+            gated_wrap, wrap_changed = _gate_quest_block(blk)
+            if wrap_changed:
+                revived_room1_events += 1
+            out_lines.extend(gated_wrap)
+            continue
+
+        if key in _room1_unlock_chain_children:
+            ch_blk: list[str] = []
+            for line in blk:
+                s_ln = line.strip()
+                if s_ln == "<<: *quest_event":
+                    ch_blk.append("  <<: *quest")
+                elif re.match(r'^  event:\s*["\']?(?:robotization_industry|power_crystal)["\']?\s*$', line):
+                    continue
+                elif key in _room1_unlock_chain_step1 and re.search(
+                    rf"type:\s*quest,\s*action:\s*[\"']?running[\"']?.*count:\s*{_room1_unlock_chain_step1[key][0]}\b",
+                    line,
+                ):
+                    req_lvl = _room1_unlock_chain_step1[key][1]
+                    ch_blk.append(f"  - {{type: user, klass: level, count: {req_lvl}}}")
+                else:
+                    ch_blk.append(line)
+            if key in _room1_unlock_chain_finals:
+                rc = _parse_complete_items_map("\n".join(ch_blk), "reward")
+                missing_unlock = {
+                    utok: uqty
+                    for utok, uqty in _room1_unlock_chain_finals[key].items()
+                    if utok not in rc
+                }
+                if missing_unlock:
+                    ch_blk, injected = _inject_reward_complete_items(ch_blk, missing_unlock)
+                    if injected:
+                        promoted_show_rewards += 1
+            out_lines.extend(ch_blk)
             continue
 
         reason: str | None = None
@@ -8333,6 +9183,8 @@ def adapt_city_quests_for_407(
         "gated_obsolete_promo": gated_obsolete_promo,
         "revived_roots": revived_roots,
         "revived_airport_followups": revived_airport_followups,
+        "revived_room1_events": revived_room1_events,
+        "rewired_room1_badges": rewired_room1_badges,
         "promoted_show_rewards": promoted_show_rewards,
         "airport_anchor_adapted": airport_anchor_adapted,
         "size": dst.stat().st_size,
@@ -8415,6 +9267,21 @@ CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES: dict[str, tuple[int, int]] = {
     "military_navy_factory_stage4_anim1_d_animation": (-898, 836),
     "military_navy_factory_stage4_anim2_d_animation": (-350, 562),
     "military_navy_factory_stage4_anim3_d_animation": (95, 68),
+    # Restore 11 Room-1 `*_back` distant-view PNG anchors omitted (`key 19` missing)
+    # when rev-83782 re-exported `14: 101` PNG records. Each texture is 100% MD5-
+    # and pixel-identical (`key 37`) to its anchored `*_place`/`*_buildsite`/`*_stage1`
+    # counterpart at `(x + 1, y)`, giving exact 0px world registration `(ax - 50, ay - 25)`.
+    "ore_mining_equipment_back": (-95, 51),
+    "diamond_mining_equipment_back1": (-193, 643),
+    "diamond_mining_equipment_back2": (-50, 55),
+    "coal_mining_equipment_back": (-296, -11),
+    "mining_logistics_center_back1": (284, 507),
+    "mining_logistics_center_back2": (-580, 175),
+    "oil_platform1_back": (76, 221),
+    "oil_platform2_back1": (76, 221),
+    "oil_platform2_back2": (-307, -57),
+    "water_well1_back": (50, 90),
+    "water_well2_back": (50, 90),
 }
 
 
@@ -8422,12 +9289,13 @@ def patch_textures_plist_anchors(
     plist_path: str | Path,
     anchor_overrides: dict[str, tuple[int, int]] | None = None,
 ) -> dict[str, Any]:
-    """Idempotently patch `key 19` (`<ii` anchor) entries in an `abba\\x03` textures plist."""
+    """Idempotently patch or insert `key 19` (`<ii` anchor) entries in an `abba\\x03` textures plist."""
     overrides = CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES if anchor_overrides is None else anchor_overrides
     path = Path(plist_path)
     raw = bytearray(path.read_bytes())
     if raw[:8] != b"abba\x03\x00\x00\x00":
         raise ValueError(f"Expected abba\\x03 header in {path}")
+    out = bytearray(b"abba\x03\x00\x00\x00")
     pos = 8
     n = len(raw)
     patched = 0
@@ -8437,46 +9305,49 @@ def patch_textures_plist_anchors(
         rec_start = pos + 2
         rec_end = rec_start + rlen
         if rec_end > n:
+            out.extend(raw[pos:])
             break
-        # Quick prefix scan for key 12 (texture name) inside record
-        p = rec_start
-        tag = raw[p]
+        rec_bytes = bytearray(raw[rec_start:rec_end])
+        p = 0
+        tag = rec_bytes[0] if rec_bytes else 0
         if tag in (0x40, 0x80):
             p += 1
             if tag == 0x40:
-                cnt = raw[p]
+                cnt = rec_bytes[p]
                 p += 1
+                hdr_len = 2
             else:
-                cnt = struct.unpack_from("<H", raw, p)[0]
+                cnt = struct.unpack_from("<H", rec_bytes, p)[0]
                 p += 2
+                hdr_len = 3
             name_str = ""
             anc_val_off: int | None = None
             for _ in range(cnt):
-                if p + 3 > rec_end:
+                if p + 3 > len(rec_bytes):
                     break
-                k = struct.unpack_from("<H", raw, p)[0]
-                ft = raw[p + 2]
+                k = struct.unpack_from("<H", rec_bytes, p)[0]
+                ft = rec_bytes[p + 2]
                 p += 3
                 if ft == 0x47:
-                    ln = raw[p]
+                    ln = rec_bytes[p]
                     p += 1
                     if k == 12:
-                        name_str = raw[p : p + ln].rstrip(b"\x00").decode("utf-8", "replace")
+                        name_str = rec_bytes[p : p + ln].rstrip(b"\x00").decode("utf-8", "replace")
                     p += ln
                 elif ft == 0x87:
-                    ln = struct.unpack_from("<H", raw, p)[0]
+                    ln = struct.unpack_from("<H", rec_bytes, p)[0]
                     p += 2
                     if k == 12:
-                        name_str = raw[p : p + ln].rstrip(b"\x00").decode("utf-8", "replace")
+                        name_str = rec_bytes[p : p + ln].rstrip(b"\x00").decode("utf-8", "replace")
                     p += ln
                 elif ft == 0x49:
-                    ln = raw[p]
+                    ln = rec_bytes[p]
                     p += 1
                     if k == 19 and ln == 8:
                         anc_val_off = p
                     p += ln
                 elif ft == 0x89:
-                    ln = struct.unpack_from("<H", raw, p)[0]
+                    ln = struct.unpack_from("<H", rec_bytes, p)[0]
                     p += 2
                     if k == 19 and ln == 8:
                         anc_val_off = p
@@ -8491,19 +9362,36 @@ def patch_textures_plist_anchors(
                     pass
                 else:
                     break
-            if name_str in overrides and anc_val_off is not None:
+            if name_str in overrides:
                 matched += 1
                 desired = overrides[name_str]
-                cur = struct.unpack_from("<ii", raw, anc_val_off)
-                if cur != desired:
-                    struct.pack_into("<ii", raw, anc_val_off, int(desired[0]), int(desired[1]))
+                if anc_val_off is not None:
+                    cur = struct.unpack_from("<ii", rec_bytes, anc_val_off)
+                    if cur != desired:
+                        struct.pack_into("<ii", rec_bytes, anc_val_off, int(desired[0]), int(desired[1]))
+                        patched += 1
+                elif p == len(rec_bytes):
+                    new_cnt = cnt + 1
+                    new_hdr = bytes([0x40, new_cnt]) if new_cnt < 256 else (bytes([0x80]) + struct.pack("<H", new_cnt))
+                    rec_bytes = bytearray(
+                        new_hdr
+                        + bytes(rec_bytes[hdr_len:])
+                        + struct.pack("<HBBii", 19, 0x49, 8, int(desired[0]), int(desired[1]))
+                    )
                     patched += 1
+        out.extend(struct.pack("<H", len(rec_bytes)))
+        out.extend(rec_bytes)
         pos = rec_end
+    else:
+        if pos < n:
+            out.extend(raw[pos:])
     if patched:
+        if len(out) % 8192 == 0:
+            out.append(0)
         tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_bytes(bytes(raw))
+        tmp.write_bytes(bytes(out))
         tmp.replace(path)
-    return {"path": str(path), "matched": matched, "patched": patched, "size": len(raw)}
+    return {"path": str(path), "matched": matched, "patched": patched, "size": len(out) if patched else len(raw)}
 
 
 def main() -> None:

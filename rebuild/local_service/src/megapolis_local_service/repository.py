@@ -1099,6 +1099,25 @@ class CityRepository:
         ),
     )
 
+    # Room-1 per-tile railroad / turn / crossing classes superseded by pre-built
+    # `type: "fake"` tracks in `city_options_407.yml -> railroad -> "1" -> map`.
+    _ROOM1_PREBUILT_RAILROAD_LEGACY_TYPES: frozenset[str] = frozenset({
+        *(f"mining_railroad_buildsite{i}" for i in range(16, 24)),
+        *(f"mining_railroad{i}" for i in range(16, 24)),
+        "mining_crossing_buildsite",
+        "mining_crossing_buildsite2",
+        "mining_crossing",
+        "mining_crossing2",
+        *(f"railroad_turn{i}" for i in range(15, 31)),
+        "free_railroad_turn1",
+        "railway_crossing1",
+        "railway_crossing5",
+        *(f"free_railroad{i}" for i in range(56, 68)),
+        "dead_end_railroad",
+        "dead_end_railroad2",
+        "dead_end_railroad3",
+    })
+
     def migrate_legacy_unsupported_objects(
         self, profile_id: str, *, catalog: Any | None = None
     ) -> dict[str, int]:
@@ -1192,6 +1211,23 @@ class CityRepository:
                 migrated += 1
         if catalog is not None and hasattr(catalog, "is_building_reward"):
             migrated += self._backfill_missed_quest_reward_buildings(profile_id, catalog)
+        if self.mark_migration_applied(profile_id, "room1_prebuilt_railroads_v1"):
+            r1_rail_rows = self._conn.execute(
+                "SELECT object_id, type_name FROM objects WHERE profile_id = ? AND room_id = 1",
+                (profile_id,),
+            ).fetchall()
+            stale_ids = [
+                str(r["object_id"])
+                for r in r1_rail_rows
+                if str(r["type_name"]) in self._ROOM1_PREBUILT_RAILROAD_LEGACY_TYPES
+            ]
+            if stale_ids:
+                placeholders = ",".join("?" for _ in stale_ids)
+                self._conn.execute(
+                    f"DELETE FROM objects WHERE profile_id = ? AND room_id = 1 AND object_id IN ({placeholders})",
+                    (profile_id, *stale_ids),
+                )
+                removed += len(stale_ids)
         if migrated or removed:
             self.bump_version(profile_id)
         return {"migrated": migrated, "removed": removed}

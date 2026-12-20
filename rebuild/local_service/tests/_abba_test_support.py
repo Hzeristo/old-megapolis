@@ -125,9 +125,10 @@ class Abba2Builder:
 
 
 DEFAULT_AUDIT_OBJ_KEYS = frozenset({
-    6, 7, 11, 42, 43, 44, 46, 53, 58, 59, 65, 66, 69, 72, 73, 74, 75, 76,
+    6, 7, 11, 16, 17, 20, 42, 43, 44, 46, 53, 58, 59, 65, 66, 69, 72, 73, 74, 75, 76,
     81, 82, 83, 86, 87, 89, 90, 94, 95, 96, 97, 110, 111, 113, 114, 121, 122,
-    131, 134, 616, 621, 626, 753, 10069, 10070, 10436, 10523, 10556, 11133, 11151, 11152,
+    131, 134, 616, 621, 626, 753, 10069, 10070, 10436, 10523, 10556,
+    11120, 11133, 11151, 11152, 11278, 11318,
 })
 
 
@@ -236,13 +237,81 @@ def build_abba3_plist(entries: dict[str, tuple[tuple[int, int], tuple[int, int]]
     return bytes(out)
 
 
-def load_textures_plist(plist_path: Path) -> dict[str, Any]:
+def load_textures_plist_with_anchor_presence(plist_path: Path) -> tuple[dict[str, Any], set[str]]:
     tool_path = Path(__file__).resolve().parents[1] / "tools" / "preview_layout.py"
     spec = importlib.util.spec_from_file_location("_preview_layout_test_helper", tool_path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.load_textures_plist(plist_path)
+    raw = Path(plist_path).read_bytes()
+    if raw[:8] != b"abba\x03\x00\x00\x00":
+        raise ValueError(f"Not an abba v3 textures plist: {plist_path}")
+    pos, n = 8, len(raw)
+    out: dict[str, Any] = {}
+    has_k19: set[str] = set()
+    while pos + 2 <= n:
+        rlen = struct.unpack_from("<H", raw, pos)[0]
+        rec, _ = mod._decode_v3(raw, pos + 3, raw[pos + 2])
+        name = rec.get(12, "")
+        if name:
+            out[name] = (rec.get(19, (0, 0)), rec.get(20, (0, 0)))
+            if 19 in rec:
+                has_k19.add(name)
+        pos += 2 + rlen
+    return out, has_k19
+
+
+def load_textures_plist(plist_path: Path) -> dict[str, Any]:
+    return load_textures_plist_with_anchor_presence(plist_path)[0]
+
+
+def mutate_single_abba2_object(bin_path: Path, target_name: str, field_mutator: Any) -> None:
+    buf = bin_path.read_bytes()
+    pool_start, offsets = _locate_string_table(buf)
+    str_to_idx: dict[str, int] = {}
+    for idx, off in enumerate(offsets):
+        end = buf.find(0, pool_start + off)
+        str_to_idx[buf[pool_start + off : end].decode("utf-8")] = idx
+
+    def str_val(s: str) -> bytes:
+        return struct.pack("<BI", 8, str_to_idx[s])
+
+    hdr_end = 12 if buf[8:12] == b"\x00\x00\x00\x00" else 8
+    rc, pos = _read_count(buf, hdr_end + 1, buf[hdr_end] & 0xC0)
+    new_roots: list[tuple[int, bytes]] = []
+    hits = 0
+    for _ in range(rc):
+        rk = struct.unpack_from("<H", buf, pos)[0]
+        pos += 2
+        val_end = _skip_abba2_value(buf, pos)
+        if rk != 60:
+            new_roots.append((rk, buf[pos:val_end]))
+        else:
+            c0, pp = _read_count(buf, pos + 1, buf[pos] & 0xC0)
+            fields: list[tuple[int, bytes]] = []
+            nm: str | None = None
+            for _ in range(c0):
+                fk = struct.unpack_from("<H", buf, pp)[0]
+                pp += 2
+                fe = _skip_abba2_value(buf, pp)
+                if fk == 58 and buf[pp] == 8:
+                    sidx = struct.unpack_from("<I", buf, pp + 1)[0]
+                    so = pool_start + offsets[sidx]
+                    nm = buf[so : buf.find(0, so)].decode("utf-8")
+                fields.append((fk, buf[pp:fe]))
+                pp = fe
+            if nm == target_name:
+                hits += 1
+                new_roots.append((rk, _encode_abba2_dict(field_mutator(fields, str_val))))
+            else:
+                new_roots.append((rk, buf[pos:val_end]))
+        pos = val_end
+    if hits != 1:
+        raise AssertionError(f"Expected 1 hit for {target_name!r}, got {hits}")
+    out = bytearray(buf[:hdr_end] + _encode_abba2_dict(new_roots))
+    if len(out) % 8192 == 0:
+        out += b"\x00"
+    bin_path.write_bytes(bytes(out))
 
 
 def parse_overlays_lua(ov_lua: str) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
@@ -429,6 +498,22 @@ def build_independent_room1_expectations(raw_items_path: Path, raw_hierarchy_pat
                 seen_s.add(base)
                 exp_stages.append(base)
 
+        back_cand = f"{base}_back" if f"{base}_back" in raw_objs else None
+        prefixes = {base}
+        for onm in ([back_cand] if back_cand else []) + [item] + list(exp_stages):
+            rf = (raw_objs.get(onm, {}).get(44) or [""])[0]
+            if rf:
+                stem = re.sub(
+                    r"_(?:project_)?(?:back\d*|place|buildsite|stage\d+|real|new\d*|v\d+|left|right|top|bg|icon|art|0_\d+|1_v1).*$",
+                    "",
+                    rf,
+                )
+                if stem:
+                    prefixes.add(stem)
+        raw_reqs = [s for sub in dd.get(76, ()) if isinstance(sub, dict) for s in sub.get(77, ()) if isinstance(s, str)] + [
+            s for sub in dd.get(626, ()) if isinstance(sub, dict) for c627 in sub.get(627, ()) if isinstance(c627, dict) for s in c627.get(629, ()) if isinstance(s, str)
+        ]
+
         expected[item] = {
             "place": item,
             "base": base,
@@ -436,9 +521,87 @@ def build_independent_room1_expectations(raw_items_path: Path, raw_hierarchy_pat
             "is_classic_rewired": is_classic,
             "expected_targets": exp_targets,
             "expected_stages": exp_stages,
-            "expected_back": f"{base}_back" if f"{base}_back" in raw_objs else None,
-            "raw_reqs": [s for sub in dd.get(76, ()) if isinstance(sub, dict) for s in sub.get(77, ()) if isinstance(s, str)],
+            "expected_back": back_cand,
+            "has_raw_buildsite_real": f"{base}_buildsite_real" in raw_objs,
+            "raw_reqs": raw_reqs,
+            "allowed_tex_prefixes": sorted(prefixes),
         }
+
+    by_base = {e["base"]: e for e in expected.values()}
+
+    # Independently derive Room-1 resource producers & processing factory recipe
+    # dependencies directly from read-only `raw_objs` (`key 11120`, `contract_base`
+    # `key 11278` / `key 11318` / `key 626`).
+    raw_res_producers: dict[str, set[str]] = {}
+    for base, e in by_base.items():
+        st1_dd = raw_objs.get(f"{base}_stage1", {})
+        mres = (st1_dd.get(11120) or [""])[0]
+        if isinstance(mres, str) and mres:
+            raw_res_producers.setdefault(mres, set()).add(base)
+    raw_factory_inputs: dict[str, set[str]] = {}
+    for c_nm, c_dd in raw_objs.items():
+        if (c_dd.get(59) or [""])[0] != "contract_base" or not c_nm.endswith("_level1"):
+            continue
+        outs = [
+            s for sub in c_dd.get(11318, ()) if isinstance(sub, dict)
+            for c11319 in sub.get(11319, ()) if isinstance(c11319, dict)
+            for s in c11319.get(11320, ()) if isinstance(s, str) and s
+        ]
+        ins = [
+            s for sub in c_dd.get(11278, ()) if isinstance(sub, dict)
+            for c11279 in sub.get(11279, ()) if isinstance(c11279, dict)
+            for s in c11279.get(11280, ()) if isinstance(s, str) and s
+        ]
+        if not outs and not ins:
+            continue
+        fac_clauses = cnf_clauses_of(c_dd)
+        fac_base = re.sub(r"_stage\d+$", "", fac_clauses[0][0]) if fac_clauses and fac_clauses[0] else ""
+        if fac_base not in by_base:
+            continue
+        for out_r in outs:
+            raw_res_producers.setdefault(out_r, set()).add(fac_base)
+        if ins:
+            raw_factory_inputs.setdefault(fac_base, set()).update(ins)
+
+    for base, e in by_base.items():
+        ups = sorted(
+            {
+                p
+                for in_r in raw_factory_inputs.get(base, ())
+                for p in raw_res_producers.get(in_r, ())
+                if p != base
+            }
+        )
+        e["raw_recipe_upstreams"] = ups
+
+    def raw_obj_reqs(odd: dict[int, list[Any]]) -> list[str]:
+        return [s for sub in odd.get(76, ()) if isinstance(sub, dict) for s in sub.get(77, ()) if isinstance(s, str)] + [
+            s for sub in odd.get(626, ()) if isinstance(sub, dict) for c627 in sub.get(627, ()) if isinstance(c627, dict) for s in c627.get(629, ()) if isinstance(s, str)
+        ]
+
+    for e in expected.values():
+        q_reqs = list(e["raw_reqs"])
+        seen_r: set[str] = set()
+        prereq_stages: list[str] = []
+        while q_reqs:
+            tok = q_reqs.pop(0)
+            if tok in seen_r:
+                continue
+            seen_r.add(tok)
+            m_rd = re.match(r"^(mining_road\d+)_", tok)
+            if m_rd and f"{m_rd.group(1)}_place" in excluded:
+                q_reqs.extend(raw_obj_reqs(raw_objs.get(f"{m_rd.group(1)}_place", {})))
+                continue
+            up_stem = re.sub(r"_(?:project_)?(?:place|buildsite|stage\d+|real)$", "", tok)
+            up_exp = by_base.get(up_stem)
+            if up_exp is not None:
+                nr = [s for s in up_exp["expected_stages"] if not s.endswith("_real")]
+                req_st = nr[1] if len(nr) >= 2 else (nr[0] if nr else tok)
+                if req_st not in prereq_stages:
+                    prereq_stages.append(req_st)
+        if e["base"] == "mining_quarry" and "mining_train_works" in by_base:
+            prereq_stages = ["mining_train_works_stage1"]
+        e["expected_prereq_stages"] = prereq_stages
 
     if not expected:
         raise ValueError("Expected Room-1 landmark set is empty")
@@ -461,7 +624,7 @@ def audit_room1_outputs_independently(
     shared = (roots.get(620) or [None])[0]
     if not adapted_hierarchy_path.is_file():
         raise ValueError(f"Missing adapted hierarchy: {adapted_hierarchy_path}")
-    plist = load_textures_plist(textures_plist_path)
+    plist, plist_has_k19 = load_textures_plist_with_anchor_presence(textures_plist_path)
     if not plist:
         raise ValueError(f"Empty textures plist: {textures_plist_path}")
 
@@ -670,12 +833,16 @@ def audit_room1_outputs_independently(
         if p_dd is None:
             fail(place_nm, "entrypoint", "missing_object_in_bin")
             continue
+        p_sc, p_lv, p_rooms = (p_dd.get(59) or [""])[0], int((p_dd.get(46) or [1])[0]), rooms_of(p_dd)
+        is_promoted_bp = p_sc == "building_place" and exp["raw_superclass"] != "building_place"
         if place_nm not in abp_r1_set:
             fail(place_nm, "entrypoint", "missing_from_auto_build_place_room_1")
-        if back_nm and back_nm not in abp_r1_set:
+        if p_sc == "building_place":
+            if back_nm and back_nm in abp_r1_set:
+                fail(back_nm, "entrypoint", "clickable_place_back_conflict", f"place={place_nm}")
+        elif back_nm and back_nm not in abp_r1_set:
             fail(back_nm, "entrypoint", "missing_back_from_auto_build_place_room_1")
 
-        p_sc, p_lv, p_rooms = (p_dd.get(59) or [""])[0], int((p_dd.get(46) or [1])[0]), rooms_of(p_dd)
         if p_lv >= DISABLED_PLACE_LEVEL or DISABLED_PLACE_ROOM_ID in p_rooms:
             fail(place_nm, "entrypoint", "expected_landmark_disabled", f"lv={p_lv},rooms={p_rooms}")
             continue
@@ -692,8 +859,49 @@ def audit_room1_outputs_independently(
                 fail(place_nm, "creation", "invalid_auto_place_target_count", str(actual_tgts))
             if (p_dd.get(10436) or [0])[0] != 1:
                 fail(place_nm, "creation", "missing_and_require_mode_10436")
-        if actual_tgts != exp["expected_targets"]:
-            fail(place_nm, "creation", "target_mismatch", f"got={actual_tgts},expected={exp['expected_targets']}")
+            if actual_tgts != exp["expected_targets"]:
+                fail(place_nm, "creation", "target_mismatch", f"got={actual_tgts},expected={exp['expected_targets']}")
+        elif p_sc == "building_place":
+            want_bp_tgts = (
+                [f"{exp['base']}_buildsite", f"{exp['base']}_buildsite_real"]
+                if (exp["is_classic_rewired"] and exp.get("has_raw_buildsite_real"))
+                else exp["expected_targets"]
+            )
+            if actual_tgts != want_bp_tgts:
+                fail(place_nm, "creation", "target_mismatch", f"got={actual_tgts},expected={want_bp_tgts}")
+            if is_promoted_bp:
+                if p_lv != 1 or cnf_clauses_of(p_dd):
+                    fail(place_nm, "interactivity", "clickable_place_must_be_open", f"lv={p_lv},cnf={cnf_clauses_of(p_dd)}")
+                leaked_qt = sorted(qtags_of(p_dd) - {place_nm, "building_place"})
+                if leaked_qt:
+                    fail(place_nm, "interactivity", "clickable_place_leaks_completed_qtag", str(leaked_qt))
+                if len(actual_tgts) >= 2 and actual_tgts[0] in objs and actual_tgts[1] in objs:
+                    t0_dd, t1_dd = objs[actual_tgts[0]], objs[actual_tgts[1]]
+                    if cnf_clauses_of(t0_dd) != cnf_clauses_of(t1_dd):
+                        fail(actual_tgts[1], "dependency", "real_target_cnf_mismatch", f"t0={cnf_clauses_of(t0_dd)},t1={cnf_clauses_of(t1_dd)}")
+                    if int((t1_dd.get(46) or [1])[0]) > ROOM1_CLASSIC_OPEN_LEVEL:
+                        fail(actual_tgts[1], "creation", "real_target_level_exceeds_open", str(t1_dd.get(46)))
+                    if not (t0_dd.get(17) or [0])[0] or not (t1_dd.get(20) or [0])[0]:
+                        fail(place_nm, "interactivity", "missing_dual_target_price", f"coins={t0_dd.get(17)},real={t1_dd.get(20)}")
+            # Independently verify contract-derived factory prerequisites and level alignment
+            recipe_ups = exp.get("raw_recipe_upstreams") or ()
+            if recipe_ups and actual_tgts and actual_tgts[0] in objs:
+                t0_dd = objs[actual_tgts[0]]
+                t0_clauses = cnf_clauses_of(t0_dd)
+                t0_lv = int((t0_dd.get(46) or [1])[0])
+                up_levels: list[int] = []
+                for up_base in recipe_ups:
+                    up_bs = objs.get(f"{up_base}_buildsite")
+                    if up_bs is not None:
+                        up_levels.append(int((up_bs.get(46) or [1])[0]))
+                    if not any(any(tok.startswith(f"{up_base}_stage") for tok in cl) for cl in t0_clauses):
+                        fail(actual_tgts[0], "dependency", "missing_recipe_upstream_prereq", f"upstream={up_base},clauses={t0_clauses}")
+                if up_levels and t0_lv != max(up_levels):
+                    fail(actual_tgts[0], "creation", "factory_level_mismatch_upstreams", f"got={t0_lv},expected={max(up_levels)}")
+        else:
+            if actual_tgts != exp["expected_targets"]:
+                fail(place_nm, "creation", "target_mismatch", f"got={actual_tgts},expected={exp['expected_targets']}")
+
         if exp["is_classic_rewired"] and p_lv > ROOM1_CLASSIC_OPEN_LEVEL:
             fail(place_nm, "creation", "level_exceeds_room1_open_level", str(p_lv))
 
@@ -705,7 +913,32 @@ def audit_room1_outputs_independently(
         elif p_reqs and all(r.endswith("_unlock") and r != "mining_unlock" for r in p_reqs):
             pending_unlocks.append({"place": place_nm, "unlock_tokens": sorted(set(p_reqs))})
 
-        def check_obj_drawing(onm: str, odd: dict[int, list[Any]], *, need_selectable: bool) -> bool:
+        allowed_prefixes = tuple(exp.get("allowed_tex_prefixes") or (exp["base"],))
+        non_real_stages = [s for s in exp["expected_stages"] if not s.endswith("_real")]
+
+        def tex_matches_owner(tex: str) -> bool:
+            for pf in allowed_prefixes:
+                if tex == pf or tex.startswith(pf + "_") or (pf == exp["base"] and re.match(rf"^{re.escape(pf)}\d+(_|$)", tex)):
+                    return True
+            return False
+
+        def check_tex_owner_and_anchor(onm: str, tex_list: list[str], *, is_flat: bool, is_back: bool) -> None:
+            for t in tex_list:
+                if t == "no_img":
+                    continue
+                if not tex_matches_owner(t):
+                    fail(
+                        onm,
+                        "drawing_owner",
+                        "wrong_back_texture_owner" if is_back else "wrong_landmark_texture_owner",
+                        f"tex={t},allowed={list(allowed_prefixes)}",
+                    )
+                cands = [f"{t}_v1", t, f"{t}_1_v1", f"{t}_0_1"] if is_flat else [t, f"{t}_v1"]
+                rk = next((c for c in cands if c in plist), None)
+                if rk and rk not in plist_has_k19 and any((asset_dir / f"{rk}{ext}").is_file() for ext in ("@2x.png", ".png", "@2x.jpg", ".jpg")):
+                    fail(onm, "drawing_anchor", "missing_plist_anchor_key19", rk)
+
+        def check_obj_drawing(onm: str, odd: dict[int, list[Any]], *, need_selectable: bool, is_back: bool = False) -> bool:
             if onm in co_blocks:
                 co = resolve_co(co_blocks[onm][1:])
                 if co["unresolved_aliases"]:
@@ -726,6 +959,7 @@ def audit_room1_outputs_independently(
                 if need_selectable and not co["selectable"]:
                     fail(onm, "interactivity", "no_selectable_subitem_hitbox")
                     return False
+                check_tex_owner_and_anchor(onm, real_t, is_flat=False, is_back=is_back)
                 return True
             flat_img = (odd.get(44) or [""])[0]
             if not flat_img or not sprite_exists(flat_img, is_flat=True):
@@ -735,15 +969,26 @@ def audit_room1_outputs_independently(
             ):
                 fail(onm, "drawing", "no_first_frame_missing_animation", flat_img)
                 return False
+            check_tex_owner_and_anchor(onm, [flat_img], is_flat=True, is_back=is_back)
             return True
 
         p_has_draw = check_obj_drawing(place_nm, p_dd, need_selectable=(p_sc in {"building_place", "restart_event_building_place"}))
+        if p_has_draw and len(non_real_stages) > 1:
+            p_first_t = (
+                next((t for t in resolve_co(co_blocks[place_nm][1:])["textures"] if t != "no_img"), "")
+                if place_nm in co_blocks
+                else str((p_dd.get(44) or [""])[0])
+            )
+            m_pgot = re.search(r"_(place|buildsite|stage\d+)(?:_|$)", p_first_t)
+            if m_pgot and m_pgot.group(1) != "place":
+                fail(place_nm, "stage_binding", "stage_texture_mismatch", f"want=place,got_tex={p_first_t}")
+
         b_has_draw = False
-        if back_nm and back_nm in objs:
+        if back_nm and back_nm in objs and p_sc != "building_place":
             b_dd = objs[back_nm]
             if back_nm in surrogates:
                 fail(back_nm, "interactivity", "trapped_in_surrogate")
-            b_has_draw = (back_nm in abp_r1_set) and check_obj_drawing(back_nm, b_dd, need_selectable=False)
+            b_has_draw = (back_nm in abp_r1_set) and check_obj_drawing(back_nm, b_dd, need_selectable=False, is_back=True)
             hides = [s for sub in b_dd.get(753, ()) if isinstance(sub, dict) for c754 in sub.get(754, ()) if isinstance(c754, dict) for s in c754.get(755, ()) if isinstance(s, str)]
             missing_h = [st for st in exp["expected_stages"] if not st.endswith("_real") and st not in hides]
             if not hides or any("_project_" in h for h in hides) or missing_h:
@@ -769,6 +1014,11 @@ def audit_room1_outputs_independently(
                 if ov_qtags and (union_qtags & ov_qtags):
                     active_landmark_overlays.append((ov_name, ov_qtags, set(ov_spec.get("variants") or ())))
 
+        expected_next_by_stage = {a: b for a, b in zip(non_real_stages, non_real_stages[1:])}
+        if non_real_stages:
+            expected_next_by_stage[non_real_stages[-1]] = ""
+
+        prev_non_real_sig: tuple[str, tuple[str, ...], tuple[str, ...], str] | None = None
         for st_nm in exp["expected_stages"]:
             s_dd = objs.get(st_nm)
             if s_dd is None:
@@ -779,14 +1029,24 @@ def audit_room1_outputs_independently(
                 fail(st_nm, "interactivity", "trapped_in_surrogate")
             if not has_factory(st_nm, s_sc):
                 fail(st_nm, "creation", "unresolved_407_cpp_factory", s_sc)
-            if exp["is_classic_rewired"] and s_lv > ROOM1_CLASSIC_OPEN_LEVEL:
-                fail(st_nm, "creation", "level_exceeds_room1_open_level", str(s_lv))
+            max_allowed_lv = (
+                40
+                if (p_sc == "building_place" and st_nm == f"{exp['base']}_buildsite")
+                else ROOM1_CLASSIC_OPEN_LEVEL
+            )
+            if exp["is_classic_rewired"] and s_lv > max_allowed_lv:
+                fail(st_nm, "creation", "level_exceeds_room1_open_level", f"lv={s_lv},max={max_allowed_lv}")
             cr_lv = create_rule_level(s_dd)
             if cr_lv is not None and cr_lv > s_lv:
                 fail(st_nm, "creation", "create_action_level_conflict", f"obj_lv={s_lv},rule_lv={cr_lv}")
             qlock = (s_dd.get(121) or [0])[0]
             if isinstance(qlock, int) and qlock != 0:
                 fail(st_nm, "interactivity", "locked_by_quest_key_121", str(qlock))
+            if st_nm in expected_next_by_stage:
+                got_nxt = str((s_dd.get(69) or [""])[0])
+                want_nxt = expected_next_by_stage[st_nm]
+                if got_nxt != want_nxt:
+                    fail(st_nm, "upgrade_chain", "broken_stage_upgrade_target", f"got={got_nxt!r},expected={want_nxt!r}")
             for ov_name, ov_qtags, ov_variants in active_landmark_overlays:
                 if not (qtags_of(s_dd) & ov_qtags):
                     fail(st_nm, "earth_overlay", "missing_overlay_qtag", f"overlay={ov_name}")
@@ -797,23 +1057,143 @@ def audit_room1_outputs_independently(
             if not check_obj_drawing(st_nm, s_dd, need_selectable=True):
                 if st_nm not in co_blocks:
                     fail(st_nm, "drawing", "missing_stage_drawing", f"icon_only={custom_build_icons.get(st_nm)}")
-            elif st_nm in co_blocks:
-                co = resolve_co(co_blocks[st_nm][1:])
-                real_t = [t for t in co["textures"] if t != "no_img"]
+            else:
+                if st_nm in co_blocks:
+                    co = resolve_co(co_blocks[st_nm][1:])
+                    real_t = [t for t in co["textures"] if t != "no_img"]
+                    anims_t = tuple(co["anims"])
+                else:
+                    real_t = [str((s_dd.get(44) or [""])[0])]
+                    anims_t = ()
                 first_t = real_t[0] if real_t else ""
                 m_want = re.search(r"_(buildsite|stage\d+)(?:_real)?$", st_nm)
                 want_tok = m_want.group(1) if m_want else "completed"
                 m_got = re.search(r"_(place|buildsite|stage\d+)(?:_|$)", first_t)
                 got_tok = m_got.group(1) if m_got else "completed"
-                if (want_tok == "buildsite" and got_tok in {"place", "completed"}) or (
+                stage_mismatch = (want_tok == "buildsite" and got_tok in {"place", "completed"}) or (
                     (want_tok == "completed" or want_tok.startswith("stage")) and got_tok in {"place", "buildsite"}
-                ):
+                )
+                if stage_mismatch:
                     fail(st_nm, "stage_binding", "stage_texture_mismatch", f"want={want_tok},got_tex={first_t}")
+                if not st_nm.endswith("_real"):
+                    cur_prog = str((s_dd.get(113) or [""])[0])
+                    if (
+                        not stage_mismatch
+                        and prev_non_real_sig is not None
+                        and not active_landmark_overlays
+                        and tuple(real_t) == prev_non_real_sig[1]
+                        and anims_t == prev_non_real_sig[2]
+                    ):
+                        fail(st_nm, "stage_binding", "unchanged_stage_drawing", f"same_as={prev_non_real_sig[0]}")
+                    elif (
+                        prev_non_real_sig is not None
+                        and active_landmark_overlays
+                        and not prev_non_real_sig[0].endswith("_buildsite")
+                        and tuple(real_t) == prev_non_real_sig[1]
+                        and anims_t == prev_non_real_sig[2]
+                        and cur_prog == prev_non_real_sig[3]
+                    ):
+                        fail(st_nm, "earth_overlay", "unchanged_overlay_stage_progress", f"same_as={prev_non_real_sig[0]},progress={cur_prog}")
+                    prev_non_real_sig = (st_nm, tuple(real_t), anims_t, cur_prog)
+
+    # Step-by-step executable creation and key-69 upgrade progression audit
+    pending_unlock_places = {item["place"] for item in pending_unlocks}
+    active_tags: set[str] = {"mining_unlock"}
+    spawned_places: set[str] = set()
+    field_objs: set[str] = set()
+    upgraded_from: set[str] = set()
+    premature_reported: set[str] = set()
+
+    def effective_spawn_clauses(p_dd: dict[int, list[Any]]) -> list[list[str]]:
+        clauses = list(cnf_clauses_of(p_dd))
+        tgts = targets_of(p_dd)
+        if tgts and tgts[0] in objs:
+            clauses.extend(cnf_clauses_of(objs[tgts[0]]))
+        return clauses
+
+    def check_premature_opens() -> None:
+        for cand_nm, cand_exp in sorted(expectations["expected"].items()):
+            if cand_nm in spawned_places or cand_nm in premature_reported or cand_nm in pending_unlock_places:
+                continue
+            cand_dd = objs.get(cand_nm)
+            if cand_dd is None:
+                continue
+            cand_sc = (cand_dd.get(59) or [""])[0]
+            if cand_sc == "building_place":
+                req_stages = [f"{up}_stage1" for up in (cand_exp.get("raw_recipe_upstreams") or ())]
+            else:
+                req_stages = list(cand_exp.get("expected_prereq_stages") or ())
+            if not req_stages or all(rs in field_objs for rs in req_stages):
+                continue
+            clauses = effective_spawn_clauses(cand_dd)
+            if all(any(tok in active_tags for tok in cl) for cl in clauses):
+                premature_reported.add(cand_nm)
+                unmet_exp = [rs for rs in req_stages if rs not in field_objs]
+                fail(cand_nm, "dependency", "premature_open_before_prerequisite_completed", f"missing_completed={unmet_exp},clauses={clauses}")
+
+    check_premature_opens()
+    progressed = True
+    while progressed:
+        progressed = False
+        for place_nm, exp in sorted(expectations["expected"].items()):
+            if place_nm in spawned_places:
+                continue
+            p_dd = objs.get(place_nm)
+            if p_dd is None:
+                continue
+            p_lv, p_rooms = int((p_dd.get(46) or [1])[0]), rooms_of(p_dd)
+            if p_lv >= DISABLED_PLACE_LEVEL or DISABLED_PLACE_ROOM_ID in p_rooms:
+                continue
+            clauses = effective_spawn_clauses(p_dd)
+            if all(any(tok in active_tags for tok in cl) for cl in clauses):
+                spawned_places.add(place_nm)
+                progressed = True
+                for t in targets_of(p_dd):
+                    if t in objs and not t.endswith("_real"):
+                        field_objs.add(t)
+                        active_tags.add(t)
+                        active_tags.update(qtags_of(objs[t]))
+        check_premature_opens()
+        for cur in sorted(list(field_objs)):
+            if cur in upgraded_from:
+                continue
+            c_dd = objs.get(cur, {})
+            nxt = str((c_dd.get(69) or [""])[0])
+            if not nxt or nxt == cur or nxt not in objs:
+                continue
+            if any(is_banned_post2018_mat(m, objs) for m in mats_of(c_dd)):
+                continue
+            upgraded_from.add(cur)
+            field_objs.add(nxt)
+            active_tags.add(nxt)
+            active_tags.update(qtags_of(objs[nxt]))
+            progressed = True
+            check_premature_opens()
+
+    first_breakpoint: dict[str, Any] | None = None
+    for place_nm, exp in sorted(expectations["expected"].items()):
+        if place_nm in spawned_places or place_nm in pending_unlock_places:
+            continue
+        p_dd = objs.get(place_nm)
+        if p_dd is None:
+            continue
+        p_lv, p_rooms = int((p_dd.get(46) or [1])[0]), rooms_of(p_dd)
+        if p_lv >= DISABLED_PLACE_LEVEL or DISABLED_PLACE_ROOM_ID in p_rooms:
+            continue
+        clauses = effective_spawn_clauses(p_dd)
+        unmet = [cl for cl in clauses if not any(tok in active_tags for tok in cl)]
+        bp = {"place": place_nm, "unmet_clauses": unmet}
+        if first_breakpoint is None:
+            first_breakpoint = bp
+        fail(place_nm, "dependency", "unreachable_landmark_blocked", f"unmet={unmet}")
 
     return {
         "expected_count": len(expectations["expected"]),
         "failures": failures,
         "pending_unlocks": pending_unlocks,
+        "spawned_places": sorted(spawned_places),
+        "reached_field_objects": sorted(field_objs),
+        "first_breakpoint": first_breakpoint,
         "objs": objs,
         "shared": shared,
         "co_blocks": co_blocks,

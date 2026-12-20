@@ -29,12 +29,28 @@ DEFAULT_CITY_XML = (
 )
 
 FALLBACK_CITY_XML = (
-    b'<country coins="41300" gold="5" population="1115" max_population="1500" exp="6" level="1" room_information="{}">'
-    b'<field zero_x="0" zero_y="0" size_x="90" size_y="90" bounds="[]">'
-    b'<log_hut id="8645139" x="45" y="45" rotation="0" state="2"/>'
-    b'<log_hut id="8645140" x="46" y="45" rotation="0" state="2"/>'
-    b'<burger_joint id="8645154" x="47" y="45" rotation="0" state="5"/>'
-    b'</field><barn/><friends/><gifts><available><brick id="1"/></available></gifts></country>'
+    b'<country owner_id="" level="1" exp="6" current_level_exp="0" next_level_exp="50" '
+    b'gold="3" coins="41300" spent_coins="" auto="" quest_flag="0" version="" adv_counter="0" '
+    b'population="1115" max_population="2125" tax="0" request_reward_count="0" next_limited_request="0" '
+    b'wish_list="" shed="" staff="{}" staff_all="{}" respect="0" respect_level="1" '
+    b'visitors="" new_visitors="0" accelerated_items="" advance_items="{}" new_bonus="" bonus="">'
+    b'<field zero_x="45" zero_y="45" size_x="54" size_y="54" '
+    b'bounds=\x27{"size_x":{"x":45,"y":45,"width":9,"height":9}}\x27>'
+    b'<log_hut id="8645139" x="46" y="50" output_fill="10" state="2"/>'
+    b'<log_hut id="8645140" x="48" y="50" output_fill="10" state="2"/>'
+    b'<bungalow_new id="8645141" x="47" y="50" output_fill="15" state="2"/>'
+    b'<wind_power id="8645152" x="49" y="52" state="2"/>'
+    b'<wind_power id="8645153" x="48" y="52" state="2"/>'
+    b'<wind_power id="8645160" x="47" y="52" state="2"/>'
+    b'<burger_joint id="8645154" x="45" y="48" output_fill="250" state="5" rotation="true"/>'
+    b'<tree_poplar id="8645155" x="50" y="52" output_fill="100" state="2"/>'
+    b'<tree_oak id="8645156" x="45" y="50" output_fill="125" state="2"/>'
+    b'<machine_shop_new id="8645157" x="52" y="50" state="2"/>'
+    b'<blamco_inc_new id="8645158" x="50" y="50" state="2"/>'
+    b'<water_tower_was id="8645159" x="48" y="51" output_fill="550" state="2"/>'
+    b'</field><barn/><quests/><gifts><received/><available/></gifts><friends/>'
+    b'<neighbors max_neighbors="9" last_suggest_neighbors_date="0"><new_neighbors/></neighbors>'
+    b'<messages/></country>'
 )
 
 
@@ -188,6 +204,26 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         for oid in ("9999002", "9999003", "9999004"):
             self.assertEqual((repo.get_object(pid, oid)["x"], repo.get_object(pid, oid)["y"]), (41, 74))
         self.assertEqual((repo.get_object(pid, "770001")["x"], repo.get_object(pid, "770001")["y"]), (30, 50))
+
+        # Room-1 pre-built railroad one-shot migration removes superseded Room-1 rail
+        # tiles/turns/crossings while preserving Room-1 stations and Room-0 objects.
+        r1_pid = "apk_r1_rail_migration"
+        with repo.transaction():
+            repo.create_profile(r1_pid, r1_pid, self.clock[0])
+            repo.upsert_object(r1_pid, "91001", type_name="mining_railroad_buildsite16", x=128, y=31, room_id=1)
+            repo.upsert_object(r1_pid, "91002", type_name="mining_railroad21", x=124, y=39, room_id=1)
+            repo.upsert_object(r1_pid, "91003", type_name="railroad_turn20", x=124, y=42, room_id=1)
+            repo.upsert_object(r1_pid, "91004", type_name="railway_crossing1", x=124, y=26, room_id=1)
+            repo.upsert_object(r1_pid, "91005", type_name="mining_wood_station_stage2", x=124, y=46, room_id=1)
+            repo.upsert_object(r1_pid, "91006", type_name="mining_railroad_buildsite16", x=10, y=10, room_id=0)
+            r1_m1 = repo.migrate_legacy_unsupported_objects(r1_pid)
+            r1_m2 = repo.migrate_legacy_unsupported_objects(r1_pid)
+        self.assertEqual(r1_m1["removed"], 4)
+        self.assertEqual(r1_m2["removed"], 0)
+        for dead_oid in ("91001", "91002", "91003", "91004"):
+            self.assertIsNone(repo.get_object(r1_pid, dead_oid))
+        self.assertIsNotNone(repo.get_object(r1_pid, "91005"))
+        self.assertIsNotNone(repo.get_object(r1_pid, "91006"))
 
     def test_barn_gift_and_all_gifts_to_barn_handlers(self) -> None:
         pid = "apk_gift_barn_test"
@@ -992,6 +1028,26 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         for node in avail:
             self.assertEqual(node.attrib.get("quantity"), "1")
             self.assertEqual(node.attrib.get("new"), "false")
+
+        # Keep FALLBACK_CITY_XML aligned with 4.07 starter premises even when default_city.xml is present.
+        fb_auth = LocalAuthority(
+            self.root / "fallback.db", self.root / "fb_profiles", self.catalog,
+            clock_source=lambda: self.clock[0], default_city_template=FALLBACK_CITY_XML,
+        )
+        try:
+            fb_city = fb_auth.open_legacy_session("apk_fallback_contract")
+            self.assertEqual(
+                (fb_city["profile"]["coins"], fb_city["profile"]["gold"], fb_city["profile"]["population"], fb_city["profile"]["max_population"]),
+                (41300, 3, 1115, 2125),
+            )
+            self.assertLessEqual({"8645139", "8645140", "8645154", "8645157"}, {o["object_id"] for o in fb_city["objects"]})
+            fb_root = ET.fromstring(city_to_xml(fb_city, FALLBACK_CITY_XML, type_id_resolver=fb_auth.type_id_for))
+            self.assertNotIn("room_information", fb_root.attrib)
+            fb_field = fb_root.find("./field")
+            assert fb_field is not None
+            self.assertEqual(json.loads(fb_field.attrib["bounds"])["size_x"], {"x": 45, "y": 45, "width": 9, "height": 9})
+        finally:
+            fb_auth.close()
 
     def test_gateway_http_rail_ack_balance_and_room_switch(self) -> None:
         from urllib.parse import urlencode
