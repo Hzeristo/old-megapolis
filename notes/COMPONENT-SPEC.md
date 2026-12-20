@@ -24,7 +24,7 @@ JSON 客户端 ── server.py ──────────────┤
 
 ### 2.1 静态适配与目录导出
 
-[abba_adapter.py](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) · [内容过滤名单](../rebuild/local_service/src/megapolis_local_service/classic_407.py) · [主城地标配置](../rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json) · [二进制格式](NAMED-STORAGE-RECOVERY.md)
+[abba_adapter.py](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) · [内容过滤名单](../rebuild/local_service/src/megapolis_local_service/classic_407.py) · [主城地标配置](../rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json) · [Room 1 工业园区解锁规格](ROOM1-INDUSTRIAL-PROGRESSION.md) · [二进制格式](NAMED-STORAGE-RECOVERY.md)
 
 | 产物 | 处理内容 |
 | --- | --- |
