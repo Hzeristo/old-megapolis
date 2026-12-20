@@ -2,7 +2,7 @@
 
   python tools ref 0x01767020   Locate an ELF VA in the saved disassembly
   python tools re stats         Query the local SQLite index (re --help)
-  python tools ui presets       Show ADB gestures and HUD presets (ui --help)
+  python tools ui presets       Show HUD presets and TA defaults (ui --help)
   python tools test -v          Run the local service test suite
 """
 

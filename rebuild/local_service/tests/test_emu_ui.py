@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import base64
 import importlib.util
 import io
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,66 +21,293 @@ sys.modules["emu_ui"] = emu_ui
 _SPEC.loader.exec_module(emu_ui)
 
 
+class _MockTaServer:
+    """In-process HTTP server mimicking Megapolis 4.07 `sqc_mt_agent`."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict] = []
+        self.zoom = 0.1
+        self.scroll_pos = [0.0, 0.0]
+        self.fail_next_action: str | None = None
+        parent = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                return
+
+            def do_GET(self) -> None:
+                if self.path == "/dumptree":
+                    body = 'onJsonp({"result":"OK","message":{"className":"root","children":[]}})'.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8")
+                req = json.loads(raw)
+                decoded_args = [
+                    base64.b64decode(a.encode("ascii")).decode("utf-8")
+                    for a in req.get("args", [])
+                ]
+                parent.requests.append({
+                    "mtcommand": req.get("mtcommand"),
+                    "componentType": req.get("componentType"),
+                    "action": req.get("action"),
+                    "raw_args": req.get("args", []),
+                    "args": decoded_args,
+                })
+                resp = parent._dispatch(req, decoded_args)
+                body = json.dumps(resp).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self._httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self._httpd.server_address[1]
+        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+
+    def _dispatch(self, req: dict, args: list[str]) -> dict:
+        cmd = req.get("mtcommand")
+        if cmd == "PING":
+            return {
+                "result": "OK",
+                "message": {"game_ready": True, "screen_size": [1920, 1080], "gameErrors": []},
+                "fps": "59.00",
+            }
+        action = req.get("action")
+        if parent_fail := self.fail_next_action:
+            if action == parent_fail:
+                self.fail_next_action = None
+                return {"result": "ERROR", "message": "Object not found"}
+        if action == "setZoom":
+            self.zoom = float(args[0])
+            return {"result": "OK", "message": "set zoom"}
+        if action == "getScreenOptions":
+            return {"result": "OK", "message": {"type": "2d", "zoom": [f"{self.zoom:g}", "0.1", "0.9"]}}
+        if action == "ScrollToFieldPos":
+            self.scroll_pos = [float(args[0]) * 10.0, -float(args[1])]
+            return {"result": "OK", "message": ""}
+        if action == "GetScrollPos":
+            return {"result": "OK", "message": list(self.scroll_pos)}
+        if action == "GetFieldToScreen":
+            return {"result": "OK", "message": [340.0, 191.0]}
+        if action == "ScrollToObjectById":
+            return {"result": "OK", "message": f"Field focused on {args[0]}"}
+        if action == "tap_by_id":
+            return {"result": "OK", "message": "tap processed"}
+        if action == "getGameObjByPos":
+            return {
+                "result": "OK",
+                "message": [{"name": "airport_terminal_stage1", "id": 8645305, "field_coords": [int(args[0]), int(args[1]), 3, 3]}],
+            }
+        if action == "getGameObjById":
+            return {
+                "result": "OK",
+                "message": {"name": "airport_terminal_stage1", "id": int(args[0]), "field_coords": [41, 74, 3, 3]},
+            }
+        if action == "get_object_point_by_id":
+            return {"result": "OK", "message": [393.0, 131.0]}
+        return {"result": "ERROR", "message": f"Unknown command {action}"}
+
+    def __enter__(self) -> "_MockTaServer":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._httpd.shutdown()
+        self._httpd.server_close()
+
+
 class TestEmuUI(unittest.TestCase):
-    def test_pan_cli_accepts_signed_axes(self) -> None:
-        for axis, compass in (("+x", "se"), ("-x", "nw"), ("+y", "ne"), ("-y", "sw")):
-            with self.subTest(axis=axis), patch.object(emu_ui.subprocess, "check_output") as adb:
-                with redirect_stdout(io.StringIO()):
-                    rc = emu_ui.main([
-                        "--adb", "mock-adb", "-s", "emulator-5554", "pan", axis,
-                        "--duration", "350", "--no-diff", "--wait", "0",
-                    ])
+    def test_drag_commands_removed_from_cli(self) -> None:
+        for removed in ("pan", "swipe"):
+            with self.subTest(cmd=removed), redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    emu_ui.build_parser().parse_args([removed])
+                self.assertEqual(ctx.exception.code, 2)
+
+    def test_update_settings_ini_text_has_no_spaces_around_equals(self) -> None:
+        fresh = emu_ui.update_settings_ini_text("", enabled=True, port=16863)
+        self.assertEqual(fresh, "[test]\nserver_enable=1\nserver_port=16863\n")
+
+        # Preserves unrelated sections and sibling keys in [test]
+        existing = "[logs]\nlevel=6\n\n[test]\nwidget_inspector_enable=1\nserver_enable = 0\n"
+        enabled = emu_ui.update_settings_ini_text(existing, enabled=True, port=16864)
+        self.assertEqual(
+            enabled,
+            "[logs]\nlevel=6\n\n[test]\nwidget_inspector_enable=1\nserver_enable=1\nserver_port=16864\n",
+        )
+
+        # Disabling removes only TA server keys and preserves the rest
+        disabled = emu_ui.update_settings_ini_text(enabled or "", enabled=False)
+        self.assertEqual(disabled, "[logs]\nlevel=6\n\n[test]\nwidget_inspector_enable=1\n")
+
+        # Disabling when only TA keys exist yields None (remove settings.ini)
+        self.assertIsNone(emu_ui.update_settings_ini_text(fresh or "", enabled=False))
+
+    def test_ta_wire_encoding_and_dumptree_parsing(self) -> None:
+        payload = emu_ui.build_ta_payload("PLAY", component_type="field", action="ScrollToFieldPos", args=[41, 74])
+        self.assertEqual(payload["mtcommand"], "PLAY")
+        self.assertEqual(payload["componentType"], "field")
+        self.assertEqual(payload["monkeyId"], "*")
+        self.assertEqual(payload["args"], ["NDE=", "NzQ="])
+
+        self.assertEqual(
+            emu_ui.parse_dumptree_response('onJsonp({"result":"OK","message":{"className":"root"}})'),
+            {"result": "OK", "message": {"className": "root"}},
+        )
+        self.assertEqual(
+            emu_ui.parse_dumptree_response('{"result":"OK"}'),
+            {"result": "OK"},
+        )
+
+    def test_ta_cli_commands_against_mock_http_server(self) -> None:
+        with _MockTaServer() as srv:
+            base = ["--adb", "mock-adb", "-s", "emulator-5554", "--ta-port", str(srv.port)]
+
+            # ping
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = emu_ui.main([*base, "ping"])
+            self.assertEqual(rc, 0)
+            self.assertTrue(json.loads(out.getvalue())["message"]["game_ready"])
+
+            # goto with --zoom sets zoom before ScrollToFieldPos
+            srv.requests.clear()
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = emu_ui.main([*base, "goto", "41", "74", "--zoom", "0.5", "--no-diff", "--wait", "0"])
+            self.assertEqual(rc, 0)
+            parsed = json.loads(out.getvalue())
+            self.assertEqual(parsed["tile"], [41, 74])
+            self.assertEqual(parsed["logical_screen"], [340.0, 191.0])
+            self.assertEqual(
+                [(r["action"], r["args"]) for r in srv.requests],
+                [
+                    ("setZoom", ["0.5"]),
+                    ("getScreenOptions", []),
+                    ("ScrollToFieldPos", ["41", "74"]),
+                    ("GetScrollPos", []),
+                    ("GetFieldToScreen", ["41", "74"]),
+                ],
+            )
+
+            # focus
+            srv.requests.clear()
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = emu_ui.main([*base, "focus", "8645305", "--no-diff", "--wait", "0"])
+            self.assertEqual(rc, 0)
+            parsed = json.loads(out.getvalue())
+            self.assertEqual(parsed["ta_message"], "Field focused on 8645305")
+            self.assertEqual(parsed["object"]["name"], "airport_terminal_stage1")
+
+            # zoom
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = emu_ui.main([*base, "zoom", "0.6", "--no-diff", "--wait", "0"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out.getvalue())["screen_options"]["zoom"][0], "0.6")
+
+            # tap-id with --focus
+            srv.requests.clear()
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = emu_ui.main([*base, "tap-id", "8645305", "--focus", "--no-diff", "--wait", "0"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                [(r["action"], r["args"]) for r in srv.requests],
+                [("ScrollToObjectById", ["8645305"]), ("tap_by_id", ["8645305"])],
+            )
+
+            # obj --at / --id / --tile-screen
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = emu_ui.main([*base, "obj", "--at", "41", "74"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out.getvalue())["objects"][0]["id"], 8645305)
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = emu_ui.main([*base, "obj", "--id", "8645305"])
+            self.assertEqual(rc, 0)
+            obj_res = json.loads(out.getvalue())
+            self.assertEqual(obj_res["object"]["name"], "airport_terminal_stage1")
+            self.assertEqual(obj_res["logical_point"], [393.0, 131.0])
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = emu_ui.main([*base, "obj", "--tile-screen", "41", "74"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out.getvalue())["logical_screen"], [340.0, 191.0])
+
+            # dumptree -> file
+            with tempfile.TemporaryDirectory() as tmp:
+                tree_path = Path(tmp) / "tree.json"
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    rc = emu_ui.main([*base, "dumptree", "--out", str(tree_path)])
                 self.assertEqual(rc, 0)
-                coords = emu_ui.compute_pan_swipe(compass)
-                adb.assert_called_once_with([
-                    "mock-adb", "-s", "emulator-5554", "shell", "input", "swipe",
-                    *map(str, coords), "350",
-                ])
+                self.assertEqual(json.loads(tree_path.read_text(encoding="utf-8"))["message"]["className"], "root")
 
-    def test_safe_drag_zone_boundaries(self) -> None:
-        # HUD margins that historically swallowed swipes -> MUST be rejected
-        self.assertFalse(emu_ui.is_in_safe_drag_zone(1450, 140))  # top HUD
-        self.assertFalse(emu_ui.is_in_safe_drag_zone(200, 500))   # left sidebar
-        self.assertFalse(emu_ui.is_in_safe_drag_zone(1800, 400))  # right icons
-        self.assertFalse(emu_ui.is_in_safe_drag_zone(960, 960))   # bottom dock
-        # Central map viewport -> MUST be accepted
-        self.assertTrue(emu_ui.is_in_safe_drag_zone(960, 540))
-        self.assertTrue(emu_ui.is_in_safe_drag_zone(350, 240))
-        self.assertTrue(emu_ui.is_in_safe_drag_zone(1550, 820))
+            # TA command error returns exit code 5
+            srv.fail_next_action = "getGameObjById"
+            err = io.StringIO()
+            with redirect_stderr(err):
+                rc = emu_ui.main([*base, "obj", "--id", "999999"])
+            self.assertEqual(rc, 5)
+            self.assertIn("ta_command_failed", err.getvalue())
 
-    def test_pan_vectors_stay_in_safe_rect_and_invert_finger_direction(self) -> None:
-        for direction in emu_ui.PAN_CAMERA_VECTORS:
-            x1, y1, x2, y2 = emu_ui.compute_pan_swipe(direction, distance=900)
-            self.assertTrue(
-                emu_ui.is_in_safe_drag_zone(x1, y1),
-                f"{direction} start {(x1, y1)} escaped SAFE_DRAG_RECT",
-            )
-            self.assertTrue(
-                emu_ui.is_in_safe_drag_zone(x2, y2),
-                f"{direction} end {(x2, y2)} escaped SAFE_DRAG_RECT",
-            )
+    def test_ta_enable_and_disable_adb_flow(self) -> None:
+        written: list[tuple[str, str]] = []
+        removed: list[str] = []
+        forwarded: list[tuple[int, int]] = []
+        unforwarded: list[int] = []
 
-        # +x (SE): camera moves down-right -> finger must drag up-left
-        x1, y1, x2, y2 = emu_ui.compute_pan_swipe("+x", distance=700)
-        self.assertLess(x2, x1)
-        self.assertLess(y2, y1)
+        with (
+            patch.object(emu_ui.AdbRunner, "read_device_text", return_value=None),
+            patch.object(emu_ui.AdbRunner, "write_device_text", side_effect=lambda p, c: written.append((p, c))),
+            patch.object(emu_ui.AdbRunner, "forward", side_effect=lambda hp, dp: forwarded.append((hp, dp))),
+            redirect_stdout(io.StringIO()),
+        ):
+            rc = emu_ui.main(["--adb", "mock-adb", "-s", "emulator-5554", "ta-enable"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(written, [(emu_ui.DEVICE_SETTINGS_INI, "[test]\nserver_enable=1\nserver_port=16863\n")])
+        self.assertEqual(forwarded, [(16863, 16863)])
 
-        # +y (NE): camera moves up-right -> finger must drag down-left
-        x1, y1, x2, y2 = emu_ui.compute_pan_swipe("+y", distance=700)
-        self.assertLess(x2, x1)
-        self.assertGreater(y2, y1)
+        with (
+            patch.object(
+                emu_ui.AdbRunner,
+                "read_device_text",
+                return_value="[test]\nserver_enable=1\nserver_port=16863\n",
+            ),
+            patch.object(emu_ui.AdbRunner, "remove_device_file", side_effect=lambda p: removed.append(p)),
+            patch.object(emu_ui.AdbRunner, "remove_forward", side_effect=lambda hp: unforwarded.append(hp)),
+            redirect_stdout(io.StringIO()),
+        ):
+            rc = emu_ui.main(["--adb", "mock-adb", "-s", "emulator-5554", "ta-disable"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(removed, [emu_ui.DEVICE_SETTINGS_INI])
+        self.assertEqual(unforwarded, [16863])
 
-        # -x (NW): camera moves up-left -> finger must drag down-right
-        x1, y1, x2, y2 = emu_ui.compute_pan_swipe("-x", distance=700)
-        self.assertGreater(x2, x1)
-        self.assertGreater(y2, y1)
+    def test_presets_and_resolve_point(self) -> None:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = emu_ui.main(["presets"])
+        self.assertEqual(rc, 0)
+        presets = json.loads(out.getvalue())
+        self.assertEqual(presets["ta_default_port"], 16863)
+        self.assertNotIn("pan_directions", presets)
+        self.assertNotIn("safe_drag_rect", presets)
 
-        # -y (SW): camera moves down-left -> finger must drag up-right
-        x1, y1, x2, y2 = emu_ui.compute_pan_swipe("-y", distance=700)
-        self.assertGreater(x2, x1)
-        self.assertLess(y2, y1)
-
-    def test_resolve_point_presets_and_coords(self) -> None:
         self.assertEqual(emu_ui.resolve_point("world_map", None), (1863, 388, "world_map"))
         self.assertEqual(emu_ui.resolve_point("dialog_close", None), (1566, 163, "dialog_close"))
         self.assertEqual(emu_ui.resolve_point("545", "875"), (545, 875, "xy"))
@@ -122,11 +352,11 @@ class TestEmuUI(unittest.TestCase):
         self.assertEqual(d2.status, "major_change")
         self.assertGreater(d2.viewport_diff_pct, 50.0)
 
-    def test_grid_overlay_and_cli_unsafe_swipe_guardrail(self) -> None:
+    def test_grid_overlay_cli(self) -> None:
         w, h = 640, 360
         base = bytearray([30, 80, 40, 255] * (w * h))
         gridded = emu_ui.render_grid_overlay(
-            w, h, base, minor_step=100, major_step=200, safe_rect=(100, 80, 540, 280), marks=[(320, 180, "TARGET")]
+            w, h, base, minor_step=100, major_step=200, marks=[(320, 180, "TARGET")]
         )
         self.assertEqual(len(gridded), len(base))
         self.assertNotEqual(gridded, base)
@@ -143,13 +373,6 @@ class TestEmuUI(unittest.TestCase):
             parsed = json.loads(out_buf.getvalue())
             self.assertEqual(parsed["size"], [w, h])
             self.assertEqual(parsed["marks"], 1)
-
-        # Unsafe swipe starting on top HUD must fail with exit code 3 before touching ADB
-        err_buf = io.StringIO()
-        with redirect_stderr(err_buf):
-            rc = emu_ui.main(["--adb", "nonexistent_adb", "swipe", "1450", "140", "450", "820"])
-        self.assertEqual(rc, 3)
-        self.assertIn("unsafe_drag_start", err_buf.getvalue())
 
 
 if __name__ == "__main__":

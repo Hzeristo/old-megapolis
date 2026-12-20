@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 """Megapolis 4.07 Android Emulator UI Automation & Verification Helper.
 
-Zero-dependency (Python 3 stdlib only) ADB UI harness designed to eliminate
-wasted live-verification iterations caused by:
-  - Swipes starting on HUD overlay margins (swallowed by UI layer -> NO-OP)
-  - Eyeballed pixel coordinates off by 40-60px (solved via --grid overlay)
-  - Inverted 45-degree isometric pan directions (solved via `pan +x/-x/+y/-y`)
-  - Missing post-animation wait windows or unnoticed NO-OP frames (auto diff%)
-  - PowerShell 5.1 text-redirected PNG corruption (binary exec-out screencap)
+Zero-dependency (Python 3 stdlib only) harness built around the 4.07 client's
+built-in Test Automation HTTP server (`sqc_mt_agent` on port 16863) plus ADB
+screenshots and HUD taps:
+  - Direct tile-coordinate camera jumps (`goto x y --zoom ...`) replacing blind dragging
+  - Direct object focus, zoom, inspection, and tap-by-ID (`focus`, `zoom`, `tap-id`, `obj`)
+  - Automatic `settings.ini` (`server_enable=1` without spaces) & `adb forward` setup
+  - Lossless binary `exec-out screencap -p` PNG capture (avoids PowerShell 5.1 text corruption)
+  - Offline coordinate grid overlay (`grid`) and before/after frame diff (`diff`)
 
 Run `python tools ui --help` from the repository root. See tools/README.md
-for device selection, camera directions, screenshots, and offline checks.
+for device selection, TA commands, HUD presets, screenshots, and offline checks.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
+import http.client
 import json
-import math
 import os
 import shutil
 import struct
@@ -26,20 +28,26 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 import zlib
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable, Optional, Sequence, Tuple
+from typing import Any, Iterable, Optional, Sequence, Tuple
 
 # Verified Megapolis 4.07 landscape physical resolution on Megapolis_X86_API28.
-# adb screencap -p and adb shell input tap/swipe are 1:1 physical pixels here.
+# adb screencap -p and adb shell input tap are 1:1 physical pixels here.
 SCREEN_W = 1920
 SCREEN_H = 1080
 
-# Verified HUD-free central drag rectangle on 1920x1080:
-#   top HUD bars occupy y=0..220; left icons x=0..340; right icons x=1650..1920;
-#   bottom dock occupies y=840..1080.
-SAFE_DRAG_RECT: Tuple[int, int, int, int] = (350, 240, 1550, 820)
+# Central map viewport rectangle on 1920x1080 used for viewport_diff_pct
+# (excludes top/bottom/side HUD bars when classifying screen changes).
+VIEWPORT_RECT: Tuple[int, int, int, int] = (350, 240, 1550, 820)
+
+APP_PACKAGE = "com.socialquantum.acity"
+APP_ACTIVITY = "com.socialquantum.acity/.ACity"
+DEVICE_SETTINGS_INI = "/sdcard/Android/data/com.socialquantum.acity/settings.ini"
+DEFAULT_TA_PORT = 16863
 
 DEFAULT_ADB_CANDIDATES: Tuple[str, ...] = (
     r"D:\Android\Sdk\platform-tools\adb.exe",
@@ -63,39 +71,6 @@ HUD_PRESETS: dict[str, Tuple[int, int]] = {
     "dialog_close": (1566, 163),
     "buy_all_mats": (957, 953),
     "confirm_yes": (1118, 696),
-}
-
-# Camera movement unit vectors in screen space (+sx right, +sy down).
-# Finger drag is the NEGATIVE of camera movement.
-# Megapolis 4.07 isometric tile axes:
-#   +X (tile x increases) -> screen down-right (SE)
-#   -X (tile x decreases) -> screen up-left    (NW)
-#   +Y (tile y increases) -> screen up-right   (NE)
-#   -Y (tile y decreases) -> screen down-left  (SW)
-_ISO_X = 0.89442719  # 2 / sqrt(5), ~26.565 deg 2:1 isometric projection
-_ISO_Y = 0.44721360  # 1 / sqrt(5)
-
-PAN_CAMERA_VECTORS: dict[str, Tuple[float, float]] = {
-    "right": (1.0, 0.0),
-    "e": (1.0, 0.0),
-    "left": (-1.0, 0.0),
-    "w": (-1.0, 0.0),
-    "down": (0.0, 1.0),
-    "s": (0.0, 1.0),
-    "up": (0.0, -1.0),
-    "n": (0.0, -1.0),
-    "dr": (_ISO_X, _ISO_Y),
-    "se": (_ISO_X, _ISO_Y),
-    "+x": (_ISO_X, _ISO_Y),
-    "ul": (-_ISO_X, -_ISO_Y),
-    "nw": (-_ISO_X, -_ISO_Y),
-    "-x": (-_ISO_X, -_ISO_Y),
-    "ur": (_ISO_X, -_ISO_Y),
-    "ne": (_ISO_X, -_ISO_Y),
-    "+y": (_ISO_X, -_ISO_Y),
-    "dl": (-_ISO_X, _ISO_Y),
-    "sw": (-_ISO_X, _ISO_Y),
-    "-y": (-_ISO_X, _ISO_Y),
 }
 
 # Compact 5x7 uppercase/digit bitmap font for crisp zero-dependency grid labels.
@@ -367,7 +342,7 @@ def compare_rgba(
     h2: int,
     rgba2: bytes | bytearray,
     *,
-    safe_rect: Tuple[int, int, int, int] = SAFE_DRAG_RECT,
+    safe_rect: Tuple[int, int, int, int] = VIEWPORT_RECT,
     step: int = 4,
     channel_tol: int = 12,
     noop_threshold_pct: float = 0.15,
@@ -580,10 +555,10 @@ def render_grid_overlay(
     *,
     minor_step: int = 100,
     major_step: int = 200,
-    safe_rect: Optional[Tuple[int, int, int, int]] = SAFE_DRAG_RECT,
+    safe_rect: Optional[Tuple[int, int, int, int]] = None,
     marks: Sequence[Tuple[int, int, str]] = (),
 ) -> bytearray:
-    """Return a copy of rgba with 100px/200px grid, labels, safe-drag box, and optional markers."""
+    """Return a copy of rgba with 100px/200px grid, labels, and optional markers."""
     out = bytearray(rgba)
 
     # Vertical lines
@@ -619,7 +594,7 @@ def render_grid_overlay(
         for x in range(major_step, width - 120, major_step * 2):
             _draw_text(out, width, height, x + 4, y + 4, f"{x},{y}", fg=(220, 245, 255), scale=1)
 
-    # Safe drag zone rectangle
+    # Optional viewport box
     if safe_rect is not None and width >= safe_rect[2] and height >= safe_rect[3]:
         _draw_dashed_rect(out, width, height, safe_rect, color=(0, 255, 110), thickness=2)
         _draw_text(
@@ -628,7 +603,7 @@ def render_grid_overlay(
             height,
             safe_rect[0] + 8,
             safe_rect[1] + 6,
-            f"SAFE DRAG {safe_rect[0]}..{safe_rect[2]} X {safe_rect[1]}..{safe_rect[3]}",
+            f"VIEWPORT {safe_rect[0]}..{safe_rect[2]} X {safe_rect[1]}..{safe_rect[3]}",
             fg=(80, 255, 140),
             scale=1,
         )
@@ -650,48 +625,8 @@ def render_grid_overlay(
 
 
 # ---------------------------------------------------------------------------
-# Safe-zone & isometric pan geometry
+# HUD point resolution & settings.ini / sqc_mt_agent (TA HTTP) helpers
 # ---------------------------------------------------------------------------
-
-
-def is_in_safe_drag_zone(x: int, y: int, safe_rect: Tuple[int, int, int, int] = SAFE_DRAG_RECT) -> bool:
-    x0, y0, x1, y1 = safe_rect
-    return x0 <= x <= x1 and y0 <= y <= y1
-
-
-def compute_pan_swipe(
-    direction: str,
-    distance: int = 700,
-    safe_rect: Tuple[int, int, int, int] = SAFE_DRAG_RECT,
-) -> Tuple[int, int, int, int]:
-    """Compute (x1, y1, x2, y2) finger drag inside safe_rect to move camera in `direction`."""
-    key = direction.strip().lower()
-    if key not in PAN_CAMERA_VECTORS:
-        valid = ", ".join(sorted(PAN_CAMERA_VECTORS))
-        raise ValueError(f"Unknown pan direction {direction!r}; valid: {valid}")
-    cam_vx, cam_vy = PAN_CAMERA_VECTORS[key]
-    # Finger moves opposite to camera motion.
-    fx, fy = -cam_vx, -cam_vy
-
-    x0, y0, x1, y1 = safe_rect
-    cx = (x0 + x1) / 2.0
-    cy = (y0 + y1) / 2.0
-    half_w = (x1 - x0) / 2.0
-    half_h = (y1 - y0) / 2.0
-
-    # Cap half-travel so both start and end stay strictly inside safe_rect.
-    max_half = float(distance) / 2.0
-    if abs(fx) > 1e-9:
-        max_half = min(max_half, half_w / abs(fx))
-    if abs(fy) > 1e-9:
-        max_half = min(max_half, half_h / abs(fy))
-    max_half = max(40.0, max_half)
-
-    sx = int(round(cx - fx * max_half))
-    sy = int(round(cy - fy * max_half))
-    ex = int(round(cx + fx * max_half))
-    ey = int(round(cy + fy * max_half))
-    return sx, sy, ex, ey
 
 
 def resolve_point(x_or_preset: str, y_opt: Optional[str]) -> Tuple[int, int, str]:
@@ -709,8 +644,116 @@ def resolve_point(x_or_preset: str, y_opt: Optional[str]) -> Tuple[int, int, str
     return int(x_or_preset), int(y_opt), "xy"
 
 
+def update_settings_ini_text(
+    existing: str,
+    *,
+    enabled: bool,
+    port: int = DEFAULT_TA_PORT,
+) -> Optional[str]:
+    """Update `[test]` in Megapolis 4.07 `settings.ini` without spaces around `=`.
+
+    4.07's native `sstl_ini` parser does not trim whitespace around `=`, so
+    `server_enable=1` and `server_port=16863` MUST be emitted without spaces.
+    Returns updated INI text, or `None` when disabled and no other keys remain.
+    """
+    sections: list[Tuple[str, list[Tuple[str, str]]]] = []
+    section_map: dict[str, list[Tuple[str, str]]] = {}
+    current_name: Optional[str] = None
+
+    for raw_line in existing.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current_name = line[1:-1].strip()
+            if current_name not in section_map:
+                entries: list[Tuple[str, str]] = []
+                section_map[current_name] = entries
+                sections.append((current_name, entries))
+            continue
+        if "=" in line and current_name is not None:
+            k, v = line.split("=", 1)
+            key = k.strip()
+            val = v.strip()
+            entries = section_map[current_name]
+            entries[:] = [(ek, ev) for ek, ev in entries if ek != key]
+            entries.append((key, val))
+
+    if enabled:
+        if "test" not in section_map:
+            entries = []
+            section_map["test"] = entries
+            sections.append(("test", entries))
+        test_entries = section_map["test"]
+        test_entries[:] = [
+            (ek, ev) for ek, ev in test_entries if ek not in ("server_enable", "server_port")
+        ]
+        test_entries.append(("server_enable", "1"))
+        test_entries.append(("server_port", str(int(port))))
+    else:
+        if "test" in section_map:
+            section_map["test"][:] = [
+                (ek, ev)
+                for ek, ev in section_map["test"]
+                if ek not in ("server_enable", "server_port")
+            ]
+
+    out_blocks: list[str] = []
+    for name, entries in sections:
+        if not entries:
+            continue
+        lines = [f"[{name}]"] + [f"{k}={v}" for k, v in entries]
+        out_blocks.append("\n".join(lines))
+    if not out_blocks:
+        return None
+    return "\n\n".join(out_blocks) + "\n"
+
+
+def encode_ta_args(args: Sequence[object]) -> list[str]:
+    """MonkeyTalk `sqc_mt_agent` expects every element of `args` Base64-encoded."""
+    return [base64.b64encode(str(a).encode("utf-8")).decode("ascii") for a in args]
+
+
+def build_ta_payload(
+    mtcommand: str,
+    *,
+    component_type: Optional[str] = None,
+    action: Optional[str] = None,
+    args: Sequence[object] = (),
+    monkey_id: str = "*",
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {"mtcommand": mtcommand}
+    if component_type is not None:
+        payload["componentType"] = component_type
+        payload["monkeyId"] = monkey_id
+    if action is not None:
+        payload["action"] = action
+        payload["args"] = encode_ta_args(args)
+    return payload
+
+
+def parse_dumptree_response(raw: str) -> Any:
+    """Strip optional `onJsonp(...)` wrapper returned by `GET /dumptree`."""
+    text = raw.strip()
+    if text.startswith("onJsonp(") and text.endswith(")"):
+        text = text[len("onJsonp(") : -1]
+    return json.loads(text)
+
+
+class TaConnectionError(RuntimeError):
+    """Raised when `sqc_mt_agent` HTTP server cannot be reached."""
+
+
+class TaCommandError(RuntimeError):
+    """Raised when `sqc_mt_agent` returns a non-OK result."""
+
+    def __init__(self, message: str, response: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.response = response
+
+
 # ---------------------------------------------------------------------------
-# ADB execution wrapper
+# ADB execution wrapper & sqc_mt_agent HTTP client
 # ---------------------------------------------------------------------------
 
 
@@ -740,11 +783,14 @@ class AdbRunner:
             cmd.extend(["-s", self.serial])
         return cmd
 
+    def run(self, *args: str) -> bytes:
+        return subprocess.check_output(self._base_cmd() + list(args))
+
     def shell(self, *args: str) -> bytes:
-        return subprocess.check_output(self._base_cmd() + ["shell", *args])
+        return self.run("shell", *args)
 
     def screencap_png(self, out_path: Path) -> Path:
-        raw = subprocess.check_output(self._base_cmd() + ["exec-out", "screencap", "-p"])
+        raw = self.run("exec-out", "screencap", "-p")
         if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError(f"adb exec-out screencap returned invalid PNG ({len(raw)} bytes)")
         out_path = Path(out_path)
@@ -755,8 +801,165 @@ class AdbRunner:
     def tap(self, x: int, y: int) -> None:
         self.shell("input", "tap", str(x), str(y))
 
-    def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> None:
-        self.shell("input", "swipe", str(x1), str(y1), str(x2), str(y2), str(duration_ms))
+    def forward(self, host_port: int, device_port: int) -> None:
+        self.run("forward", f"tcp:{host_port}", f"tcp:{device_port}")
+
+    def remove_forward(self, host_port: int) -> None:
+        try:
+            self.run("forward", "--remove", f"tcp:{host_port}")
+        except subprocess.CalledProcessError:
+            pass
+
+    def read_device_text(self, device_path: str) -> Optional[str]:
+        proc = subprocess.run(
+            self._base_cmd() + ["shell", f"cat {device_path} 2>/dev/null"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None
+        return proc.stdout.decode("utf-8", "replace")
+
+    def write_device_text(self, device_path: str, content: str) -> None:
+        with tempfile.TemporaryDirectory(prefix="emu_ui_push_") as tmpdir:
+            local = Path(tmpdir) / Path(device_path).name
+            local.write_bytes(content.encode("ascii"))
+            self.run("push", str(local), device_path)
+
+    def remove_device_file(self, device_path: str) -> None:
+        self.shell("rm", "-f", device_path)
+
+    def force_stop(self, package: str = APP_PACKAGE) -> None:
+        self.shell("am", "force-stop", package)
+
+    def start_app(self, activity: str = APP_ACTIVITY) -> None:
+        self.shell("am", "start", "-n", activity)
+
+
+class TaClient:
+    """Stdlib HTTP client for Megapolis 4.07's built-in `sqc_mt_agent`."""
+
+    def __init__(
+        self,
+        *,
+        host: str = "127.0.0.1",
+        port: int = DEFAULT_TA_PORT,
+        device_port: Optional[int] = None,
+        adb: Optional[AdbRunner] = None,
+        timeout_s: float = 10.0,
+    ) -> None:
+        self.host = host
+        self.port = int(port)
+        self.device_port = int(device_port if device_port is not None else port)
+        self.adb = adb
+        self.timeout_s = timeout_s
+        self._forwarded = False
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+    def _ensure_forward(self) -> bool:
+        if self.adb is None or self._forwarded:
+            return False
+        self.adb.forward(self.port, self.device_port)
+        self._forwarded = True
+        return True
+
+    def _request_text(self, path: str, *, payload: Optional[dict[str, Any]] = None) -> str:
+        url = self.base_url + path
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {"Content-Type": "application/json"} if data is not None else {}
+        method = "POST" if data is not None else "GET"
+
+        last_err: Optional[Exception] = None
+        for attempt in range(2):
+            req = urllib.request.Request(url, data=data, headers=headers, method=method)
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                    return resp.read().decode("utf-8", "replace")
+            except urllib.error.HTTPError as exc:
+                body = exc.read().decode("utf-8", "replace")
+                raise TaConnectionError(f"TA HTTP {exc.code} from {url}: {body[:200]}") from exc
+            except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+                last_err = exc
+                if attempt == 0 and self._ensure_forward():
+                    continue
+                break
+
+        serial_hint = f" -s {self.adb.serial}" if (self.adb and self.adb.serial) else ""
+        raise TaConnectionError(
+            f"TA server unreachable on {self.base_url} ({last_err}). "
+            f"Run `python tools ui{serial_hint} ta-enable --relaunch` first."
+        )
+
+    def _post_json(self, payload: dict[str, Any], *, require_ok: bool = True) -> dict[str, Any]:
+        raw = self._request_text("/", payload=payload)
+        parsed = json.loads(raw)
+        if require_ok and parsed.get("result") != "OK":
+            raise TaCommandError(
+                f"TA command {payload.get('action') or payload.get('mtcommand')} failed: "
+                f"{parsed.get('result')}: {parsed.get('message')}",
+                parsed,
+            )
+        return parsed
+
+    def ping(self) -> dict[str, Any]:
+        return self._post_json(build_ta_payload("PING"))
+
+    def play(
+        self,
+        component_type: str,
+        action: str,
+        *args: object,
+        monkey_id: str = "*",
+        require_ok: bool = True,
+    ) -> dict[str, Any]:
+        payload = build_ta_payload(
+            "PLAY",
+            component_type=component_type,
+            action=action,
+            args=args,
+            monkey_id=monkey_id,
+        )
+        return self._post_json(payload, require_ok=require_ok)
+
+    def scroll_to_field_pos(self, x: int, y: int) -> dict[str, Any]:
+        return self.play("field", "ScrollToFieldPos", int(x), int(y))
+
+    def scroll_to_object_by_id(self, object_id: int | str) -> dict[str, Any]:
+        return self.play("field", "ScrollToObjectById", str(object_id))
+
+    def get_scroll_pos(self) -> list[float]:
+        return list(self.play("field", "GetScrollPos")["message"])
+
+    def get_field_to_screen(self, x: int, y: int) -> list[float]:
+        return list(self.play("field", "GetFieldToScreen", int(x), int(y))["message"])
+
+    def set_zoom(self, value: float) -> dict[str, Any]:
+        return self.play("game", "setZoom", f"{float(value):g}")
+
+    def get_screen_options(self) -> dict[str, Any]:
+        return dict(self.play("game", "getScreenOptions")["message"])
+
+    def tap_by_id(self, object_id: int | str) -> dict[str, Any]:
+        return self.play("field", "tap_by_id", str(object_id))
+
+    def get_objects_by_pos(self, x: int, y: int) -> list[dict[str, Any]]:
+        return list(self.play("game", "getGameObjByPos", int(x), int(y))["message"])
+
+    def get_object_by_id(self, object_id: int | str) -> dict[str, Any]:
+        return dict(self.play("game", "getGameObjById", str(object_id))["message"])
+
+    def get_object_point_by_id(self, object_id: int | str) -> Optional[list[float]]:
+        resp = self.play("field", "get_object_point_by_id", str(object_id), require_ok=False)
+        if resp.get("result") != "OK":
+            return None
+        return list(resp["message"])
+
+    def dumptree(self) -> Any:
+        return parse_dumptree_response(self._request_text("/dumptree"))
 
 
 def _write_grid_companion(png_path: Path, marks: Sequence[Tuple[int, int, str]] = ()) -> Path:
@@ -799,7 +1002,7 @@ def _run_with_diff(
         if not no_diff:
             adb.screencap_png(before_png)
 
-        action_fn()
+        extra = action_fn()
         if wait_s > 0:
             time.sleep(wait_s)
 
@@ -807,6 +1010,8 @@ def _run_with_diff(
             adb.screencap_png(after_png)
 
         result = dict(meta)
+        if isinstance(extra, dict):
+            result.update(extra)
         if out_path is not None:
             result["out"] = str(out_path)
         if with_grid and out_path is not None:
@@ -818,8 +1023,8 @@ def _run_with_diff(
             result["diff"] = asdict(diff)
             if diff.is_noop:
                 result["warning"] = (
-                    "NO-OP: screen did not change! Check HUD overlap, active selection bubble, "
-                    "camera clamp, or locked buildsite prerequisite."
+                    "NO-OP: screen did not change! Check target coordinate, zoom clamp, "
+                    "active modal dialog, or locked prerequisite."
                 )
                 if fail_on_noop:
                     exit_code = 2
@@ -832,15 +1037,90 @@ def _run_with_diff(
 # ---------------------------------------------------------------------------
 
 
+def _add_capture_flags(sp: argparse.ArgumentParser, *, default_wait: float) -> None:
+    sp.add_argument(
+        "--wait",
+        type=float,
+        default=default_wait,
+        help=f"Seconds to wait after action before screenshot (default {default_wait})",
+    )
+    sp.add_argument("--out", type=Path, help="Save post-action screenshot here")
+    sp.add_argument("--grid", action="store_true", help="Also emit <stem>_grid.png overlay")
+    sp.add_argument("--no-diff", action="store_true", help="Skip before-screenshot diff check")
+    sp.add_argument("--fail-on-noop", action="store_true", help="Exit with code 2 if screen did not change")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="emu_ui.py",
-        description="Megapolis 4.07 ADB UI automation helper with safe-drag guardrails, auto diff%%, and grid overlay.",
+        description=(
+            "Megapolis 4.07 headless/emulator UI automation helper using built-in "
+            "sqc_mt_agent TA HTTP direct navigation, HUD taps, screenshots, and diff."
+        ),
     )
     p.add_argument("--adb", help="Path to adb.exe (auto-detected if omitted)")
     p.add_argument("-s", "--serial", help="ADB device serial (e.g. emulator-5554)")
+    p.add_argument(
+        "--ta-port",
+        type=int,
+        default=DEFAULT_TA_PORT,
+        help=f"Host & device TA HTTP port (default {DEFAULT_TA_PORT})",
+    )
+    p.add_argument(
+        "--ta-device-port",
+        type=int,
+        help="Override device TA port when forwarding from a different host --ta-port",
+    )
 
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    # ta-enable
+    sp = sub.add_parser("ta-enable", help="Write settings.ini ([test] server_enable=1) and set up adb forward")
+    sp.add_argument("--relaunch", action="store_true", help="Force-stop & relaunch app, then wait for game_ready")
+    sp.add_argument("--timeout", type=float, default=25.0, help="Seconds to wait for game_ready when --relaunch is set")
+
+    # ta-disable
+    sp = sub.add_parser("ta-disable", help="Remove TA keys from settings.ini and clear adb forward")
+    sp.add_argument("--relaunch", action="store_true", help="Force-stop & relaunch app without TA server")
+
+    # ping
+    sub.add_parser("ping", help="Check TA HTTP server status, game_ready, fps, and gameErrors")
+
+    # goto
+    sp = sub.add_parser("goto", help="Jump camera directly to isometric tile (x, y) via TA ScrollToFieldPos")
+    sp.add_argument("x", type=int, help="Target tile X")
+    sp.add_argument("y", type=int, help="Target tile Y")
+    sp.add_argument("--zoom", type=float, help="Optional zoom level to set before centering (typically 0.1..0.9)")
+    _add_capture_flags(sp, default_wait=0.35)
+
+    # focus
+    sp = sub.add_parser("focus", help="Focus camera directly on object ID via TA ScrollToObjectById")
+    sp.add_argument("object_id", help="Runtime object ID")
+    sp.add_argument("--zoom", type=float, help="Optional zoom level to set before focusing")
+    _add_capture_flags(sp, default_wait=0.4)
+
+    # zoom
+    sp = sub.add_parser("zoom", help="Set exact camera zoom level via TA game.setZoom")
+    sp.add_argument("value", type=float, help="Zoom level (typically 0.1..0.9)")
+    _add_capture_flags(sp, default_wait=0.3)
+
+    # tap-id
+    sp = sub.add_parser("tap-id", help="Tap an in-field object directly by runtime ID via TA field.tap_by_id")
+    sp.add_argument("object_id", help="Runtime object ID")
+    sp.add_argument("--focus", action="store_true", help="Focus camera on object ID before tapping")
+    sp.add_argument("--zoom", type=float, help="Optional zoom level to set before focusing/tapping")
+    _add_capture_flags(sp, default_wait=0.8)
+
+    # obj
+    sp = sub.add_parser("obj", help="Inspect live objects or convert tile coordinates via TA")
+    grp = sp.add_mutually_exclusive_group(required=True)
+    grp.add_argument("--at", nargs=2, type=int, metavar=("X", "Y"), help="Query objects at tile (X, Y)")
+    grp.add_argument("--id", dest="object_id", help="Query object by runtime ID")
+    grp.add_argument("--tile-screen", nargs=2, type=int, metavar=("X", "Y"), help="Query logical screen pos of tile (X, Y)")
+
+    # dumptree
+    sp = sub.add_parser("dumptree", help="Fetch live UI widget tree JSON from TA GET /dumptree")
+    sp.add_argument("--out", type=Path, help="Write formatted JSON tree to file instead of stdout")
 
     # shot
     sp = sub.add_parser("shot", help="Capture lossless binary PNG screenshot")
@@ -851,58 +1131,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("tap", help="Tap `x y` or verified HUD preset name, with auto before/after diff")
     sp.add_argument("target", help="X coordinate or HUD preset name (see `presets`)")
     sp.add_argument("y", nargs="?", help="Y coordinate (omit when target is a preset or x,y)")
-    sp.add_argument("--wait", type=float, default=1.1, help="Seconds to wait after tap before screenshot (default 1.1)")
-    sp.add_argument("--out", type=Path, help="Save post-action screenshot here")
-    sp.add_argument("--grid", action="store_true", help="Also emit <stem>_grid.png with tap crosshair")
-    sp.add_argument("--no-diff", action="store_true", help="Skip before-screenshot diff check")
-    sp.add_argument("--fail-on-noop", action="store_true", help="Exit with code 2 if screen did not change")
+    _add_capture_flags(sp, default_wait=1.1)
 
     # double-tap
-    sp = sub.add_parser("double-tap", help="Tap twice at `x y` (select building + open dialog)")
+    sp = sub.add_parser("double-tap", help="Tap twice at `x y` (HUD/dialog pixel coordinates)")
     sp.add_argument("x", type=int)
     sp.add_argument("y", type=int)
     sp.add_argument("--interval", type=float, default=0.85, help="Seconds between tap 1 and tap 2 (default 0.85)")
-    sp.add_argument("--wait", type=float, default=1.2, help="Seconds after tap 2 before screenshot (default 1.2)")
-    sp.add_argument("--out", type=Path, help="Save post-action screenshot here")
-    sp.add_argument("--grid", action="store_true", help="Also emit <stem>_grid.png with tap crosshair")
-    sp.add_argument("--no-diff", action="store_true", help="Skip before-screenshot diff check")
-    sp.add_argument("--fail-on-noop", action="store_true", help="Exit with code 2 if screen did not change")
-
-    # swipe
-    sp = sub.add_parser("swipe", help="Single-finger swipe with HUD safe-zone guardrail and auto diff")
-    sp.add_argument("x1", type=int)
-    sp.add_argument("y1", type=int)
-    sp.add_argument("x2", type=int)
-    sp.add_argument("y2", type=int)
-    sp.add_argument("--duration", type=int, default=400, help="Swipe duration in ms (recommended 350-500)")
-    sp.add_argument("--wait", type=float, default=1.3, help="Seconds to wait for inertia settle (default 1.3)")
-    sp.add_argument("--out", type=Path, help="Save post-action screenshot here")
-    sp.add_argument("--grid", action="store_true", help="Also emit <stem>_grid.png")
-    sp.add_argument("--allow-unsafe", action="store_true", help="Allow starting outside HUD-free safe drag zone")
-    sp.add_argument("--no-diff", action="store_true", help="Skip before-screenshot diff check")
-    sp.add_argument("--fail-on-noop", action="store_true", help="Exit with code 2 if screen did not change")
-
-    # pan
-    sp = sub.add_parser("pan", help="Pan camera in screen or isometric tile direction (+x/-x/+y/-y/ne/nw/se/sw)")
-    # argparse treats the negative isometric axes as options.
-    axes = sp.add_mutually_exclusive_group(required=True)
-    axes.add_argument(
-        "direction", nargs="?", default=argparse.SUPPRESS,
-        help="Camera direction: up/down/left/right/ne/nw/se/sw/+x/-x/+y/-y",
-    )
-    for axis in ("-x", "-y"):
-        axes.add_argument(axis, dest="direction", action="store_const", const=axis, help=f"Pan along {axis}")
-    sp.add_argument("--steps", type=int, default=1, help="Number of consecutive swipes (default 1)")
-    sp.add_argument("--distance", type=int, default=700, help="Pixel drag distance per step (default 700)")
-    sp.add_argument("--duration", type=int, default=400, help="Swipe duration in ms per step (default 400)")
-    sp.add_argument("--wait", type=float, default=1.3, help="Seconds after final step before screenshot (default 1.3)")
-    sp.add_argument("--out", type=Path, help="Save post-action screenshot here")
-    sp.add_argument("--grid", action="store_true", help="Also emit <stem>_grid.png")
-    sp.add_argument("--no-diff", action="store_true", help="Skip before-screenshot diff check")
-    sp.add_argument("--fail-on-noop", action="store_true", help="Exit with code 2 if screen did not change")
+    _add_capture_flags(sp, default_wait=1.2)
 
     # grid (offline)
-    sp = sub.add_parser("grid", help="Render 100px/200px coordinate grid & safe-drag box onto an existing PNG")
+    sp = sub.add_parser("grid", help="Render 100px/200px coordinate grid onto an existing PNG")
     sp.add_argument("input", type=Path, help="Input PNG path")
     sp.add_argument("output", type=Path, nargs="?", help="Output PNG path (default <stem>_grid.png)")
     sp.add_argument("--minor", type=int, default=100)
@@ -910,13 +1149,29 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--mark", action="append", default=[], help="Crosshair mark `x,y` or `x,y:label` (repeatable)")
 
     # diff (offline)
-    sp = sub.add_parser("diff", help="Compute full & safe-viewport diff%% between two PNGs")
+    sp = sub.add_parser("diff", help="Compute full & viewport diff%% between two PNGs")
     sp.add_argument("before", type=Path)
     sp.add_argument("after", type=Path)
 
     # presets
-    sub.add_parser("presets", help="Print verified 1920x1080 HUD presets, safe drag zone, and pan directions")
+    sub.add_parser("presets", help="Print verified 1920x1080 HUD presets and TA HTTP defaults")
     return p
+
+
+def _wait_for_ta_ready(ta: TaClient, timeout_s: float) -> dict[str, Any]:
+    deadline = time.monotonic() + max(1.0, timeout_s)
+    last_err = ""
+    while time.monotonic() < deadline:
+        try:
+            resp = ta.ping()
+            msg = resp.get("message") or {}
+            if msg.get("game_ready"):
+                return resp
+            last_err = f"game_ready={msg.get('game_ready')}"
+        except (TaConnectionError, TaCommandError) as exc:
+            last_err = str(exc)
+        time.sleep(0.75)
+    raise TaConnectionError(f"Timed out after {timeout_s:.1f}s waiting for TA game_ready ({last_err})")
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -927,9 +1182,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             json.dumps(
                 {
                     "screen": [SCREEN_W, SCREEN_H],
-                    "safe_drag_rect": list(SAFE_DRAG_RECT),
+                    "ta_default_port": DEFAULT_TA_PORT,
+                    "ta_settings_ini": DEVICE_SETTINGS_INI,
                     "hud_presets": {k: list(v) for k, v in HUD_PRESETS.items()},
-                    "pan_directions": sorted(PAN_CAMERA_VECTORS.keys()),
                 },
                 indent=2,
             )
@@ -951,110 +1206,245 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 2 if d.is_noop else 0
 
     adb = AdbRunner(find_adb(args.adb), serial=args.serial)
+    device_port = args.ta_device_port if args.ta_device_port is not None else args.ta_port
+    ta = TaClient(port=args.ta_port, device_port=device_port, adb=adb)
 
-    if args.cmd == "shot":
-        adb.screencap_png(args.out)
-        w, h, _ = load_rgba(args.out)
-        res = {"action": "shot", "out": str(args.out), "size": [w, h]}
-        if args.grid:
-            res["grid"] = str(_write_grid_companion(args.out))
-        print(json.dumps(res, ensure_ascii=False))
-        return 0
+    try:
+        if args.cmd == "ta-enable":
+            existing = adb.read_device_text(DEVICE_SETTINGS_INI) or ""
+            updated = update_settings_ini_text(existing, enabled=True, port=device_port)
+            assert updated is not None
+            adb.write_device_text(DEVICE_SETTINGS_INI, updated)
+            adb.forward(args.ta_port, device_port)
+            res: dict[str, Any] = {
+                "action": "ta-enable",
+                "settings_ini": DEVICE_SETTINGS_INI,
+                "host_port": args.ta_port,
+                "device_port": device_port,
+                "relaunch": bool(args.relaunch),
+            }
+            if args.relaunch:
+                adb.force_stop()
+                adb.start_app()
+                ping_resp = _wait_for_ta_ready(ta, timeout_s=args.timeout)
+                res["ping"] = ping_resp.get("message")
+                res["fps"] = ping_resp.get("fps")
+            print(json.dumps(res, ensure_ascii=False))
+            return 0
 
-    if args.cmd == "tap":
-        x, y, label = resolve_point(args.target, args.y)
-        return _run_with_diff(
-            adb,
-            lambda: adb.tap(x, y),
-            wait_s=args.wait,
-            out_path=args.out,
-            no_diff=args.no_diff,
-            with_grid=args.grid,
-            fail_on_noop=args.fail_on_noop,
-            marks=[(x, y, label)],
-            meta={"action": "tap", "x": x, "y": y, "preset": label if label != "xy" else None},
-        )
-
-    if args.cmd == "double-tap":
-        def _dtap() -> None:
-            adb.tap(args.x, args.y)
-            time.sleep(args.interval)
-            adb.tap(args.x, args.y)
-
-        return _run_with_diff(
-            adb,
-            _dtap,
-            wait_s=args.wait,
-            out_path=args.out,
-            no_diff=args.no_diff,
-            with_grid=args.grid,
-            fail_on_noop=args.fail_on_noop,
-            marks=[(args.x, args.y, "2x")],
-            meta={"action": "double-tap", "x": args.x, "y": args.y, "interval": args.interval},
-        )
-
-    if args.cmd == "swipe":
-        if not args.allow_unsafe and not is_in_safe_drag_zone(args.x1, args.y1):
+        if args.cmd == "ta-disable":
+            existing = adb.read_device_text(DEVICE_SETTINGS_INI) or ""
+            updated = update_settings_ini_text(existing, enabled=False)
+            if updated is None:
+                adb.remove_device_file(DEVICE_SETTINGS_INI)
+                mode = "removed"
+            else:
+                adb.write_device_text(DEVICE_SETTINGS_INI, updated)
+                mode = "updated"
+            adb.remove_forward(args.ta_port)
+            if args.relaunch:
+                adb.force_stop()
+                adb.start_app()
             print(
                 json.dumps(
                     {
-                        "error": "unsafe_drag_start",
-                        "start": [args.x1, args.y1],
-                        "safe_drag_rect": list(SAFE_DRAG_RECT),
-                        "hint": "Start inside [350..1550] x [240..820], or pass --allow-unsafe for dialog scrolling.",
-                    }
-                ),
-                file=sys.stderr,
+                        "action": "ta-disable",
+                        "settings_ini": DEVICE_SETTINGS_INI,
+                        "mode": mode,
+                        "relaunch": bool(args.relaunch),
+                    },
+                    ensure_ascii=False,
+                )
             )
-            return 3
-        if args.duration < 150:
+            return 0
+
+        if args.cmd == "ping":
+            resp = ta.ping()
+            print(json.dumps({"action": "ping", **resp}, ensure_ascii=False))
+            return 0
+
+        if args.cmd == "goto":
+            def _do_goto() -> dict[str, Any]:
+                extra: dict[str, Any] = {}
+                if args.zoom is not None:
+                    ta.set_zoom(args.zoom)
+                    extra["screen_options"] = ta.get_screen_options()
+                ta.scroll_to_field_pos(args.x, args.y)
+                extra["scroll_pos"] = ta.get_scroll_pos()
+                extra["logical_screen"] = ta.get_field_to_screen(args.x, args.y)
+                return extra
+
+            return _run_with_diff(
+                adb,
+                _do_goto,
+                wait_s=args.wait,
+                out_path=args.out,
+                no_diff=args.no_diff,
+                with_grid=args.grid,
+                fail_on_noop=args.fail_on_noop,
+                marks=[(SCREEN_W // 2, SCREEN_H // 2, f"{args.x},{args.y}")],
+                meta={"action": "goto", "tile": [args.x, args.y], "zoom": args.zoom},
+            )
+
+        if args.cmd == "focus":
+            def _do_focus() -> dict[str, Any]:
+                extra: dict[str, Any] = {}
+                if args.zoom is not None:
+                    ta.set_zoom(args.zoom)
+                    extra["screen_options"] = ta.get_screen_options()
+                resp = ta.scroll_to_object_by_id(args.object_id)
+                extra["ta_message"] = resp.get("message")
+                extra["scroll_pos"] = ta.get_scroll_pos()
+                try:
+                    extra["object"] = ta.get_object_by_id(args.object_id)
+                except TaCommandError:
+                    pass
+                return extra
+
+            return _run_with_diff(
+                adb,
+                _do_focus,
+                wait_s=args.wait,
+                out_path=args.out,
+                no_diff=args.no_diff,
+                with_grid=args.grid,
+                fail_on_noop=args.fail_on_noop,
+                marks=[(SCREEN_W // 2, SCREEN_H // 2, f"ID:{args.object_id}")],
+                meta={"action": "focus", "object_id": str(args.object_id), "zoom": args.zoom},
+            )
+
+        if args.cmd == "zoom":
+            def _do_zoom() -> dict[str, Any]:
+                ta.set_zoom(args.value)
+                return {"screen_options": ta.get_screen_options()}
+
+            return _run_with_diff(
+                adb,
+                _do_zoom,
+                wait_s=args.wait,
+                out_path=args.out,
+                no_diff=args.no_diff,
+                with_grid=args.grid,
+                fail_on_noop=args.fail_on_noop,
+                meta={"action": "zoom", "value": args.value},
+            )
+
+        if args.cmd == "tap-id":
+            def _do_tap_id() -> dict[str, Any]:
+                extra: dict[str, Any] = {}
+                if args.zoom is not None:
+                    ta.set_zoom(args.zoom)
+                if args.focus:
+                    ta.scroll_to_object_by_id(args.object_id)
+                    time.sleep(0.25)
+                resp = ta.tap_by_id(args.object_id)
+                extra["ta_message"] = resp.get("message")
+                return extra
+
+            return _run_with_diff(
+                adb,
+                _do_tap_id,
+                wait_s=args.wait,
+                out_path=args.out,
+                no_diff=args.no_diff,
+                with_grid=args.grid,
+                fail_on_noop=args.fail_on_noop,
+                meta={"action": "tap-id", "object_id": str(args.object_id), "focused": bool(args.focus)},
+            )
+
+        if args.cmd == "obj":
+            if args.at is not None:
+                tx, ty = args.at
+                objs = ta.get_objects_by_pos(tx, ty)
+                print(json.dumps({"action": "obj", "tile": [tx, ty], "objects": objs}, ensure_ascii=False))
+                return 0
+            if args.object_id is not None:
+                info = ta.get_object_by_id(args.object_id)
+                pt = ta.get_object_point_by_id(args.object_id)
+                print(
+                    json.dumps(
+                        {"action": "obj", "object_id": str(args.object_id), "object": info, "logical_point": pt},
+                        ensure_ascii=False,
+                    )
+                )
+                return 0
+            tx, ty = args.tile_screen
             print(
-                f"WARNING: swipe duration {args.duration}ms < 150ms may be dropped or interpreted as tap.",
-                file=sys.stderr,
+                json.dumps(
+                    {
+                        "action": "obj",
+                        "tile": [tx, ty],
+                        "logical_screen": ta.get_field_to_screen(tx, ty),
+                        "scroll_pos": ta.get_scroll_pos(),
+                        "screen_options": ta.get_screen_options(),
+                    },
+                    ensure_ascii=False,
+                )
             )
-        return _run_with_diff(
-            adb,
-            lambda: adb.swipe(args.x1, args.y1, args.x2, args.y2, args.duration),
-            wait_s=args.wait,
-            out_path=args.out,
-            no_diff=args.no_diff,
-            with_grid=args.grid,
-            fail_on_noop=args.fail_on_noop,
-            marks=[(args.x1, args.y1, "START"), (args.x2, args.y2, "END")],
-            meta={
-                "action": "swipe",
-                "from": [args.x1, args.y1],
-                "to": [args.x2, args.y2],
-                "duration_ms": args.duration,
-            },
+            return 0
+
+        if args.cmd == "dumptree":
+            tree = ta.dumptree()
+            if args.out is not None:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                args.out.write_text(json.dumps(tree, ensure_ascii=False, indent=2), encoding="utf-8")
+                print(json.dumps({"action": "dumptree", "out": str(args.out)}, ensure_ascii=False))
+            else:
+                print(json.dumps(tree, ensure_ascii=False))
+            return 0
+
+        if args.cmd == "shot":
+            adb.screencap_png(args.out)
+            w, h, _ = load_rgba(args.out)
+            res = {"action": "shot", "out": str(args.out), "size": [w, h]}
+            if args.grid:
+                res["grid"] = str(_write_grid_companion(args.out))
+            print(json.dumps(res, ensure_ascii=False))
+            return 0
+
+        if args.cmd == "tap":
+            x, y, label = resolve_point(args.target, args.y)
+            return _run_with_diff(
+                adb,
+                lambda: adb.tap(x, y),
+                wait_s=args.wait,
+                out_path=args.out,
+                no_diff=args.no_diff,
+                with_grid=args.grid,
+                fail_on_noop=args.fail_on_noop,
+                marks=[(x, y, label)],
+                meta={"action": "tap", "x": x, "y": y, "preset": label if label != "xy" else None},
+            )
+
+        if args.cmd == "double-tap":
+            def _dtap() -> None:
+                adb.tap(args.x, args.y)
+                time.sleep(args.interval)
+                adb.tap(args.x, args.y)
+
+            return _run_with_diff(
+                adb,
+                _dtap,
+                wait_s=args.wait,
+                out_path=args.out,
+                no_diff=args.no_diff,
+                with_grid=args.grid,
+                fail_on_noop=args.fail_on_noop,
+                marks=[(args.x, args.y, "2x")],
+                meta={"action": "double-tap", "x": args.x, "y": args.y, "interval": args.interval},
+            )
+    except TaConnectionError as exc:
+        print(json.dumps({"error": "ta_unreachable", "message": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 4
+    except TaCommandError as exc:
+        print(
+            json.dumps(
+                {"error": "ta_command_failed", "message": str(exc), "response": exc.response},
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
         )
-
-    if args.cmd == "pan":
-        x1, y1, x2, y2 = compute_pan_swipe(args.direction, distance=args.distance)
-
-        def _do_pan() -> None:
-            for i in range(max(1, args.steps)):
-                adb.swipe(x1, y1, x2, y2, args.duration)
-                if i + 1 < args.steps:
-                    time.sleep(0.9)
-
-        return _run_with_diff(
-            adb,
-            _do_pan,
-            wait_s=args.wait,
-            out_path=args.out,
-            no_diff=args.no_diff,
-            with_grid=args.grid,
-            fail_on_noop=args.fail_on_noop,
-            marks=[(x1, y1, "START"), (x2, y2, "END")],
-            meta={
-                "action": "pan",
-                "direction": args.direction,
-                "steps": args.steps,
-                "swipe": [x1, y1, x2, y2],
-                "duration_ms": args.duration,
-            },
-        )
+        return 5
 
     return 1
 
