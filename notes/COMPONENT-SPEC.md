@@ -1,6 +1,6 @@
 # 本地服务组件与 4.07 协议
 
-[运行数据和测试](../rebuild/local_service/README.md) · [启动与隔离](../scripts/README.md) · [工程约束](ENGINEERING-LESSONS.md) · [待验证行为](KNOWN-BUGS.md)
+[协作与验收](../AGENTS.md) · [运行数据和测试](../rebuild/local_service/README.md) · [启动与隔离](../scripts/README.md) · [待验证行为](KNOWN-BUGS.md)
 
 ## 1. 系统边界
 
@@ -47,6 +47,13 @@ JSON 客户端 ── server.py ──────────────┤
   - 交通车辆与生产/研究合同对象键（经 `0x0154cd4c`/`0x0154de7c` 实证）：`10509..10512 → 10527..10530`（`+18`）、`10538 → 10556`（`produce_barn_item`，支撑购车弹窗 `fill_buses`）、`10539..10542 → 10557..10560`（研究档位时长）、`10543..10546 → 10561..10564`、`10550 → 10568`、`11072 → 11074`（`+2`）、`11076..11079 → 11078..11081`（`+2`）；
   - 核心实机影响键：`75→74` + `76→{77}`→`75→{76}`（修复 `sqc_city_buildingplace_info::read_from` 异常中止）、`87→86`（`stage_length` 冷却毫秒）、`86→85`（`extra_exp`）、`82→81`（`shop_department`）、`90→89`（`type_id`）、`95→94`（`water_consume`）、`96→95`（`water_produce`）、`97→96`（`width`）、`111→{112}`→`110→{111}`（`features`）、`10505→10523`（恢复路线选择绿色 `选择` 按钮）、`10538→10556`（恢复购车弹窗 3 页列表）、以及注入 `10436 = 1`（防止锁定活动基建绕过 `key 75`/`626` 前置校验）。
   - 全局配置还涉及 `spaceport_config`（`11421`）、`research_base_config`（`11671`）、`room_resources`（`11135`）、`action_costs`（`10400`）和 `military_orders_config`（`11239`，冷却 `11240`、加速价 `11260`）。
+
+<a id="class-factory"></a>
+
+- **4.07 客户端静态资产与渲染引擎红线**：
+  - **8,192 B 整倍数分块读取缺陷（`0x1f6a324`）**：`read_stream_to_string()` 按 8,192 B 分块读取，文件长度若恰好为 `8192` 的整数倍会误判失败；`city_items_2_407.bin`、`city_hierarchy_407.yml`、`city_quests_407.yml`、`city_earth_407.dat`、`textures_2_png.plist` 均须满足 `len % 8192 != 0`。
+  - **类工厂与点位可见性**：`sqc_city_class_factory` 父类回退仅一跳（优先级规则见[建筑类映射](BUILDING-CLASS-AUDIT.md#类映射规则)，未注册超类会退化为棕布占位）；`drawing.auto_build_place*` 是固定地标自动生成的唯一入口，条目若同时落入 `hierarchy.surrogate` 会被静默遮蔽，落入 `drawing.passive` 则失去点击交互；`key 10436 = 1` 启用 `AND` 解锁（缺省 `0 = OR` 会导致带前置点位提前放行或 `moutain_decor_base` 永不隐藏）；`auto_creatable_building_place` 的 `key 6` 只能有 **1 个目标**；工地 `key 121`（`0x014b8f80`）非零会静默禁用建造弹窗。
+  - **YAML、分层贴图与地表覆盖层契约**：`city_quests.yml` 含 `&anchor` / `<<: *anchor` 引用，屏蔽任务只能设 `require: level 99999` 严禁删块；`complex_objects` 须解包 2019+ `skins: default: subitems:` 并保留 `- forest:` / `- road:` / `- bg:` 子层（背景 `local_layer: -1/-3`）；地标与工地阶段链的 `key 72`（`qtags`）与 `key 113`（`progress`）须对齐 `object_images.city@2x.zip :: scripts2/overlays.lua` 及 `city_earth_407.dat` 变体；无原生 `*_buildsite` 坐标的对象须结合 `textures_2.plist` 锚点（`key 19`）与 [`preview_layout.py`](../rebuild/local_service/tools/preview_layout.py)（`@2x` 步长 `+x=(+50,+25), +y=(+50,-25)`）叠加周边建筑与道路做 0 像素核验。
 
 ### 2.2 领域服务
 
@@ -100,7 +107,7 @@ JSON 客户端 ── server.py ──────────────┤
 2. **墙钟惰性结算 (`ClockAndTimerEngine`)**：
      - 每次读取或执行命令前取 `max(logical_time, int(clock_source()))` 防时钟回拨；
      - 住宅 `state='3' → '2'`（恢复 `output_fill = population_increase`）；商铺 `state='3'/'4' → '5'`（可收金币/清理）；**合同工厂与飞机 `state='3' → '4'`**（可收货/落地收款 `pick`；`state='5'` 为过期报废态，触发 `clean` 复位至 `state='2'`）。
-3. **跨冷重启幂等与单事务会话 (`open_legacy_session`)**：`/get_user_stat` 在单事务内原子完成档案加载、递增 `session_epoch` 与时钟结算，避免多请求竞态。
+3. **跨冷重启幂等与单事务会话 (`open_legacy_session`)**：4.07 冷重启后客户端 `cmd_id` 归 `1`，幂等主键必须为 `(profile_id, session_epoch, cmd_id)`；`/get_user_stat` 在单事务内原子完成档案加载、递增 `session_epoch` 与时钟结算，避免多请求竞态。
 4. **临时地图对象引用**。[`handlers/object_refs.py`](../rebuild/local_service/src/megapolis_local_service/handlers/object_refs.py) 在分发前按命令区分地图对象、礼物、物品类型和车辆编号。创建结果记录房间、原始坐标与正式 ID。未显式提供负数 ID 时，按已观测的 4.07 规则 `-(1000000 + 1000*x + 2*y)` 推导临时引用。
      - 批内使用先前创建结果，跨批从同档同会话的 `legacy_cmd_log` 恢复。移动后仍以创建坐标识别，限定房间和命令顺序。已删除、无创建记录或多对象共用同一引用时，拒绝该条操作并请求全量同步。
      - 重发同一命令跳过已记录的操作，保留 `field_sync_required` 和 `needs_resync`，从当前状态生成地图。解析失败不会自动撤销同批其他命令。验收范围见 [Bug #6](KNOWN-BUGS.md#bug-6-plan)。
@@ -131,7 +138,7 @@ JSON 客户端 ── server.py ──────────────┤
 
 - **文件路径**：[`rebuild/local_service/src/megapolis_local_service/gateway.py`](../rebuild/local_service/src/megapolis_local_service/gateway.py)
 - **传输层规格**：
-  - `GatewayHandler.protocol_version = "HTTP/1.1"`、`timeout = 30.0`，常规响应使用 `Connection: keep-alive` + `Accept-Ranges: bytes`（支持 `206 Partial Content` / `416`）。
+  - `GatewayHandler.protocol_version = "HTTP/1.1"`、`timeout = 30.0`，常规响应使用 `Connection: keep-alive`、精确 `Content-Length` 与 `Accept-Ranges: bytes`（支持 `206 Partial Content` / `416`；Windows `adb reverse` 不支持 TCP half-close，缺 `keep-alive` 或精确长度在 >4 MB 响应下易触发客户端 `curl 18`）。
   - 按 MIME 条件 `gzip`：仅对 `>= 1024 B` 且非压缩格式（排除 `zip`/`png`/`jpeg`/`mp3`/`ogg`）启用有上限（64 项 FIFO）的内存缓存 gzip，避免无界内存增长。
   - 默认 `ThreadingHTTPServer(request_queue_size=64, daemon_threads=True)`。
 - **路由矩阵**：
@@ -147,7 +154,7 @@ JSON 客户端 ── server.py ──────────────┤
 | `/check_and_perform`, `/process`, `/verify_purchase`, `/mobile_payments` | GET/POST | 解析 `cached[i][*]`。`/process` 还会追加顶层 `command`，无命令时返回城市。调用 `apply_gateway_legacy_batch()` 并生成 ACK，铁路局部确认仅用于 `/check_and_perform` |
 | `/sync_friends`, `/friends`, `/get_friends` | GET/POST | 返回 30 位单机 NPC 的 `social_friends_xml` |
 | `/set_android_push_token` | GET/POST | 返回空 `<response/>`（本地吸收不阻塞） |
-| `/iCity/*` 及静态文件 | GET | 先经 `decode_request_path()` 正确还原拉丁误解码 UTF-8 / 百分号编码的西里尔路径；查找顺序：`static_root`（对 `city_items_2.bin` / `city_hierarchy.yml` / `city_options.yml` / `city_quests.yml` / `city_earth.dat` / `iCity/textures_2.plist` 自动优先提供 `*_407` / `textures_2_png.plist` 适配产物）→ `cdn_cache_dir` →（若开启 `--cdn-upstream`）URL-quoted 远程写透拉取（严格仅对 `.zip` 执行 `SQA\x01→PKZIP` 转封装；`.nqm` 与 `.sqf` 保留原生字节）并原子落盘缓存 → `/iCity/*` 未命中直接返回 HTTP 404（禁止回落空 `<dict/>` 污染客户端缓存），其余旧配置接口由 `static_fixture` 兜底 |
+| `/iCity/*` 及静态文件 | GET | 先经 `decode_request_path()` 正确还原拉丁误解码 UTF-8 / 百分号编码的西里尔路径；查找顺序：`static_root`（对 `city_items_2.bin` / `city_hierarchy.yml` / `city_options.yml` / `city_quests.yml` / `city_earth.dat` / `iCity/textures_2.plist` 自动优先提供 `*_407` / `textures_2_png.plist` 适配产物）→ `cdn_cache_dir` →（若开启 `--cdn-upstream`）URL-quoted 远程写透拉取（严格仅对 UI `.zip` 执行 `SQA\x01→PKZIP` 转封装；3D 模型 `.nqm` `0x21a22d4` 与动画 `.sqf` 必须保留原生 `SQA\x01` 字节，否则 GPU 纹理上传失败）并原子落盘缓存 → `/iCity/*` 未命中直接返回 HTTP 404（禁止回落空 `<dict/>` 污染客户端缓存），其余旧配置接口由 `static_fixture` 兜底 |
 
 - **关键 CLI 参数**：`--host`、`--port`、`--db`、`--static-root`、`--server-config`、`--config-endpoint`、`--revision`、`--legacy-catalog`、`--cdn-cache-dir`、`--cdn-upstream`（留空即为纯离线模式）、`--log`、`--static-audit-log`、`--static-dump-dir`。
 

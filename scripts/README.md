@@ -36,4 +36,5 @@ New-Item -ItemType Directory -Path $run | Out-Null
 ```
 
 - 此例仅启动网关。接入 APK 时核对包内回环端口、隔离设备上的反向映射与主机端口。启动脚本的 `-Port` 会映射两端同号端口，不能改写包内地址。`start_game.ps1` 可传 `-DbPath`，单独指定请求日志使用 `start_gateway.ps1`。
-- 验收后只停止这次启动的 AVD 和网关。详情见[工程守则](../notes/ENGINEERING-LESSONS.md)。
+- 复制活动存档须走 SQLite 一致性备份（直接拷单个 `.db` 会漏掉 `-wal` 提交）。设备端 `.108` 预置文件、`settings.ini`、`curr_console.log` 位于 `/sdcard/Android/data/com.socialquantum.acity/`；改 `preferences.txt` 前先停应用，注意残留 `social_quantum_*_requests.xml*` / `*_state.xml*` 可能跨档回放。双击入口运行在 Windows PowerShell 5.1 下，改脚本需保持 5.1 兼容。
+- 验收后执行 `python tools ui -s <serial> ta-disable` 清理临时 `settings.ini`，并只停止本次启动的 AVD 和网关。

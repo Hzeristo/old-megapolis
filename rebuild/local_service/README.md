@@ -14,11 +14,13 @@ python tools test -p test_legacy_sync.py -v
 | 测试文件 | 适用范围 |
 | --- | --- |
 | [test_authority.py](tests/test_authority.py) | 档案、时钟、命令幂等与持久化 |
-| [test_legacy_sync.py](tests/test_legacy_sync.py) | XML、网关、玩法、静态适配与跨文件校验 |
+| [test_legacy_sync.py](tests/test_legacy_sync.py) | 4.07 XML 协议、HTTP 网关、玩法状态机与旧档迁移 |
+| [test_static_adaptation.py](tests/test_static_adaptation.py) | 静态适配合成回归、Room 1 故障注入与只读快照跨层不变量门禁 |
+| [test_mining_railway.py](tests/test_mining_railway.py) | 矿业铁路产率、改线结转与跨区货运 |
 | [test_object_refs.py](tests/test_object_refs.py) | 临时对象引用、跨批重放、歧义处理 |
 | [test_emu_ui.py](tests/test_emu_ui.py) | 离线检查 TA 定位协议、`settings.ini`、预设坐标、网格和帧差 |
 
-在本目录也可直接运行 `$env:PYTHONPATH = 'src'` 后执行 `python -m unittest discover -s tests -v`。部分用例依赖本地适配文件，检查测试输出中的 `skipped`。玩法和视觉验收见[工程守则](../../notes/ENGINEERING-LESSONS.md)。
+在本目录也可直接运行 `$env:PYTHONPATH = 'src'` 后执行 `python -m unittest discover -s tests -v`。部分集成用例依赖本地只读快照，检查测试输出中的 `skipped`。测试与实机验收门禁见[协作契约](../../AGENTS.md)。
 
 ## 4.07 运行数据
 

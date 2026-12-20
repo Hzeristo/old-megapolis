@@ -19,7 +19,7 @@ python tools test                  # 本地服务回归测试
 
 | 要做的事 | 从这里开始 |
 | --- | --- |
-| 接手、查待办与验收结果 | [协作规则](AGENTS.md) · [问题清单](notes/KNOWN-BUGS.md) · [工程约束](notes/ENGINEERING-LESSONS.md) |
+| 接手、查待办与验收结果 | [协作契约](AGENTS.md) · [问题清单](notes/KNOWN-BUGS.md) |
 | 启停、选设备、切换语言、回退 APK | [运行脚本](scripts/README.md) · [补丁登记与回退](rebuild/native_layer/patches/README.md) |
 | 查 Java 反编译结果、原生地址、截图、精准定位、离线合图 | [开发工具](tools/README.md) · [按模块浏览原生参考](analysis/native-reference/README.md) |
 | 改网关、存档、XML 或静态适配 | [本地服务与测试](rebuild/local_service/README.md) · [组件、数据表与协议](notes/COMPONENT-SPEC.md) |
