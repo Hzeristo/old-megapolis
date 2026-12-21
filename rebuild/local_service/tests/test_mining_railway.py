@@ -5,7 +5,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from megapolis_local_service import LocalAuthority
-from megapolis_local_service.abba_adapter import extract_catalog_from_abba2
+from megapolis_local_service.abba_adapter import INDUSTRIAL_CAPACITY_SCALE, extract_catalog_from_abba2
 from megapolis_local_service.legacy_xml import city_to_xml, command_ack_to_xml
 
 
@@ -75,16 +75,17 @@ class MiningRailwayTests(unittest.TestCase):
                 x=127, y=-11, room_id=1, object_state="2",
             )
             repo.add_profile_rewards(self.profile, gold_delta=1000)
-        assert_capacity(2000)
+        scale = INDUSTRIAL_CAPACITY_SCALE
+        assert_capacity(2000 * scale)
 
-        for stage, expected in enumerate((3000, 4000, 5000), start=1):
+        for stage, expected in enumerate((3000 * scale, 4000 * scale, 5000 * scale), start=1):
             result = self.command("buy_all_materials", item_id="mine_warehouse")
             self.assertEqual(result["upgrade"]["to_type"], f"mining_warehouse_stage{stage}")
             assert_capacity(expected)
 
         self.auth.close()
         self.open_authority()
-        assert_capacity(5000)
+        assert_capacity(5000 * scale)
 
     def test_route_stock_and_warehouse_survive_restart(self):
         self.command("create_bus", item_id="logistics", bus_item_id=23501)
@@ -101,7 +102,7 @@ class MiningRailwayTests(unittest.TestCase):
         self.now += 3600
         xml = ET.fromstring(city_to_xml(self.auth.get_city(self.profile, room_id=1)))
         self.assertEqual(xml.find("./field/mining_ore_station_stage3").get("resource_left"), "1")
-        self.assertEqual(xml.get("mining_resource_capacity"), "3000")
+        self.assertEqual(xml.get("mining_resource_capacity"), str(3000 * INDUSTRIAL_CAPACITY_SCALE))
         for item in ("ore", "wood"):
             result = self.command("pick", item_id=item)
             self.assertEqual(result["resource_gains"], {f"{item}_res": 1})
@@ -110,10 +111,11 @@ class MiningRailwayTests(unittest.TestCase):
         self.assertEqual(self.command("pick", item_id="ore")["status"], "rejected_empty_station")
 
     def test_cargo_debit_delivery_and_sale_once(self):
+        central_cap = 1100 * INDUSTRIAL_CAPACITY_SCALE
         repo = self.auth.repo
         with repo.transaction():
             repo.set_resource(self.profile, "ore_res", 150)
-            repo.set_resource(self.profile, "main_ore_res", 1099)
+            repo.set_resource(self.profile, "main_ore_res", central_cap - 1)
         train = self.command("create_bus", room=0, item_id="city_warehouse", bus_item_id=23507)["vehicle_id"]
         self.assertEqual(
             self.command("send_bus", room=0, item_id="city_warehouse", object_id=train, resources="23108:101")["status"],
@@ -134,7 +136,7 @@ class MiningRailwayTests(unittest.TestCase):
         )
         self.assertEqual(repo.get_resource(self.profile, "ore_res"), 140)
         with repo.transaction():
-            repo.consume_resource(self.profile, "main_ore_res", 1099)
+            repo.consume_resource(self.profile, "main_ore_res", central_cap - 1)
         result = self.command("pick_bus", room=0, item_id="city_warehouse", object_id=train, cmd_id=80)
         self.assertEqual(result["resource_gains"], {"main_ore_res": 10})
         self.assertEqual(self.command("pick_bus", room=0, item_id="city_warehouse", object_id=train, cmd_id=80)["skipped"], [80])
@@ -227,9 +229,10 @@ class MiningRailwayTests(unittest.TestCase):
             route="mining_logistics_center,mining_ore_station",
         )
         self.now += 10800  # 3 ore_res, 1951 coins
-        # Mining warehouse stage1 capacity is 3000; leave only 1 free slot.
+        # Leave only 1 free slot in mining_warehouse_stage1.
+        stage1_cap = 3000 * INDUSTRIAL_CAPACITY_SCALE
         with repo.transaction():
-            repo.set_resource(self.profile, "wood_res", 2999)
+            repo.set_resource(self.profile, "wood_res", stage1_cap - 1)
 
         # Matching client partial pick leaves exact remainder and avoids full-scene reload.
         batch = self.auth.apply_gateway_legacy_batch(

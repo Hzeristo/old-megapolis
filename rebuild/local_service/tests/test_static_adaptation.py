@@ -19,6 +19,7 @@ from megapolis_local_service.abba_adapter import (
     GLOBAL_CONFIG_ENV_KEY,
     GLOBAL_CONFIG_ROOT_KEY,
     GLOBAL_CONFIG_SOCNET_KEY,
+    INDUSTRIAL_CAPACITY_SCALE,
     RECEIVED_GIFT_CONFIG_KEY,
     RECEIVED_GIFT_CONFIG_VERSION_KEY,
     ROOM1_CLASSIC_OPEN_LEVEL,
@@ -168,6 +169,56 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             88: "craft_station_v2",
             46: 28,
         })
+        # 8. Warehouse shared action rules (`root_key == 620`): both positive create/on_replace
+        #    and negative on_destroy capacity deltas scale by INDUSTRIAL_CAPACITY_SCALE while
+        #    non-capacity bonuses (e.g. bonus_wood_res) remain untouched.
+        def _wh_rule(actions: list[tuple[str, list[tuple[str, str]]]]) -> dict[int, object]:
+            return {
+                620: {
+                    621: {
+                        616: {
+                            617: Repeat([
+                                {
+                                    618: act,
+                                    619: {
+                                        606: {
+                                            610: {
+                                                611: Repeat([
+                                                    {
+                                                        609: item,
+                                                        612: {613: {614: "min_quantity", 615: qty}},
+                                                    }
+                                                    for item, qty in deltas
+                                                ])
+                                            }
+                                        }
+                                    },
+                                }
+                                for act, deltas in actions
+                            ])
+                        }
+                    }
+                }
+            }
+
+        b.add_root(620, {
+            621: {
+                620: Repeat([
+                    _wh_rule([
+                        ("create", [("mining_resource_capacity", "2000"), ("bonus_wood_res", "100")]),
+                        ("on_destroy", [("mining_resource_capacity", "-2000")]),
+                    ]),
+                    _wh_rule([
+                        ("on_replace", [("transported_resource_capacity", "1100")]),
+                        ("on_destroy", [("transported_resource_capacity", "-1100")]),
+                    ]),
+                ])
+            }
+        })
+        b.add_object("mining_warehouse_buildsite", "resource_warehouse_base", {621: 1})
+        b.add_object("central_warehouse_stage1", "train_station_terrain_base", {
+            621: 2, 10101: "mining_trains", 11141: "transported_resource_capacity",
+        })
 
         src = self.root / "raw_items.bin"
         dst1 = self.root / "items_407_p1.bin"
@@ -232,10 +283,41 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(gp3[11019], ["graphite_plant"])
         self.assertEqual(gp3[16][0][15], ["graphite_contract_level1", "graphite_contract_level2", "graphite_contract_level3"])
         syn_cat = extract_catalog_from_abba2(dst1, adapted_407=True)
-        self.assertEqual(syn_cat["demo_ore_equip"]["mining_limits"]["ore_res"], {"limit": 15.0, "productivity_limit": 0.0025})
+        self.assertEqual(
+            syn_cat["demo_ore_equip"]["mining_limits"]["ore_res"],
+            {"limit": 15.0 * INDUSTRIAL_CAPACITY_SCALE, "productivity_limit": 0.0025},
+        )
+        self.assertEqual(
+            syn_cat["demo_mining_station"]["mining_limits"]["ore_res"],
+            {"limit": 40.0 * INDUSTRIAL_CAPACITY_SCALE},
+        )
+        self.assertEqual(
+            syn_cat["mining_warehouse_buildsite"]["action_rules"][0]["create"],
+            [
+                {"item": "mining_resource_capacity", "qty": 2000 * INDUSTRIAL_CAPACITY_SCALE},
+                {"item": "bonus_wood_res", "qty": 100},
+            ],
+        )
+        self.assertEqual(
+            syn_cat["central_warehouse_stage1"]["action_rules"][0]["on_replace"],
+            [{"item": "transported_resource_capacity", "qty": 1100 * INDUSTRIAL_CAPACITY_SCALE}],
+        )
+        self.assertEqual(rep1["industrial_station_limits_scaled"], 2)
+        self.assertEqual(rep1["industrial_warehouse_rules_scaled"], 4)
         self.assertEqual(syn_cat["demo_ore_equip"]["mining_tags"], ["ore_mining_equipment"])
         self.assertEqual(syn_cat["graphite_plant_stage3"]["transport_type"], "mining_trains")
         self.assertEqual(syn_cat["graphite_plant_stage3"]["railway_station_tag"], "graphite_plant")
+
+        # Strict 1x baseline override must leave capacities untouched
+        dst_1x = self.root / "items_407_1x.bin"
+        rep_1x = adapt_city_items_for_407(src, dst_1x, industrial_capacity_scale=1)
+        self.assertEqual(rep_1x["industrial_station_limits_scaled"], 0)
+        self.assertEqual(rep_1x["industrial_warehouse_rules_scaled"], 0)
+        cat_1x = extract_catalog_from_abba2(dst_1x, adapted_407=True)
+        self.assertEqual(cat_1x["demo_ore_equip"]["mining_limits"]["ore_res"]["limit"], 15.0)
+        self.assertEqual(cat_1x["demo_mining_station"]["mining_limits"]["ore_res"]["limit"], 40.0)
+        self.assertEqual(cat_1x["mining_warehouse_buildsite"]["action_rules"][0]["create"][0]["qty"], 2000)
+        self.assertEqual(cat_1x["central_warehouse_stage1"]["action_rules"][0]["on_replace"][0]["qty"], 1100)
 
         env = roots[GLOBAL_CONFIG_ROOT_KEY][0][GLOBAL_CONFIG_SOCNET_KEY][0][GLOBAL_CONFIG_ENV_KEY][0]
         self.assertIn(10523, env)
@@ -268,6 +350,8 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(rep2["classic_shop_restored"], 0)
         self.assertEqual(rep2["rooms_coordinates_keys_remapped"], 0)
         self.assertEqual(rep2["shipping_resources_config_injected"], 0)
+        self.assertEqual(rep2["industrial_station_limits_scaled"], 0)
+        self.assertEqual(rep2["industrial_warehouse_rules_scaled"], 0)
         self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
 
     def test_contract_assistance_compiled_during_item_adaptation(self) -> None:
@@ -2143,8 +2227,34 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             ("coal_mining_equipment_stage6", "coal_res"),
         ):
             self.assertGreater(reg.get_item(eq_name)["mining_limits"][res_key]["productivity_limit"], 0, eq_name)
-        self.assertEqual(reg.get_item("mining_quarry_stage7")["mining_limits"]["ore_res"]["limit"], 60.0)
-        self.assertEqual(reg.get_item("mining_quarry_stage7")["mining_limits"]["coal_res"]["limit"], 60.0)
+        self.assertEqual(
+            reg.get_item("mining_quarry_stage7")["mining_limits"]["ore_res"]["limit"],
+            60.0 * INDUSTRIAL_CAPACITY_SCALE,
+        )
+        self.assertEqual(
+            reg.get_item("mining_quarry_stage7")["mining_limits"]["coal_res"]["limit"],
+            60.0 * INDUSTRIAL_CAPACITY_SCALE,
+        )
+        self.assertEqual(
+            reg.get_item("mining_quarry_stage7")["mining_limits"]["coins"]["limit"],
+            38400.0 * INDUSTRIAL_CAPACITY_SCALE,
+        )
+        self.assertEqual(
+            reg.get_item("mining_wood_station_stage3")["mining_limits"]["wood_res"]["limit"],
+            200.0 * INDUSTRIAL_CAPACITY_SCALE,
+        )
+        self.assertEqual(
+            reg.get_item("mining_wood_station_stage3")["mining_limits"]["coins"]["limit"],
+            128000.0 * INDUSTRIAL_CAPACITY_SCALE,
+        )
+        self.assertEqual(
+            reg.get_item("mining_warehouse_stage3")["action_rules"][0]["on_replace"],
+            [{"item": "mining_resource_capacity", "qty": 5000 * INDUSTRIAL_CAPACITY_SCALE}],
+        )
+        self.assertEqual(
+            reg.get_item("central_warehouse_stage4")["action_rules"][0]["on_replace"],
+            [{"item": "transported_resource_capacity", "qty": 3500 * INDUSTRIAL_CAPACITY_SCALE}],
+        )
 
         raw_reg_stations = [
             name for name, dm in self.raw_objs.items()

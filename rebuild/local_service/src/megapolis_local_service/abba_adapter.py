@@ -1686,6 +1686,16 @@ ROOM1_WAREHOUSE_TYPES = frozenset({
     "mining_warehouse_buildsite", "mining_warehouse_stage1",
     "mining_warehouse_stage2", "mining_warehouse_stage3",
 })
+# Local-play QOL capacity multiplier for the Industrial Complex storage loop:
+# Room 1 mineral stations + mining_quarry limit bonuses (`11134`), Room 1
+# `mining_resource_capacity` warehouse stages, and Room 0 `central_warehouse`
+# (`transported_resource_capacity`) stages. Pass `--industrial-capacity-scale 1`
+# (or set to 1) for strict 2018 baseline capacities.
+INDUSTRIAL_CAPACITY_SCALE = 5
+INDUSTRIAL_WAREHOUSE_CAPACITY_RESOURCES = frozenset({
+    "mining_resource_capacity",
+    "transported_resource_capacity",
+})
 CLASSIC_MINING_CARGO = (
     "main_platinum_res", "main_coal_res", "main_diamonds_res", "main_uranus_res",
     "main_oil_res", "main_silicon_res", "main_gold_res", "main_ore_res", "main_gas_res", "main_wood_res",
@@ -3669,13 +3679,20 @@ def _scan_adapted_building_places(bin_path: str | Path) -> set[str]:
     return set(_scan_adapted_room1_landmarks(p)["building_places"])
 
 
-def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict[str, Any]:
+def adapt_city_items_for_407(
+    src_path: str | Path,
+    dst_path: str | Path,
+    *,
+    industrial_capacity_scale: int = INDUSTRIAL_CAPACITY_SCALE,
+) -> dict[str, Any]:
     """Rewrite shifted rev-83782 object property IDs (top-level & nested) for 4.07.
 
     Also injects `key 10436 = 1` (AND-mode requirement/level gate) on
     `auto_creatable_building_place` and require-gated `building_place` objects
     so locked post-2018 event/endgame landmarks do not bypass `key 75`/`626`.
     """
+    if industrial_capacity_scale < 1:
+        raise ValueError(f"industrial_capacity_scale must be >= 1, got {industrial_capacity_scale}")
     raw = bytearray(Path(src_path).read_bytes())
     if len(raw) < 12 or raw[:4] != b"abba" or struct.unpack_from("<I", raw, 4)[0] != 2:
         raise ValueError(f"{src_path} is not a valid abba v2 city_items_2.bin file")
@@ -3849,6 +3866,63 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                             if quantity.startswith("-") and quantity[1:].isdigit() and int(quantity) < -level:
                                 struct.pack_into("<I", raw, offset, ensure_str_idx(str(-level)))
 
+    def _scale_warehouse_capacity_rules(rule_set: int, scale: int) -> int:
+        scaled = 0
+        positions = [rule_set]
+        for key in (620, 621, 616, 617):
+            positions = [value for parent in positions for value in _dict_values(parent, key)]
+        for action in positions:
+            if not any(
+                name in ("create", "on_replace", "on_destroy")
+                for _, name in _collect_nested_str_offs(action, (618,))
+            ):
+                continue
+            items = [action]
+            for key in (619, 606, 610, 611):
+                items = [value for parent in items for value in _dict_values(parent, key)]
+            for item in items:
+                if not any(
+                    name in INDUSTRIAL_WAREHOUSE_CAPACITY_RESOURCES
+                    for _, name in _collect_nested_str_offs(item, (609,))
+                ):
+                    continue
+                for params in _dict_values(item, 612):
+                    for param in _dict_values(params, 613):
+                        if not any(name == "min_quantity" for _, name in _collect_nested_str_offs(param, (614,))):
+                            continue
+                        for offset, quantity in _collect_nested_str_offs(param, (615,)):
+                            stripped = quantity.strip()
+                            sign = -1 if stripped.startswith("-") else 1
+                            digits = stripped[1:] if stripped[:1] in "+-" else stripped
+                            if digits.isdigit():
+                                qty = sign * int(digits)
+                                if qty != 0:
+                                    struct.pack_into("<I", raw, offset, ensure_str_idx(str(qty * scale)))
+                                    scaled += 1
+        return scaled
+
+    def _scale_resource_limits(limits_pos: int, scale: int) -> int:
+        scaled = 0
+        for item_pos in _dict_values(limits_pos, 11135):
+            for prop_pos in _dict_values(item_pos, 11136):
+                if not any(name == "limit" for _, name in _collect_nested_str_offs(prop_pos, (11137,))):
+                    continue
+                for offset, raw_val in _collect_nested_str_offs(prop_pos, (11138,)):
+                    val = raw_val.strip()
+                    if not val:
+                        continue
+                    try:
+                        amount = float(val)
+                    except ValueError:
+                        continue
+                    if not (0 < amount < float("inf")):
+                        continue
+                    new_amount = amount * scale
+                    new_text = str(int(round(new_amount))) if new_amount.is_integer() else f"{new_amount:g}"
+                    struct.pack_into("<I", raw, offset, ensure_str_idx(new_text))
+                    scaled += 1
+        return scaled
+
     def _collect_mat53_pairs(dict_pos: int) -> list[tuple[str, int]]:
         pairs: list[tuple[str, int]] = []
         dtag = raw[dict_pos]
@@ -3932,12 +4006,15 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         p_contracts: list[str] = []
         p_contract_in: list[str] = []
         p_contract_out: list[str] = []
+        p_has_wh_407_key = False
         for _ in range(ocnt):
             fk = struct.unpack_from("<H", raw, scan_pos)[0]
             scan_pos += 2
             ft = raw[scan_pos]
+            if fk in (11151, 11152):
+                p_has_wh_407_key = True
             if not already_shifted_407 and (
-                fk in (71, BUILDING_PLACE_REQUIRE_MODE_KEY, 11457)
+                fk in (71, BUILDING_PLACE_REQUIRE_MODE_KEY, 11134, 11457)
                 or (fk == 81 and ft == 0x08)
                 or (fk == 82 and ft == 0x01)
                 or (fk == 72 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0)
@@ -4047,6 +4124,10 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                 scan_pos += 5
             else:
                 scan_pos = _skip_abba2_value(raw, scan_pos)
+        if p_has_wh_407_key and p_sc in (
+            "resource_warehouse_base", "train_station_terrain_base", "train_station_with_parts",
+        ):
+            already_shifted_407 = True
         if p_tn == "mining_resource_capacity":
             room1_warehouse_resources = list(dict.fromkeys(p_warehouse_resources))
         if p_tn:
@@ -4183,6 +4264,8 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     synthetic_map_decors_injected = 0
     early_preview_places_lowered = 0
     early_preview_decors_lowered = 0
+    industrial_station_limits_scaled = 0
+    industrial_warehouse_rules_scaled = 0
     remapped_by_id: dict[int, int] = {}
     remapped_nested: dict[str, int] = {}
     remapped_transport: dict[str, int] = {}
@@ -4223,12 +4306,18 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             body += raw[entry_start:pos]
             rk500_body_span = (rk500_body_start, len(body))
             continue
-        if root_key == 620 and room1_level_rule_groups:
+        if root_key == 620 and (
+            room1_level_rule_groups or (industrial_capacity_scale != 1 and not already_shifted_407)
+        ):
             for group, rule in enumerate(
                 (rule for table in _dict_values(pos, 621) for rule in _dict_values(table, 620)), start=1,
             ):
                 if group in room1_level_rule_groups:
                     _cap_create_level(rule, room1_level_rule_groups[group])
+                if industrial_capacity_scale != 1 and not already_shifted_407:
+                    industrial_warehouse_rules_scaled += _scale_warehouse_capacity_rules(
+                        rule, industrial_capacity_scale
+                    )
         if root_key == GLOBAL_CONFIG_ROOT_KEY:
             gc_val_start = pos
             pos, n_tc, n_uc, n_ut, n_sp, n_rc = _remap_global_config_sections(
@@ -4556,6 +4645,14 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                         raw, source[0] + 2, {key: key + 10 for key in nested_keys}, remapped_nested
                     )
                     nested_keys_remapped += remapped
+                if (
+                    industrial_capacity_scale != 1
+                    and source_key == 11124
+                    and (transport_type == "mining_trains" or superclass == "productivity_station_base")
+                ):
+                    industrial_station_limits_scaled += _scale_resource_limits(
+                        source[0] + 2, industrial_capacity_scale
+                    )
         if superclass in {
             "train_station_terrain_base", "train_station_global_terrain_base", "train_station_with_parts",
         } or (superclass == "train_station_x_buildsite_base" and transport_type in {"train", "mining_trains"}):
@@ -5544,6 +5641,9 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "synthetic_map_decors_injected": synthetic_map_decors_injected,
         "early_preview_places_lowered": early_preview_places_lowered,
         "early_preview_decors_lowered": early_preview_decors_lowered,
+        "industrial_capacity_scale": industrial_capacity_scale,
+        "industrial_station_limits_scaled": industrial_station_limits_scaled,
+        "industrial_warehouse_rules_scaled": industrial_warehouse_rules_scaled,
         "remapped_counts": {str(k): v for k, v in sorted(remapped_by_id.items())},
         "remapped_nested_counts": dict(sorted(remapped_nested.items())),
         "remapped_transport_config_counts": dict(sorted(remapped_transport.items())),
@@ -10183,8 +10283,16 @@ def main() -> None:
         default=[],
         help="Optional (repeatable): patch key 19 texture anchors in-place inside an abba\\x03 textures plist",
     )
+    parser.add_argument(
+        "--industrial-capacity-scale",
+        type=int,
+        default=INDUSTRIAL_CAPACITY_SCALE,
+        help=f"Multiplier for Room 1 mineral station limits, mining_warehouse, and central_warehouse capacities (default: {INDUSTRIAL_CAPACITY_SCALE}; pass 1 for strict 2018 baseline)",
+    )
     args = parser.parse_args()
-    report = adapt_city_items_for_407(args.src, args.dst)
+    report = adapt_city_items_for_407(
+        args.src, args.dst, industrial_capacity_scale=args.industrial_capacity_scale
+    )
     print(json.dumps(report, indent=2))
     extracted_catalog: dict[str, dict[str, Any]] | None = None
     if args.export_catalog or args.adapt_city_quests:
