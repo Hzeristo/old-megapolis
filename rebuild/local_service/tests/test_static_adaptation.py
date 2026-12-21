@@ -152,6 +152,22 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         b.add_object("demo_mining_cap", "city_object_base", {
             11133: {11134: Repeat(["coal_res", "ore_res", "steel_res"])},
         })
+        # 6b. Room-1 Trade Port: resource 11322/11323 -> 11342/11343 (without touching
+        #     non-resource objects), port cargo_ships_limit (638), ship dirty_length (11336) & category (11337).
+        b.add_object("paper_res", "city_object_base", {
+            11129: 0, 11130: 220, 11131: "mining_resource_capacity", 11132: "main_paper_res",
+            11322: 900, 11323: 1000,
+        })
+        b.add_object("industrial_complex_port_stage2", "industrial_complex_port_base", {})
+        b.add_object("industrial_complex_port_ship1", "industrial_complex_port_ship_base", {1: 3_600_000})
+        b.add_object("non_resource_contract_with_11322", "contract_base", {11322: 7, 11323: 1})
+        # 7. Restored industrial factory (`graphite_plant_stage3` migrated to craft_station_v2 in
+        #    rev-83782): must regain `10101=mining_trains` / `10104=""` / `11019=graphite_plant`
+        #    so 4.07 `sqc_city_resource_factory` (0x01490db0 -> 0x014542ae) finds mining_warehouse.
+        b.add_object("graphite_plant_stage3", "craft_station_v2", {
+            88: "craft_station_v2",
+            46: 28,
+        })
 
         src = self.root / "raw_items.bin"
         dst1 = self.root / "items_407_p1.bin"
@@ -209,20 +225,49 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         mc = objs["demo_mining_cap"]
         self.assertNotIn(11133, mc)
         self.assertEqual(mc[11143][0][11144], ["coal_res", "ore_res", "steel_res"])
+        gp3 = objs["graphite_plant_stage3"]
+        self.assertEqual(gp3[59], ["shipping_resources_factory_base"])
+        self.assertEqual(gp3[10101], ["mining_trains"])
+        self.assertEqual(gp3[10104], [""])
+        self.assertEqual(gp3[11019], ["graphite_plant"])
+        self.assertEqual(gp3[16][0][15], ["graphite_contract_level1", "graphite_contract_level2", "graphite_contract_level3"])
         syn_cat = extract_catalog_from_abba2(dst1, adapted_407=True)
         self.assertEqual(syn_cat["demo_ore_equip"]["mining_limits"]["ore_res"], {"limit": 15.0, "productivity_limit": 0.0025})
         self.assertEqual(syn_cat["demo_ore_equip"]["mining_tags"], ["ore_mining_equipment"])
+        self.assertEqual(syn_cat["graphite_plant_stage3"]["transport_type"], "mining_trains")
+        self.assertEqual(syn_cat["graphite_plant_stage3"]["railway_station_tag"], "graphite_plant")
 
         env = roots[GLOBAL_CONFIG_ROOT_KEY][0][GLOBAL_CONFIG_SOCNET_KEY][0][GLOBAL_CONFIG_ENV_KEY][0]
         self.assertIn(10523, env)
         self.assertIn(ROOMS_COORDINATES_ROOT_KEY_407, env)
         self.assertEqual(env[RECEIVED_GIFT_CONFIG_KEY][0][RECEIVED_GIFT_CONFIG_VERSION_KEY], [1])
+        self.assertIn(11327, env)
+        sr_cfg = env[11327][0]
+        self.assertEqual(sr_cfg[11328], ["industrial"])
+        self.assertEqual(
+            sr_cfg[11330][0][11331],
+            ["industrial_complex_port_ship1", "industrial_complex_port_ship2", "industrial_complex_port_ship3"],
+        )
+        res_bldg_map = {e[11333][0]: e[11334][0][11335] for e in sr_cfg[11332]}
+        self.assertEqual(res_bldg_map["paper_res"], ["pulp_paper_mill"])
+        self.assertEqual(res_bldg_map["jewelry_res"], ["jewelry_factory"])
+        self.assertNotIn(11322, objs["paper_res"])
+        self.assertEqual((objs["paper_res"][11342], objs["paper_res"][11343]), ([900], [1000]))
+        self.assertEqual(objs["non_resource_contract_with_11322"][11322], [7])
+        self.assertNotIn(11342, objs["non_resource_contract_with_11322"])
+        self.assertEqual(objs["industrial_complex_port_stage2"][638], [2])
+        self.assertEqual(objs["industrial_complex_port_ship1"][11337], ["industrial"])
+        self.assertEqual(syn_cat["paper_res"]["cost_buy_real_num"], 900)
+        self.assertEqual(syn_cat["paper_res"]["cost_buy_real_den"], 1000)
+        self.assertEqual(syn_cat["industrial_complex_port_stage2"]["station_capacity"], 2)
+        self.assertEqual(syn_cat["industrial_complex_port_ship1"]["dirty_length"], 3_600_000)
 
         # Pass-2 strict byte & report idempotency
         rep2 = adapt_city_items_for_407(dst1, dst2)
         self.assertEqual(rep2["unsupported_shop_hidden"], 0)
         self.assertEqual(rep2["classic_shop_restored"], 0)
         self.assertEqual(rep2["rooms_coordinates_keys_remapped"], 0)
+        self.assertEqual(rep2["shipping_resources_config_injected"], 0)
         self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
 
     def test_contract_assistance_compiled_during_item_adaptation(self) -> None:
@@ -429,12 +474,36 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             zf.writestr("city_map_dlg_notification_scripting.lua", "function update_map_button()\n\tframework:country_view():update_hud_buttons()\nend\n")
             zf.writestr("regional_route_sounds_impl.lua", "local regional_route = {}\nreturn regional_route\n")
             zf.writestr("beltway_map_dlg.lua", "return beltway_params.collection_profit_percent\n")
+            zf.writestr(
+                "industrial_ship_activate_cmd.lua",
+                "\t\tobject.process_end = object.order_time * 1000\n\t\tobject.order_activated_time = game:get_server_time_sec()\t\n",
+            )
+            zf.writestr(
+                "city_industrial_ship_dlg.lua",
+                (
+                    "old_object_state = 0\n"
+                    "    elseif object.object_state == sqc.sqc_object_state.object_state_standby and object.order_activated_time == 0 then\n"
+                    "        activate_ship(object)\n"
+                    "    local info_button = dialog:find_child('info_button_small', true, false)\n"
+                    "        if object.object_state == sqc.sqc_object_state.object_state_standby and object.has_order and object.order_activated_time == 0 then\n"
+                    "            activate_ship(object)\n"
+                ),
+            )
+            zf.writestr("ship_waiting_bubble.lua", "\t\t\t\tframework:dialogs():show_show_not_enough_bucks_dialog( force_cost, 3 )\n")
+            zf.writestr("industrial_buy_resource_dlg.lua", "        framework:dialogs():show_show_not_enough_bucks_dialog( price, 3 )\n")
         rz1 = adapt_object_images_zip_for_407(zp)
         self.assertTrue(rz1["patched"])
         with zipfile.ZipFile(zp, "r") as zf:
             self.assertNotIn("beltway_map_dlg.lua", zf.namelist())
             self.assertIn("local get_table_size", zf.read("scripts2/airport_new_plane.lua").decode("utf-8"))
             self.assertIn("_cv:update_map_button()", zf.read("city_map_dlg_notification_scripting.lua").decode("utf-8"))
+            self.assertNotIn("order_activated_time", zf.read("industrial_ship_activate_cmd.lua").decode("utf-8"))
+            dlg_lua = zf.read("city_industrial_ship_dlg.lua").decode("utf-8")
+            self.assertIn("is_activated = false", dlg_lua)
+            self.assertNotIn("order_activated_time", dlg_lua)
+            self.assertIn("find_child('info_button', true, false)", dlg_lua)
+            self.assertIn("show_show_not_enough_bucks_dialog(3)", zf.read("ship_waiting_bubble.lua").decode("utf-8"))
+            self.assertIn("show_show_not_enough_bucks_dialog(3)", zf.read("industrial_buy_resource_dlg.lua").decode("utf-8"))
         rz2 = adapt_object_images_zip_for_407(zp)
         self.assertFalse(rz2["patched"])
         self.assertTrue(rz2["already_patched"])
@@ -1470,7 +1539,10 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         adapt_city_quests_for_407(cls.inputs["raw_quests"], cls.p1_dir / "city_quests_407.yml", catalog=cat_dict)
 
         cls.raw_objs, _ = parse_abba2(cls.inputs["raw_items"])
-        cls.adp_objs, cls.adp_roots = parse_abba2(cls.p1_dir / "city_items_2_407.bin")
+        cls.adp_objs, cls.adp_roots = parse_abba2(
+            cls.p1_dir / "city_items_2_407.bin",
+            decode_extra_roots=frozenset({620, GLOBAL_CONFIG_ROOT_KEY}),
+        )
         cls.cpp_tokens = {m.group(0).decode("ascii") for m in re.finditer(rb"[A-Za-z0-9_]{3,64}", cls.inputs["libacity_so"].read_bytes())}
         assert cls.cpp_tokens, "Failed to extract C++ class factory symbols from libaCity.so"
 
@@ -2046,6 +2118,55 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         for stale_k in (10594, 11133, 11278, 11318):
             self.assertEqual([n for n, dm in self.adp_objs.items() if stale_k in dm], [], f"stale key {stale_k}")
 
+        # Every adapted Room-1 industrial processing plant (`shipping_resources_factory_base`,
+        # including restored `graphite_plant_stage1..3`) must carry `10101='mining_trains'`,
+        # `10104=''`, and `11019=<plant>` matching its raw buildsite's station tag, so 4.07's
+        # warehouse-space check (`0x014903ac -> 0x01490db0 -> 0x014542ae`) never evaluates capacity 0.
+        raw_r1_plants = {
+            name.removesuffix("_buildsite"): (dm[10101][0], dm[11019][0])
+            for name, dm in self.raw_objs.items()
+            if name.endswith("_buildsite")
+            and (dm.get(10101) or [""])[0] == "mining_trains"
+            and (dm.get(11019) or [""])[0]
+        }
+        self.assertIn("graphite_plant", raw_r1_plants)
+        adp_r1_factories = [
+            (name, dm)
+            for name, dm in self.adp_objs.items()
+            if (dm.get(59) or [""])[0] == "shipping_resources_factory_base"
+        ]
+        self.assertGreaterEqual(len(adp_r1_factories), 50)
+        for name, dm in adp_r1_factories:
+            stem = next((p for p in raw_r1_plants if name.startswith(p + "_")), None)
+            self.assertIsNotNone(stem, f"unexpected shipping_resources_factory_base {name}")
+            exp_tr, exp_tag = raw_r1_plants[stem]
+            self.assertEqual(dm.get(10101), [exp_tr], name)
+            self.assertEqual(dm.get(10104), [""], name)
+            self.assertEqual(dm.get(11019), [exp_tag], name)
+
+        # Room-1 Trade Port static contract: 11327 shipping_resources_config,
+        # port cargo_ships_limit (638 = 1..3), ship dirty_length (11336) & category (11337),
+        # Room-1 resource buy_real_ex keys (11342/11343), and uncommented hierarchy.industrial_ship_base.
+        for stage_n in (1, 2, 3):
+            p_dm = self.adp_objs[f"industrial_complex_port_stage{stage_n}"]
+            self.assertEqual(p_dm.get(638), [stage_n])
+            s_dm = self.adp_objs[f"industrial_complex_port_ship{stage_n}"]
+            self.assertEqual(s_dm.get(11337), ["industrial"])
+            self.assertIn(11336, s_dm)
+        for rname in ("paper_res", "wood_res", "jewelry_res"):
+            raw_r = self.raw_objs[rname]
+            adp_r = self.adp_objs[rname]
+            self.assertEqual(adp_r.get(11342), raw_r.get(11322), rname)
+            self.assertEqual(adp_r.get(11343), raw_r.get(11323), rname)
+        adp_hier_txt = (self.p1_dir / "city_hierarchy_407.yml").read_text(encoding="utf-8")
+        self.assertRegex(adp_hier_txt, r"(?m)^  industrial_ship_base:")
+        self.assertIn('"industrial_complex_port_ship1:13000"', adp_hier_txt)
+        for gc_root in self.adp_roots[GLOBAL_CONFIG_ROOT_KEY]:
+            for sn in gc_root[GLOBAL_CONFIG_SOCNET_KEY]:
+                for env in sn[GLOBAL_CONFIG_ENV_KEY]:
+                    self.assertIn(11327, env)
+                    self.assertEqual(env[11327][0][11328], ["industrial"])
+
         opt_lines = (self.p1_dir / "city_options_407.yml").read_text(encoding="utf-8").splitlines()
         in_rr = in_r1 = in_map = False
         r1_nodes: list[dict[str, Any]] = []
@@ -2197,6 +2318,13 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             self.assertNotIn("beltway_map_dlg.lua", names)
             self.assertIn("is_action_scheduled", zf.read("city_transit_dlg.lua").decode("utf-8"))
             self.assertIn("_407_fast_move_buttons", zf.read("city_map_dlg_buttons.lua").decode("utf-8"))
+            self.assertNotIn("order_activated_time", zf.read("industrial_ship_activate_cmd.lua").decode("utf-8"))
+            ship_dlg = zf.read("city_industrial_ship_dlg.lua").decode("utf-8")
+            self.assertIn("is_activated = false", ship_dlg)
+            self.assertNotIn("order_activated_time", ship_dlg)
+            self.assertIn("find_child('info_button', true, false)", ship_dlg)
+            self.assertIn("show_show_not_enough_bucks_dialog(3)", zf.read("ship_waiting_bubble.lua").decode("utf-8"))
+            self.assertIn("show_show_not_enough_bucks_dialog(3)", zf.read("industrial_buy_resource_dlg.lua").decode("utf-8"))
             for member in r1["patched_members"]:
                 if member in names:
                     payload = zf.read(member)
@@ -2276,6 +2404,13 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         self.assertFalse(r2["patched"])
         self.assertTrue(r2["already_patched"])
         self.assertIn("city_processing_plant_page.yaml", r2["already_patched_members"])
+        for lua_name in (
+            "industrial_ship_activate_cmd.lua",
+            "city_industrial_ship_dlg.lua",
+            "ship_waiting_bubble.lua",
+            "industrial_buy_resource_dlg.lua",
+        ):
+            self.assertIn(lua_name, r2["already_patched_members"])
         self.assertEqual(r2["theme_json_files_patched"], 0)
         self.assertEqual(r2["theme_yaml_files_patched"], 0)
 

@@ -190,7 +190,15 @@ def _populate_field_objects(
         for k, v in (obj.get("extra_attrs") or {}).items():
             if (
                 k not in attrs
-                and k not in {"route_stops", "contract_tier", "last_accrual_time", "contract_visitors", "mining_fraction"}
+                and k not in {
+                    "route_stops",
+                    "contract_tier",
+                    "last_accrual_time",
+                    "contract_visitors",
+                    "mining_fraction",
+                    "shipping_order",
+                    "shipping_order_seq",
+                }
                 and v is not None
                 and str(v) != ""
             ):
@@ -415,8 +423,30 @@ def _populate_military_orders(
     elem.text = json.dumps(orders or [], ensure_ascii=False, separators=(",", ":"))
 
 
+def _populate_shipping_resources(
+    country: Element,
+    city: dict[str, Any] | None,
+    *,
+    force: bool = False,
+) -> None:
+    """Serialize `<shipping_resources>{...}</shipping_resources>` on `<country>`.
+
+    Verified from `libaCity.so` (`0x015a2d30..0x015a3198`): the client reads
+    `country.find_child("shipping_resources").text()` as a JSON object keyed by
+    ship `type_name` (`industrial_complex_port_ship1..3`).
+    """
+    orders = (city or {}).get("shipping_resources")
+    if not orders and not force:
+        return
+    elem = country.find("shipping_resources")
+    if elem is None:
+        elem = SubElement(country, "shipping_resources")
+    elem.text = json.dumps(orders or {}, ensure_ascii=False, separators=(",", ":"))
+
+
 _RESERVED_COUNTRY_ATTRS: frozenset[str] = frozenset(
     {
+        "shipping_resources",
         "owner_id",
         "user_id",
         "level",
@@ -581,6 +611,7 @@ def city_to_xml(
         _populate_gifts(country, city)
         _populate_friends(country, city.get("friends") or [])
         _populate_military_orders(country, city)
+        _populate_shipping_resources(country, city)
         _populate_payments(country, payments)
         return "<?xml version='1.0' encoding='UTF-8'?>" + tostring(country, encoding="unicode")
 
@@ -636,6 +667,7 @@ def city_to_xml(
     _populate_gifts(country, city)
     _populate_friends(country, city.get("friends") or [])
     _populate_military_orders(country, city)
+    _populate_shipping_resources(country, city)
     neighbors = SubElement(country, "neighbors", {"max_neighbors": "30", "last_suggest_neighbors_date": "0"})
     SubElement(neighbors, "new_neighbors")
     SubElement(country, "messages")
@@ -654,6 +686,7 @@ def command_ack_to_xml(
     include_barn: bool = False,
     include_gifts: bool = False,
     include_military_orders: bool = False,
+    include_shipping_resources: bool = False,
     type_id_resolver: Callable[[str], int | None] | None = None,
     fill_contract_checker: Callable[[str], bool] | None = None,
     payments: list[dict[str, str]] | None = None,
@@ -710,6 +743,8 @@ def command_ack_to_xml(
         _populate_gifts(country, city)
     if include_military_orders and city is not None:
         _populate_military_orders(country, city, force=True)
+    if include_shipping_resources and city is not None:
+        _populate_shipping_resources(country, city, force=True)
     _populate_payments(country, payments)
     return "<?xml version='1.0' encoding='UTF-8'?>" + tostring(country, encoding="unicode")
 

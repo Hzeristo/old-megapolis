@@ -131,9 +131,11 @@ class ClockAndTimerEngine:
         if state == "1":
             if int(row["room_id"]) == 1 and (info.get("mining_resource") or info.get("mining_tags")):
                 finished_sec = min(eff_now_ms, int(row["process_end_ms"]) or eff_now_ms) // 1000
-                self.bank_mining_station_stock(profile_id, finished_sec)
+                if info.get("mining_tags"):
+                    self.bank_mining_station_stock(profile_id, finished_sec)
                 if info.get("mining_resource"):
                     extra = json.loads(row["extra_attrs_json"] or "{}")
+                    extra.pop("mining_fraction", None)
                     extra.update(
                         last_pick_time=str(finished_sec),
                         coins_left=str(safe_int(extra.get("coins_left"), 0)),
@@ -255,6 +257,13 @@ class ClockAndTimerEngine:
                 process_end_ms=0,
                 extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
             )
+            return
+
+        # Room-1 Trade Port bulk carrier ships (`industrial_complex_port_ship1..3`):
+        if self.catalog.is_industrial_ship(type_name) and state in {"3", "4", "5"}:
+            from .handlers.industrial_port_ops import settle_industrial_ship_expiry
+
+            settle_industrial_ship_expiry(self.repo, self.catalog, profile_id, row, eff_now_ms)
             return
 
         # Factory contracts & airplane flights in progress (`state == '3'`)
@@ -519,16 +528,29 @@ class ClockAndTimerEngine:
                     extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
                 )
                 updated += 1
+        from .handlers.industrial_port_ops import ensure_industrial_port_ships
+
+        spawned_ships = ensure_industrial_port_ships(self.repo, self.catalog, profile_id)
+        updated += len(spawned_ships)
         return updated
 
-    def mining_station_stock(self, profile_id: str, now_sec: int) -> dict[str, tuple[float, float]]:
+    def mining_station_stock(self, profile_id: str, now_sec: int) -> dict[str, tuple[int, int]]:
         rows = self.repo.list_objects_newest_first(profile_id, room_id=1)
         return mining_railway.station_stock(self.repo, self.catalog, profile_id, rows, now_sec)
 
-    def bank_mining_station_stock(self, profile_id: str, now_sec: int) -> None:
+    def bank_mining_station_stock(
+        self, profile_id: str, now_sec: int, tags: set[str] | None = None
+    ) -> None:
+        if tags is not None and not tags:
+            return
         rows = self.repo.list_objects_newest_first(profile_id, room_id=1)
         stock = mining_railway.station_stock(self.repo, self.catalog, profile_id, rows, now_sec)
         for row in rows:
             object_id = str(row["object_id"])
-            if object_id in stock:
-                mining_railway.save_station_stock(self.repo, profile_id, row, now_sec, *stock[object_id])
+            if object_id not in stock:
+                continue
+            if tags is not None:
+                tag = self.catalog.get_item(str(row["type_name"])).get("railway_station_tag")
+                if tag not in tags:
+                    continue
+            mining_railway.save_station_stock(self.repo, profile_id, row, now_sec, *stock[object_id])

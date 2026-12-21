@@ -57,7 +57,7 @@ def cargo_manifest(catalog: CatalogRegistry, wire: str, storage: str) -> dict[st
 
 def station_stock(
     repo: CityRepository, catalog: CatalogRegistry, profile_id: str, rows: list[Any], now_sec: int,
-) -> dict[str, tuple[float, float]]:
+) -> dict[str, tuple[int, int]]:
     finished = [row for row in rows if row["object_state"] == "2"]
     stations = [
         (info["railway_station_tag"], row, info)
@@ -84,42 +84,43 @@ def station_stock(
         for tag in stops & rates.keys():
             rates[tag].update(info.get("mining_rates", {}))
 
-    stock = {}
+    stock: dict[str, tuple[int, int]] = {}
     for tag, row, info in stations:
         extra = json.loads(row["extra_attrs_json"] or "{}")
         elapsed = max(0, now_sec - safe_int(extra.get("last_pick_time"), now_sec))
         bonus_tags = info.get("mining_bonus_tags", {})
-        values = []
+        values: list[int] = []
         for resource, attr in (("coins", "coins_left"), (info["mining_resource"], "resource_left")):
             limits = info["mining_limits"].get(resource, {})
-            cap = limits.get("limit", 0)
+            cap = int(limits.get("limit", 0))
             rate_cap = limits.get("productivity_limit", 0)
             rate_tags = set(bonus_tags.get("productivity_limit", ()))
             for bonus in modifiers:
                 config = bonus["mining_limits"].get(resource, {})
                 tags = set(bonus["mining_tags"])
                 if tags.intersection(bonus_tags.get("limit", ())):
-                    cap += config.get("limit", 0)
+                    cap += int(config.get("limit", 0))
                 if tags & rate_tags:
                     rate_cap += config.get("productivity_limit", 0)
             rate = rates[tag][resource]
             if rate_tags or rate_cap:
                 rate = min(rate, rate_cap)
-            fraction = extra.get("mining_fraction", {}).get(attr, 0)
-            existing = safe_int(extra.get(attr), 0) + fraction
-            values.append(max(existing, min(cap, existing + elapsed * rate)))
-        stock[str(row["object_id"])] = values[0], values[1]
+            # Match 4.07 client (`0x016119f8` / `0x01611b34`): integer `floorf(elapsed * rate)`
+            # without hidden fractional carry-over that XML never conveys to the client.
+            existing = max(0, safe_int(extra.get(attr), 0))
+            values.append(max(existing, min(cap, existing + int(elapsed * rate))))
+        stock[str(row["object_id"])] = (values[0], values[1])
     return stock
 
 
 def save_station_stock(
-    repo: CityRepository, profile_id: str, row: Any, now_sec: int, coins: float, resources: float,
+    repo: CityRepository, profile_id: str, row: Any, now_sec: int, coins: int, resources: int,
 ) -> None:
     extra = json.loads(row["extra_attrs_json"] or "{}")
+    extra.pop("mining_fraction", None)
     extra.update(
         last_pick_time=str(max(now_sec, safe_int(extra.get("last_pick_time"), 0))),
-        coins_left=str(int(coins)),
-        resource_left=str(int(resources)),
-        mining_fraction={"coins_left": coins % 1, "resource_left": resources % 1},
+        coins_left=str(max(0, int(coins))),
+        resource_left=str(max(0, int(resources))),
     )
     repo.update_object(profile_id, str(row["object_id"]), extra_attrs_json=json.dumps(extra))

@@ -2499,7 +2499,24 @@ class CityRepository:
             "transport_fleets": transport_fleets,
             "resources": resources,
             "visitors": visitors,
+            "shipping_resources": self.build_shipping_resources_payload(profile_id),
         }
+
+    def build_shipping_resources_payload(self, profile_id: str) -> dict[str, Any]:
+        """Project Room-1 bulk carrier orders into 4.07 `<shipping_resources>` JSON map."""
+        rows = self._conn.execute(
+            "SELECT type_name, extra_attrs_json FROM objects "
+            "WHERE profile_id = ? AND room_id = 1 AND type_name LIKE 'industrial_complex_port_ship%' "
+            "ORDER BY type_name",
+            (profile_id,),
+        ).fetchall()
+        payload: dict[str, Any] = {}
+        for row in rows:
+            extra = json.loads(row["extra_attrs_json"] or "{}")
+            order = extra.get("shipping_order")
+            if isinstance(order, dict) and isinstance(order.get("slots"), list) and order["slots"]:
+                payload[str(row["type_name"])] = order
+        return payload
 
     def object_payload(self, profile_id: str, object_id: str) -> dict[str, Any]:
         profile = self.require_profile(profile_id)

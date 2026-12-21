@@ -19,6 +19,7 @@ from .endgame_ops import (
     register_endgame_ops,
 )
 from .expand_room_ops import register_expand_room_ops
+from .industrial_port_ops import register_industrial_port_ops
 from .meta_ops import register_meta_ops
 from .object_refs import FieldReferences
 from .payment_ops import register_payment_ops
@@ -89,6 +90,7 @@ class LegacyCommandRouter:
         register_meta_ops(self._handlers)
         register_transport_ops(self._handlers)
         register_endgame_ops(self._handlers, _dispatch_pick)
+        register_industrial_port_ops(self._handlers)
 
     @property
     def registered_commands(self) -> tuple[str, ...]:
@@ -126,6 +128,7 @@ class LegacyCommandRouter:
             barn_sync_required = False
             gifts_sync_required = False
             military_orders_sync_required = False
+            shipping_resources_sync_required = False
             max_cmd_id = int(profile["last_cmd_id"])
 
             for _seq, cmd in ordered:
@@ -141,6 +144,11 @@ class LegacyCommandRouter:
                         skipped.append(cmd_id)
                         needs_resync |= bool(previous.get("needs_resync"))
                         field_sync_required |= bool(previous.get("field_sync_required"))
+                        barn_sync_required |= bool(previous.get("barn_sync_required"))
+                        shipping_resources_sync_required |= bool(
+                            previous.get("shipping_resources_sync_required")
+                            or str(cmd.get("shipping_resources") or "").strip().lower() in {"1", "true"}
+                        )
                         continue
 
                 # Clamp client uxtime near authoritative wall clock so skewed
@@ -176,6 +184,8 @@ class LegacyCommandRouter:
                     gifts_sync_required = True
                 if outcome.get("military_orders_sync_required") or str(cmd.get("military_orders") or "").strip().lower() in {"1", "true"}:
                     military_orders_sync_required = True
+                if outcome.get("shipping_resources_sync_required") or str(cmd.get("shipping_resources") or "").strip().lower() in {"1", "true"}:
+                    shipping_resources_sync_required = True
                 if isinstance(outcome.get("payment_result"), dict):
                     payments.append(outcome["payment_result"])
                 applied.append({"cmd_id": cmd_id, "command": cmd_name, **outcome})
@@ -213,5 +223,6 @@ class LegacyCommandRouter:
                 "barn_sync_required": barn_sync_required,
                 "gifts_sync_required": gifts_sync_required,
                 "military_orders_sync_required": military_orders_sync_required,
+                "shipping_resources_sync_required": shipping_resources_sync_required,
                 "city": city,
             }

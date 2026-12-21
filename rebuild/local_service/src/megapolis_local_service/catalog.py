@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -1541,6 +1542,54 @@ class CatalogRegistry:
         if not clean:
             return False
         return clean in self._room_resource_names or clean.endswith("_resource") or clean.endswith("_res")
+
+    def is_industrial_port(self, type_name: str) -> bool:
+        return self.superclass(type_name) == "industrial_complex_port_base" or type_name.startswith(
+            "industrial_complex_port_stage"
+        )
+
+    def is_industrial_ship(self, type_name: str) -> bool:
+        return self.superclass(type_name) == "industrial_complex_port_ship_base" or type_name.startswith(
+            "industrial_complex_port_ship"
+        )
+
+    def industrial_port_ship_limit(self, type_name: str) -> int:
+        info = self.get_item(type_name)
+        explicit = int(info.get("station_capacity") or 0)
+        if explicit > 0:
+            return explicit
+        if type_name == "industrial_complex_port_stage1":
+            return 1
+        if type_name == "industrial_complex_port_stage2":
+            return 2
+        if type_name == "industrial_complex_port_stage3":
+            return 3
+        return 0
+
+    def industrial_ship_cooldowns_ms(self, type_name: str) -> tuple[int, int]:
+        info = self.get_item(type_name)
+        abandoned_ms = max(60_000, int(info.get("abandoned_length") or 3_600_000))
+        dirty_ms = max(60_000, int(info.get("dirty_length") or 3_600_000))
+        return abandoned_ms, dirty_ms
+
+    def cost_buy_real_ex(self, type_name: str, missing_qty: int) -> int:
+        """Compute 4.07 `sqc_object_info::get_cost_buy_real_ex(count)` (`ceil(num * count / den)`)."""
+        qty = max(0, int(missing_qty))
+        if qty <= 0:
+            return 0
+        info = self.get_item(type_name)
+        num = int(info.get("cost_buy_real_num") or 0)
+        den = int(info.get("cost_buy_real_den") or 0)
+        if num > 0 and den > 0:
+            return max(1, int(math.ceil((num * qty) / den)))
+        fallback = int(info.get("cost_buy_real") or 0)
+        if fallback > 0:
+            return fallback * qty
+        return qty
+
+    def resource_pick_cost(self, type_name: str) -> int:
+        info = self.get_item(type_name)
+        return max(0, int(info.get("mining_sell_value") or 0))
 
     def conveyor_spec(self, type_name: str) -> dict[str, Any]:
         info = self.get_item(type_name)

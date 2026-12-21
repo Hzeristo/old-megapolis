@@ -324,6 +324,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                         include_barn=bool(result.get("barn_sync_required")),
                         include_gifts=bool(result.get("gifts_sync_required")),
                         include_military_orders=bool(result.get("military_orders_sync_required")),
+                        include_shipping_resources=bool(result.get("shipping_resources_sync_required")),
                         type_id_resolver=self.authority.type_id_for,
                         fill_contract_checker=self.authority.uses_fill_contract_attrs,
                         payments=result.get("payments") or None,

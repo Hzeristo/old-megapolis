@@ -162,10 +162,22 @@ def upgrade_buildsite_stage(
     promoted_warehouse = next_type in WAREHOUSE_TYPE_NAMES
     if promoted_warehouse:
         update_kwargs["output_fill"] = repo.effective_shed_capacity(ctx.profile_id)
-    if row["room_id"] == 1 and any(
-        info.get("mining_resource") or info.get("mining_tags") for info in (cur_info, next_info)
-    ):
-        clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
+    if row["room_id"] == 1:
+        if any(info.get("mining_tags") for info in (cur_info, next_info)):
+            clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
+        elif cur_info.get("mining_resource") and cur_info.get("railway_station_tag"):
+            clock.bank_mining_station_stock(
+                ctx.profile_id, ctx.now_sec, {str(cur_info["railway_station_tag"])}
+            )
+        elif new_state == "2" and next_info.get("mining_resource"):
+            extra = json.loads(row["extra_attrs_json"] or "{}")
+            extra.pop("mining_fraction", None)
+            extra.update(
+                last_pick_time=str(ctx.now_sec),
+                coins_left=str(safe_int(extra.get("coins_left"), 0)),
+                resource_left=str(safe_int(extra.get("resource_left"), 0)),
+            )
+            update_kwargs["extra_attrs_json"] = json.dumps(extra)
     if row["room_id"] == 0:
         if any(
             cur_info.get(key) != next_info.get(key)
@@ -197,6 +209,13 @@ def upgrade_buildsite_stage(
     if promoted_warehouse:
         out["shed_capacity"] = update_kwargs["output_fill"]
         out["field_sync_required"] = True
+    if row["room_id"] == 1 and catalog.is_industrial_port(next_type):
+        from .industrial_port_ops import ensure_industrial_port_ships
+
+        spawned_ships = ensure_industrial_port_ships(repo, catalog, ctx.profile_id)
+        if spawned_ships:
+            out["spawned_ships"] = [ship["type_name"] for ship in spawned_ships]
+            out["field_sync_required"] = True
     if new_state != "1":
         obj_room_id = int(row["room_id"] if "room_id" in row.keys() and row["room_id"] is not None else ctx.room_id)
         unlocked_zones = unlock_zones_for_object(repo, catalog, ctx.profile_id, obj_room_id, next_type)

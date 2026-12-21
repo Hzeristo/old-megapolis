@@ -1138,6 +1138,9 @@ CLASSIC_407_ITEM_CHAIN_PATCHES: dict[str, dict[str, Any]] = {
         "superclass": "shipping_resources_factory_base",
         "is_buildsite": True,
         "produce": "graphite_plant_stage2",
+        "transport_type": "mining_trains",
+        "transport_scope": "",
+        "railway_station_tag": "graphite_plant",
         "materials": (
             ("concrete_plates", 10),
             ("disc_cutter", 15),
@@ -1155,6 +1158,9 @@ CLASSIC_407_ITEM_CHAIN_PATCHES: dict[str, dict[str, Any]] = {
         "superclass": "shipping_resources_factory_base",
         "is_buildsite": True,
         "produce": "graphite_plant_stage3",
+        "transport_type": "mining_trains",
+        "transport_scope": "",
+        "railway_station_tag": "graphite_plant",
         "materials": (
             ("conveyer_belt", 12),
             ("disc_cutter", 20),
@@ -1171,6 +1177,9 @@ CLASSIC_407_ITEM_CHAIN_PATCHES: dict[str, dict[str, Any]] = {
     },
     "graphite_plant_stage3": {
         "superclass": "shipping_resources_factory_base",
+        "transport_type": "mining_trains",
+        "transport_scope": "",
+        "railway_station_tag": "graphite_plant",
         "contracts": (
             "graphite_contract_level1",
             "graphite_contract_level2",
@@ -1619,9 +1628,42 @@ RAIL_FIELD_KEYS = frozenset(
     for mapping in (RAIL_STATION_STRING_KEYS_407, *RAIL_ROUTE_FIELDS_407.values())
     for key in (*mapping, *mapping.values())
 )
-MINING_RESOURCE_FIELDS_407 = {11129: 11139, 11130: 11140, 11131: 11141, 11132: 11142, 11151: 11161}
+MINING_RESOURCE_FIELDS_407 = {
+    11129: 11139,
+    11130: 11140,
+    11131: 11141,
+    11132: 11142,
+    11151: 11161,
+    # `sqc_object_info::read_from` (0x019716a8 / 0x01972770) reads `get_cost_buy_real_ex`
+    # numerator at 11342 (`[this+40]`) and denominator at 11343 (`[this+36]`), shifted +20
+    # from rev-83782's 11322/11323. Remapped only on Room-1 `*_res` items (never globally,
+    # since 55 contract objects in rev-83782 already use 11342 for another field).
+    11322: 11342,
+    11323: 11343,
+}
 MINING_RESOURCE_FIELD_KEYS = frozenset(MINING_RESOURCE_FIELDS_407) | frozenset(MINING_RESOURCE_FIELDS_407.values())
 MINING_WAREHOUSE_FIELDS_407 = {11141: 11151, 11142: 11152, 11159: 11169}
+
+# Room-1 Trade Port (`sqc_city_industrial_port_info::read_from` @ 0x015a0c34) reads
+# `cargo_ships_limit` at key 638 (int32: 1/2/3 across stage1..3).
+# Bulk carriers (`sqc_city_industrial_ship_info::read_from` @ 0x015a0780) read
+# `dirty_length` (int64 ms, skip/timeout cooldown) at 11336 and shipping category string
+# `"industrial"` at 11337.
+INDUSTRIAL_PORT_SHIPS_LIMIT_KEY_407 = 638
+INDUSTRIAL_PORT_CARGO_SHIPS_LIMIT_407: dict[str, int] = {
+    "industrial_complex_port_stage1": 1,
+    "industrial_complex_port_stage2": 2,
+    "industrial_complex_port_stage3": 3,
+}
+INDUSTRIAL_SHIP_DIRTY_LENGTH_KEY_407 = 11336
+INDUSTRIAL_SHIP_TYPE_KEY_407 = 11337
+INDUSTRIAL_SHIP_DIRTY_LENGTH_MS_407 = 3_600_000
+INDUSTRIAL_SHIP_CATEGORY_407 = "industrial"
+INDUSTRIAL_SHIP_TYPES_407: tuple[str, ...] = (
+    "industrial_complex_port_ship1",
+    "industrial_complex_port_ship2",
+    "industrial_complex_port_ship3",
+)
 ROOM1_WAREHOUSE_TYPES = frozenset({
     "mining_warehouse_buildsite", "mining_warehouse_stage1",
     "mining_warehouse_stage2", "mining_warehouse_stage3",
@@ -1743,6 +1785,50 @@ MILITARY_ORDERS_TYPES_KEY = 11246
 MILITARY_ORDERS_SKIP_COOLDOWN_PRICE_KEY = 11260
 MILITARY_ORDERS_COOLDOWN_SEC_407 = 1800
 MILITARY_ORDERS_SKIP_COOLDOWN_PRICE_407 = 2
+
+# `sqc_shipping_resources_config::read_from` (`libaCity.so` 0x015a1274..0x015a1376) &
+# `sqc_shipping_resource_info::read_from` (`0x015a0dd4..0x015a0ea6`) read repeated key
+# `11327` inside each `10200 -> 10201 -> 10203` global config dict:
+#   - `11328`: category string (`"industrial"`)
+#   - `11329`: int64 (`0x49, len=8`, LE `<q`) `stimulated_order_time` (seconds)
+#   - `11330`: dict of repeated `11331` ship `type_name` strings
+#   - `11332` (repeated): dict `{11333: res_type_name, 11334: {11335: building_quest_tag, ...}}`
+# Rev-83782 deleted `11327`, leaving `get_shipping_resource_info("industrial")` nil so
+# `city_industrial_ship_dlg.lua :: is_built_station()` always returned false.
+SHIPPING_RESOURCES_CONFIG_KEY = 11327
+SHIPPING_RESOURCES_NAME_KEY = 11328
+SHIPPING_RESOURCES_STIMULATED_TIME_KEY = 11329
+SHIPPING_RESOURCES_SHIPS_LIST_KEY = 11330
+SHIPPING_RESOURCES_SHIP_ITEM_KEY = 11331
+SHIPPING_RESOURCES_RESOURCE_ENTRY_KEY = 11332
+SHIPPING_RESOURCES_RESOURCE_NAME_KEY = 11333
+SHIPPING_RESOURCES_BUILDINGS_LIST_KEY = 11334
+SHIPPING_RESOURCES_BUILDING_TAG_KEY = 11335
+SHIPPING_RESOURCES_STIMULATED_TIME_407 = 43200
+INDUSTRIAL_SHIPPING_RESOURCE_BUILDINGS_407: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("paper_res", ("pulp_paper_mill",)),
+    ("graphite_res", ("graphite_plant",)),
+    ("timber_res", ("woodworking_plant",)),
+    ("steel_res", ("steel_plant",)),
+    ("liquefied_gas_res", ("lng_plant",)),
+    ("catalysts_res", ("catalysts_plant",)),
+    ("optical_fiber_res", ("fiber_plant",)),
+    ("chips_res", ("microfabrication_plant",)),
+    ("fuel_pellets_res", ("uranium_enrichment_plant",)),
+    ("jewelry_res", ("jewelry_factory",)),
+    ("nuclear_fuel_res", ("high_tech_plant",)),
+    ("microchips_res", ("high_tech_plant",)),
+    ("wood_res", ("mining_wood_station",)),
+    ("coal_res", ("mining_coal_station",)),
+    ("oil_res", ("mining_oil_station1", "mining_oil_station2")),
+    ("ore_res", ("mining_ore_station",)),
+    ("gas_res", ("mining_gas_station",)),
+    ("silicon_res", ("mining_silicon_station",)),
+    ("gold_res", ("mining_gold_station",)),
+    ("platinum_res", ("mining_platinum_station",)),
+    ("diamonds_res", ("mining_diamond_station",)),
+    ("uranus_res", ("mining_uranium_station",)),
+)
 
 # Authentic 2018 4.07 Ring Road (Beltway) global transport config (`rk=10200 ->
 # 10201 -> 10203 -> 10523 -> 10524 -> {10525: "beltway", 10526: {...}}`).
@@ -2359,6 +2445,37 @@ def _transport_config_has_type(
     return False
 
 
+def _build_industrial_shipping_resources_config_entry(ensure_str_idx: Any) -> bytes:
+    """Encode 4.07 `11327` (`sqc_shipping_resources_config`) entry for `'industrial'`."""
+    enc_str = lambda s: struct.pack("<BI", 0x08, int(ensure_str_idx(s)))
+    enc_i64 = lambda v: struct.pack("<BBq", 0x49, 8, int(v))
+
+    ships_dict = _encode_abba2_dict(
+        [(SHIPPING_RESOURCES_SHIP_ITEM_KEY, enc_str(ship)) for ship in INDUSTRIAL_SHIP_TYPES_407]
+    )
+    items: list[tuple[int, bytes]] = [
+        (SHIPPING_RESOURCES_NAME_KEY, enc_str(INDUSTRIAL_SHIP_CATEGORY_407)),
+        (SHIPPING_RESOURCES_STIMULATED_TIME_KEY, enc_i64(SHIPPING_RESOURCES_STIMULATED_TIME_407)),
+        (SHIPPING_RESOURCES_SHIPS_LIST_KEY, ships_dict),
+    ]
+    for res_name, bldg_tags in INDUSTRIAL_SHIPPING_RESOURCE_BUILDINGS_407:
+        bldg_dict = _encode_abba2_dict(
+            [(SHIPPING_RESOURCES_BUILDING_TAG_KEY, enc_str(tag)) for tag in bldg_tags]
+        )
+        items.append(
+            (
+                SHIPPING_RESOURCES_RESOURCE_ENTRY_KEY,
+                _encode_abba2_dict(
+                    [
+                        (SHIPPING_RESOURCES_RESOURCE_NAME_KEY, enc_str(res_name)),
+                        (SHIPPING_RESOURCES_BUILDINGS_LIST_KEY, bldg_dict),
+                    ]
+                ),
+            )
+        )
+    return struct.pack("<H", SHIPPING_RESOURCES_CONFIG_KEY) + _encode_abba2_dict(items)
+
+
 def _inject_global_config_additions(
     raw: bytearray,
     gc_val_start: int,
@@ -2366,7 +2483,7 @@ def _inject_global_config_additions(
     *,
     get_str: Any,
     ensure_str_idx: Any,
-) -> tuple[bytes, int, int, int]:
+) -> tuple[bytes, int, int, int, int]:
     """Ensure every `10200 -> 10201 -> 10203` dict contains:
 
     1. `11114 -> {11115: i32(1)}` (`city_received_gift_config` move-to-barn).
@@ -2374,17 +2491,20 @@ def _inject_global_config_additions(
        is present and lacks `"beltway"`.
     3. `11239 -> {11240: bin64(1800), 11260: i32(2), 11241: {}, 11246: {}}`
        (`sqc_city_military_orders_config` Pentagon cooldown timer & skip price).
+    4. `11327 -> {11328: "industrial", 11329: bin64(43200), 11330: {...}, 11332: ...}`
+       (`sqc_shipping_resources_config` Room-1 Trade Port ship & factory mapping).
 
     Strictly idempotent on repeated passes.
     """
     tag = raw[gc_val_start]
     if (tag & 0x3F) != 0x00 or (tag & 0xC0) == 0:
-        return bytes(raw[gc_val_start:gc_val_end]), 0, 0, 0
+        return bytes(raw[gc_val_start:gc_val_end]), 0, 0, 0, 0
     cnt, pos = _read_count(raw, gc_val_start + 1, tag & 0xC0)
     out = bytearray(raw[gc_val_start:pos])
     gift_injected = 0
     beltway_injected = 0
     military_orders_injected = 0
+    shipping_resources_injected = 0
     gift_cfg_kv = struct.pack(
         "<HBBHBi",
         RECEIVED_GIFT_CONFIG_KEY,
@@ -2401,6 +2521,7 @@ def _inject_global_config_additions(
         + struct.pack("<HBB", MILITARY_ORDERS_BY_LEVELS_KEY, 0x40, 0)
         + struct.pack("<HBB", MILITARY_ORDERS_TYPES_KEY, 0x40, 0)
     )
+    shipping_resources_cfg_kv: bytes | None = None
     beltway_entry_kv: bytes | None = None
 
     for _ in range(cnt):
@@ -2436,6 +2557,7 @@ def _inject_global_config_additions(
             ecnt, epos = _read_count(raw, sval_start + 1, etag & 0xC0)
             has_gift_cfg = False
             has_military_orders_cfg = False
+            has_shipping_resources_cfg = False
             env_modified = False
             env_body = bytearray()
             for _ in range(ecnt):
@@ -2448,6 +2570,8 @@ def _inject_global_config_additions(
                     has_gift_cfg = True
                 elif ek == MILITARY_ORDERS_CONFIG_KEY:
                     has_military_orders_cfg = True
+                elif ek == SHIPPING_RESOURCES_CONFIG_KEY:
+                    has_shipping_resources_cfg = True
                 if (
                     ek == TRANSPORT_CONFIG_ROOT_KEY_407
                     and (raw[ev_start] & 0x3F) == 0x00
@@ -2466,10 +2590,14 @@ def _inject_global_config_additions(
                 else:
                     env_body += struct.pack("<H", ek)
                     env_body += raw[ev_start:ev_end]
-            if has_gift_cfg and has_military_orders_cfg and not env_modified:
+            if has_gift_cfg and has_military_orders_cfg and has_shipping_resources_cfg and not env_modified:
                 out += raw[sval_start:sval_end]
             else:
-                add_cnt = (0 if has_gift_cfg else 1) + (0 if has_military_orders_cfg else 1)
+                add_cnt = (
+                    (0 if has_gift_cfg else 1)
+                    + (0 if has_military_orders_cfg else 1)
+                    + (0 if has_shipping_resources_cfg else 1)
+                )
                 out += _encode_dict_header(ecnt + add_cnt)
                 out += env_body
                 if not has_gift_cfg:
@@ -2478,7 +2606,12 @@ def _inject_global_config_additions(
                 if not has_military_orders_cfg:
                     out += military_orders_cfg_kv
                     military_orders_injected += 1
-    return bytes(out), gift_injected, beltway_injected, military_orders_injected
+                if not has_shipping_resources_cfg:
+                    if shipping_resources_cfg_kv is None:
+                        shipping_resources_cfg_kv = _build_industrial_shipping_resources_config_entry(ensure_str_idx)
+                    out += shipping_resources_cfg_kv
+                    shipping_resources_injected += 1
+    return bytes(out), gift_injected, beltway_injected, military_orders_injected, shipping_resources_injected
 
 
 def _build_synthetic_building_place_entry(
@@ -3581,8 +3714,9 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         needed_pool_strs.add(str(dspec["type_name"]))
         needed_pool_strs.add(str(dspec["image"]))
     for cpatch in CLASSIC_407_ITEM_CHAIN_PATCHES.values():
-        if "produce" in cpatch:
-            needed_pool_strs.add(str(cpatch["produce"]))
+        for str_field in ("produce", "transport_type", "railway_station_tag"):
+            if str_field in cpatch and cpatch[str_field]:
+                needed_pool_strs.add(str(cpatch[str_field]))
         for m_name, _m_qty in cpatch.get("materials", ()):
             needed_pool_strs.add(str(m_name))
     for hide_names in CLASSIC_407_DECOR_HIDE_REWIRE.values():
@@ -4008,6 +4142,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
     received_gift_config_injected = 0
     beltway_transport_config_injected = 0
     military_orders_config_injected = 0
+    shipping_resources_config_injected = 0
     beltway_hubs_remapped = 0
     beltway_back_places_patched = 0
     require_mode_injected = 0
@@ -4092,7 +4227,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             unique_collections_keys_remapped += n_uc
             uber_telecom_config_keys_remapped += n_ut
             spaceport_config_keys_remapped += n_sp
-            gc_bytes, n_gc, n_bw, n_mo = _inject_global_config_additions(
+            gc_bytes, n_gc, n_bw, n_mo, n_sr = _inject_global_config_additions(
                 raw,
                 gc_val_start,
                 pos,
@@ -4102,6 +4237,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             received_gift_config_injected += n_gc
             beltway_transport_config_injected += n_bw
             military_orders_config_injected += n_mo
+            shipping_resources_config_injected += n_sr
             body += struct.pack("<H", root_key)
             body += gc_bytes
             continue
@@ -4298,6 +4434,41 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             # 4.07 needs a nonzero stage_length when upgrading a train in service.
             # Use the same six-hour duration as its predecessor, train_transport5.
             extra_kvs.append(struct.pack("<HBi", 86, 0x04, 21_600_000))
+        if (
+            type_name in INDUSTRIAL_PORT_CARGO_SHIPS_LIMIT_407
+            and INDUSTRIAL_PORT_SHIPS_LIMIT_KEY_407 not in present_407_keys
+        ):
+            extra_kvs.append(
+                struct.pack(
+                    "<HBi",
+                    INDUSTRIAL_PORT_SHIPS_LIMIT_KEY_407,
+                    0x04,
+                    INDUSTRIAL_PORT_CARGO_SHIPS_LIMIT_407[type_name],
+                )
+            )
+            present_407_keys.add(INDUSTRIAL_PORT_SHIPS_LIMIT_KEY_407)
+        if type_name in INDUSTRIAL_SHIP_TYPES_407:
+            if INDUSTRIAL_SHIP_DIRTY_LENGTH_KEY_407 not in present_407_keys:
+                extra_kvs.append(
+                    struct.pack(
+                        "<HBBq",
+                        INDUSTRIAL_SHIP_DIRTY_LENGTH_KEY_407,
+                        0x49,
+                        8,
+                        INDUSTRIAL_SHIP_DIRTY_LENGTH_MS_407,
+                    )
+                )
+                present_407_keys.add(INDUSTRIAL_SHIP_DIRTY_LENGTH_KEY_407)
+            if INDUSTRIAL_SHIP_TYPE_KEY_407 not in present_407_keys:
+                extra_kvs.append(
+                    struct.pack(
+                        "<HBI",
+                        INDUSTRIAL_SHIP_TYPE_KEY_407,
+                        0x08,
+                        ensure_str_idx(INDUSTRIAL_SHIP_CATEGORY_407),
+                    )
+                )
+                present_407_keys.add(INDUSTRIAL_SHIP_TYPE_KEY_407)
         storage = mining_resource_fields.get(11131)
         if (
             type_name.endswith("_res") and superclass == "city_object_base"
@@ -5013,6 +5184,17 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     extra_kvs.append(struct.pack("<HBI", 69, 0x08, ensure_str_idx(desired_prod)))
                     present_407_keys.add(69)
                     patched_chain = True
+            for str_field, abba_key in (
+                ("transport_type", 10101),
+                ("transport_scope", 10104),
+                ("railway_station_tag", 11019),
+            ):
+                if str_field in chain_patch and abba_key not in present_407_keys:
+                    extra_kvs.append(
+                        struct.pack("<HBI", abba_key, 0x08, ensure_str_idx(str(chain_patch[str_field])))
+                    )
+                    present_407_keys.add(abba_key)
+                    patched_chain = True
             if chain_patch.get("is_buildsite") and 7 not in present_407_keys:
                 extra_kvs.append(struct.pack("<HBB", 7, 0x01, 1))
                 present_407_keys.add(7)
@@ -5320,6 +5502,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
         "received_gift_config_injected": received_gift_config_injected,
         "beltway_transport_config_injected": beltway_transport_config_injected,
         "military_orders_config_injected": military_orders_config_injected,
+        "shipping_resources_config_injected": shipping_resources_config_injected,
         "beltway_hubs_remapped": beltway_hubs_remapped,
         "beltway_back_places_patched": beltway_back_places_patched,
         "strings_appended": len(appended_strings),
@@ -5708,7 +5891,7 @@ def adapt_city_hierarchy_for_407(
 
     in_hierarchy_sec = False
     cur_h_parent = None
-    uncomment_h_parents = {"resource_warehouse_base", "industrial_complex_port"}
+    uncomment_h_parents = {"resource_warehouse_base", "industrial_complex_port", "industrial_ship_base"}
     uncommenting_h_parent: str | None = None
     uncommented_h_lines = 0
     rebuilt_lines: list[str] = []
@@ -8024,6 +8207,9 @@ def extract_catalog_from_abba2(
                 if val_str:
                     entry[wanted_str_keys[k]] = val_str
                 pos += 5
+            elif k == INDUSTRIAL_SHIP_DIRTY_LENGTH_KEY_407 and vtag == 0x49 and buf[pos + 1] == 8:
+                entry["dirty_length"] = struct.unpack_from("<q", buf, pos + 2)[0]
+                pos += 10
             elif k in railway_rate_keys and vtag in (0x05, 0x42, 0x49):
                 start = pos + 1
                 if vtag != 0x05:
@@ -8105,8 +8291,14 @@ def extract_catalog_from_abba2(
                     text_at(value) for _, value in fields(tag_pos) if buf[value] == 0x08
                 ]
         if type_name.endswith("_res") and superclass == "city_object_base":
-            for key, name in ((11129, "mining_send_cost"), (11130, "mining_sell_value"),
-                              (11131, "mining_storage"), (11132, "mining_destination")):
+            for key, name in (
+                (11129, "mining_send_cost"),
+                (11130, "mining_sell_value"),
+                (11131, "mining_storage"),
+                (11132, "mining_destination"),
+                (11322, "cost_buy_real_num"),
+                (11323, "cost_buy_real_den"),
+            ):
                 value = mining_fields.get(MINING_RESOURCE_FIELDS_407[key], mining_fields.get(key))
                 if value is not None and buf[value] == 0x04:
                     entry[name] = struct.unpack_from("<i", buf, value + 1)[0]
@@ -8895,6 +9087,62 @@ def adapt_object_images_zip_for_407(
                     body, ending, tail = text.rpartition("\nreturn regional_route")
                     raw = (body + "\n" + _REGIONAL_ROUTE_SOUNDS_EXPORTS + ending.lstrip() + tail).encode("utf-8")
                     patched_members.append(info.filename)
+            elif info.filename == "industrial_ship_activate_cmd.lua":
+                text = raw.decode("utf-8")
+                if "order_activated_time" in text:
+                    lines = [ln for ln in text.splitlines(keepends=True) if "order_activated_time" not in ln]
+                    raw = "".join(lines).encode("utf-8")
+                    patched_members.append(info.filename)
+                else:
+                    already_patched_members.append(info.filename)
+            elif info.filename == "city_industrial_ship_dlg.lua":
+                text = raw.decode("utf-8")
+                changed = False
+                if "is_activated = false" not in text and "old_object_state = 0" in text:
+                    text = text.replace(
+                        "old_object_state = 0",
+                        "old_object_state = 0\n\nis_activated = false",
+                        1,
+                    )
+                    changed = True
+                old_init = "elseif object.object_state == sqc.sqc_object_state.object_state_standby and object.order_activated_time == 0 then\n        activate_ship(object)"
+                new_init = "elseif object.object_state == sqc.sqc_object_state.object_state_standby then\n        activate_ship(object)\n        is_activated = true"
+                if old_init in text:
+                    text = text.replace(old_init, new_init, 1)
+                    changed = True
+                old_notify = "if object.object_state == sqc.sqc_object_state.object_state_standby and object.has_order and object.order_activated_time == 0 then\n            activate_ship(object)"
+                new_notify = "if object.object_state == sqc.sqc_object_state.object_state_standby and object.has_order and not is_activated then\n            activate_ship(object)\n            is_activated = true"
+                if old_notify in text:
+                    text = text.replace(old_notify, new_notify, 1)
+                    changed = True
+                old_info_btn = "dialog:find_child('info_button_small', true, false)"
+                new_info_btn = "dialog:find_child('info_button', true, false)"
+                if old_info_btn in text:
+                    text = text.replace(old_info_btn, new_info_btn, 1)
+                    changed = True
+                if changed:
+                    raw = text.encode("utf-8")
+                    patched_members.append(info.filename)
+                elif "is_activated = false" in text and "order_activated_time" not in text:
+                    already_patched_members.append(info.filename)
+            elif info.filename == "ship_waiting_bubble.lua":
+                text = raw.decode("utf-8")
+                old_bucks = "show_show_not_enough_bucks_dialog( force_cost, 3 )"
+                new_bucks = "show_show_not_enough_bucks_dialog(3)"
+                if old_bucks in text:
+                    raw = text.replace(old_bucks, new_bucks).encode("utf-8")
+                    patched_members.append(info.filename)
+                elif new_bucks in text:
+                    already_patched_members.append(info.filename)
+            elif info.filename == "industrial_buy_resource_dlg.lua":
+                text = raw.decode("utf-8")
+                old_bucks = "show_show_not_enough_bucks_dialog( price, 3 )"
+                new_bucks = "show_show_not_enough_bucks_dialog(3)"
+                if old_bucks in text:
+                    raw = text.replace(old_bucks, new_bucks).encode("utf-8")
+                    patched_members.append(info.filename)
+                elif new_bucks in text:
+                    already_patched_members.append(info.filename)
             elif info.filename.endswith(".json"):
                 base_raw = baseline_assets.get(Path(info.filename).name)
                 new_raw, restored = _restore_407_json_theme(raw, base_raw)

@@ -17,7 +17,8 @@ _FIELD_ITEMS = {
     "pick_and_sell", "cancel", "force_pump", "upgrade_capacity", "lock_resource",
     "unlock_resource", "force_resource_tick", "create_bus", "bus_route", "route_bus",
     "transport_route", "regional_route", "send_bus", "pick_bus", "force_bus", "repair_bus",
-    "sell_bus", "hire_bot",
+    "sell_bus", "hire_bot", "shipping_resources_generate", "industrial_ship_activate",
+    "industrial_ship_start", "industrial_ship_skip", "industrial_ship_force",
 }
 _BUILD_TARGETS = {
     "apply", "apply_barn", "apply_item_from_barn", "apply_item", "buy_all_materials",

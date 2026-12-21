@@ -30,11 +30,15 @@ def _parse_route_tokens(raw_route: str | None) -> list[str]:
     return [tok.strip() for tok in text.split(sep) if tok.strip()]
 
 
-def _railway_stops(row: Any) -> set[str]:
-    if row["xml_node"] != "train":
+def _regional_stops(row: Any, xml_node: str) -> set[str]:
+    if row["xml_node"] != xml_node:
         return set()
     stops = {stop for stop in json.loads(row["route_json"]) if isinstance(stop, str)}
     return stops if len(stops) >= 2 else set()
+
+
+def _railway_stops(row: Any) -> set[str]:
+    return _regional_stops(row, "train")
 
 
 def handle_pick_mining_station(
@@ -50,21 +54,46 @@ def handle_pick_mining_station(
     storage = mining_railway.MINING_STORAGE
     capacity = mining_railway.storage_capacity(repo, catalog, ctx.profile_id, storage)
     used = mining_railway.storage_used(catalog, repo.list_resources(ctx.profile_id), storage)
-    gain = max(0, min(int(resources), capacity - used, safe_int(cmd.get(resource), int(resources))))
-    coins_gain = min(int(coins), max(0, safe_int(cmd.get("coins"), int(coins))))
-    if int(resources) > 0 and gain < int(resources):
-        coins_gain = min(coins_gain, int(coins) * gain // int(resources))
+    free_space = max(0, capacity - used)
+    has_client_amounts = resource in cmd or "coins" in cmd
+    req_res = max(0, safe_int(cmd.get(resource), resources))
+    req_coins = max(0, safe_int(cmd.get("coins"), coins))
+
+    if resources <= free_space:
+        # Normal full pick: award authoritative stock and clear station to (0, 0).
+        # Avoid leaving phantom stock behind on small client/server rounding or clock
+        # boundary differences, and return a head-only ACK (matching Room 0) so sibling
+        # stations are not reloaded into 4.07's 60s `last_pick_time` cooldown.
+        gain = resources
+        coins_gain = coins
+        rem_coins, rem_res = 0, 0
+        needs_field_sync = not has_client_amounts
+    else:
+        if free_space <= 0:
+            return {"status": "rejected_empty_station", "item_id": item_id, "needs_resync": True}
+        gain = min(free_space, req_res) if has_client_amounts else free_space
+        max_coins = coins * gain // resources if resources else coins
+        coins_gain = min(max_coins, req_coins) if has_client_amounts else max_coins
+        rem_coins = coins - coins_gain
+        rem_res = resources - gain
+        needs_field_sync = (not has_client_amounts) or gain != req_res or coins_gain != req_coins
+
     if not (gain or coins_gain):
         return {"status": "rejected_empty_station", "item_id": item_id, "needs_resync": True}
     if gain:
         repo.add_resource(ctx.profile_id, resource, gain)
     if coins_gain:
         repo.add_profile_rewards(ctx.profile_id, coins_delta=coins_gain)
-    mining_railway.save_station_stock(repo, ctx.profile_id, row, ctx.now_sec, coins - coins_gain, resources - gain)
-    return {
-        "status": "mining_station_picked", "item_id": item_id, "coins_gain": coins_gain,
-        "resource_gains": {resource: gain}, "field_sync_required": True,
+    mining_railway.save_station_stock(repo, ctx.profile_id, row, ctx.now_sec, rem_coins, rem_res)
+    outcome: dict[str, Any] = {
+        "status": "mining_station_picked",
+        "item_id": item_id,
+        "coins_gain": coins_gain,
+        "resource_gains": {resource: gain},
     }
+    if needs_field_sync:
+        outcome["field_sync_required"] = True
+    return outcome
 
 
 def _resolve_vehicle(
@@ -253,7 +282,13 @@ def handle_route_bus(
         elif row["xml_node"] == mining_railway.MINING_FLEET:
             if spec["vehicle_mode"] != "regional":
                 return {"status": "rejected_wrong_vehicle_mode", "needs_resync": True}
-            clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
+            previous_stops = _regional_stops(row, mining_railway.MINING_FLEET)
+            new_stops = set(tokens)
+            clock.bank_mining_station_stock(
+                ctx.profile_id,
+                ctx.now_sec,
+                previous_stops ^ (new_stops if len(new_stops) >= 2 else set()),
+            )
     else:
         route_payload = [{"id": stop, "state": 0, "pay": False} for stop in tokens]
 
@@ -721,7 +756,9 @@ def handle_sell_bus(
     spec = catalog.vehicle_spec(str(row["type_name"]))
     clock.bank_railway_station_stock(ctx.profile_id, _railway_stops(row), ctx.now_sec)
     if row["xml_node"] == mining_railway.MINING_FLEET:
-        clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
+        clock.bank_mining_station_stock(
+            ctx.profile_id, ctx.now_sec, _regional_stops(row, mining_railway.MINING_FLEET)
+        )
     repo.delete_transport_vehicle(ctx.profile_id, str(row["xml_node"]), station_id, vid)
     if spec["sell_coins"] > 0:
         repo.add_profile_rewards(ctx.profile_id, coins_delta=spec["sell_coins"])
@@ -755,7 +792,9 @@ def _maybe_upgrade_vehicle(
         next_spec = catalog.vehicle_spec(next_type)
         clock.bank_railway_station_stock(ctx.profile_id, _railway_stops(row), ctx.now_sec)
         if row["xml_node"] == mining_railway.MINING_FLEET:
-            clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
+            clock.bank_mining_station_stock(
+                ctx.profile_id, ctx.now_sec, _regional_stops(row, mining_railway.MINING_FLEET)
+            )
         repo.update_transport_vehicle(
             ctx.profile_id,
             str(row["xml_node"]),

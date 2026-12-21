@@ -315,7 +315,7 @@ def handle_create(
             }
     if ctx.room_id == 1:
         info = catalog.get_item(type_name)
-        if info.get("mining_resource") or info.get("mining_tags"):
+        if info.get("mining_tags") or info.get("railway_station_tag") == "mining_logistics_center":
             clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)
     obj_id = insert_legacy_object(
         repo,
@@ -422,7 +422,7 @@ def handle_sell(
         return {"status": "object_not_found", "item_id": item_id}
     info = catalog.get_item(str(row["type_name"]))
     if row["room_id"] == 1 and (
-        info.get("mining_resource") or info.get("mining_tags")
+        info.get("mining_tags")
         or info.get("railway_station_tag") == "mining_logistics_center"
     ):
         clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)

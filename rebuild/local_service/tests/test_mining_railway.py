@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 
 from megapolis_local_service import LocalAuthority
 from megapolis_local_service.abba_adapter import extract_catalog_from_abba2
-from megapolis_local_service.legacy_xml import city_to_xml
+from megapolis_local_service.legacy_xml import city_to_xml, command_ack_to_xml
 
 
 class MiningRailwayTests(unittest.TestCase):
@@ -153,3 +153,115 @@ class MiningRailwayTests(unittest.TestCase):
             self.command("pick_bus", room=0, item_id="cargo_port", object_id=ship)["status"],
             "rejected_wrong_state",
         )
+
+    def test_route_change_only_banks_changed_stops_and_pick_avoids_field_reload(self):
+        repo = self.auth.repo
+        self.command("create_bus", item_id="logistics", bus_item_id=23501)
+        self.command(
+            "transport_route", item_id="logistics", object_id=1,
+            route="mining_logistics_center,mining_ore_station,mining_wood_station",
+        )
+        t0 = self.now
+        # Seed legacy hidden `mining_fraction` on `ore` to verify it is ignored and purged.
+        with repo.transaction():
+            ore_extra = json.loads(repo.get_object(self.profile, "ore")["extra_attrs_json"] or "{}")
+            ore_extra["mining_fraction"] = {"coins_left": 0.95, "resource_left": 0.99}
+            repo.update_object(self.profile, "ore", extra_attrs_json=json.dumps(ore_extra))
+
+        self.now += 7200  # int(7200 * 0.00028228759765625) == 2, int(7200 * 0.1806640625) == 1300
+        # Remove only `wood` from the route; `ore` remains unchanged.
+        self.command(
+            "transport_route", item_id="logistics", object_id=1,
+            route="mining_logistics_center,mining_ore_station",
+        )
+        ore_after_route = json.loads(repo.get_object(self.profile, "ore")["extra_attrs_json"] or "{}")
+        wood_after_route = json.loads(repo.get_object(self.profile, "wood")["extra_attrs_json"] or "{}")
+        self.assertEqual(ore_after_route["last_pick_time"], str(t0))
+        self.assertEqual(wood_after_route["last_pick_time"], str(self.now))
+        self.assertEqual(wood_after_route["resource_left"], "2")
+        self.assertEqual(wood_after_route["coins_left"], "1300")
+        self.assertNotIn("mining_fraction", wood_after_route)
+
+        # Immediately pick `ore` (5s later, well inside 60s) with a client-truncated count (1 < 2).
+        # Warehouse has ample free space, so server performs a full pick without field reload.
+        self.now += 5
+        batch = self.auth.apply_gateway_legacy_batch(
+            self.profile,
+            [{"command": "pick", "room_id": 1, "item_id": "ore", "ore_res": "1", "coins": "1301"}],
+            room_id=1,
+        )
+        self.assertFalse(batch["field_sync_required"])
+        self.assertFalse(batch["needs_resync"])
+        ack_xml = ET.fromstring(
+            command_ack_to_xml(
+                self.profile, batch["server_time"], city=batch["city"],
+                include_field=bool(batch["needs_resync"] or batch["field_sync_required"]),
+            )
+        )
+        self.assertIsNone(ack_xml.find("field"))
+        self.assertEqual(ack_xml.get("ore_res"), "2")
+        outcome = batch["applied"][0]
+        self.assertEqual(outcome["status"], "mining_station_picked")
+        self.assertEqual(outcome["resource_gains"], {"ore_res": 2})
+        self.assertEqual(outcome["coins_gain"], 1301)
+        ore_after_pick = json.loads(repo.get_object(self.profile, "ore")["extra_attrs_json"] or "{}")
+        self.assertEqual((ore_after_pick["resource_left"], ore_after_pick["coins_left"]), ("0", "0"))
+        self.assertNotIn("mining_fraction", ore_after_pick)
+
+        # Degenerate empty-params pick still requests field sync so client clears its local state.
+        empty_batch = self.auth.apply_gateway_legacy_batch(
+            self.profile,
+            [{"command": "pick", "room_id": 1, "item_id": "wood"}],
+            room_id=1,
+        )
+        self.assertTrue(empty_batch["field_sync_required"])
+        self.assertEqual(empty_batch["applied"][0]["resource_gains"], {"wood_res": 2})
+        wood_after_pick = json.loads(repo.get_object(self.profile, "wood")["extra_attrs_json"] or "{}")
+        self.assertEqual((wood_after_pick["resource_left"], wood_after_pick["coins_left"]), ("0", "0"))
+
+    def test_warehouse_limited_partial_pick_and_full_storage_rejection(self):
+        repo = self.auth.repo
+        self.command("create_bus", item_id="logistics", bus_item_id=23501)
+        self.command(
+            "transport_route", item_id="logistics", object_id=1,
+            route="mining_logistics_center,mining_ore_station",
+        )
+        self.now += 10800  # 3 ore_res, 1951 coins
+        # Mining warehouse stage1 capacity is 3000; leave only 1 free slot.
+        with repo.transaction():
+            repo.set_resource(self.profile, "wood_res", 2999)
+
+        # Matching client partial pick leaves exact remainder and avoids full-scene reload.
+        batch = self.auth.apply_gateway_legacy_batch(
+            self.profile,
+            [{"command": "pick", "room_id": 1, "item_id": "ore", "ore_res": "1", "coins": "650"}],
+            room_id=1,
+        )
+        self.assertFalse(batch["field_sync_required"])
+        self.assertEqual(batch["applied"][0]["resource_gains"], {"ore_res": 1})
+        self.assertEqual(batch["applied"][0]["coins_gain"], 650)
+        ore_extra = json.loads(repo.get_object(self.profile, "ore")["extra_attrs_json"] or "{}")
+        self.assertEqual((ore_extra["resource_left"], ore_extra["coins_left"]), ("2", "1301"))
+
+        # Storage is now completely full (3000/3000): further pick must reject without awarding coins.
+        coins_before = repo.require_profile(self.profile)["coins"]
+        full_batch = self.auth.apply_gateway_legacy_batch(
+            self.profile,
+            [{"command": "pick", "room_id": 1, "item_id": "ore", "ore_res": "2", "coins": "1301"}],
+            room_id=1,
+        )
+        self.assertTrue(full_batch["needs_resync"])
+        self.assertEqual(full_batch["applied"][0]["status"], "rejected_empty_station")
+        self.assertEqual(repo.require_profile(self.profile)["coins"], coins_before)
+
+        # Free 1 slot again and send mismatched client count -> caps at 1 and triggers field sync.
+        with repo.transaction():
+            repo.consume_resource(self.profile, "wood_res", 1)
+        mismatch_batch = self.auth.apply_gateway_legacy_batch(
+            self.profile,
+            [{"command": "pick", "room_id": 1, "item_id": "ore", "ore_res": "2", "coins": "1301"}],
+            room_id=1,
+        )
+        self.assertTrue(mismatch_batch["field_sync_required"])
+        self.assertEqual(mismatch_batch["applied"][0]["resource_gains"], {"ore_res": 1})
+        self.assertEqual(mismatch_batch["applied"][0]["coins_gain"], 650)
