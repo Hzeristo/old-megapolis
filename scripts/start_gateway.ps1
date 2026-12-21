@@ -60,7 +60,7 @@ $argList = @(
     "--static-root", $staticRoot,
     "--server-config", $serverConfig,
     "--config-endpoint", "${HostAddr}:${Port}/city_server_local",
-    "--revision", "151",
+    "--revision", "153",
     "--legacy-catalog", $legacyCatalog,
     "--cdn-cache-dir", $cdnCacheDir,
     "--log", $LogPath

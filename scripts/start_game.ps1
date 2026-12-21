@@ -212,11 +212,13 @@ $lowLatencyApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_
 $catalogLookupApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_catalog_lookup_signed.apk"
 $roomScopeApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_extra_object_room_scope_signed.apk"
 $lowlandApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_lowland_bounds_signed.apk"
+$produceButtonLayoutApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_produce_button_layout_signed.apk"
 $defaultApk = $previousApk
 if (Test-Path -LiteralPath $lowLatencyApk) { $defaultApk = $lowLatencyApk }
 if (Test-Path -LiteralPath $catalogLookupApk) { $defaultApk = $catalogLookupApk }
 if (Test-Path -LiteralPath $roomScopeApk) { $defaultApk = $roomScopeApk }
 if (Test-Path -LiteralPath $lowlandApk) { $defaultApk = $lowlandApk }
+if (Test-Path -LiteralPath $produceButtonLayoutApk) { $defaultApk = $produceButtonLayoutApk }
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 $pmPath = ""
@@ -237,7 +239,7 @@ if (-not $ReinstallApk -and $defaultApk -ne $previousApk) {
             # Local 4.07 release from Dec 13, before the fixed lighthouse build.
             "3ad278cd483cfe1cca2f57715ca2a3139b30d6959657caecf9a1063775993e66" = "54988024"
         }
-        foreach ($olderApk in @($previousApk, $lowLatencyApk, $catalogLookupApk, $roomScopeApk)) {
+        foreach ($olderApk in @($previousApk, $lowLatencyApk, $catalogLookupApk, $roomScopeApk, $lowlandApk)) {
             if ($olderApk -ne $defaultApk -and (Test-Path -LiteralPath $olderApk)) {
                 $olderPackage = Get-Item -LiteralPath $olderApk
                 $knownUpgrade[(Get-FileHash -LiteralPath $olderApk).Hash] = [string]$olderPackage.Length
@@ -274,6 +276,7 @@ $syncCoreFiles = @(
     @{ Src = "city_quests_407.yml"; Dst = "city_quests.yml.108" },
     @{ Src = "iCity\textures_2_png.plist"; Dst = "textures_2.plist.108" },
     @{ Src = "iCity\ui\object_images.city@2x.zip"; Dst = "object_images.city@2x.zip.108" },
+    @{ Src = "iCity\ui\update_city\client_images_update\client_images_update.city32@2x.zip"; Dst = "client_images_update.city32@2x.zip.108" },
     @{ Src = "iCity\ui\font_zh.zip"; Dst = "font_zh.zip" }
 )
 if (Test-Path $staticRoot) {
