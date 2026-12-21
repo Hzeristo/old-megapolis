@@ -207,26 +207,70 @@ def _populate_field_objects(
 
 
 def _format_room_information(city: dict[str, Any]) -> str:
-    """Serialize 4.07 `<country room_information='...'>` JSON (`libaCity.so` 0x19c8618..0x19c8b84)."""
+    """Serialize 4.07 `<country room_information='...'>` JSON.
+
+    Exact native schema verified from `libaCity.so`:
+    - `0x01a1f01c` / `0x01a27b28`: parses `{"rooms": {"room_<id>": {...}}}` into `country+892`,
+      storing `"available"` (bool), `"size_x"` / `"size_y"` (ints), and extra `"size_x_<N>"` /
+      `"size_y_<N>"` ints into the per-room int map (`node+56`).
+    - `0x011dc154` / `0x011cdac4` / `0x01556ab8`: consult `country+892` for both same-room and
+      cross-room zone navigation and room unlock status.
+    - `0x019c8618` (`sqc_city_info::increase_field_rect`): updates `rooms["room_<id>"]` in-place.
+    Paired with native patch `0011` (`0x0175820a`), which skips `sqc_field_bounds::load_from_country_info`'s
+    room_information override so `<field bounds=...>` remains authoritative for Shop -> Expand.
+    """
     room_states = city.get("room_states") or {}
-    rooms_map: dict[str, dict[str, int]] = {}
-    for rid, spec in ROOM_DEFAULTS.items():
+    profile = city.get("profile") or {}
+    unlocked_items = {str(u).strip() for u in (profile.get("unlocked_items") or ()) if str(u).strip()}
+    rooms_map: dict[str, dict[str, Any]] = {}
+
+    ordered_rids: list[int] = list(ROOM_DEFAULTS.keys())
+    for raw_k in room_states:
+        try:
+            rid_int = int(raw_k)
+        except (TypeError, ValueError):
+            continue
+        if rid_int not in ordered_rids:
+            ordered_rids.append(rid_int)
+    cur_state = city.get("room_state")
+    if isinstance(cur_state, dict) and cur_state.get("room_id") is not None:
+        try:
+            cur_rid = int(cur_state["room_id"])
+            if cur_rid not in ordered_rids:
+                ordered_rids.append(cur_rid)
+        except (TypeError, ValueError):
+            pass
+
+    for rid in ordered_rids:
+        spec = ROOM_DEFAULTS.get(rid) or {}
         st = room_states.get(rid) or room_states.get(str(rid))
+        if st is None and isinstance(cur_state, dict) and cur_state.get("room_id") == rid:
+            st = cur_state
+        lock_item = str(spec.get("lock_item") or "")
         if isinstance(st, dict):
+            available = True if rid == 0 else bool(
+                st.get("unlocked") or (lock_item and lock_item in unlocked_items)
+            )
             bounds = st.get("bounds") or {}
             sz = bounds.get("size_x") if isinstance(bounds, dict) else None
             w = int(sz["width"]) if isinstance(sz, dict) and "width" in sz else max(9, int(st["size_x"]) - int(st["zero_x"]))
             h = int(sz["height"]) if isinstance(sz, dict) and "height" in sz else max(9, int(st["size_y"]) - int(st["zero_y"]))
-            entry = {"size_x": w, "size_y": h}
+            entry: dict[str, Any] = {"available": available, "size_x": w, "size_y": h}
             if isinstance(bounds, dict):
                 for zkey, zrect in bounds.items():
                     if zkey != "size_x" and isinstance(zrect, dict) and "width" in zrect:
-                        entry[zkey] = int(zrect["width"])
-                        ykey = zkey.replace("size_x_", "size_y_", 1)
-                        entry[ykey] = int(zrect.get("height", zrect["width"]))
+                        zw = int(zrect["width"])
+                        zh = int(zrect.get("height", zw))
+                        if zw > 0 and zh > 0:
+                            entry[zkey] = zw
+                            ykey = zkey.replace("size_x_", "size_y_", 1)
+                            entry[ykey] = zh
             rooms_map[f"room_{rid}"] = entry
         else:
-            rooms_map[f"room_{rid}"] = {"size_x": 9, "size_y": 9}
+            available = True if rid == 0 else bool(
+                spec.get("unlocked_default") or (lock_item and lock_item in unlocked_items)
+            )
+            rooms_map[f"room_{rid}"] = {"available": available, "size_x": 9, "size_y": 9}
     return json.dumps({"rooms": rooms_map}, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -553,13 +597,13 @@ def _apply_profile_attrs(
     country.set("support_shed_at_shop", "true")
     country.set("shed", _format_shed_attr((city or {}).get("shed"), type_id_resolver))
     country.set("roll_counter", str(max(0, int(profile.get("roll_counter") or 0))))
-    # Note: intentionally omit synthetic `room_information` JSON on `<country>`.
-    # In 4.07 (`libaCity.so` 0x17581e0..0x1758a70), a partial `room_information`
-    # map overrides `sqc_field_bounds` before `<field bounds=...>` fallback runs,
-    # causing `field_bounds_get("size_x")` to fail and hiding all Shop -> Expand
-    # items (plus `act_of_expanding` error 1041). Without it, 4.07 cleanly loads
-    # per-room bounds from `<field zero_x/zero_y/size_x/size_y bounds=...>` on
-    # initial load and every `/get_user_stat?change_room=<id>` room transition.
+    # Emit full multi-room `room_information` whenever `room_states` is present so
+    # native `0x01a1f01c` populates `country+892` for all rooms (same-room & cross-room
+    # zone navigation at `0x011dc154`, room availability at `0x011cdac4`/`0x01556ab8`).
+    # Native patch `0011` (`0x0175820a`) skips `sqc_field_bounds::load_from_country_info`'s
+    # `room_information` override so `<field bounds=...>` stays authoritative for Shop -> Expand.
+    if isinstance((city or {}).get("room_states"), dict) and city["room_states"]:
+        country.set("room_information", _format_room_information(city))
 
 
 def city_to_xml(

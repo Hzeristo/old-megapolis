@@ -2349,13 +2349,17 @@ class CityRepository:
         self.ensure_room_states(profile_id)
         target_room = int(profile["active_room_id"] or 0) if room_id is None else int(room_id)
         if head_only and target_room in ROOM_DEFAULTS:
-            # Fleet headers still need empty station entries from the active field.
+            # Fleet headers still need empty station entries from the active field,
+            # and `<country room_information>` needs all rooms so command ACKs never
+            # overwrite `country+892` with stale defaults.
             station_candidates = self._conn.execute(
                 "SELECT object_id, type_name FROM objects "
                 "WHERE profile_id = ? AND room_id = ? ORDER BY object_id",
                 (profile_id, target_room),
             )
-            return self._build_city_head(profile, target_room, station_candidates)
+            payload = self._build_city_head(profile, target_room, station_candidates)
+            payload["room_states"] = self.list_room_states(profile_id)
+            return payload
 
         now_ms = int(profile["logical_time"]) * 1000
         effective_shed_cap = max(int(profile["shed_capacity"] or 0), DEFAULT_SHED_CAPACITY)

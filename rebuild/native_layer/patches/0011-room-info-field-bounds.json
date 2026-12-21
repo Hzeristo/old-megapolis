@@ -1,0 +1,59 @@
+{
+  "patch_set": "offline-gameplay-room-info-bounds",
+  "status": "default_release",
+  "baseline_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "previous_combined_output_sha256": "671b32e9a5667cc5875eb41b57700f40a45efc3509f4180baed7caa8f2934efc",
+  "combined_output_sha256": "3faafc452baa54f47f7e66a413a1a9537ab288adcd1eadf964ee0c02a05fed22",
+  "signed_apk_sha256": "1374f48c9d83b6d6f1103f4740cb7cc167bf0157143d3e852b592647b7f07bed",
+  "writes": [
+    {
+      "name": "skip-room-information-field-bounds-override",
+      "virtual_address": "0x0175820a",
+      "file_offset": "0x0175820a",
+      "original_bytes": "00 f0 fd 83",
+      "replacement_bytes": "00 f0 fd bb",
+      "reason": "Unconditionally branch past sqc_field_bounds::load_from_country_info's room_information override (0x0175820a -> 0x01758a08) so exact <field bounds=...> rectangles remain authoritative for Shop -> Expand and act_of_expanding while <country room_information=...> populates country+892 for native all-room navigation and room availability checks."
+    },
+    {
+      "name": "check-live-lowland-bounds-after-room-map-miss",
+      "virtual_address": "0x011dc3a4",
+      "file_offset": "0x011dc3a4",
+      "original_bytes": "04 46 5b e0",
+      "replacement_bytes": "52 f3 9e 91",
+      "reason": "Branch to the active-room live field-bounds fallback when a freshly unlocked same-room zone misses country+892 before the next XML refresh."
+    },
+    {
+      "name": "lowland-bounds-relay",
+      "virtual_address": "0x0212e6e4",
+      "file_offset": "0x0212e6e4",
+      "original_bytes": "00 00 00 00",
+      "replacement_bytes": "14 f2 8c 94",
+      "reason": "Reach the active-room fallback at 0x02f43000 with relative Thumb branches."
+    },
+    {
+      "name": "map-the-catalog-lookup-code",
+      "virtual_address": "0x000000b4",
+      "file_offset": "0x000000b4",
+      "original_bytes": "04 00 00 00 14 01 00 00 14 01 00 00 14 01 00 00 24 00 00 00 24 00 00 00 04 00 00 00 04 00 00 00",
+      "replacement_bytes": "01 00 00 00 00 d0 d5 02 00 00 f4 02 00 00 f4 02 94 30 00 00 94 30 00 00 05 00 00 00 00 10 00 00",
+      "reason": "Map the read-execute segment covering the 148-byte active-room bounds fallback at 0x02f43000."
+    },
+    {
+      "name": "resolve-active-room-from-current-field-bounds",
+      "virtual_address": "0x02f43000",
+      "file_offset": "0x02d60000",
+      "original_bytes": "",
+      "replacement_bytes": "04 46 a4 bb d8 f8 00 00 50 f8 0c 1c 07 29 2e d3 90 e8 06 00 1d 4b 99 42 29 d1 12 02 1c 4b 9a 42 25 d1 df f8 54 c0 fc 44 e0 47 00 b3 d0 f8 9c 12 a9 42 1c d1 86 6a d6 b1 8c b0 68 46 df f8 3c c0 fc 44 e0 47 30 46 41 46 6a 46 df f8 34 c0 fc 44 e0 47 30 b1 03 98 04 99 00 28 c8 bf 00 29 c8 bf 01 24 68 46 df f8 1c c0 fc 44 e0 47 0c b0 df f8 18 c0 fc 44 60 47 00 bf 3f 3f cd fd 99 0d b0 fe f3 5f a9 fe 29 11 b0 fe eb 93 29 fe 73 69 7a 65 00 5f 78 5f",
+      "reason": "Generalize 0010-room0-bounds from Room 0 only to any active room (r5 == [game, #668]) as a zero-latency fallback when querying a positive 'size_x_*' live field bound."
+    }
+  ],
+  "scope": "Pair with server-emitted full multi-room <country room_information='{\"rooms\":{\"room_0\":...,\"room_1\":...,...}}'> (including 'available' and all unlocked 'size_x_*'/'size_y_*' bounds, on both full responses and head_only command ACKs). Skipping sqc_field_bounds::load_from_country_info's room_information loop at 0x0175820a preserves exact <field bounds=...> rectangles for Shop -> Expand and act_of_expanding, while native 0x01a1f01c populates country+892 so native 0x011dc154 resolves all unlocked zones both same-room and cross-room across Room 0/1/2/4/5, backed by the active-room fallback at 0x02f43000.",
+  "runtime_evidence": {
+    "environment": "Megapolis_X86_API28, 4.07.22480, rev 155, isolated gateway on port 18765 (adb reverse tcp:8765 -> tcp:18765) with isolated SQLite backups of player save (live DB SHA-256 unchanged)",
+    "before": "0010-room0-bounds restricted its fallback at 0x02f43000 to target room r5 == 0 and active room [game, #668] == 0 while room_information was omitted, so clicking navigation inside Room 1 (Mining Industry size_x_2/3/4) or cross-room World Map navigation between Room 0 and Room 1 returned opened: false and fell back.",
+    "after": "In Room 1 (isolated_main.db), World Map clears false padlocks on all unlocked Room-1 (size_x/2/3/4) and Room-0 (size_x/2/3/4/5/7/8/10) zones simultaneously; tapping Room 1's left/top/right islands and Uranium/Platinum/Gas mining navigation map targets jumps directly without fallback; cross-room World Map jumps Room 1 -> Room 0 Great Lakes and Room 0 -> Room 1 succeed cleanly; Shop -> Expand renders 1/32 pages in Room 1 and 1/63 pages in Room 0; purchasing city2_expand11_acts via 2 act_of_expanding deeds completes with zero 1041/increase_field_rect errors and persists size_x_2 (13,44,11x11) across cold restart. See 02b_shop_expand.png, 03_world_map_from_room0_grid.png, 05_room1_zone_top.png, 06_cross_room_r1_to_r0_great_lakes.png, 07a_room0_shop_expand.png, 07b_after_expand_deeds.png, 08a_world_map_from_room0.png, 08b_cross_room_r0_to_r1_top.png, 09a_room1_mining_nav_map.png, 09b_room1_nav_uranium.png, 09c_room1_nav_platinum.png, 09d_room1_nav_gas.png, 09e_room1_right_island.png.",
+    "locked_control": "On isolated_locked_ctrl.db (Room-1 size_x_2 + bridges and Room-0 size_x_10 + Leviathan Bridge removed), World Map shows padlocks on both Room 1's left island and Room 0's Great Lakes from both Room 1 and Room 0 views; tapping Room 1's locked size_x_2 logs '[room_zone] enter same room stop. zone is closed room_id: 1 zone_id: 1 info: opened: false' and shows '蔚蓝河 — 要解锁此扩张，你必须建造：库塔恩桥'; tapping Room 0's locked Great Lakes logs 'room_id: 0 zone_id: 9 info: opened: false' and shows '大湖区 — 解锁需完成建设：汽车桥\"利维坦\"'. See 11a_locked_ctrl_map.png, 11c_locked_r1_sizex2_popup.png, 11e_locked_ctrl_map_from_r0.png, 11g_locked_r0_great_lakes_padlock.png, and curr_console_locked_padlocks.log.",
+    "evidence_directory": "../../local_service/data/scratch-room-info-verify"
+  },
+  "rollback": "Move Megapolis_4.07_room_info_bounds_signed.apk out of rebuild/local_service/data/ (and revert room_information emission in legacy_xml.py if rolling back to an unpatched APK), then run Play_Megapolis_407.bat -ReinstallApk with Megapolis_4.07_room0_bounds_signed.apk present."
+}

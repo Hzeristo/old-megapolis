@@ -806,7 +806,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(r2["city"]["profile"]["gold"], 0)
         self.assertEqual(r2["city"]["room_state"]["bounds"]["size_x"], {"x": 43, "y": 43, "width": 13, "height": 13})
 
-        # Verify persistence across cold SQLite restart and XML serialization (`<field>` bounds, NO synthetic `room_information`).
+        # Verify persistence across cold SQLite restart and XML serialization (`<field>` bounds + full `room_information`).
         self.authority.close()
         self.authority = self._open_authority()
         reloaded = self.authority.open_legacy_session(pid)
@@ -820,7 +820,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(field.attrib["size_y"], "56")
         bounds = json.loads(field.attrib["bounds"])
         self.assertEqual(bounds["size_x"], {"x": 43, "y": 43, "width": 13, "height": 13})
-        self.assertNotIn("room_information", root.attrib)
+        room_info = json.loads(root.attrib["room_information"])
+        self.assertEqual(room_info["rooms"]["room_0"], {"available": True, "size_x": 13, "size_y": 13})
+        self.assertFalse(room_info["rooms"]["room_1"]["available"])
 
     def test_multi_room_unlock_seed_isolation_and_persistence(self) -> None:
         pid = "apk_multi_room"
@@ -994,15 +996,20 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         steel_gifts = [g for g in city_d2["gifts"] if g["item_type"] == "steel_girder"]
         self.assertGreaterEqual(len(steel_gifts), 15 + ASK_FRIENDS_REPLY_COUNT)
 
-    def test_xml_contract_omits_room_information_and_populates_friends_and_available_gifts(self) -> None:
+    def test_xml_contract_emits_room_information_and_populates_friends_and_available_gifts(self) -> None:
         pid = "apk_xml_contract"
         city = self.authority.open_legacy_session(pid)
         xml_str = city_to_xml(city, self.template, type_id_resolver=self.authority.type_id_for)
         root = ET.fromstring(xml_str)
 
-        # `<country>` MUST NOT emit synthetic `room_information`, which clobbers
-        # `sqc_field_bounds` in 4.07 (`libaCity.so` 0x17581e0) and hides Shop -> Expand.
-        self.assertNotIn("room_information", root.attrib)
+        # `<country room_information>` carries all rooms' availability and unlocked bounds
+        # (`libaCity.so` 0x01a1f01c -> country+892); native patch `0011` (`0x0175820a`)
+        # preserves `<field bounds=...>` as authoritative for Shop -> Expand.
+        room_info = json.loads(root.attrib["room_information"])
+        self.assertEqual(set(room_info["rooms"]), {"room_0", "room_1", "room_2", "room_4", "room_5"})
+        self.assertEqual(room_info["rooms"]["room_0"], {"available": True, "size_x": 9, "size_y": 9})
+        for locked_rk in ("room_1", "room_2", "room_4", "room_5"):
+            self.assertEqual(room_info["rooms"][locked_rk], {"available": False, "size_x": 9, "size_y": 9})
 
         field = root.find("./field")
         assert field is not None
@@ -1042,7 +1049,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             )
             self.assertLessEqual({"8645139", "8645140", "8645154", "8645157"}, {o["object_id"] for o in fb_city["objects"]})
             fb_root = ET.fromstring(city_to_xml(fb_city, FALLBACK_CITY_XML, type_id_resolver=fb_auth.type_id_for))
-            self.assertNotIn("room_information", fb_root.attrib)
+            fb_room_info = json.loads(fb_root.attrib["room_information"])
+            self.assertEqual(fb_room_info["rooms"]["room_0"], {"available": True, "size_x": 9, "size_y": 9})
+            self.assertFalse(fb_room_info["rooms"]["room_1"]["available"])
             fb_field = fb_root.find("./field")
             assert fb_field is not None
             self.assertEqual(json.loads(fb_field.attrib["bounds"])["size_x"], {"x": 45, "y": 45, "width": 9, "height": 9})
@@ -1108,7 +1117,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             boot_root = post_form('/city_server_local/get_user_stat', {'user_id': pid, 'room_id': '0', 'first_request': 'true'})
             start_coins = int(boot_root.attrib["coins"])
             start_gold = int(boot_root.attrib["gold"])
-            self.assertNotIn("room_information", boot_root.attrib)
+            boot_room_info = json.loads(boot_root.attrib["room_information"])
+            self.assertEqual(boot_room_info["rooms"]["room_0"], {"available": True, "size_x": 9, "size_y": 9})
+            self.assertFalse(boot_room_info["rooms"]["room_1"]["available"])
             self.assertIsNotNone(boot_root.find("./field"))
 
             # 2. Bank IAP via 4.07's actual wire endpoint: `POST /process?command=check_android_balance`
@@ -2663,6 +2674,32 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(r_bk_done["applied"][0]["status"], "upgraded")
         self.assertEqual(r_bk_done["applied"][1]["status"], "expanded")
         self.assertEqual(r_bk_done['city']['room_state']['bounds']['size_x_2'], {'x': 29, 'y': 0, 'width': 11, 'height': 11})
+
+        # Cross-room & head_only ACK `room_information` contract: while active in Room 1,
+        # `<country room_information>` still publishes Room 0's unlocked zones (size_x_2/4/7),
+        # Room 1's expanded size_x_2 (11x11), omits locked zones (e.g. size_x_10, room_1 size_x_3),
+        # and marks locked rooms unavailable — both on full XML and lightweight `head_only` ACKs.
+        r1_xml = ET.fromstring(city_to_xml(r_bk_done["city"], self.template, type_id_resolver=self.authority.type_id_for))
+        r1_info = json.loads(r1_xml.attrib["room_information"])["rooms"]
+        self.assertTrue(r1_info["room_0"]["available"])
+        self.assertEqual((r1_info["room_0"]["size_x_2"], r1_info["room_0"]["size_y_2"]), (11, 11))
+        self.assertEqual((r1_info["room_0"]["size_x_4"], r1_info["room_0"]["size_y_4"]), (13, 13))
+        self.assertEqual((r1_info["room_0"]["size_x_7"], r1_info["room_0"]["size_y_7"]), (9, 9))
+        self.assertNotIn("size_x_10", r1_info["room_0"])
+        self.assertTrue(r1_info["room_1"]["available"])
+        self.assertEqual((r1_info["room_1"]["size_x_2"], r1_info["room_1"]["size_y_2"]), (11, 11))
+        self.assertNotIn("size_x_3", r1_info["room_1"])
+        self.assertFalse(r1_info["room_2"]["available"])
+
+        head_city = self.authority.repo.build_city_payload(pid, room_id=1, head_only=True)
+        ack_xml = ET.fromstring(
+            command_ack_to_xml(
+                pid, head_city["profile"]["logical_time"], city=head_city,
+                type_id_resolver=self.authority.type_id_for,
+            )
+        )
+        ack_info = json.loads(ack_xml.attrib["room_information"])["rooms"]
+        self.assertEqual(ack_info, r1_info)
 
     def test_rev113_junction_save_backfills_the_approach_once(self) -> None:
         pid = "apk_existing_junction_access"
