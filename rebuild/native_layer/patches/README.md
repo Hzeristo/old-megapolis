@@ -4,7 +4,7 @@
 
 ## 默认组合
 
-[启动器](../../../scripts/start_game.ps1) 优先选择含 `0003` 至 `0008` 的 `offline-gameplay-lowland-bounds`。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
+[启动器](../../../scripts/start_game.ps1) 优先选择含 `0003` 至 `0009` 的 `offline-gameplay-produce-button-layout`。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
 
 `0001`、`0002` 是早期静态资源诊断实验。4.07 以原始库为构建基线。`offline-gameplay` 组合启用灯塔出库补丁 `0003` 和合同席位加成补丁 `0004`。`offline-gameplay-low-latency` 在此基础上启用命令同步补丁 `0005`。
 
@@ -24,25 +24,27 @@
 
 `0008` 修复赫利空收益气泡里的「开始」误报低地未解锁。原生房间表查不到低地时，核对当前主城的 `size_x_5` 边界，有效边界沿用原生区域导航。4.07 API 28 用有无低地边界的两份隔离档验证，已解锁时跳到低地，未解锁时仍显示立交桥门槛。[补丁记录](0008-lowland-bounds.json) · [Thumb 源码](0008-lowland-bounds.S)
 
+`0009` 修复工业园区双料加工合同的 `[ 生产 ]` 按钮错位与点击区截断。原版 `produce_button`（`0x003306dc` 指向 `0x02d7ca08`）相对父容器 `consume_contracts_cell_struct::vfunc[15]` 上偏 `20.0f` 且宽 `1.5×`，导致按钮遮挡 `require_material_plate` 原料文本且仅底缘约 5px 落在父容器命中区内。补丁将 `0x003306dc` 改指 `buy_button` 零偏移矩形（`0x02d7ca90`），并调整 `require_material_plate` 手机端 `y: 3.0f → 8.0f`（`0x0033b172`）、`cy: 39.0f → 44.0f`（`0x0033b186`）与平板端 `y: 6.0f → 20.0f`（`0x0033b1a2`）。隔离 API 28 rev 151 实机确认炼钢厂、光纤厂、微芯片厂双料卡片零遮挡，按钮正中与左上角点击均正常开工扣料并冷启动持久化，单料造纸厂 `[ 购买 ]` 无回退。[补丁记录](0009-produce-button-layout.json)
+
 从仓库根目录构建并签名默认 APK。
 
 ```powershell
 $data = 'rebuild/local_service/data'
-$build = Join-Path $data 'build-lowland-bounds'
+$build = Join-Path $data 'build-produce-button-layout'
 $sdkTools = Join-Path $env:ANDROID_SDK_ROOT 'build-tools/36.0.0'
 python rebuild/native_layer/tools/patch_libaCity.py analysis/runtime/native-baseline/libaCity.so `
-  "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-lowland-bounds
+  "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-produce-button-layout
 python rebuild/local_service/tools/repack_apk.py apks/Megapolis_4.07_22480.apk "$build/unsigned.apk" `
   --endpoint 127.0.0.1:8765 --native-library "$build/libaCity.so" --offline-iap
 & "$sdkTools/zipalign.exe" -f 4 "$build/unsigned.apk" "$build/aligned.apk"
 & "$sdkTools/apksigner.bat" sign --ks "$data/native-static.keystore" --ks-key-alias local `
-  --out "$build/Megapolis_4.07_lowland_bounds_signed.apk" "$build/aligned.apk"
-& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_lowland_bounds_signed.apk"
+  --out "$build/Megapolis_4.07_produce_button_layout_signed.apk" "$build/aligned.apk"
+& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_produce_button_layout_signed.apk"
 ```
 
 签名验证通过后，把构建目录里的签名 APK 放到 `rebuild/local_service/data/`。等级门槛单项组合 `offline-gameplay-extra-object-level-gate` 仍可用于隔离对照。
 
-回退 `0008` 时，把 `Megapolis_4.07_lowland_bounds_signed.apk` 移出默认路径，保留 `Megapolis_4.07_extra_object_room_scope_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
+回退 `0009` 时，把 `Megapolis_4.07_produce_button_layout_signed.apk` 移出默认路径，保留 `Megapolis_4.07_lowland_bounds_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
 
 ## 登记要求
 

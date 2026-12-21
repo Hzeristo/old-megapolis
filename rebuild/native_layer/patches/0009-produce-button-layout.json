@@ -1,0 +1,51 @@
+{
+  "patch_set": "offline-gameplay-produce-button-layout",
+  "status": "default_release",
+  "baseline_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "previous_combined_output_sha256": "b29499ba9420c0437bd744388eaa774b2f740a67d2414a721b85d9d3106c74a6",
+  "combined_output_sha256": "5dda4e2c7ce07d36c107f7b92066df0c5779899a072b6df6c51c60621085f2d2",
+  "signed_apk_sha256": "0dca7155a85a1b6373def182f72c6c8ab20cc26f3dfdab648df4cf84b7927e5f",
+  "writes": [
+    {
+      "name": "produce-button-use-zero-offset-buy-rects",
+      "virtual_address": "0x003306dc",
+      "file_offset": "0x003306dc",
+      "original_bytes": "28 c0 a4 02",
+      "replacement_bytes": "b0 c0 a4 02",
+      "reason": "Point produce_button (0x003309d0) to buy_button's (0, 0, 65/78, 24/30) rects at 0x02d7ca90 so it matches its parent container consume_contracts_cell_struct::vfunc[15] (0x02df188c) and produce_button_label (0x02d7cb70) instead of shifting up by 20 logical px."
+    },
+    {
+      "name": "require-material-plate-phone-y-8",
+      "virtual_address": "0x0033b172",
+      "file_offset": "0x0033b172",
+      "original_bytes": "dd f8 28 05",
+      "replacement_bytes": "4f f0 82 40",
+      "reason": "Lift phone require_material_plate y from 3.0f to 8.0f so the plate cleanly frames the aligned Produce button."
+    },
+    {
+      "name": "require-material-plate-phone-cy-44",
+      "virtual_address": "0x0033b186",
+      "file_offset": "0x0033b186",
+      "original_bytes": "dd f8 c8 04",
+      "replacement_bytes": "dd f8 68 04",
+      "reason": "Increase phone require_material_plate height from 39.0f to 44.0f ([sp, #1128]) so two-input cost text and icons sit cleanly above the Produce button with zero overlap."
+    },
+    {
+      "name": "require-material-plate-tablet-y-20",
+      "virtual_address": "0x0033b1a2",
+      "file_offset": "0x0033b1a2",
+      "original_bytes": "dd f8 e4 04",
+      "replacement_bytes": "dd f8 b8 04",
+      "reason": "Lift tablet require_material_plate y from 6.0f to 20.0f ([sp, #1208]) to align with tablet button container y=24.0f."
+    }
+  ],
+  "scope": "Applies only to produce_button (0x02c46dcc, sole consumer city_item_button_produce::ctor at 0x017daba4) and require_material_plate (0x02c47138, sole consumer create_require_material_plate at 0x0179ff44) for two-input contract cards. Leaves buy_button, construct_button, build_button, and all single-input contracts untouched.",
+  "runtime_evidence": {
+    "environment": "Megapolis_X86_API28, 4.07.22480, rev 151, isolated gateway on port 8765 and read-only SQLite backup copy of player save",
+    "before": "Two-input Produce buttons drew ~52px above consume_contracts_cell_struct::vfunc[15] (y=775..823 vs parent y=816..884), overlapping require_material_plate cost text and ignoring center/top taps (only ~5px bottom edge clickable). See final_rev151_steel.png and rev151_fiber_clean.png.",
+    "after": "Produce button aligns identically with Buy (x=558..739, y=831..879) inside require_material_plate with clean spacing below cost text and icons. Center taps (650,855 on steel_plant_stage3 and microfabrication_plant_stage3) and top-left tap (580,840 on fiber_plant_stage3) immediately start contracts with exact resource deductions and cold-restart persistence. See patch0009_v2_microfab.png, patch0009_steel.png, patch0009_fiber.png, and curr_console_patch0009.log.",
+    "control": "Single-input pulp_paper_mill_stage3 Buy button stays unchanged (x=558..739, y=831..879) and starts paper_contract_level1 on center tap (650,855) with wood_res 60 -> 38 and cold-restart persistence. See patch0009_paper.png.",
+    "evidence_directory": "../../local_service/data/scratch-room1-chain-ui"
+  },
+  "rollback": "Move Megapolis_4.07_produce_button_layout_signed.apk out of rebuild/local_service/data/ and run Play_Megapolis_407.bat -ReinstallApk with Megapolis_4.07_lowland_bounds_signed.apk present."
+}

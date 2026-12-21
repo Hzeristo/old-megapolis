@@ -272,6 +272,40 @@ PATCH_SETS["offline-gameplay-lowland-bounds"] = PATCH_SETS["offline-gameplay-ext
         "reason": "Reach the Lowland fallback with relative Thumb branches.",
     },
 )
+PATCH_SETS["offline-gameplay-produce-button-layout"] = PATCH_SETS["offline-gameplay-lowland-bounds"] + (
+    {
+        "name": "produce-button-use-zero-offset-buy-rects",
+        "virtual_address": 0x003306DC,
+        "file_offset": 0x003306DC,
+        "original": bytes.fromhex("28 c0 a4 02"),
+        "replacement": bytes.fromhex("b0 c0 a4 02"),
+        "reason": "Point produce_button (0x003309d0) to buy_button's (0, 0, 65/78, 24/30) rects so it fits its parent container hitbox instead of shifting up by 20 logical px.",
+    },
+    {
+        "name": "require-material-plate-phone-y-8",
+        "virtual_address": 0x0033B172,
+        "file_offset": 0x0033B172,
+        "original": bytes.fromhex("dd f8 28 05"),
+        "replacement": bytes.fromhex("4f f0 82 40"),
+        "reason": "Lift phone require_material_plate y from 3.0f to 8.0f so the plate cleanly frames the aligned Produce button.",
+    },
+    {
+        "name": "require-material-plate-phone-cy-44",
+        "virtual_address": 0x0033B186,
+        "file_offset": 0x0033B186,
+        "original": bytes.fromhex("dd f8 c8 04"),
+        "replacement": bytes.fromhex("dd f8 68 04"),
+        "reason": "Increase phone require_material_plate height from 39.0f to 44.0f ([sp, #1128]) so two-input cost text and icons sit cleanly above the Produce button with zero touching.",
+    },
+    {
+        "name": "require-material-plate-tablet-y-20",
+        "virtual_address": 0x0033B1A2,
+        "file_offset": 0x0033B1A2,
+        "original": bytes.fromhex("dd f8 e4 04"),
+        "replacement": bytes.fromhex("dd f8 b8 04"),
+        "reason": "Lift tablet require_material_plate y from 6.0f to 20.0f ([sp, #1208]) to align with tablet button container y=24.0f.",
+    },
+)
 
 # The build-ID note bytes remain in the first PT_LOAD. Reuse their PT_NOTE
 # header slot, keeping the original program-header table size and layout.
@@ -436,15 +470,21 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
         "offline-gameplay-extra-object-level-gate",
         "offline-gameplay-extra-object-room-scope",
         "offline-gameplay-lowland-bounds",
+        "offline-gameplay-produce-button-layout",
     }:
         applied.extend(
             append_catalog_lookup_code(
                 data,
                 include_extra_object_gate=patch_set == "offline-gameplay-extra-object-level-gate",
                 include_room_scope=patch_set in {
-                    "offline-gameplay-extra-object-room-scope", "offline-gameplay-lowland-bounds",
+                    "offline-gameplay-extra-object-room-scope",
+                    "offline-gameplay-lowland-bounds",
+                    "offline-gameplay-produce-button-layout",
                 },
-                include_lowland_bounds=patch_set == "offline-gameplay-lowland-bounds",
+                include_lowland_bounds=patch_set in {
+                    "offline-gameplay-lowland-bounds",
+                    "offline-gameplay-produce-button-layout",
+                },
             )
         )
     output_path.parent.mkdir(parents=True, exist_ok=True)
