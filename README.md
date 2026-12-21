@@ -23,7 +23,7 @@ python tools test                  # 本地服务回归测试
 | 启停、选设备、切换语言、回退 APK | [运行脚本](scripts/README.md) · [补丁登记与回退](rebuild/native_layer/patches/README.md) |
 | 查 Java 反编译结果、原生地址、截图、精准定位、离线合图 | [开发工具](tools/README.md) · [按模块浏览原生参考](analysis/native-reference/README.md) |
 | 改网关、存档、XML 或静态适配 | [本地服务与测试](rebuild/local_service/README.md) · [组件、数据表与协议](notes/COMPONENT-SPEC.md) |
-| 查客户端与玩法专题 | [原生工程](rebuild/native_layer/README.md) · [建筑类映射](notes/gameplay/BUILDING-CLASS-AUDIT.md) · [Room 1 工业园区解锁](notes/gameplay/ROOM1-INDUSTRIAL-PROGRESSION.md) · [合同好友协助](notes/gameplay/CONTRACT-FRIEND-ASSIST.md) · [铁路最优路线](notes/gameplay/CITY-RAILWAY-ROUTES.md) |
+| 查客户端与玩法专题 | [原生工程](rebuild/native_layer/README.md) · [建筑类映射](notes/gameplay/BUILDING-CLASS-AUDIT.md) · [Room 1 工业园区解锁](notes/gameplay/ROOM1-INDUSTRIAL-PROGRESSION.md) · [合同好友协助](notes/gameplay/CONTRACT-FRIEND-ASSIST.md) · [铁路最优路线](notes/gameplay/CITY-RAILWAY-ROUTES.md) · [工业产品售价与产率](notes/gameplay/INDUSTRIAL-TRADE-PRICING.md) |
 | 核对样本、资源与格式 | [样本及来源](notes/assets/SOURCES.md) · [CDN 与 SQA](notes/assets/WEB-ASSET-RECOVERY-AUDIT.md) · [Named-storage](notes/assets/NAMED-STORAGE-RECOVERY.md) |
 
 [早期端服边界审计](notes/archive/CLIENT-SERVER-AUDIT.md)和[首版产品规格](notes/archive/SINGLE-PLAYER-SUBSTITUTE-SPEC.md)保留当时的证据与设计取舍。历史实现变更查 Git。
