@@ -4,6 +4,7 @@ import hashlib
 import json
 from typing import Any, Callable
 
+from .. import mining_railway
 from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
 from ..models import (
@@ -1024,11 +1025,25 @@ def handle_petroleum_start_pump(
                 "required": qty,
                 "needs_resync": True,
             }
+    total_oil = sum(sources.values())
+    spec = catalog.pumping_spec(str(row["type_name"]))
+    pump_res = spec["pump_resource"]
+    pet_cap = mining_railway.storage_capacity(
+        repo, catalog, ctx.profile_id, mining_railway.PETROLEUM_STORAGE
+    )
+    cur_pet = repo.get_resource(ctx.profile_id, pump_res)
+    if cur_pet + total_oil > pet_cap:
+        return {
+            "status": "rejected_not_enough_capacity",
+            "item_id": item_id,
+            "resource": pump_res,
+            "capacity": pet_cap,
+            "required": cur_pet + total_oil,
+            "needs_resync": True,
+        }
     for src_res, qty in sources.items():
         repo.consume_resource(ctx.profile_id, src_res, qty)
 
-    total_oil = sum(sources.values())
-    spec = catalog.pumping_spec(str(row["type_name"]))
     try:
         tp = float(cmd.get("throughput") or spec["throughput"])
     except (TypeError, ValueError):
@@ -1083,7 +1098,12 @@ def handle_petroleum_force_pump(
     extra = json.loads(row["extra_attrs_json"] or "{}")
     oil_count = max(0, safe_int(extra.get("oil_count"), 0))
     pump_res = catalog.pumping_spec(str(row["type_name"]))["pump_resource"]
-    new_total = repo.add_resource(ctx.profile_id, pump_res, oil_count) if oil_count > 0 else repo.get_resource(ctx.profile_id, pump_res)
+    pet_cap = mining_railway.storage_capacity(
+        repo, catalog, ctx.profile_id, mining_railway.PETROLEUM_STORAGE
+    )
+    cur_pet = repo.get_resource(ctx.profile_id, pump_res)
+    gain = min(oil_count, max(0, pet_cap - cur_pet)) if pet_cap > 0 else 0
+    new_total = repo.add_resource(ctx.profile_id, pump_res, gain) if gain > 0 else cur_pet
     extra.pop("oil_count", None)
     extra.pop("throughput", None)
     repo.update_object(

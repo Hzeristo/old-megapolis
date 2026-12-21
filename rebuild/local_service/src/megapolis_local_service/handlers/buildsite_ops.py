@@ -139,6 +139,10 @@ def upgrade_buildsite_stage(
         new_state = "5"
         process_end_ms = 0
         max_pop_immediate = max_pop_delta
+    elif catalog.is_drilling_station(next_type):
+        new_state = "3"
+        process_end_ms = ctx.cmd_now_ms + catalog.drilling_spec(next_type)["stage_length_sec"] * 1000
+        max_pop_immediate = max_pop_delta
     else:
         new_state = "2"
         process_end_ms = 0

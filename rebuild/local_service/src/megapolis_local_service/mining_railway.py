@@ -14,7 +14,14 @@ if TYPE_CHECKING:
 MINING_FLEET = "mining_trains"
 MINING_STORAGE = "mining_resource_capacity"
 CENTRAL_STORAGE = "transported_resource_capacity"
-STORAGE_ROOMS = {MINING_STORAGE: 1, CENTRAL_STORAGE: 0}
+PETROLEUM_STORAGE = "petroleum_capacity"
+DRILL_OIL_STORAGE = "drill_oil_capacity"
+STORAGE_ROOMS = {
+    MINING_STORAGE: 1,
+    CENTRAL_STORAGE: 0,
+    PETROLEUM_STORAGE: 0,
+    DRILL_OIL_STORAGE: 0,
+}
 
 
 def storage_capacity(

@@ -68,6 +68,11 @@ def insert_legacy_object(
         state = "2"
         process_end_ms = 0
         output_fill = pop_inc or 10
+    elif catalog.is_drilling_station(type_name):
+        state = "3"
+        process_end_ms = ctx.cmd_now_ms + catalog.drilling_spec(type_name)["stage_length_sec"] * 1000
+        output_fill = None
+        max_pop_immediate = max_pop_inc
     else:
         state = "2"
         process_end_ms = 0

@@ -916,6 +916,69 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
         "stage_length": 1200000,
         "drill_resource": "drill_oil_res",
     },
+    "petroleum_storage_stage1": {
+        "superclass": "petroleum_storage_base",
+        "type_id": 10080027,
+        "level": 47,
+        "produce": "petroleum_storage_stage2",
+        "materials": {"bracket": 5, "cement": 5, "welding_machine": 5},
+        "action_rules": [
+            {
+                "create": [{"item": "petroleum_capacity", "qty": 25}],
+                "on_destroy": [{"item": "petroleum_capacity", "qty": -25}],
+            }
+        ],
+    },
+    "petroleum_storage_stage2": {
+        "superclass": "petroleum_storage_base",
+        "type_id": 10080028,
+        "level": 47,
+        "produce": "petroleum_storage_stage3",
+        "action_rules": [
+            {
+                "on_replace": [{"item": "petroleum_capacity", "qty": 95}],
+                "on_destroy": [{"item": "petroleum_capacity", "qty": -95}],
+            }
+        ],
+    },
+    "reserve_terminal_stage1": {
+        "superclass": "petroleum_storage_base",
+        "type_id": 10080022,
+        "level": 47,
+        "produce": "reserve_terminal_stage2",
+        "action_rules": [
+            {
+                "create": [{"item": "drill_oil_capacity", "qty": 25}],
+                "on_destroy": [{"item": "drill_oil_capacity", "qty": -25}],
+            }
+        ],
+    },
+    "reserve_terminal_stage2": {
+        "superclass": "petroleum_storage_base",
+        "type_id": 10080023,
+        "level": 47,
+        "produce": "reserve_terminal_stage3",
+        "action_rules": [
+            {
+                "on_replace": [{"item": "drill_oil_capacity", "qty": 35}],
+                "on_destroy": [{"item": "drill_oil_capacity", "qty": -35}],
+            }
+        ],
+    },
+    "pipe_buildsite": {
+        "superclass": "pipe_buildsite_base",
+        "type_id": 10080000,
+        "level": 30,
+        "produce": "pipe_stage1",
+        "materials": {"pipe_support": 1},
+    },
+    "pipe_stage1": {
+        "superclass": "pipe_buildsite_base",
+        "type_id": 10080001,
+        "level": 47,
+        "produce": "pipe_stage2",
+        "throughput": "0.0033416748046875",
+    },
     "abandoned_castles_set": {
         "superclass": "city_set_base",
         "type_id": 10012626,
@@ -1668,7 +1731,9 @@ class CatalogRegistry:
         return {
             "drill_resource": str(info.get("drill_resource") or "drill_oil_res"),
             "stage_length_sec": max(60, stage_ms // 1000),
-            "yield_per_cycle": 25,
+            # Verified from 4.07 `sqc_city_drilling_station::local_proc_tick` (0x01599336):
+            # adds +1 per `stage_length` (stage1 1200s=3/hr, stage2 720s=5/hr, stage3 514s=7/hr).
+            "yield_per_cycle": 1,
         }
 
     def spaceport_rocket_for_launch_contract(self, contract_name: str) -> dict[str, Any] | None:

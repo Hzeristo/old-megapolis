@@ -241,13 +241,19 @@ class ClockAndTimerEngine:
                 return
 
         # Petroleum pumping station (`pumping_station_object_base`):
-        # Credit pumped oil into destination room resource (`petroleum_res`).
+        # Credit pumped oil into destination room resource (`petroleum_res`), clamped to `petroleum_capacity`.
         if self.catalog.is_pumping_station(type_name) and state == "3":
             extra = json.loads(row["extra_attrs_json"] or "{}")
             oil_count = max(0, safe_int(extra.get("oil_count"), 0))
             if oil_count > 0:
                 pump_res = self.catalog.pumping_spec(type_name)["pump_resource"]
-                self.repo.add_resource(profile_id, pump_res, oil_count)
+                pet_cap = mining_railway.storage_capacity(
+                    self.repo, self.catalog, profile_id, mining_railway.PETROLEUM_STORAGE
+                )
+                cur_pet = self.repo.get_resource(profile_id, pump_res)
+                gain = min(oil_count, max(0, pet_cap - cur_pet)) if pet_cap > 0 else 0
+                if gain > 0:
+                    self.repo.add_resource(profile_id, pump_res, gain)
             extra.pop("oil_count", None)
             extra.pop("throughput", None)
             self.repo.update_object(
@@ -255,6 +261,34 @@ class ClockAndTimerEngine:
                 object_id,
                 object_state="2",
                 process_end_ms=0,
+                extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+            )
+            return
+
+        # Petroleum drilling station (`drilling_station_base`):
+        # Matches 4.07 `sqc_city_drilling_station::local_proc_tick` (0x01599220):
+        # adds +1 `drill_oil_res` per cycle while below `drill_oil_capacity`, then resets `state="3"`.
+        if self.catalog.is_drilling_station(type_name) and state == "3":
+            spec = self.catalog.drilling_spec(type_name)
+            stage_ms = spec["stage_length_sec"] * 1000
+            end_ms = int(row["process_end_ms"] or 0)
+            cycles = 1 + max(0, eff_now_ms - end_ms) // stage_ms if end_ms > 0 else 1
+            drill_cap = mining_railway.storage_capacity(
+                self.repo, self.catalog, profile_id, mining_railway.DRILL_OIL_STORAGE
+            )
+            cur_drill = self.repo.get_resource(profile_id, spec["drill_resource"])
+            if drill_cap > 0 and cur_drill < drill_cap:
+                gain = min(cycles * spec["yield_per_cycle"], drill_cap - cur_drill)
+                if gain > 0:
+                    self.repo.add_resource(profile_id, spec["drill_resource"], gain)
+            next_end_ms = (end_ms + cycles * stage_ms) if end_ms > 0 else (eff_now_ms + stage_ms)
+            extra = json.loads(row["extra_attrs_json"] or "{}")
+            extra["last_accrual_time"] = str((next_end_ms - stage_ms) // 1000)
+            self.repo.update_object(
+                profile_id,
+                object_id,
+                object_state="3",
+                process_end_ms=next_end_ms,
                 extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
             )
             return
@@ -452,7 +486,39 @@ class ClockAndTimerEngine:
             is_tel = self.catalog.is_uber_telecom(type_name)
             is_reg = self.catalog.is_regional_station(type_name)
             is_drill = self.catalog.is_drilling_station(type_name)
-            if not (beltway is not None or is_tel or is_reg or is_drill):
+            if is_drill:
+                # Migrate legacy `state="2"` drilling stations to native 4.07 ticking `state="3"`
+                # so the reserve terminal countdown bubble and `tick`/`mass_tick` stay in sync.
+                spec = self.catalog.drilling_spec(type_name)
+                stage_sec = spec["stage_length_sec"]
+                extra = json.loads(row["extra_attrs_json"] or "{}")
+                last_ts = safe_int(extra.get("last_accrual_time"), 0) or safe_int(extra.get("last_pick_time"), 0)
+                if last_ts > 0 and now_sec - last_ts >= stage_sec:
+                    cycles = (now_sec - last_ts) // stage_sec
+                    drill_cap = mining_railway.storage_capacity(
+                        self.repo, self.catalog, profile_id, mining_railway.DRILL_OIL_STORAGE
+                    )
+                    cur_drill = self.repo.get_resource(profile_id, spec["drill_resource"])
+                    if drill_cap > 0 and cur_drill < drill_cap:
+                        gain = min(cycles * spec["yield_per_cycle"], drill_cap - cur_drill)
+                        if gain > 0:
+                            self.repo.add_resource(profile_id, spec["drill_resource"], gain)
+                    cycle_start = last_ts + cycles * stage_sec
+                elif last_ts > 0 and last_ts + stage_sec > now_sec:
+                    cycle_start = last_ts
+                else:
+                    cycle_start = now_sec
+                extra["last_accrual_time"] = str(cycle_start)
+                self.repo.update_object(
+                    profile_id,
+                    str(row["object_id"]),
+                    object_state="3",
+                    process_end_ms=(cycle_start + stage_sec) * 1000,
+                    extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+                )
+                updated += 1
+                continue
+            if not (beltway is not None or is_tel or is_reg):
                 continue
 
             extra = json.loads(row["extra_attrs_json"] or "{}")
@@ -509,17 +575,6 @@ class ClockAndTimerEngine:
                         extra["coins_left"] = str(new_coins)
                         changed = True
                     extra["last_accrual_time"] = str(now_sec)
-            elif is_drill:
-                spec = self.catalog.drilling_spec(type_name)
-                cycles = elapsed // spec["stage_length_sec"]
-                if cycles > 0:
-                    self.repo.add_resource(
-                        profile_id,
-                        spec["drill_resource"],
-                        cycles * spec["yield_per_cycle"],
-                    )
-                    extra["last_accrual_time"] = str(last_ts + cycles * spec["stage_length_sec"])
-                    changed = True
 
             if changed:
                 self.repo.update_object(

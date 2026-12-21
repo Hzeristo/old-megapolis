@@ -2296,49 +2296,107 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertIsNotNone(xml_reload.find("military_orders"))
 
     def test_room0_endgame_petroleum_drilling_and_pumping_pipeline(self) -> None:
-        """Drilling station produces drill_oil_res; Pumping station transfers oil -> petroleum_res via timer & force_pump."""
+        """Petroleum storage/reserve capacity persistence, clamped +1 drilling ticks, pumping capacity guard, and pipe partial ack."""
+        from megapolis_local_service.gateway import _rail_build_site_for_ack
+
         pid = "apk_room0_petroleum"
         self.authority.ensure_profile(pid)
         with self.authority.repo.transaction():
-            self.authority.repo.add_profile_rewards(pid, gold_delta=20)
+            self.authority.repo.add_profile_rewards(pid, gold_delta=50)
+            self.authority.repo.add_barn_item(pid, "bracket", 5, now_sec=self.clock[0])
             drill_id = self.authority.repo.allocate_object_id(pid)
-            self.authority.repo.upsert_object(pid, drill_id, type_name='drilling_station_stage1', x=135, y=186, object_state='2')
+            self.authority.repo.upsert_object(pid, drill_id, type_name="drilling_station_stage1", x=135, y=186, object_state="2")
+            term_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, term_id, type_name="reserve_terminal_stage1", x=170, y=185, object_state="2")
+            stor_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, stor_id, type_name="petroleum_storage_stage1", x=236, y=93, object_state="2")
             pump_id = self.authority.repo.allocate_object_id(pid)
-            self.authority.repo.upsert_object(pid, pump_id, type_name='pumping_station_stage1', x=130, y=180, object_state='2')
+            self.authority.repo.upsert_object(pid, pump_id, type_name="pumping_station_stage1", x=227, y=121, object_state="2")
+            pipe_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, pipe_id, type_name="pipe_buildsite", x=193, y=183, object_state="2")
 
-        # Prime drilling station and advance 2 cycles (2400s -> +50 drill_oil_res)
-        self.authority.get_city(pid)
+        # 1. Room 0 XML must emit petroleum_capacity & drill_oil_capacity, and migrate legacy drilling state='2' -> '3'
+        city0 = self.authority.get_city(pid)
+        xml0 = ET.fromstring(city_to_xml(city0, type_id_resolver=self.authority.type_id_for))
+        self.assertEqual(xml0.attrib.get("petroleum_capacity"), "25")
+        self.assertEqual(xml0.attrib.get("drill_oil_capacity"), "25")
+        drill_elem0 = xml0.find(f"./field/drilling_station_stage1[@id='{drill_id}']")
+        self.assertIsNotNone(drill_elem0)
+        self.assertEqual(drill_elem0.attrib.get("state"), "3")
+        self.assertEqual(int(drill_elem0.attrib.get("process_end", "0")), 1_200_000)
+
+        # 2. Partial material attach on petroleum_storage_stage1 persists across reload; upgrade -> stage2 updates capacity 25 -> 95
+        r_mat = self._cmd(pid, 1, "apply_item_from_barn", item_id=stor_id, klass="bracket")
+        self.assertEqual(r_mat["applied"][0]["status"], "material_applied")
+        city_mid = self.authority.get_city(pid)
+        self.assertEqual(city_mid["resources"].get("petroleum_capacity"), 25)
+        stor_mid = next(o for o in city_mid["objects"] if o["object_id"] == stor_id)
+        self.assertEqual(stor_mid["input_fill"], "bracket:1")
+
+        r_upg = self._cmd(pid, 2, "buy_all_materials", item_id=stor_id, gold="10")
+        self.assertEqual(r_upg["applied"][0]["status"], "upgraded")
+        self.assertEqual(r_upg["applied"][0]["upgrade"]["to_type"], "petroleum_storage_stage2")
+        self.assertEqual(r_upg["city"]["resources"].get("petroleum_capacity"), 95)
+        xml_reloaded = ET.fromstring(city_to_xml(self.authority.get_city(pid), type_id_resolver=self.authority.type_id_for))
+        self.assertEqual(xml_reloaded.attrib.get("petroleum_capacity"), "95")
+        self.assertIsNotNone(xml_reloaded.find(f"./field/petroleum_storage_stage2[@id='{stor_id}']"))
+
+        # 3. Drilling station yields +1 per 1200s cycle via wall-clock settlement & mass_tick, clamped at drill_oil_capacity (25)
         self.clock[0] += 2400
-        city_oil = self.authority.get_city(pid)
-        self.assertEqual(city_oil["resources"].get("drill_oil_res"), 50)
+        city_2cyc = self.authority.get_city(pid)
+        self.assertEqual(city_2cyc["resources"].get("drill_oil_res"), 2)
+        self.clock[0] += 1200
+        r_tick = self._cmd(pid, 3, "mass_tick", item_ids=drill_id)
+        self.assertEqual(r_tick["applied"][0]["status"], "ticked")
+        self.assertEqual(r_tick["city"]["resources"].get("drill_oil_res"), 3)
+        self.clock[0] += 1200 * 40
+        city_capped = self.authority.get_city(pid)
+        self.assertEqual(city_capped["resources"].get("drill_oil_res"), 25)
 
-        # Reject pumping more oil than available
-        r_too_much = self._cmd(pid, 1, 'put', item_id=pump_id, pump_data='drill_oil_res:100', throughput='0.01')
+        # 4. Reject pumping more than available OR exceeding petroleum_capacity (without consuming drill_oil_res)
+        r_too_much = self._cmd(pid, 4, "put", item_id=pump_id, pump_data="drill_oil_res:30", throughput="0.01")
         self.assertEqual(r_too_much["applied"][0]["status"], "rejected_not_enough_resource")
+        with self.authority.repo.transaction():
+            self.authority.repo.set_resource(pid, "petroleum_res", 90)
+        r_over_cap = self._cmd(pid, 5, "put", item_id=pump_id, pump_data="drill_oil_res:10", throughput="0.01")
+        self.assertEqual(r_over_cap["applied"][0]["status"], "rejected_not_enough_capacity")
+        self.assertEqual(self.authority.repo.get_resource(pid, "drill_oil_res"), 25)
+        with self.authority.repo.transaction():
+            self.authority.repo.set_resource(pid, "petroleum_res", 0)
 
-        # Pump 20 units at 0.01/sec (2000s) -> force_pump -> credits 20 petroleum_res
-        r_p1 = self._batch(pid,
-            {'cmd_id': 2, 'command': 'put', 'item_id': pump_id, 'pump_data': 'drill_oil_res:20', 'throughput': '0.01', 'uxtime': self.clock[0]},
-            {'cmd_id': 3, 'command': 'force_pump', 'item_id': pump_id, 'gold': '2', 'uxtime': self.clock[0]},
+        # 5. Pump 10 units -> force_pump -> credits 10 petroleum_res; pump 15 units -> settle naturally with XML reload check
+        r_p1 = self._batch(
+            pid,
+            {"cmd_id": 6, "command": "put", "item_id": pump_id, "pump_data": "drill_oil_res:10", "throughput": "0.01", "uxtime": self.clock[0]},
+            {"cmd_id": 7, "command": "force_pump", "item_id": pump_id, "gold": "2", "uxtime": self.clock[0]},
         )
         self.assertEqual(r_p1["applied"][0]["status"], "pump_started")
         self.assertEqual(r_p1["applied"][1]["status"], "pump_forced")
-        self.assertEqual(r_p1["city"]["resources"].get("drill_oil_res"), 30)
-        self.assertEqual(r_p1["city"]["resources"].get("petroleum_res"), 20)
+        self.assertEqual(r_p1["city"]["resources"].get("drill_oil_res"), 15)
+        self.assertEqual(r_p1["city"]["resources"].get("petroleum_res"), 10)
 
-        # Pump remaining 30 units at 0.05/sec (600s) -> settle naturally over wall clock
-        r_p2 = self._cmd(pid, 4, 'put', item_id=pump_id, pump_data='drill_oil_res:30', throughput='0.05')
-        self.assertEqual(r_p2["applied"][0]["duration_sec"], 600)
+        r_p2 = self._cmd(pid, 8, "put", item_id=pump_id, pump_data="drill_oil_res:15", throughput="0.05")
+        self.assertEqual(r_p2["applied"][0]["duration_sec"], 300)
         xml_mid = ET.fromstring(city_to_xml(r_p2["city"], type_id_resolver=self.authority.type_id_for))
         pump_elem = xml_mid.find(f"./field/pumping_station_stage1[@id='{pump_id}']")
         self.assertEqual(pump_elem.attrib.get("state"), "3")
-        self.assertEqual(pump_elem.attrib.get("oil_count"), "30")
+        self.assertEqual(pump_elem.attrib.get("oil_count"), "15")
 
-        self.clock[0] += 605
+        self.clock[0] += 305
         city_done = self.authority.get_city(pid)
-        self.assertEqual(city_done["resources"].get("petroleum_res"), 50)
+        self.assertEqual(city_done["resources"].get("petroleum_res"), 25)
         pump_done = next(o for o in city_done["objects"] if o["object_id"] == pump_id)
         self.assertEqual(pump_done["state"], "2")
+
+        # 6. Pipeline segment completion + next pipe*_buildsite spawn uses fast partial <field all="false"> merge
+        r_pipe = self._batch(
+            pid,
+            {"cmd_id": 9, "command": "buy_all_materials", "item_id": pipe_id, "gold": "1", "uxtime": self.clock[0]},
+            {"cmd_id": 10, "command": "create", "klass": "pipe2_buildsite", "x": "193", "y": "182", "uxtime": self.clock[0]},
+        )
+        partial = _rail_build_site_for_ack(r_pipe)
+        self.assertIsNotNone(partial)
+        self.assertEqual(partial["type_name"], "pipe2_buildsite")
 
     def test_fortune_spin_deterministic_persistence_and_set_completion(self) -> None:
         from megapolis_local_service.models import sqc_roll_in_range

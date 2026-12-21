@@ -364,6 +364,160 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(rep2["industrial_warehouse_rules_scaled"], 0)
         self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
 
+    def test_petroleum_abba2_remapping_catalog_and_pass2_idempotency(self) -> None:
+        b = Abba2Builder()
+
+        def _cap_rule(actions: list[tuple[str, list[tuple[str, str]]]]) -> dict[int, object]:
+            return {
+                620: {
+                    621: {
+                        616: {
+                            617: Repeat([
+                                {
+                                    618: act,
+                                    619: {
+                                        606: {
+                                            610: {
+                                                611: Repeat([
+                                                    {609: item, 612: {613: {614: "min_quantity", 615: qty}}}
+                                                    for item, qty in deltas
+                                                ])
+                                            }
+                                        }
+                                    },
+                                }
+                                for act, deltas in actions
+                            ])
+                        }
+                    }
+                }
+            }
+
+        b.add_root(620, {
+            621: {
+                620: Repeat([
+                    _cap_rule([
+                        ("create", [("petroleum_capacity", "25")]),
+                        ("on_destroy", [("petroleum_capacity", "-25")]),
+                    ]),
+                    _cap_rule([
+                        ("create", [("petroleum_capacity", "120")]),
+                        ("on_destroy", [("petroleum_capacity", "-120")]),
+                    ]),
+                    _cap_rule([
+                        ("create", [("drill_oil_capacity", "25")]),
+                        ("on_destroy", [("drill_oil_capacity", "-25")]),
+                    ]),
+                ])
+            }
+        })
+        b.add_object("petroleum_storage_stage1", "petroleum_storage_base", {
+            621: 1,
+            11282: {11283: {11284: "petroleum_res", 11285: "petroleum_capacity"}},
+        })
+        b.add_object("additional_petroleum_storage", "buildsite_terrain_base", {
+            621: 2,
+            11282: {11283: {11284: "petroleum_res", 11285: "petroleum_capacity"}},
+        })
+        b.add_object("reserve_terminal_stage1", "petroleum_storage_base", {
+            621: 3,
+            11282: {11283: {11284: "drill_oil_res", 11285: "drill_oil_capacity"}},
+        })
+        b.add_object("pipe_stage1", "pipe_buildsite_base", {
+            11112: "pipe_tags",
+            11271: "0.0033416748046875",
+        })
+        b.add_object("pumping_station_stage1", "pumping_station_object_base", {
+            11270: "petroleum_res",
+            11271: "0.0033416748046875",
+            11273: "pipeline",
+            11290: "1",
+        })
+        b.add_object("drilling_station_stage1", "drilling_station_base", {
+            11275: "drill_oil_res",
+        })
+        b.add_object("oil_refinery_stage1", "oil_refinery_factory_base", {
+            11272: "pumping_station_final",
+            10507: "mining_trains",
+        })
+        b.add_object("oil_cargo_station_stage1", "oil_cargo_station_base", {
+            11272: "",
+            10507: "",
+        })
+        b.add_object("petroleum_res", "city_object_base", {
+            11129: 0, 11130: 0, 11131: "petroleum_capacity", 11132: "", 11151: "",
+            11276: {11277: Repeat(["oil_res", "drill_oil_res"])},
+        })
+        b.add_object("drill_oil_res", "city_object_base", {
+            11129: 0, 11130: 0, 11131: "drill_oil_capacity", 11132: "", 11151: "",
+        })
+        b.add_object("petroleum_capacity", "city_object_base", {
+            11129: 0, 11130: 0, 11131: "", 11132: "", 11151: "",
+            11133: {11134: "petroleum_res"},
+        })
+
+        src = self.root / "pet_raw.bin"
+        dst1 = self.root / "pet_p1.bin"
+        dst2 = self.root / "pet_p2.bin"
+        src.write_bytes(b.to_bytes())
+
+        adapt_city_items_for_407(src, dst1)
+        objs, _ = parse_abba2(dst1.read_bytes())
+
+        for st_name, exp_res, exp_cap in (
+            ("petroleum_storage_stage1", "petroleum_res", "petroleum_capacity"),
+            ("additional_petroleum_storage", "petroleum_res", "petroleum_capacity"),
+            ("reserve_terminal_stage1", "drill_oil_res", "drill_oil_capacity"),
+        ):
+            self.assertNotIn(11282, objs[st_name], st_name)
+            self.assertEqual(
+                objs[st_name][11292][0][11293][0],
+                {11294: [exp_res], 11295: [exp_cap]},
+                st_name,
+            )
+        self.assertNotIn(11271, objs["pipe_stage1"])
+        self.assertEqual(objs["pipe_stage1"][11281], ["0.0033416748046875"])
+        self.assertEqual(objs["pipe_stage1"][11122], ["pipe_tags"])
+        ps = objs["pumping_station_stage1"]
+        for old_k in (11270, 11271, 11273, 11290):
+            self.assertNotIn(old_k, ps)
+        self.assertEqual(
+            (ps[11280], ps[11281], ps[11283], ps[11300]),
+            (["petroleum_res"], ["0.0033416748046875"], ["pipeline"], ["1"]),
+        )
+        self.assertNotIn(11275, objs["drilling_station_stage1"])
+        self.assertEqual(objs["drilling_station_stage1"][11285], ["drill_oil_res"])
+        for fac in ("oil_refinery_stage1", "oil_cargo_station_stage1"):
+            self.assertNotIn(11272, objs[fac], fac)
+            self.assertNotIn(10507, objs[fac], fac)
+            self.assertIn(11282, objs[fac], fac)
+            self.assertIn(10525, objs[fac], fac)
+        self.assertEqual(objs["oil_refinery_stage1"][11282], ["pumping_station_final"])
+        self.assertEqual(objs["oil_refinery_stage1"][10525], ["mining_trains"])
+        self.assertNotIn(11131, objs["petroleum_res"])
+        self.assertEqual(objs["petroleum_res"][11141], ["petroleum_capacity"])
+        self.assertNotIn(11276, objs["petroleum_res"])
+        self.assertEqual(objs["petroleum_res"][11286][0][11287], ["oil_res", "drill_oil_res"])
+        self.assertEqual(objs["drill_oil_res"][11141], ["drill_oil_capacity"])
+        self.assertEqual(objs["petroleum_capacity"][11143][0][11144], ["petroleum_res"])
+
+        cat = extract_catalog_from_abba2(dst1, adapted_407=True)
+        self.assertEqual(cat["petroleum_storage_stage1"]["action_rules"][0]["create"], [{"item": "petroleum_capacity", "qty": 25}])
+        self.assertEqual(cat["additional_petroleum_storage"]["action_rules"][0]["create"], [{"item": "petroleum_capacity", "qty": 120}])
+        self.assertEqual(cat["reserve_terminal_stage1"]["action_rules"][0]["create"], [{"item": "drill_oil_capacity", "qty": 25}])
+        self.assertEqual(cat["pumping_station_stage1"]["pump_resource"], "petroleum_res")
+        self.assertEqual(cat["pumping_station_stage1"]["throughput"], "0.0033416748046875")
+        self.assertEqual(cat["pipe_stage1"]["throughput"], "0.0033416748046875")
+        self.assertEqual(cat["drilling_station_stage1"]["drill_resource"], "drill_oil_res")
+        self.assertEqual(cat["petroleum_res"]["mining_storage"], "petroleum_capacity")
+        self.assertEqual(cat["drill_oil_res"]["mining_storage"], "drill_oil_capacity")
+
+        # Strict Pass-2 byte & counter idempotency
+        rep2 = adapt_city_items_for_407(dst1, dst2)
+        self.assertEqual(rep2["keys_remapped"], 0)
+        self.assertEqual(rep2["nested_keys_remapped"], 0)
+        self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
+
     def test_contract_assistance_compiled_during_item_adaptation(self) -> None:
         b = Abba2Builder()
         b.add_object("demo_contract_hub", "contract_building_base", {46: 10})
@@ -650,6 +804,18 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             zf.writestr("regional_route_sounds_impl.lua", "local regional_route = {}\nreturn regional_route\n")
             zf.writestr("beltway_map_dlg.lua", "return beltway_params.collection_profit_percent\n")
             zf.writestr(
+                "petroleum_pumping_station_page.lua",
+                'framework:dialogs():show_msgbox_ex_dlg(c, t, "", fn, btn, milk.milk_dialog_theme_type.new)\n',
+            )
+            zf.writestr(
+                "petroleum_pumping_station_bubble.lua",
+                "\t\t\t\tframework:dialogs():show_show_not_enough_bucks_dialog( force_cost, 3 )\n",
+            )
+            zf.writestr(
+                "collection_materials_page.lua",
+                'framework:dialogs():show_msgbox_ex_dlg(c, t, "", nil, "*CityOk", milk.milk_dialog_theme_type.new )\n',
+            )
+            zf.writestr(
                 "industrial_ship_activate_cmd.lua",
                 "\t\tobject.process_end = object.order_time * 1000\n\t\tobject.order_activated_time = game:get_server_time_sec()\t\n",
             )
@@ -670,6 +836,9 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertTrue(rz1["patched"])
         with zipfile.ZipFile(zp, "r") as zf:
             self.assertNotIn("beltway_map_dlg.lua", zf.namelist())
+            self.assertNotIn("petroleum_pumping_station_page.lua", zf.namelist())
+            self.assertNotIn("petroleum_pumping_station_bubble.lua", zf.namelist())
+            self.assertNotIn("milk_dialog_theme_type", zf.read("collection_materials_page.lua").decode("utf-8"))
             self.assertIn("local get_table_size", zf.read("scripts2/airport_new_plane.lua").decode("utf-8"))
             self.assertIn("_cv:update_map_button()", zf.read("city_map_dlg_notification_scripting.lua").decode("utf-8"))
             self.assertNotIn("order_activated_time", zf.read("industrial_ship_activate_cmd.lua").decode("utf-8"))
@@ -2193,6 +2362,71 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         self.assertGreater(reg.telecom_spec("switching_center_stage1")["coins_limit"], 0)
         self.assertEqual(reg.pumping_spec("pumping_station_stage1")["pump_resource"], "petroleum_res")
         self.assertEqual(reg.drilling_spec("drilling_station_stage1")["drill_resource"], "drill_oil_res")
+        self.assertEqual(reg.drilling_spec("drilling_station_stage1")["yield_per_cycle"], 1)
+
+        # Room-0 Petroleum Industry ABBA2 key remappings & catalog action_rules preservation
+        # (independently enumerated from raw rev-83782 snapshot; never derived from adapter outputs).
+        raw_pet_storages = [
+            n for n, dm in self.raw_objs.items()
+            if (dm.get(59) or [""])[0] == "petroleum_storage_base" or n == "additional_petroleum_storage"
+        ]
+        self.assertGreaterEqual(len(raw_pet_storages), 10)
+        for name in raw_pet_storages:
+            raw_dm, adp_dm = self.raw_objs[name], self.adp_objs[name]
+            self.assertIn(11282, raw_dm, name)
+            self.assertNotIn(11282, adp_dm, name)
+            self.assertIn(11292, adp_dm, name)
+            raw_inner = raw_dm[11282][0][11283][0]
+            adp_inner = adp_dm[11292][0][11293][0]
+            self.assertEqual((adp_inner[11294], adp_inner[11295]), (raw_inner[11284], raw_inner[11285]), name)
+            rules = reg.get_item(name).get("action_rules") or []
+            self.assertTrue(rules, f"{name} missing action_rules in catalog")
+            self.assertTrue(
+                any(
+                    d["item"] in {"petroleum_capacity", "drill_oil_capacity"} and d["qty"] > 0
+                    for act in ("create", "on_replace")
+                    for d in rules[0].get(act, ())
+                ),
+                name,
+            )
+        raw_pipes = [
+            n for n, dm in self.raw_objs.items()
+            if (dm.get(59) or [""])[0] == "pipe_buildsite_base" and 11271 in dm
+        ]
+        self.assertGreaterEqual(len(raw_pipes), 30)
+        for name in raw_pipes:
+            self.assertNotIn(11271, self.adp_objs[name], name)
+            self.assertEqual(self.adp_objs[name][11281], self.raw_objs[name][11271], name)
+            self.assertEqual(reg.get_item(name).get("throughput"), self.raw_objs[name][11271][0], name)
+        raw_pumps = [n for n, dm in self.raw_objs.items() if (dm.get(59) or [""])[0] == "pumping_station_object_base"]
+        self.assertTrue(raw_pumps)
+        for name in raw_pumps:
+            for old_k, new_k in ((11270, 11280), (11271, 11281), (11273, 11283), (11290, 11300)):
+                self.assertNotIn(old_k, self.adp_objs[name], f"{name}:{old_k}")
+                self.assertEqual(self.adp_objs[name][new_k], self.raw_objs[name][old_k], f"{name}:{new_k}")
+        raw_drills = [n for n, dm in self.raw_objs.items() if (dm.get(59) or [""])[0] == "drilling_station_base"]
+        self.assertTrue(raw_drills)
+        for name in raw_drills:
+            self.assertNotIn(11275, self.adp_objs[name], name)
+            self.assertEqual(self.adp_objs[name][11285], self.raw_objs[name][11275], name)
+        raw_oil_facs = [
+            n for n, dm in self.raw_objs.items()
+            if (dm.get(59) or [""])[0] in {"oil_refinery_factory_base", "oil_cargo_station_base"}
+        ]
+        self.assertTrue(raw_oil_facs)
+        for name in raw_oil_facs:
+            for old_k, new_k in ((11272, 11282), (10507, 10525)):
+                self.assertNotIn(old_k, self.adp_objs[name], f"{name}:{old_k}")
+                self.assertEqual(self.adp_objs[name][new_k], self.raw_objs[name][old_k], f"{name}:{new_k}")
+        for rname, exp_cap in (("petroleum_res", "petroleum_capacity"), ("drill_oil_res", "drill_oil_capacity")):
+            self.assertNotIn(11131, self.adp_objs[rname], rname)
+            self.assertEqual(self.adp_objs[rname][11141], [exp_cap], rname)
+            self.assertEqual(reg.get_item(rname).get("mining_storage"), exp_cap, rname)
+        self.assertNotIn(11276, self.adp_objs["petroleum_res"])
+        self.assertEqual(
+            self.adp_objs["petroleum_res"][11286][0][11287],
+            self.raw_objs["petroleum_res"][11276][0][11277],
+        )
 
         # Room-1 pre-built railroad graph integrity & turn texture checks
         plist_dims, _ = load_textures_plist_with_anchor_presence(self.p1_dir / "textures_2_png.plist")
@@ -2538,6 +2772,10 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         with zipfile.ZipFile(p1_zip, "r") as zf:
             names = set(zf.namelist())
             self.assertNotIn("beltway_map_dlg.lua", names)
+            self.assertNotIn("petroleum_pumping_station_page.lua", names)
+            self.assertNotIn("petroleum_pumping_station_bubble.lua", names)
+            self.assertNotIn("milk_dialog_theme_type", zf.read("city_transit_dlg.lua").decode("utf-8"))
+            self.assertNotIn("milk_dialog_theme_type", zf.read("collection_materials_page.lua").decode("utf-8"))
             self.assertIn("is_action_scheduled", zf.read("city_transit_dlg.lua").decode("utf-8"))
             self.assertIn("_407_fast_move_buttons", zf.read("city_map_dlg_buttons.lua").decode("utf-8"))
             self.assertNotIn("order_activated_time", zf.read("industrial_ship_activate_cmd.lua").decode("utf-8"))

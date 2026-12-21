@@ -1662,6 +1662,50 @@ MINING_RESOURCE_FIELDS_407 = {
 MINING_RESOURCE_FIELD_KEYS = frozenset(MINING_RESOURCE_FIELDS_407) | frozenset(MINING_RESOURCE_FIELDS_407.values())
 MINING_WAREHOUSE_FIELDS_407 = {11141: 11151, 11142: 11152, 11159: 11169}
 
+# 4.07 Petroleum Industry ABBA2 field remappings (verified via libaCity.so vfunc[90] read_from):
+# - `sqc_city_petroleum_storage_info` (0x0159c998): 11282->11292 (nested 11283..11285 -> 11293..11295)
+# - `sqc_pipe_buildsite_base_info` (0x0159cdc8): 11271->11281 (`throughput`)
+# - `sqc_city_pumping_station_info` (0x0159bea0): 11270->11280 (`pump_resource`),
+#   11271->11281 (`throughput`), 11273->11283 (`way_tag`), 11290->11300 (`put_override`)
+# - `sqc_city_drilling_station_info` (0x0159c270): 11275->11285 (`drill_resource`)
+# - `sqc_city_petroleum_factory_info` (0x0159bb34): 11272->11282 (`pumping_station_final`),
+#   10507->10525 (`mining_trains`)
+# - `sqc_city_petroleum_resource_info` (0x0159c5b0): inherits `sqc_room_resource_info` (11129..11132,
+#   11151 -> +10) plus 11276->11286 (nested 11277->11287 `pump_sources`)
+PETROLEUM_STORAGE_FIELDS_407 = {11282: 11292}
+PETROLEUM_STORAGE_SUBTREE_407 = {11283: 11293, 11284: 11294, 11285: 11295}
+PETROLEUM_RESOURCE_TYPES_407 = frozenset({
+    "petroleum_res",
+    "drill_oil_res",
+    "bonus_petroleum_res",
+    "bonus_drill_oil_res",
+    "petroleum_capacity",
+    "drill_oil_capacity",
+})
+PETROLEUM_RESOURCE_SOURCES_407 = {11276: 11286}
+PETROLEUM_RESOURCE_SOURCES_SUBTREE_407 = {11277: 11287}
+PETROLEUM_CLASS_FIELDS_407: dict[str, dict[int, int]] = {
+    "pipe_buildsite_base": {11271: 11281},
+    "pumping_station_object_base": {
+        11270: 11280,
+        11271: 11281,
+        11273: 11283,
+        11290: 11300,
+    },
+    "drilling_station_base": {11275: 11285},
+    "oil_refinery_factory_base": {11272: 11282, 10507: 10525},
+    "oil_cargo_station_base": {11272: 11282, 10507: 10525},
+}
+PETROLEUM_FIELD_KEYS = frozenset(
+    key
+    for mapping in (
+        PETROLEUM_STORAGE_FIELDS_407,
+        PETROLEUM_RESOURCE_SOURCES_407,
+        *PETROLEUM_CLASS_FIELDS_407.values(),
+    )
+    for key in (*mapping, *mapping.values())
+)
+
 # Room-1 Trade Port (`sqc_city_industrial_port_info::read_from` @ 0x015a0c34) reads
 # `cargo_ships_limit` at key 638 (int32: 1/2/3 across stage1..3).
 # Bulk carriers (`sqc_city_industrial_ship_info::read_from` @ 0x015a0780) read
@@ -4411,6 +4455,7 @@ def adapt_city_items_for_407(
         railway_fields: dict[int, tuple[int, int]] = {}
         mining_resource_fields: dict[int, tuple[int, int]] = {}
         mining_bonus_fields: list[int] = []
+        petroleum_fields: dict[int, tuple[int, int]] = {}
 
         for _ in range(obj_cnt):
             k_off = pos
@@ -4426,6 +4471,8 @@ def adapt_city_items_for_407(
                 mining_resource_fields[k] = (k_off, _skip_abba2_value(raw, pos))
             if k == 11160 and vtag & 0x3F == 0 and vtag & 0xC0:
                 mining_bonus_fields.append(k_off)
+            if k in PETROLEUM_FIELD_KEYS:
+                petroleum_fields[k] = (k_off, _skip_abba2_value(raw, pos))
             if k in (
                 BELTWAY_COINS_LIMIT_REV83782_KEY,
                 BELTWAY_STATION_TAG_REV83782_KEY,
@@ -4577,16 +4624,48 @@ def adapt_city_items_for_407(
                 )
                 present_407_keys.add(INDUSTRIAL_SHIP_TYPE_KEY_407)
         storage = mining_resource_fields.get(11131)
-        if (
-            type_name.endswith("_res") and superclass == "city_object_base"
-            and storage is not None and raw[storage[0] + 2] == 0x08
-            and get_str(struct.unpack_from("<I", raw, storage[0] + 3)[0])
-            in {"mining_resource_capacity", "transported_resource_capacity"}
+        if superclass == "city_object_base" and (
+            (
+                type_name.endswith("_res")
+                and storage is not None and raw[storage[0] + 2] == 0x08
+                and get_str(struct.unpack_from("<I", raw, storage[0] + 3)[0])
+                in {"mining_resource_capacity", "transported_resource_capacity"}
+            )
+            or type_name in PETROLEUM_RESOURCE_TYPES_407
         ):
-            # sqc_room_resource_info reads the prices and warehouse links at 11139..11142.
+            # sqc_room_resource_info reads the prices and warehouse/capacity links at 11139..11142 & 11161.
             for source_key, target_key in MINING_RESOURCE_FIELDS_407.items():
                 source = mining_resource_fields.get(source_key)
                 if source is not None and target_key not in mining_resource_fields:
+                    struct.pack_into("<H", raw, source[0], target_key)
+                    keys_remapped += 1
+                    remapped_by_id[source_key] = remapped_by_id.get(source_key, 0) + 1
+        if superclass == "petroleum_storage_base" or type_name == "additional_petroleum_storage":
+            for source_key, target_key in PETROLEUM_STORAGE_FIELDS_407.items():
+                source = petroleum_fields.get(source_key)
+                if source is not None and target_key not in petroleum_fields:
+                    struct.pack_into("<H", raw, source[0], target_key)
+                    keys_remapped += 1
+                    remapped_by_id[source_key] = remapped_by_id.get(source_key, 0) + 1
+                    _, remapped = _remap_abba2_subtree_keys(
+                        raw, source[0] + 2, PETROLEUM_STORAGE_SUBTREE_407, remapped_nested
+                    )
+                    nested_keys_remapped += remapped
+        if type_name == "petroleum_res" and superclass == "city_object_base":
+            for source_key, target_key in PETROLEUM_RESOURCE_SOURCES_407.items():
+                source = petroleum_fields.get(source_key)
+                if source is not None and target_key not in petroleum_fields:
+                    struct.pack_into("<H", raw, source[0], target_key)
+                    keys_remapped += 1
+                    remapped_by_id[source_key] = remapped_by_id.get(source_key, 0) + 1
+                    _, remapped = _remap_abba2_subtree_keys(
+                        raw, source[0] + 2, PETROLEUM_RESOURCE_SOURCES_SUBTREE_407, remapped_nested
+                    )
+                    nested_keys_remapped += remapped
+        if petroleum_class_map := PETROLEUM_CLASS_FIELDS_407.get(superclass):
+            for source_key, target_key in petroleum_class_map.items():
+                source = petroleum_fields.get(source_key)
+                if source is not None and target_key not in petroleum_fields:
                     struct.pack_into("<H", raw, source[0], target_key)
                     keys_remapped += 1
                     remapped_by_id[source_key] = remapped_by_id.get(source_key, 0) + 1
@@ -7774,9 +7853,9 @@ def extract_catalog_from_abba2(
         11207: "military_branch",
         11209: "enginery_branch",
         11248: "produce_model",
-        11270: "pump_resource",
-        11271: "throughput",
-        11275: "drill_resource",
+        11280 if adapted_407 else 11270: "pump_resource",
+        11281 if adapted_407 else 11271: "throughput",
+        11285 if adapted_407 else 11275: "drill_resource",
         11415: "produce_item",
         11472: "launch_rocket",
         11779: "conveyor_branch",
@@ -8321,6 +8400,8 @@ def extract_catalog_from_abba2(
             or "military" in sc
             or "collection" in sc
             or bool(entry.get("transport_type"))
+            or sc == "petroleum_storage_base"
+            or type_name == "additional_petroleum_storage"
             or type_name in ROOM1_WAREHOUSE_TYPES
             or bool(entry.get("produce_barn_item"))
             or bool(entry.get("produce_item"))
@@ -9125,6 +9206,9 @@ def _hide_legacy_mining_chain_in_processing_plant_yaml(raw: bytes) -> tuple[byte
     return out, changes
 
 
+_MILK_DIALOG_THEME_ARG_RE = re.compile(rb",\s*milk\.milk_dialog_theme_type\.[A-Za-z0-9_]+\s*(?=\))")
+
+
 def adapt_object_images_zip_for_407(
     src_zip: str | Path,
     dst_zip: str | Path | None = None,
@@ -9185,6 +9269,15 @@ def adapt_object_images_zip_for_407(
             if info.filename == "beltway_map_dlg.lua" and b"beltway_params.collection_profit_percent" in raw:
                 patched_members.append(info.filename)
                 continue
+            if info.filename == "petroleum_pumping_station_page.lua" and b"milk.milk_dialog_theme_type" in raw:
+                patched_members.append(info.filename)
+                continue
+            if (
+                info.filename == "petroleum_pumping_station_bubble.lua"
+                and b"show_show_not_enough_bucks_dialog( force_cost, 3 )" in raw
+            ):
+                patched_members.append(info.filename)
+                continue
             if info.filename == "scripts2/airport_new_plane.lua":
                 text = raw.decode("utf-8", "replace")
                 if _AIRPORT_LUA_SHIM_MARKER in text:
@@ -9237,8 +9330,15 @@ def adapt_object_images_zip_for_407(
                     b"local tool_context = framework:scene_view():get_tool_context()\n\t"
                     b"if tool_context.is_action_scheduled and tool_context:is_action_scheduled("
                 )
+                changed = False
                 if old in raw:
                     raw = raw.replace(old, new, 1)
+                    changed = True
+                stripped, n_theme = _MILK_DIALOG_THEME_ARG_RE.subn(b"", raw)
+                if n_theme:
+                    raw = stripped
+                    changed = True
+                if changed:
                     patched_members.append(info.filename)
                 elif new in raw:
                     already_patched_members.append(info.filename)
@@ -9306,6 +9406,11 @@ def adapt_object_images_zip_for_407(
                     patched_members.append(info.filename)
                 elif new_bucks in text:
                     already_patched_members.append(info.filename)
+            elif info.filename.endswith(".lua") and b"milk.milk_dialog_theme_type" in raw:
+                stripped, n_theme = _MILK_DIALOG_THEME_ARG_RE.subn(b"", raw)
+                if n_theme:
+                    raw = stripped
+                    patched_members.append(info.filename)
             elif info.filename.endswith(".json"):
                 base_raw = baseline_assets.get(Path(info.filename).name)
                 new_raw, restored = _restore_407_json_theme(raw, base_raw)

@@ -31,7 +31,7 @@ from .models import SOLO_NPC_BY_USER_ID
 
 
 _CACHED_CMD_RE = re.compile(r"^cached\[(\d+)\]\[([^\]]+)\]$")
-_RAIL_BUILD_SITE_RE = re.compile(r"railroad_buildsite[0-9]+")
+_RAIL_BUILD_SITE_RE = re.compile(r"(?:railroad_buildsite[0-9]+|pipe(?:_turn)?[0-9]*_buildsite)")
 _ADAPTED_CITY_HIERARCHY = "city_hierarchy_407.yml"
 
 
@@ -77,7 +77,7 @@ def _rail_build_site_for_ack(result: dict) -> dict | None:
             creation = outcome
         elif outcome.get("field_sync_required"):
             return None
-        elif command == "apply_item_from_barn":
+        elif command in {"apply_item_from_barn", "apply_item", "apply", "buy_all_materials"}:
             if outcome["status"] not in {"material_applied", "upgraded"}:
                 return None
         elif command not in {"save_settings", "update_in_friends_top"}:
