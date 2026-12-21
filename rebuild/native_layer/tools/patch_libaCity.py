@@ -306,6 +306,7 @@ PATCH_SETS["offline-gameplay-produce-button-layout"] = PATCH_SETS["offline-gamep
         "reason": "Lift tablet require_material_plate y from 6.0f to 20.0f ([sp, #1208]) to align with tablet button container y=24.0f.",
     },
 )
+PATCH_SETS["offline-gameplay-room0-bounds"] = PATCH_SETS["offline-gameplay-produce-button-layout"]
 
 # The build-ID note bytes remain in the first PT_LOAD. Reuse their PT_NOTE
 # header slot, keeping the original program-header table size and layout.
@@ -345,11 +346,21 @@ LOWLAND_BOUNDS_CODE = bytes.fromhex(
     "68 46 df f8 1c c0 fc 44 e0 47 0c b0 df f8 14 c0 fc 44 60 47 3f 3f cd fd "
     "9b 0d b0 fe f5 5f a9 fe 2b 11 b0 fe ed 93 29 fe 73 69 7a 65 5f 78 5f 35"
 )
+# See patches/0010-room0-bounds.S for the assembled Thumb source.
+ROOM0_BOUNDS_CODE = bytes.fromhex(
+    "04 46 a4 bb 9d bb d8 f8 00 00 50 f8 0c 1c 07 29 2d d3 90 e8 06 00 1d 4b "
+    "99 42 28 d1 12 02 1c 4b 9a 42 24 d1 df f8 50 c0 fc 44 e0 47 f8 b1 d0 f8 "
+    "9c 12 e1 b9 86 6a d6 b1 8c b0 68 46 df f8 3c c0 fc 44 e0 47 30 46 41 46 "
+    "6a 46 df f8 34 c0 fc 44 e0 47 30 b1 03 98 04 99 00 28 c8 bf 00 29 c8 bf "
+    "01 24 68 46 df f8 1c c0 fc 44 e0 47 0c b0 df f8 18 c0 fc 44 60 47 00 bf "
+    "3d 3f cd fd 99 0d b0 fe f3 5f a9 fe 29 11 b0 fe eb 93 29 fe 73 69 7a 65 "
+    "00 5f 78 5f"
+)
 
 
 def append_catalog_lookup_code(
     data: bytearray, *, include_extra_object_gate: bool = False, include_room_scope: bool = False,
-    include_lowland_bounds: bool = False,
+    include_lowland_bounds: bool = False, include_room0_bounds: bool = False,
 ) -> list[dict]:
     offset = CATALOG_LOOKUP_NOTE_HEADER_OFFSET
     end = offset + len(CATALOG_LOOKUP_NOTE_HEADER)
@@ -383,7 +394,16 @@ def append_catalog_lookup_code(
                 "Preserve each rejected entry's native bookkeeping and resume in original order.",
             )
         )
-    if include_lowland_bounds:
+    if include_room0_bounds:
+        payloads.append(
+            (
+                "resolve-room0-from-current-field-bounds",
+                LOWLAND_BOUNDS_ADDRESS,
+                ROOM0_BOUNDS_CODE,
+                "Recognize any existing positive Room-0 size_x_* field bound on room-map miss.",
+            )
+        )
+    elif include_lowland_bounds:
         payloads.append(
             (
                 "resolve-lowland-from-current-field-bounds",
@@ -471,6 +491,7 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
         "offline-gameplay-extra-object-room-scope",
         "offline-gameplay-lowland-bounds",
         "offline-gameplay-produce-button-layout",
+        "offline-gameplay-room0-bounds",
     }:
         applied.extend(
             append_catalog_lookup_code(
@@ -480,11 +501,13 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
                     "offline-gameplay-extra-object-room-scope",
                     "offline-gameplay-lowland-bounds",
                     "offline-gameplay-produce-button-layout",
+                    "offline-gameplay-room0-bounds",
                 },
                 include_lowland_bounds=patch_set in {
                     "offline-gameplay-lowland-bounds",
                     "offline-gameplay-produce-button-layout",
                 },
+                include_room0_bounds=patch_set == "offline-gameplay-room0-bounds",
             )
         )
     output_path.parent.mkdir(parents=True, exist_ok=True)

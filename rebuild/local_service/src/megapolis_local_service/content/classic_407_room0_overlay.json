@@ -769,7 +769,31 @@
       "airport_terminal_stage1": "    airport_terminal_stage1:\n      road_west:\n        x: -2\n        y: -4\n        flag: 1\n      road_east:\n        x: 10\n        y: -4\n        flag: 1\n"
     },
     "road_links_clones": {
-      "road_junction": "road_junction_project_stage3"
+      "road_junction": "road_junction_project_stage3",
+      "bridge_leviathan_buildsite": "bridge_leviathan_project_stage4",
+      "bridge_leviathan_buildsite_real": "bridge_leviathan_project_stage4",
+      "bridge_leviathan_stage1": "bridge_leviathan_project_stage4",
+      "beltway_geo_quantum_stage1": "beltway_geo_quantum_project_stage4",
+      "beltway_geo_quantum_stage2": "beltway_geo_quantum_project_stage4",
+      "beltway_geo_quantum_stage3": "beltway_geo_quantum_project_stage4",
+      "beltway_gelicon_stage1": "beltway_gelicon_project_stage4",
+      "beltway_gelicon_stage2": "beltway_gelicon_project_stage4",
+      "beltway_gelicon_stage3": "beltway_gelicon_project_stage4",
+      "beltway_novum_stage1": "beltway_novum_project_stage4",
+      "beltway_novum_stage2": "beltway_novum_project_stage4",
+      "beltway_novum_stage3": "beltway_novum_project_stage4",
+      "beltway_solar_stage1": "beltway_solar_project_stage4",
+      "beltway_solar_stage2": "beltway_solar_project_stage4",
+      "beltway_solar_stage3": "beltway_solar_project_stage4",
+      "beltway_costalis_stage1": "beltway_costalis_project_stage4",
+      "beltway_costalis_stage2": "beltway_costalis_project_stage4",
+      "beltway_costalis_stage3": "beltway_costalis_project_stage4",
+      "beltway_smart_stage1": "beltway_smart_project_stage4",
+      "beltway_smart_stage2": "beltway_smart_project_stage4",
+      "beltway_smart_stage3": "beltway_smart_project_stage4",
+      "beltway_arena_stage1": "beltway_arena_project_stage4",
+      "beltway_arena_stage2": "beltway_arena_project_stage4",
+      "beltway_arena_stage3": "beltway_arena_project_stage4"
     },
     "complex_objects_overrides": {
       "first_furniture_workshop_place": "    first_furniture_workshop_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"first_furniture_workshop_place_v1\"\n        - forest:\n            stage_textures:\n              - \"first_furniture_workshop_buildsite_bg\"\n            not_selectable: true\n            local_layer: -1\n",
@@ -790,6 +814,16 @@
       }
     },
     "complex_objects_inject_if_missing": [
+      {
+        "key": "beltway_geo_quantum_buildsite",
+        "before_key": "beltway_geo_quantum_project_stage2",
+        "block": "    beltway_geo_quantum_buildsite:\n      subitems:\n        - left:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_v1_left\"\n        - right:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_v1_right\"\n        - bg_l:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_bg_left\"\n            layer: -1\n        - bg_r:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_bg_right\"\n            layer: -1\n        - anim_1:\n            stage_textures:\n              - \"no_img\"\n            not_selectable : true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"beltway_geo_quantum_buildsite_1\"\n        - anim_2:\n            stage_textures:\n              - \"no_img\"\n            not_selectable : true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"beltway_geo_quantum_buildsite_2\"\n        - anim_3:\n            stage_textures:\n              - \"no_img\"\n            not_selectable : true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"beltway_geo_quantum_buildsite_3\"\n"
+      },
+      {
+        "key": "beltway_geo_quantum_buildsite_real",
+        "before_key": "beltway_geo_quantum_project_stage2",
+        "block": "    beltway_geo_quantum_buildsite_real:\n      subitems:\n        - left:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_v1_left\"\n        - right:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_v1_right\"\n        - bg_l:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_bg_left\"\n            layer: -1\n        - bg_r:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_bg_right\"\n            layer: -1\n        - anim_1:\n            stage_textures:\n              - \"no_img\"\n            not_selectable : true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"beltway_geo_quantum_buildsite_1\"\n        - anim_2:\n            stage_textures:\n              - \"no_img\"\n            not_selectable : true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"beltway_geo_quantum_buildsite_2\"\n        - anim_3:\n            stage_textures:\n              - \"no_img\"\n            not_selectable : true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"beltway_geo_quantum_buildsite_3\"\n"
+      },
       {
         "key": "beltway_coral_island_place",
         "before_key": "beltway_coral_island_project_buildsite",
@@ -962,8 +996,6 @@
       "beltway_exit_harbor_buildsite_real": "beltway_exit_harbor_project_stage2",
       "beltway_exit_harbor_stage1": "beltway_exit_harbor_project_stage4",
       "beltway_geo_quantum_place": "beltway_geo_quantum_project_buildsite",
-      "beltway_geo_quantum_buildsite": "beltway_geo_quantum_project_stage1",
-      "beltway_geo_quantum_buildsite_real": "beltway_geo_quantum_project_stage1",
       "beltway_geo_quantum_stage1": "beltway_geo_quantum_project_stage2",
       "beltway_geo_quantum_stage2": "beltway_geo_quantum_project_stage3",
       "beltway_geo_quantum_stage3": "beltway_geo_quantum_project_stage4",
@@ -1052,6 +1084,9 @@
       "beltway_ying_yang_stage2": "beltway_ying_yang_project_stage3",
       "beltway_ying_yang_stage3": "beltway_ying_yang_project_stage4",
       "bridge_leviathan_place": "bridge_leviathan_project_buildsite",
+      "bridge_leviathan_buildsite": "bridge_leviathan_project_stage2",
+      "bridge_leviathan_buildsite_real": "bridge_leviathan_project_stage2",
+      "bridge_leviathan_stage1": "bridge_leviathan_project_stage4",
       "coral_island_left_exit_place": "coral_island_left_exit_project_buildsite",
       "coral_island_left_exit_buildsite": "coral_island_left_exit_project_stage2",
       "coral_island_left_exit_buildsite_real": "coral_island_left_exit_project_stage2",

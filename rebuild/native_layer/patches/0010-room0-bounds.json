@@ -1,0 +1,51 @@
+{
+  "patch_set": "offline-gameplay-room0-bounds",
+  "status": "default_release",
+  "baseline_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "previous_combined_output_sha256": "5dda4e2c7ce07d36c107f7b92066df0c5779899a072b6df6c51c60621085f2d2",
+  "combined_output_sha256": "671b32e9a5667cc5875eb41b57700f40a45efc3509f4180baed7caa8f2934efc",
+  "signed_apk_sha256": "194689dee8758fcca688d17b68f39d5c68d0a6b162bfa52d92859ae155aff6e1",
+  "writes": [
+    {
+      "name": "check-live-lowland-bounds-after-room-map-miss",
+      "virtual_address": "0x011dc3a4",
+      "file_offset": "0x011dc3a4",
+      "original_bytes": "04 46 5b e0",
+      "replacement_bytes": "52 f3 9e 91",
+      "reason": "Branch to the Room-0 live field-bounds fallback when a Room-0 zone is absent from the omitted room_information map."
+    },
+    {
+      "name": "lowland-bounds-relay",
+      "virtual_address": "0x0212e6e4",
+      "file_offset": "0x0212e6e4",
+      "original_bytes": "00 00 00 00",
+      "replacement_bytes": "14 f2 8c 94",
+      "reason": "Reach the Room-0 fallback at 0x02f43000 with relative Thumb branches."
+    },
+    {
+      "name": "map-the-catalog-lookup-code",
+      "virtual_address": "0x000000b4",
+      "file_offset": "0x000000b4",
+      "original_bytes": "04 00 00 00 14 01 00 00 14 01 00 00 14 01 00 00 24 00 00 00 24 00 00 00 04 00 00 00 04 00 00 00",
+      "replacement_bytes": "01 00 00 00 00 d0 d5 02 00 00 f4 02 00 00 f4 02 94 30 00 00 94 30 00 00 05 00 00 00 00 10 00 00",
+      "reason": "Extend the mapped read-execute segment to cover the 148-byte Room-0 bounds fallback at 0x02f43000."
+    },
+    {
+      "name": "resolve-room0-from-current-field-bounds",
+      "virtual_address": "0x02f43000",
+      "file_offset": "0x02d60000",
+      "original_bytes": "",
+      "replacement_bytes": "04 46 a4 bb 9d bb d8 f8 00 00 50 f8 0c 1c 07 29 2d d3 90 e8 06 00 1d 4b 99 42 28 d1 12 02 1c 4b 9a 42 24 d1 df f8 50 c0 fc 44 e0 47 f8 b1 d0 f8 9c 12 e1 b9 86 6a d6 b1 8c b0 68 46 df f8 3c c0 fc 44 e0 47 30 46 41 46 6a 46 df f8 34 c0 fc 44 e0 47 30 b1 03 98 04 99 00 28 c8 bf 00 29 c8 bf 01 24 68 46 df f8 1c c0 fc 44 e0 47 0c b0 df f8 18 c0 fc 44 60 47 00 bf 3d 3f cd fd 99 0d b0 fe f3 5f a9 fe 29 11 b0 fe eb 93 29 fe 73 69 7a 65 00 5f 78 5f",
+      "reason": "Generalize 0008-lowland-bounds from literal 'size_x_5' to any Room-0 'size_x_*' key (len >= 7, prefix 'size_x_') whose live sqc_field_bounds entry in current Room 0 has positive width and height."
+    }
+  ],
+  "scope": "On a Room-0 room-map miss at 0x011dc3a4, consult current Room 0's live sqc_field_bounds for any 'size_x_*' bound key (size_x_2..size_x_12+) and accept only when width > 0 and height > 0. Locked zones absent from Room 0 bounds still return 0 and preserve native padlocks and unlock prompts.",
+  "runtime_evidence": {
+    "environment": "Megapolis_X86_API28, 4.07.22480, rev 154, isolated gateway on port 8765 with read-only SQLite backup copies of player save",
+    "before": "Clicking Geoquantum Mall '开始' or World Map Great Lakes (zone_id: 9, size_x_10) logged '[room_zone] enter same room stop. zone is closed room_id: 0 zone_id: 9 info: opened: false unlock_object: 8647089' and popped up '大湖区：要解锁此扩张，你必须建造：利维坦桥' although size_x_10 (9x9) and bridge_leviathan_stage1 were already saved; World Map also showed false padlocks on unlocked Room-0 zones size_x_2/3/4/7/8/10. See 13a_world_map.png, 13b_click_great_lakes_map.png, and 14f_geoquantum_start_real.png.",
+    "after": "Geoquantum Mall '开始' focuses Room 0 zone 9 (Great Lakes 9x9) with '[room_zone] focus on zone: room_id: 0 zone_id: 9 info: opened: true unlock_object: 0' and '[room_zone] activate zone: 9'; World Map clears false padlocks on all unlocked Room-0 zones (size_x_2/3/4/5/7/8/10) while keeping genuinely locked Desert and Archipelago zones padlocked. See 15b_geoquantum_start_patched.png, 15c_world_map_patched.png, and 15d_great_lakes_jump.png.",
+    "locked_control": "With size_x_10 and bridge_leviathan_stage1 removed from isolated_ctrl_locked.db, the same patched APK still renders Great Lakes padlocked on the World Map and tapping it opens the native '大湖区 — 解锁需完成建设：汽车桥\"利维坦\"' prompt while keeping the other unlocked zones open. See 17a_locked_ctrl_map.png, 17b_locked_ctrl_popup.png, and curr_console_locked_ctrl.log.",
+    "evidence_directory": "../../local_service/data/scratch-leviathan-verify"
+  },
+  "rollback": "Move Megapolis_4.07_room0_bounds_signed.apk out of rebuild/local_service/data/ and run Play_Megapolis_4.07.bat -ReinstallApk with Megapolis_4.07_produce_button_layout_signed.apk present."
+}

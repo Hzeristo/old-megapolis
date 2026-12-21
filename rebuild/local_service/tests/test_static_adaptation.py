@@ -300,6 +300,13 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         h_src.write_text(
             "rooms:\n  room_0:\n    id: 0\n"
             "hierarchy:\n"
+            "  terrain_base:\n"
+            '    # - "bridge_leviathan_buildsite"\n'
+            '    # - "bridge_leviathan_buildsite_real"\n'
+            '    # - "bridge_leviathan_stage1"\n'
+            "  city_buildsite_base:\n"
+            '    # - "bridge_leviathan_buildsite:8010"\n'
+            '    # - "bridge_leviathan_buildsite_real:8010"\n'
             "  city_factory_base:\n"
             '    - "airport_plane_city_factory_base:22270"\n'
             "  board_orders_base:\n"
@@ -314,10 +321,37 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             '#      - "central_warehouse_stage4"\n'
             "  auto_build_place:\n"
             '    - "demo_place"\n'
+            '    - "beltway_geo_quantum_back"\n'
             "  passive:\n"
             '    - "first_furniture_workshop_place"\n'
             '    - "keep_me_passive"\n'
+            "  road_links:\n"
+            "    bridge_leviathan_project_stage4: &bridge_leviathan_project_stage4\n"
+            "      road_1:\n"
+            "        x: 2\n"
+            "        y: 18\n"
+            "        flag: 1\n"
+            "    beltway_geo_quantum_project_stage4:\n"
+            "      road_1:\n"
+            "        x: 21\n"
+            "        y: 18\n"
+            "        flag: 1\n"
             "  complex_objects:\n"
+            "    bridge_leviathan_project_stage2:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            '              - "bridge_leviathan_buildsite"\n'
+            "    bridge_leviathan_project_stage4:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            '              - "bridge_leviathan_stage1"\n'
+            "    beltway_geo_quantum_project_stage2:\n"
+            "      subitems:\n"
+            "        - main:\n"
+            "            stage_textures:\n"
+            '              - "beltway_geo_quantum_stage1_v1_left"\n'
             "    skinned_demo:\n"
             "      skins:\n"
             "        default:\n"
@@ -347,9 +381,19 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertIn("quests_goals_updates:", h_txt)
         self.assertNotIn("live_events_updates:", h_txt)
         self.assertNotIn("airport_plane_city_factory_base:22270", h_txt)
+        self.assertIn('    - "bridge_leviathan_stage1"\n', h_txt)
+        self.assertIn('    - "bridge_leviathan_buildsite:8010"\n', h_txt)
+        self.assertIn("    bridge_leviathan_stage1:\n      subitems:\n", h_txt)
+        self.assertIn("    beltway_geo_quantum_buildsite:\n      subitems:\n", h_txt)
+        self.assertIn('"beltway_geo_quantum_buildsite_v1_left"', h_txt)
+        rl_part = h_txt.split("  road_links:\n", 1)[1].split("  complex_objects:\n", 1)[0]
+        self.assertEqual(rl_part.count("&bridge_leviathan_project_stage4"), 1)
+        self.assertIn("    bridge_leviathan_stage1:\n      road_1:\n", rl_part)
+        self.assertIn("    beltway_geo_quantum_stage1:\n      road_1:\n", rl_part)
         self.assertIn("    skinned_demo:\n      subitems:\n", h_txt)
         self.assertIn("- forest:", h_txt)
-        self.assertNotIn("first_furniture_workshop_place", h_txt.split("  passive:\n", 1)[1].split("  complex_objects:\n", 1)[0])
+        self.assertNotIn("first_furniture_workshop_place", h_txt.split("  passive:\n", 1)[1].split("  road_links:\n", 1)[0])
+        self.assertIn('"beltway_geo_quantum_back"', h_txt.split("  passive:\n", 1)[1].split("  road_links:\n", 1)[0])
         self.assertIn('"keep_me_passive"', h_txt)
         gfg_block = h_txt.split("  gui_features_groups:\n", 1)[1].split("  auto_build_place:\n", 1)[0]
         self.assertIn('      - "central_warehouse_stage1"\n', gfg_block)
@@ -358,20 +402,57 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         adapt_city_hierarchy_for_407(h_p1, h_p1, h_p2, quests_updates_path=qu_src)
         self.assertEqual(h_p1.read_bytes(), h_p2.read_bytes())
 
-        # 2. Options: Gelicon fake_segments repair, classic zone_road_objects backfill, diagonal road guard
+        # 2. Options: Gelicon/Leviathan/Geoquantum fake_segments repair, Great Lakes road link restoration, classic zone_road_objects backfill, diagonal road guard
         o_src = self.root / "options.yml"
         o_p1 = self.root / "options_407.yml"
         o_p2 = self.root / "options_407_p2.yml"
         o_src.write_text(
+            'railroad:\n  "0":\n    map:\n'
+            '      - <<: *beltway_road_template102\n'
+            '        pos: [25, 216]\n'
+            '        next_pos: [15, 215]\n'
+            '        prev_pos: [23, 191]\n'
+            '        require: "bridge_leviathan_project_stage4"\n'
+            '        tags: ["beltway_ring_geo_quantum", "beltway_road"]\n'
+            '      # - <<: *beltway_road_template104\n'
+            '      #   pos: [23, 215]\n'
+            '      #   next_pos: [22, 215]\n'
+            '      #   prev_pos: [25, 216]\n'
+            '      #   type: "start_point"\n'
+            '      #   tags: ["beltway_ring_geo_quantum", "beltway_road"]\n'
+            '      # - <<: *beltway_road_template103\n'
+            '      #   pos: [16, 215]\n'
+            '      #   next_pos: [15, 215]\n'
+            '      #   prev_pos: [17, 215]\n'
+            '      #   tags: ["beltway_ring_geo_quantum", "beltway_road"]\n'
+            '      - <<: *beltway_road_template103\n'
+            '        pos: [15, 215]\n'
+            '        next_pos: [14, 215]\n'
+            '        prev_pos: [25, 216]\n'
+            '        require: "beltway_road7_project_stage8"\n'
+            '        tags: ["beltway_ring_geo_quantum", "beltway_road"]\n'
             'roads:\n  "0":\n    zone_road_objects:\n      "1":\n        field_create_object_class: "city2_expand9_real"\n        objects:\n          - 100009\n'
             '    fake_segments:\n      - from: [72, 149] # Gelicon\n        to: [73, 148]\n'
             '        require:\n          - "beltway_gelicon_project_stage1"\n'
+            '      - from: [25, 209] # Leviathan\n        to: [25, 212]\n'
+            '        require:\n          - "bridge_leviathan_project_stage1"\n          - "bridge_leviathan_project_stage2"\n          - "bridge_leviathan_project_stage3"\n          - "bridge_leviathan_project_stage4"\n'
+            '      - from: [-2, 224] # Geoquantum\n        to: [1, 224]\n'
+            '        require:\n          - "beltway_geo_quantum_project_stage1"\n          - "beltway_geo_quantum_project_stage4"\n'
             '  "1":\n    segments:\n      - from: [-1, 0]\n        to: [-1, 0]\n',
             encoding="utf-8",
         )
         ro1 = adapt_city_options_for_407(o_src, o_p1)
         self.assertEqual(ro1["road_segments_repaired"], 1)
         self.assertGreater(ro1["zone_road_objects_restored"], 0)
+        o_txt = o_p1.read_text(encoding="utf-8")
+        self.assertNotIn("_project_", o_txt)
+        self.assertIn("next_pos: [23, 215]", o_txt)
+        self.assertIn("prev_pos: [16, 215]", o_txt)
+        self.assertIn("      - <<: *beltway_road_template104\n        pos: [23, 215]\n", o_txt)
+        self.assertIn('        require: "bridge_leviathan_stage1"\n', o_txt)
+        self.assertIn('- "bridge_leviathan_buildsite"', o_txt)
+        self.assertIn('- "bridge_leviathan_stage1"', o_txt)
+        self.assertIn('- "beltway_geo_quantum_stage3"', o_txt)
         ro2 = adapt_city_options_for_407(o_p1, o_p2)
         self.assertEqual(ro2["road_segments_repaired"], 0)
         self.assertEqual(ro2["zone_road_objects_restored"], 0)
@@ -2413,6 +2494,136 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             self.assertIn(lua_name, r2["already_patched_members"])
         self.assertEqual(r2["theme_json_files_patched"], 0)
         self.assertEqual(r2["theme_yaml_files_patched"], 0)
+
+    def test_room0_beltway_render_road_links_and_great_lakes_route_contracts(self) -> None:
+        objs = self.adp_objs
+        h_txt = (self.p1_dir / "city_hierarchy_407.yml").read_text(encoding="utf-8", errors="replace")
+        o_txt = (self.p1_dir / "city_options_407.yml").read_text(encoding="utf-8", errors="replace")
+        plist, _ = load_textures_plist_with_anchor_presence(self.p1_dir / "textures_2_png.plist")
+        cache_dir = self.inputs["asset_cache_icity"]
+
+        # 1. Leviathan unlock prerequisite, hierarchy registration, and passive *_back decors
+        self.assertEqual(cnf_clauses_of(objs["bridge_leviathan_place"]), [["beltway_ring_stage1"]])
+        m_passive = re.search(r"(?ms)^  passive:\n(.*?)(?=^  [A-Za-z0-9_]+:|\Z)", h_txt)
+        self.assertIsNotNone(m_passive)
+        passive_items = set(re.findall(r'(?m)^\s*-\s*"?([A-Za-z0-9_]+)"?', m_passive.group(1)))
+        self.assertTrue({"beltway_geo_quantum_back", "beltway_gelicon_back", "bridge_leviathan_back"} <= passive_items)
+        hier_sec = h_txt.split("hierarchy:\n", 1)[1].split("\ndrawing:\n", 1)[0]
+        hier_children: dict[str, set[str]] = defaultdict(set)
+        cur_p = ""
+        for ln in hier_sec.splitlines():
+            if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+                cur_p = ln.strip().split(":", 1)[0].strip()
+            elif cur_p and ln.lstrip().startswith("- "):
+                hier_children[cur_p].add(ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip())
+        self.assertTrue({"bridge_leviathan_buildsite", "bridge_leviathan_buildsite_real", "bridge_leviathan_stage1"} <= hier_children["terrain_base"])
+        self.assertTrue({"bridge_leviathan_buildsite", "bridge_leviathan_buildsite_real"} <= hier_children["city_buildsite_base"])
+
+        # 2. Complex objects, authentic Geoquantum buildsite, and 4.07 _v1 texture contract across all classic beltway objects
+        m_co = re.search(r"(?ms)^  complex_objects:\n(.*?)(?=^  [A-Za-z0-9_]+:|^[A-Za-z0-9_]+:|\Z)", h_txt)
+        self.assertIsNotNone(m_co)
+        co_blocks: dict[str, str] = {}
+        cur_k, cur_ls = "", []
+        for ln in m_co.group(1).splitlines():
+            if ln.startswith("    ") and not ln.startswith("      ") and ":" in ln and not ln.lstrip().startswith("#"):
+                if cur_k:
+                    co_blocks[cur_k] = "\n".join(cur_ls)
+                cur_k, cur_ls = ln.strip().split(":", 1)[0].strip(), [ln]
+            elif cur_k:
+                cur_ls.append(ln)
+        if cur_k:
+            co_blocks[cur_k] = "\n".join(cur_ls)
+
+        for nm in ("bridge_leviathan_buildsite", "bridge_leviathan_buildsite_real", "bridge_leviathan_stage1"):
+            self.assertIn(nm, co_blocks)
+        for nm in ("beltway_geo_quantum_buildsite", "beltway_geo_quantum_buildsite_real"):
+            self.assertIn(nm, co_blocks)
+            self.assertIn('"beltway_geo_quantum_buildsite_v1_left"', co_blocks[nm])
+            self.assertIn('"beltway_geo_quantum_buildsite_v1_right"', co_blocks[nm])
+            self.assertIn('"beltway_geo_quantum_buildsite_bg_left"', co_blocks[nm])
+            self.assertNotIn("*beltway_geo_quantum_place", co_blocks[nm])
+
+        m_ci = re.search(r"(?ms)^  custom_images:\n(.*?)(?=^  [A-Za-z0-9_]+:|\Z)", h_txt)
+        ci_map = dict(re.findall(r'(?m)^    ([A-Za-z0-9_]+):\s*"([^"]+)"', m_ci.group(1))) if m_ci else {}
+        disabled_set = {
+            n for n, dm in objs.items()
+            if (dm.get(46) or [0])[0] == DISABLED_PLACE_LEVEL or DISABLED_PLACE_ROOM_ID in rooms_of(dm)
+        }
+        abstract_templates = {
+            "beltway_road", "beltway_road_buildsite", "beltway_road20_buildsite", "beltway_road20_buildsite_template",
+            "beltway_template", "beltway_template_back", "beltway_three_template", "beltway_tunnel_buildsite",
+            "beltway_two_template", "beltway_uw_tunnel", "beltway_hor_tunnel2_fake", "beltway_uw_tunnel1_fake",
+        }
+        beltway_tex_failures: list[tuple[str, str]] = []
+        for nm, dm in sorted(objs.items()):
+            if (
+                not any(nm.startswith(p) for p in ("beltway_", "bridge_leviathan", "tunnel_inlet_", "coral_island_"))
+                or "_project_" in nm or nm in disabled_set or nm in abstract_templates
+                or nm.endswith("_resource")
+                or (dm.get(59) or [""])[0] in {"", "resource", "materials", "project_token", "city_object_base"}
+            ):
+                continue
+            if nm in co_blocks:
+                for tex in re.findall(r'stage_textures:\s*\n\s*-\s*"([^"]+)"', co_blocks[nm]):
+                    if tex != "no_img" and (
+                        tex not in plist
+                        or not ((cache_dir / f"{tex}.png").is_file() or (cache_dir / f"{tex}.sqf").is_file())
+                    ):
+                        beltway_tex_failures.append((nm, tex))
+            else:
+                flat = f"{ci_map.get(nm, nm)}_v1"
+                if flat not in plist or not (
+                    (cache_dir / f"{flat}.png").is_file() or (cache_dir / f"{flat}.sqf").is_file()
+                ):
+                    beltway_tex_failures.append((nm, flat))
+        self.assertEqual(beltway_tex_failures, [], f"Classic beltway 4.07 texture contract failures: {beltway_tex_failures[:10]}")
+
+        # 3. road_links cloned cleanly without duplicate YAML anchors
+        m_rl = re.search(r"(?ms)^  road_links:\n(.*?)(?=^  [A-Za-z0-9_]+:|\Z)", h_txt)
+        self.assertIsNotNone(m_rl)
+        rl_sec = m_rl.group(1)
+        rl_keys = set(re.findall(r"(?m)^    ([A-Za-z0-9_]+):", rl_sec))
+        rl_anchors = re.findall(r"&([A-Za-z0-9_]+)", rl_sec)
+        self.assertEqual(len(rl_anchors), len(set(rl_anchors)), "Duplicate YAML anchors in drawing.road_links")
+        self.assertTrue({"bridge_leviathan_buildsite", "bridge_leviathan_buildsite_real", "bridge_leviathan_stage1"} <= rl_keys)
+        for hub in ("geo_quantum", "gelicon", "novum", "solar", "costalis", "smart", "arena"):
+            self.assertTrue({f"beltway_{hub}_stage{s}" for s in (1, 2, 3)} <= rl_keys, hub)
+
+        # 4. Great Lakes beltway_ring_geo_quantum chain continuity and Room-0 fake_segments purity
+        rr_sec = o_txt.split("railroad:\n", 1)[1].split('\n  "1":', 1)[0]
+        gq_nodes: dict[tuple[int, int], dict[str, Any]] = {}
+        for m in re.finditer(r'(?ms)^      - [^\n]+\n.*?(?=^      - |^ {0,4}[\w"\']|\Z)', rr_sec):
+            blk = m.group(0)
+            if "beltway_ring_geo_quantum" not in blk:
+                continue
+            pm = re.search(r"(?m)^        pos:\s*\[(-?\d+),\s*(-?\d+)\]", blk)
+            if not pm:
+                continue
+            xy = (int(pm.group(1)), int(pm.group(2)))
+            pr = re.search(r"(?m)^        prev_pos:\s*\[(-?\d+),\s*(-?\d+)\]", blk)
+            nx = re.search(r"(?m)^        next_pos:\s*\[(-?\d+),\s*(-?\d+)\]", blk)
+            rq = re.search(r'(?m)^        require:\s*"([^"]+)"', blk)
+            gq_nodes[xy] = {
+                "prev": (int(pr.group(1)), int(pr.group(2))) if pr else None,
+                "next": (int(nx.group(1)), int(nx.group(2))) if nx else None,
+                "req": rq.group(1) if rq else None,
+            }
+        expected_chain = [(23, 191), (25, 216), *((x, 215) for x in range(23, -6, -1)), (-20, 206)]
+        for i, xy in enumerate(expected_chain):
+            self.assertIn(xy, gq_nodes, f"Missing beltway_ring_geo_quantum tile {xy}")
+            if i > 0:
+                self.assertEqual(gq_nodes[xy]["prev"], expected_chain[i - 1], f"Broken prev_pos at {xy}")
+            if i + 1 < len(expected_chain):
+                self.assertEqual(gq_nodes[xy]["next"], expected_chain[i + 1], f"Broken next_pos at {xy}")
+            if xy != (23, 191) and xy != (-20, 206):
+                self.assertEqual(gq_nodes[xy]["req"], "bridge_leviathan_stage1", f"Unexpected require at {xy}")
+
+        roads_r0 = o_txt.split("roads:\n", 1)[1].split("\nrailroad:", 1)[0]
+        leftover_beltway_proj = [
+            ln.strip() for ln in roads_r0.splitlines()
+            if "_project_" in ln and not ln.lstrip().startswith("#") and any(k in ln for k in ("beltway_", "leviathan"))
+        ]
+        self.assertEqual(leftover_beltway_proj, [], f"Active _project_ requires left in Room-0 roads: {leftover_beltway_proj[:10]}")
 
 
 if __name__ == "__main__":

@@ -533,7 +533,10 @@ CLASSIC_407_MAP_PLACE_REWIRE: dict[str, dict[str, Any]] = {
     },
     "bridge_leviathan_place": {
         "target": "bridge_leviathan_buildsite",
-        "req_replace": {"beltway_ring_project_stage4": "beltway_ring_stage3"},
+        "req_replace": {
+            "beltway_ring_project_stage4": "beltway_ring_stage1",
+            "beltway_ring_stage3": "beltway_ring_stage1",
+        },
     },
     "beltway_geo_quantum_place": {
         "target": "beltway_geo_quantum_buildsite",
@@ -1316,6 +1319,21 @@ CLASSIC_407_RAIL_MATERIAL_REWIRE: dict[str, dict[str, str]] = {
 CLASSIC_407_ROAD_SEGMENT_REQUIRE_REWIRE: dict[str, str] = {
     "road_junction_project_stage3": "road_junction",
     "transport_overpass_project_stage4": "transport_overpass",
+    "bridge_leviathan_project_stage1": "bridge_leviathan_buildsite",
+    "bridge_leviathan_project_stage2": "bridge_leviathan_buildsite_real",
+    "bridge_leviathan_project_stage3": "bridge_leviathan_stage1",
+    "bridge_leviathan_project_stage4": "bridge_leviathan_stage1",
+    **{
+        f"beltway_{hub}_{src}": f"beltway_{hub}_{dst}"
+        for hub in ("geo_quantum", "gelicon", "novum", "solar", "costalis", "smart")
+        for src, dst in (
+            ("project_buildsite", "buildsite_real"),
+            ("project_stage1", "buildsite"),
+            ("project_stage2", "stage1"),
+            ("project_stage3", "stage2"),
+            ("project_stage4", "stage3"),
+        )
+    },
 }
 
 # Active scalar `require:` entries in `city_options.yml` (`railroad -> "0" -> map`)
@@ -5892,6 +5910,17 @@ def adapt_city_hierarchy_for_407(
     in_hierarchy_sec = False
     cur_h_parent = None
     uncomment_h_parents = {"resource_warehouse_base", "industrial_complex_port", "industrial_ship_base"}
+    uncomment_h_children: dict[str, set[str]] = {
+        "terrain_base": {
+            "bridge_leviathan_buildsite",
+            "bridge_leviathan_buildsite_real",
+            "bridge_leviathan_stage1",
+        },
+        "city_buildsite_base": {
+            "bridge_leviathan_buildsite",
+            "bridge_leviathan_buildsite_real",
+        },
+    }
     uncommenting_h_parent: str | None = None
     uncommented_h_lines = 0
     rebuilt_lines: list[str] = []
@@ -5926,6 +5955,17 @@ def adapt_city_hierarchy_for_407(
                     continue
             if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not stripped.startswith("#"):
                 cur_h_parent = stripped.split(":", 1)[0].strip()
+            elif cur_h_parent in uncomment_h_children and stripped.startswith("#"):
+                m_uc_item = re.match(r"^\s*#\s*(-\s+.+)$", ln)
+                if m_uc_item:
+                    uc_val = m_uc_item.group(1)[2:].split("#", 1)[0].strip().strip('"').strip("'")
+                    uc_base = uc_val.split(":", 1)[0].strip()
+                    if uc_base in uncomment_h_children[cur_h_parent] and uc_base not in parent_existing_bases.get(cur_h_parent, set()):
+                        eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                        rebuilt_lines.append(f"    {m_uc_item.group(1).rstrip()}{eol}")
+                        parent_existing_bases.setdefault(cur_h_parent, set()).add(uc_base)
+                        uncommented_h_lines += 1
+                        continue
             elif cur_h_parent is not None and ln.lstrip().startswith("- "):
                 item_val = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'")
                 item_val_base = item_val.split(":", 1)[0].strip()
@@ -5974,6 +6014,7 @@ def adapt_city_hierarchy_for_407(
     # 4. Activate all 48 synthetic places + 2 synthetic decors + 6 existing
     #    unspawned Room-0 decors in `drawing.auto_build_place`.
     unpassived_places = 0
+    passive_decors_added = 0
     drawing_blocks_restored = 0
     skins_blocks_unwrapped = 0
     dp = CLASSIC_407_DRAWINGS_PATCHES
@@ -6027,6 +6068,7 @@ def adapt_city_hierarchy_for_407(
     )
     active_auto_build_places: set[str] = set()
     active_r1_auto_build_places: set[str] = set()
+    active_passive_entries: set[str] = set()
     has_r1_abp_subsec = False
     existing_complex_keys: set[str] = set()
     r1_project_complex_blocks: dict[str, list[str]] = {}
@@ -6079,6 +6121,12 @@ def adapt_city_hierarchy_for_407(
                     _abp_nm = _s[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0]
                     if _abp_nm:
                         active_r1_auto_build_places.add(_abp_nm)
+            elif _scan_subsec == "passive":
+                _s = _ln.strip()
+                if _s.startswith("- "):
+                    _p_nm = _s[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0]
+                    if _p_nm:
+                        active_passive_entries.add(_p_nm)
             elif _scan_subsec == "complex_objects":
                 if (
                     _ln.startswith("    ")
@@ -6123,6 +6171,10 @@ def adapt_city_hierarchy_for_407(
                             companion_single_vals[_scan_subsec][_ck] = _rest.strip()
     missing_auto_build_places = [
         nm for nm in required_auto_build_places if nm not in active_auto_build_places
+    ]
+    missing_passive_decors = [
+        nm for nm in CLASSIC_407_DECOR_HIDE_REWIRE
+        if nm in active_auto_build_places and nm not in active_passive_entries
     ]
     inject_by_before: dict[str, list[dict[str, str]]] = {}
     for item in complex_objects_inject_if_missing:
@@ -6487,6 +6539,12 @@ def adapt_city_hierarchy_for_407(
                     seen_emitted_r1_abp.add(abp_nm)
                     r1_abp_fixed += 1
                 missing_r1_auto_build_places = []
+            elif cur_drawing_subsec == "passive" and missing_passive_decors:
+                eol = "\r\n" if ln.endswith("\r\n") else "\n"
+                for pd_nm in missing_passive_decors:
+                    draw_rebuilt.append(f'    - "{pd_nm}"{eol}')
+                    passive_decors_added += 1
+                missing_passive_decors = []
             idx += 1
             continue
         if in_drawing_sec and cur_drawing_subsec == "auto_build_place_room_1":
@@ -6735,10 +6793,10 @@ def adapt_city_hierarchy_for_407(
             and cur_drawing_subsec in companion_block_secs
             and ln.startswith("    ")
             and not ln.startswith("      ")
-            and ln.rstrip().endswith(":")
+            and ":" in ln
             and not ln.lstrip().startswith("#")
         ):
-            ck_blk = ln.strip()[:-1]
+            ck_blk = ln.strip().split(":", 1)[0].strip()
             sec_map = companion_clones_by_src[cur_drawing_subsec]
             if (
                 ck_blk in sec_map
@@ -6767,7 +6825,7 @@ def adapt_city_hierarchy_for_407(
                     drawing_blocks_restored += 1
         draw_rebuilt.append(ln)
         idx += 1
-    if unpassived_places or drawing_blocks_restored or skins_blocks_unwrapped or auto_build_places_added or complex_objects_cloned or companion_entries_cloned or r1_abp_fixed or art_3rd_anim_synced:
+    if unpassived_places or passive_decors_added or drawing_blocks_restored or skins_blocks_unwrapped or auto_build_places_added or complex_objects_cloned or companion_entries_cloned or r1_abp_fixed or art_3rd_anim_synced:
         merged = "".join(draw_rebuilt)
 
     encoded = merged.encode("utf-8")
@@ -6791,6 +6849,7 @@ def adapt_city_hierarchy_for_407(
         "zone_unlocks_rewired": zone_unlocks_rewired,
         "room2_offline_adapted": room2_adapted,
         "unpassived_places": unpassived_places,
+        "passive_decors_added": passive_decors_added,
         "drawing_blocks_restored": drawing_blocks_restored,
         "skins_blocks_unwrapped": skins_blocks_unwrapped,
         "complex_objects_cloned": complex_objects_cloned,
@@ -6849,6 +6908,7 @@ def _restore_beltway_route_links(text: str) -> str:
     restored_positions = {(-105, y) for y in (*range(18, 26), *range(55, 60))}
     restored_positions.update({(-87, 2), (-86, 1), *((x, 2) for x in range(-69, -64))})
     restored_positions.update((x, 176) for x in range(39, 44))
+    restored_positions.update((x, 215) for x in range(16, 24))
     commented_node = re.compile(
         r"(?m)^      # - [^\n]+\n(?:^      #   [^\n]*\n)*"
         r"|^#       - [^\n]+\n(?:^#         [^\n]*\n)*"
@@ -6863,6 +6923,7 @@ def _restore_beltway_route_links(text: str) -> str:
             return match[0]
         tags = {
             "beltway_ring_gelicon": "beltway_ring_stage1",
+            "beltway_ring_geo_quantum": "bridge_leviathan_stage1",
             "beltway_costalis_ying_yang": "beltway_ying_yang_stage1",
             "beltway_solar_costalis": (
                 "beltway_cobra_stage1" if -69 <= int(pos[1]) <= -65 else "beltway_costalis_stage3"
@@ -6888,6 +6949,8 @@ def _restore_beltway_route_links(text: str) -> str:
         (113, -44): ("beltway_smart_aquamarine", "\n#        prev_pos: [116, -47]", "\n        prev_pos: [116, -47]"),
         (18, 172): ("beltway_ring_gelicon", "\n        next_pos: [44, 176]", "\n        next_pos: [39, 176]"),
         (44, 176): ("beltway_ring_gelicon", "prev_pos: [18, 172]", "prev_pos: [43, 176]"),
+        (25, 216): ("beltway_ring_geo_quantum", "next_pos: [15, 215]", "next_pos: [23, 215]"),
+        (15, 215): ("beltway_ring_geo_quantum", "prev_pos: [25, 216]", "prev_pos: [16, 215]"),
     }
 
     def restore_links(match: re.Match[str]) -> str:
