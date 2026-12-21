@@ -2398,6 +2398,88 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertIsNotNone(partial)
         self.assertEqual(partial["type_name"], "pipe2_buildsite")
 
+    def test_room0_prebuilt_pipeline_stage2_migration_and_stage3_upgrade(self) -> None:
+        """Lv.47+ Room 0 profiles auto-build/upgrade all 81 pipeline tiles to stage2 once while preserving stage3 & non-pipe tiles and allowing native stage2 -> stage3 upgrades."""
+        from megapolis_local_service.repository import CityRepository
+
+        pid = "apk_room0_pipe_stage2_mig"
+        self.authority.ensure_profile(pid)
+        with self.authority.repo.transaction():
+            self.authority.repo._conn.execute(
+                "UPDATE profiles SET level = 46 WHERE profile_id = ?", (pid,)
+            )
+            self.authority.repo.add_profile_rewards(pid, gold_delta=50)
+            id_bs = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, id_bs, type_name="pipe_buildsite", x=193, y=183, room_id=0, object_state="2"
+            )
+            self.authority.repo._conn.execute(
+                "UPDATE objects SET input_fill = 'drawing_mining_draft:1' WHERE profile_id = ? AND object_id = ?",
+                (pid, id_bs),
+            )
+            id_s1 = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, id_s1, type_name="pipe2_stage1", x=193, y=182, room_id=0, object_state="2"
+            )
+            id_s3 = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, id_s3, type_name="pipe6_stage3", x=220, y=127, room_id=0, object_state="2"
+            )
+            id_other = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, id_other, type_name="apartments_honeycomb_stage1", x=195, y=127, room_id=0, object_state="2"
+            )
+
+        # Below Lv.47: migration must NOT run or mark itself applied
+        city_lv46 = self.authority.open_legacy_session(pid, room_id=0)
+        by_id_46 = {o["object_id"]: o for o in city_lv46["objects"]}
+        self.assertEqual(by_id_46[id_bs]["type_name"], "pipe_buildsite")
+        self.assertEqual(by_id_46[id_s1]["type_name"], "pipe2_stage1")
+        self.assertEqual(sum(1 for o in city_lv46["objects"] if o["type_name"].startswith("pipe")), 3)
+
+        # Promote to Lv.47 -> opens legacy session -> upgrades buildsite/stage1 in place, preserves stage3 & non-pipe, spawns remaining 77 stage2 tiles
+        with self.authority.repo.transaction():
+            self.authority.repo._conn.execute(
+                "UPDATE profiles SET level = 47 WHERE profile_id = ?", (pid,)
+            )
+        city_lv47 = self.authority.open_legacy_session(pid, room_id=0)
+        by_pos = {(o["x"], o["y"]): o for o in city_lv47["objects"]}
+        self.assertEqual(by_pos[(193, 183)]["object_id"], id_bs)
+        self.assertEqual(by_pos[(193, 183)]["type_name"], "pipe_stage2")
+        self.assertIsNone(by_pos[(193, 183)].get("input_fill"))
+        self.assertEqual(by_pos[(193, 182)]["object_id"], id_s1)
+        self.assertEqual(by_pos[(193, 182)]["type_name"], "pipe2_stage2")
+        self.assertEqual(by_pos[(220, 127)]["object_id"], id_s3)
+        self.assertEqual(by_pos[(220, 127)]["type_name"], "pipe6_stage3")
+        self.assertEqual(by_pos[(195, 127)]["object_id"], id_other)
+        self.assertEqual(by_pos[(195, 127)]["type_name"], "apartments_honeycomb_stage1")
+
+        expected_s2_count = 0
+        for px, py, s2_type in CityRepository._ROOM0_PREBUILT_PIPELINE_STAGE2_TILES:
+            if (px, py) in {(220, 127), (195, 127)}:
+                continue
+            obj = by_pos.get((px, py))
+            self.assertIsNotNone(obj, f"Missing migrated pipeline tile at {(px, py)}")
+            self.assertEqual(obj["type_name"], s2_type)
+            self.assertEqual(obj["rotation"], 0)
+            self.assertEqual(obj["state"], "2")
+            expected_s2_count += 1
+        self.assertEqual(expected_s2_count, 79)
+
+        # Idempotent on second session open (no duplicate tiles or state drift)
+        ver_before = int(self.authority.repo.require_profile(pid)["state_version"])
+        city_again = self.authority.open_legacy_session(pid, room_id=0)
+        self.assertEqual(int(self.authority.repo.require_profile(pid)["state_version"]), ver_before)
+        self.assertEqual(len(city_again["objects"]), len(city_lv47["objects"]))
+
+        # Migrated pipe_stage2 remains natively upgradable to pipe_stage3 and persists across reload
+        r_s3 = self._cmd(pid, 1, "buy_all_materials", item_id=id_bs, gold="6")
+        self.assertEqual(r_s3["applied"][0]["status"], "upgraded")
+        self.assertEqual(r_s3["applied"][0]["upgrade"]["to_type"], "pipe_stage3")
+        self.assertFalse(r_s3["field_sync_required"])
+        xml_s3 = ET.fromstring(city_to_xml(self.authority.get_city(pid), type_id_resolver=self.authority.type_id_for))
+        self.assertIsNotNone(xml_s3.find(f"./field/pipe_stage3[@id='{id_bs}']"))
+
     def test_fortune_spin_deterministic_persistence_and_set_completion(self) -> None:
         from megapolis_local_service.models import sqc_roll_in_range
 

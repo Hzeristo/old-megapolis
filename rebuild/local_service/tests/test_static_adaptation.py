@@ -3004,6 +3004,57 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         ]
         self.assertEqual(leftover_beltway_proj, [], f"Active _project_ requires left in Room-0 roads: {leftover_beltway_proj[:10]}")
 
+    def test_room0_prebuilt_pipeline_stage2_matches_readonly_options_and_assets(self) -> None:
+        from megapolis_local_service.repository import CityRepository
+
+        # Independently parse read-only rev-83782 `city_options.yml` (`pipe_template*` + `railroad -> "0" -> map` `tags: ["pipeline"]`)
+        raw_opts = self.inputs["raw_opts"].read_text(encoding="utf-8", errors="replace")
+        tpl_sec = raw_opts.split("railroad_templates:\n", 1)[1].split("\nrailroad:\n", 1)[0]
+        tpl_class: dict[str, str] = {}
+        cur_anchor: str | None = None
+        for ln in tpl_sec.splitlines():
+            ma = re.match(r"^\s*-\s*&(pipe_template\d+)\b", ln)
+            if ma:
+                cur_anchor = ma.group(1)
+            elif re.match(r"^\s*-\s*&", ln):
+                cur_anchor = None
+            elif cur_anchor:
+                mc = re.match(r'^\s*class:\s*"([^"]+)"', ln)
+                if mc:
+                    tpl_class[cur_anchor] = mc.group(1)
+        self.assertGreaterEqual(len(tpl_class), 10)
+
+        rr_r0 = raw_opts.split("railroad:\n", 1)[1].split('\n  "1":', 1)[0]
+        expected_tiles: list[tuple[int, int, str]] = []
+        for m in re.finditer(r'(?ms)^      - [^\n]+\n.*?(?=^      - |^ {0,4}[\w"\']|\Z)', rr_r0):
+            blk = m.group(0)
+            if not re.search(r'\btags:\s*\[\s*"?pipeline"?\s*\]', blk):
+                continue
+            pm = re.search(r"(?m)^        pos:\s*\[(-?\d+),\s*(-?\d+)\]", blk)
+            self.assertIsNotNone(pm, f"Pipeline node missing pos: {blk!r}")
+            mt = re.search(r"<<:\s*\*(pipe_template\d+)", blk)
+            mc = re.search(r'class:\s*"([^"]+)"', blk)
+            raw_cls = tpl_class[mt.group(1)] if mt else (mc.group(1) if mc else "")
+            self.assertTrue(raw_cls.endswith("_buildsite"), f"Unexpected raw pipeline class {raw_cls!r}")
+            expected_tiles.append((int(pm.group(1)), int(pm.group(2)), re.sub(r"_buildsite$", "_stage2", raw_cls)))
+
+        self.assertEqual(len(expected_tiles), 81)
+        self.assertEqual(len({(x, y) for x, y, _ in expected_tiles}), 81)
+        self.assertEqual(list(CityRepository._ROOM0_PREBUILT_PIPELINE_STAGE2_TILES), expected_tiles)
+
+        # Verify every stage2 class exists in adapted ABBA2 with 22/h throughput, stage3 produce, and plist + cached PNG
+        plist, _ = load_textures_plist_with_anchor_presence(self.p1_dir / "textures_2_png.plist")
+        cache_dir = self.inputs["asset_cache_icity"]
+        for s2_cls in sorted({c for _, _, c in expected_tiles}):
+            dm = self.adp_objs.get(s2_cls)
+            self.assertIsNotNone(dm, f"Missing {s2_cls} in adapted city_items_2_407.bin")
+            self.assertEqual((dm.get(59) or [None])[0], "pipe_buildsite_base")
+            self.assertEqual((dm.get(11281) or [None])[0], "0.0061187744140625")
+            self.assertEqual((dm.get(69) or [None])[0], re.sub(r"_stage2$", "_stage3", s2_cls))
+            tex = f"{s2_cls}_v1"
+            self.assertIn(tex, plist, f"Missing {tex} in textures_2_png.plist")
+            self.assertTrue((cache_dir / f"{tex}.png").is_file(), f"Missing {tex}.png in asset cache")
+
 
 if __name__ == "__main__":
     unittest.main()

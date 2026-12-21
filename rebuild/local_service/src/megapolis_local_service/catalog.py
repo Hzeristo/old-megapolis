@@ -977,7 +977,22 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
         "type_id": 10080001,
         "level": 47,
         "produce": "pipe_stage2",
+        "materials": {"butterfly_valve": 2, "pipe_support": 1},
         "throughput": "0.0033416748046875",
+    },
+    "pipe_stage2": {
+        "superclass": "pipe_buildsite_base",
+        "type_id": 10080002,
+        "level": 47,
+        "produce": "pipe_stage3",
+        "materials": {"butterfly_valve": 3, "pipe_support": 3},
+        "throughput": "0.0061187744140625",
+    },
+    "pipe_stage3": {
+        "superclass": "pipe_buildsite_base",
+        "type_id": 10080110,
+        "level": 47,
+        "throughput": "0.010009765625",
     },
     "abandoned_castles_set": {
         "superclass": "city_set_base",
