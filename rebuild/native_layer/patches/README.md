@@ -4,7 +4,7 @@
 
 ## 默认组合
 
-[启动器](../../../scripts/start_game.ps1) 优先选择含 `0003` 至 `0010` 的 `offline-gameplay-room0-bounds`。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
+[启动器](../../../scripts/start_game.ps1) 优先选择含 `0003` 至 `0011` 的 `offline-gameplay-room-info-bounds`。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
 
 `0001`、`0002` 是早期静态资源诊断实验。4.07 以原始库为构建基线。`offline-gameplay` 组合启用灯塔出库补丁 `0003` 和合同席位加成补丁 `0004`。`offline-gameplay-low-latency` 在此基础上启用命令同步补丁 `0005`。
 
@@ -28,25 +28,27 @@
 
 `0010` 将 `0008` 在 `0x02f43000` 处的 Room-0 实时边界回退从写死的 `size_x_5`（低地）泛化到所有 Room-0 `size_x_*` 扩地键（长度 ≥ 7 且前缀 `size_x_`），修复地质量子商场「开始」按钮与世界地图大湖区（`zone_9` / `size_x_10`）及其他已解锁主城分区在省略 `room_information` 时误报未解锁与错显锁标的问题。隔离 API 28 rev 154 正反对照实机验证：含 `size_x_10`（`9×9`）存档点击地质量子「开始」与世界地图大湖区均正常激活 `zone_9` 并消除所有已解锁主城分区的误锁，沙漠与群岛保持锁定；移除 `size_x_10` 与利维坦桥的锁定对照档仍显示大湖区锁标并弹出建造利维坦桥提示。[补丁记录](0010-room0-bounds.json) · [Thumb 源码](0010-room0-bounds.S)
 
+`0011` 配合服务端恢复下发全房间 `<country room_information>` JSON（含 `available` 与全部已解锁 `size_x_*`/`size_y_*`，覆盖全量响应与轻量 `head_only` ACK），在 `sqc_field_bounds::load_from_country_info` 入口 `0x0175820a` 将 `beq.w 0x01758a08` 改为无条件 `b.w 0x01758a08`，跳过 `room_information` 对 `sqc_field_bounds` 的覆盖以继续强制采用 `<field bounds=...>` 精确矩形（保障 `商店→扩建` 与 `act_of_expanding` 不报 `1041`），同时将 `0x02f43000` 实时边界兜底从仅限 Room 0 泛化为任意当前活跃房间（`r5 == [game, #668]`），彻底修复 Room 1（工业园区）及所有房间同房与跨房世界地图导航回退。隔离 API 28 rev 155 正反对照实机验证：Room 1 矿区各岛（`size_x_2/3/4`）与资源导航地图（铀/白金/天然气）直达无回退，Room 1 ↔ Room 0 跨房互跳与世界地图锁标完全准确，Room 1（`1/32`）与 Room 0（`1/63`）`商店→扩建` 及 2 张扩地证书 `city2_expand11_acts` 零 `1041` 报错并冷启动持久化，移除 Room 1 `size_x_2` 与 Room 0 `size_x_10` 的锁定对照档仍准确显示锁标并分别弹出建造库塔恩桥与利维坦桥提示。[补丁记录](0011-room-info-field-bounds.json) · [Thumb 源码](0011-room-info-field-bounds.S)
+
 从仓库根目录构建并签名默认 APK。
 
 ```powershell
 $data = 'rebuild/local_service/data'
-$build = Join-Path $data 'build-room0-bounds'
+$build = Join-Path $data 'build-room-info-bounds'
 $sdkTools = Join-Path $env:ANDROID_SDK_ROOT 'build-tools/36.0.0'
 python rebuild/native_layer/tools/patch_libaCity.py analysis/runtime/native-baseline/libaCity.so `
-  "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-room0-bounds
+  "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-room-info-bounds
 python rebuild/local_service/tools/repack_apk.py apks/Megapolis_4.07_22480.apk "$build/unsigned.apk" `
   --endpoint 127.0.0.1:8765 --native-library "$build/libaCity.so" --offline-iap
 & "$sdkTools/zipalign.exe" -f 4 "$build/unsigned.apk" "$build/aligned.apk"
 & "$sdkTools/apksigner.bat" sign --ks "$data/native-static.keystore" --ks-key-alias local `
-  --out "$build/Megapolis_4.07_room0_bounds_signed.apk" "$build/aligned.apk"
-& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_room0_bounds_signed.apk"
+  --out "$build/Megapolis_4.07_room_info_bounds_signed.apk" "$build/aligned.apk"
+& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_room_info_bounds_signed.apk"
 ```
 
 签名验证通过后，把构建目录里的签名 APK 放到 `rebuild/local_service/data/`。等级门槛单项组合 `offline-gameplay-extra-object-level-gate` 仍可用于隔离对照。
 
-回退 `0010` 时，把 `Megapolis_4.07_room0_bounds_signed.apk` 移出默认路径，保留 `Megapolis_4.07_produce_button_layout_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
+回退 `0011` 时，把 `Megapolis_4.07_room_info_bounds_signed.apk` 移出默认路径（若同时回退至不含 `0011` 的旧包，须一并停用 `legacy_xml.py` 的 `room_information` 输出），保留 `Megapolis_4.07_room0_bounds_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
 
 ## 登记要求
 
