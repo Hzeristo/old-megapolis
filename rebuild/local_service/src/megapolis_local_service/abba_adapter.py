@@ -1700,7 +1700,7 @@ CLASSIC_MINING_CARGO = (
     "main_platinum_res", "main_coal_res", "main_diamonds_res", "main_uranus_res",
     "main_oil_res", "main_silicon_res", "main_gold_res", "main_ore_res", "main_gas_res", "main_wood_res",
     "main_paper_res", "main_graphite_res", "main_timber_res", "main_steel_res", "main_liquefied_gas_res",
-    "main_catalysts_res", "main_optical_fiber_res", "main_fuel_pellets_res", "main_jewelry_res",
+    "main_catalysts_res", "main_optical_fiber_res", "main_chips_res", "main_fuel_pellets_res", "main_jewelry_res",
     "main_nuclear_fuel_res", "main_microchips_res",
 )
 

@@ -215,9 +215,15 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
                 ])
             }
         })
+        b.add_object("main_chips_res", "city_object_base", {
+            11129: 0, 11130: 1340, 11131: "transported_resource_capacity",
+        })
         b.add_object("mining_warehouse_buildsite", "resource_warehouse_base", {621: 1})
         b.add_object("central_warehouse_stage1", "train_station_terrain_base", {
-            621: 2, 10101: "mining_trains", 11141: "transported_resource_capacity",
+            621: 2,
+            10101: "mining_trains",
+            11141: "transported_resource_capacity",
+            11142: {11142: "plastic_res"},
         })
 
         src = self.root / "raw_items.bin"
@@ -301,6 +307,10 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(
             syn_cat["central_warehouse_stage1"]["action_rules"][0]["on_replace"],
             [{"item": "transported_resource_capacity", "qty": 1100 * INDUSTRIAL_CAPACITY_SCALE}],
+        )
+        self.assertEqual(
+            syn_cat["central_warehouse_stage1"]["mining_cargo_resources"],
+            ["main_paper_res", "main_chips_res", "plastic_res"],
         )
         self.assertEqual(rep1["industrial_station_limits_scaled"], 2)
         self.assertEqual(rep1["industrial_warehouse_rules_scaled"], 4)
@@ -2255,6 +2265,27 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             reg.get_item("central_warehouse_stage4")["action_rules"][0]["on_replace"],
             [{"item": "transported_resource_capacity", "qty": 3500 * INDUSTRIAL_CAPACITY_SCALE}],
         )
+        expected_room0_cargo = {
+            name for name, item in reg.legacy_objects.items()
+            if item.get("mining_storage") == "transported_resource_capacity"
+        }
+        expected_r1_destinations = {
+            item["mining_destination"]
+            for item in reg.legacy_objects.values()
+            if item.get("mining_storage") == "mining_resource_capacity" and item.get("mining_destination")
+        }
+        self.assertTrue(expected_r1_destinations.issubset(expected_room0_cargo))
+        self.assertIn("main_chips_res", expected_room0_cargo)
+        for st_name in (
+            "central_warehouse_stage1", "central_warehouse_stage2",
+            "central_warehouse_stage3", "central_warehouse_stage4",
+            "cargo_port_stage1", "cargo_port_stage2", "cargo_port_stage3",
+        ):
+            self.assertEqual(
+                set(reg.get_item(st_name).get("mining_cargo_resources") or ()),
+                expected_room0_cargo,
+                st_name,
+            )
 
         raw_reg_stations = [
             name for name, dm in self.raw_objs.items()
