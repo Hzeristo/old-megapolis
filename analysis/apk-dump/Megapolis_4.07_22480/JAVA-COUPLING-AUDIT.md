@@ -66,4 +66,4 @@ Java 侧可见的 `GameConfig` 主要是包名、社交平台参数、支付商�
 
 ## 后续证据
 
-该次诊断使用占位数据。真实样本的解析结论见 [Named-storage 参考](../../../notes/NAMED-STORAGE-RECOVERY.md)，当前 JNI 边界与构建路径见[原生工程](../../../rebuild/native_layer/README.md)。原始 JADX 输出包含还原不完整的方法，只用于交叉核对调用。
+该次诊断使用占位数据。真实样本的解析结论见 [Named-storage 参考](../../../notes/assets/NAMED-STORAGE-RECOVERY.md)，当前 JNI 边界与构建路径见[原生工程](../../../rebuild/native_layer/README.md)。原始 JADX 输出包含还原不完整的方法，只用于交叉核对调用。

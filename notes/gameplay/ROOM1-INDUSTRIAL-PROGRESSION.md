@@ -1,6 +1,6 @@
 # Room 1（工业园区）建筑解锁与双目标地基规格
 
-[组件与协议](COMPONENT-SPEC.md) · [问题清单](KNOWN-BUGS.md) · [静态适配器](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py)
+[组件与协议](../COMPONENT-SPEC.md) · [问题清单](../KNOWN-BUGS.md) · [静态适配器](../../rebuild/local_service/src/megapolis_local_service/abba_adapter.py)
 
 ## 1. 背景与设计目标
 

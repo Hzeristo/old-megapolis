@@ -1,6 +1,6 @@
 # 单机替代层首版设计（历史规格）
 
-> 2026-10-05 的 v0.1 方案，基于[早期端服审计](CLIENT-SERVER-AUDIT.md)。下文的三个 NPC、原始 APK 和首版范围属于最初设想。现行主线使用派生 APK 和[单机 NPC 名册](../rebuild/local_service/content/npc_roster.json)。当前接口看[组件规格](COMPONENT-SPEC.md)，验收看[协作契约](../AGENTS.md)，待办看[问题清单](KNOWN-BUGS.md)。
+> 2026-10-05 的 v0.1 方案，基于[早期端服审计](CLIENT-SERVER-AUDIT.md)。下文的三个 NPC、原始 APK 和首版范围属于最初设想。现行主线使用派生 APK 和[单机 NPC 名册](../../rebuild/local_service/content/npc_roster.json)。当前接口看[组件规格](../COMPONENT-SPEC.md)，验收看[协作契约](../../AGENTS.md)，待办看[问题清单](../KNOWN-BUGS.md)。
 
 ## 1. 目标
 

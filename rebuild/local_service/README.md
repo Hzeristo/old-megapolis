@@ -29,7 +29,7 @@ python tools test -p test_legacy_sync.py -v
 
 | 路径 | 用途 |
 | --- | --- |
-| `data/cdn_rev83782_snapshot/unpacked/` | 只读原始输入，来源及缓存规模见[资源审计](../../notes/WEB-ASSET-RECOVERY-AUDIT.md) |
+| `data/cdn_rev83782_snapshot/unpacked/` | 只读原始输入，来源及缓存规模见[资源审计](../../notes/assets/WEB-ASSET-RECOVERY-AUDIT.md) |
 | `data/rev83782-test-static-root/` | 网关和设备使用的适配物品表、层级、选项、任务、地表、贴图索引、UI 包及字体 |
 | `data/cdn_rev83782_asset_cache/iCity/` | 离线静态缓存，未命中且离线时返回 404 |
 | `data/city_items_407_catalog.json` | `--legacy-catalog` 指向的 4.07 运行目录，含 `objects` 和 `configs` |

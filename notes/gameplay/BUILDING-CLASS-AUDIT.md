@@ -2,22 +2,22 @@
 
 ## 基线
 
-2026-12-17 · 客户端 4.07.22480 · 本地静态资源 rev 122。本次核查住宅人口、商业金币与工地完工的分流。记录以对象阶段为单位，类映射和实机行为分别验收。下文的状态均对应本轮样本，后续工作见[问题清单](KNOWN-BUGS.md#building-classes)。本机数据与截图由 Git 忽略。
+2026-12-17 · 客户端 4.07.22480 · 本地静态资源 rev 122。本次核查住宅人口、商业金币与工地完工的分流。记录以对象阶段为单位，类映射和实机行为分别验收。下文的状态均对应本轮样本，后续工作见[问题清单](../KNOWN-BUGS.md#building-classes)。本机数据与截图由 Git 忽略。
 
 - **共 76 条商业建筑候选，涉及 25 个目录父类。** 从 49,115 条目录记录筛出有金币和冷却配置、未配置材料或合同、且当前网关漏识别的阶段。按匹配来源分为 40 条对象名直挂、33 条目录父类映射和 3 条版本映射。上次统计的 73 条漏算了 3 条带行尾注释的版本记录。住宅用同一映射口径未发现名单之外的候选。
 - **另有 34 个商业类映射阶段已排除在周期性金币结算分流之外。** 目录逐项确认均无金币产出和冷却配置，医院已实机验证。[排除清单](#周期性金币结算排除清单)
 - **正式存档。** 本轮只读查询时，76 条候选在正式档的地图和普通仓库均无实例。实机试验用正式档的隔离副本。
 - **状态说明。**「静态」表示查到类映射和目录字段。「实机」表示隔离 4.07 客户端已观察到对应交互或请求。「已修复」表示网关已有分流并有存档验收。
 
-输入是[适配后的层级](../rebuild/local_service/data/rev83782-test-static-root/city_hierarchy_407.yml) L3128、[网关物品目录](../rebuild/local_service/data/city_items_407_catalog.json)和[简体中文名称表](../rebuild/local_service/data/rev83782-test-static-root/iCity/localization/items.city.zh.strings)。当期层级 SHA-256 为 `58caaa0b311c01a79608162019b74c6bd64329bc41f137e21b670a2aeeef1686`，目录 SHA-256 为 `8bf6231c3d5f009cffb775480bcc35d2875db10f61b3ca2edf1d65403a458dcf`。
+输入是[适配后的层级](../../rebuild/local_service/data/rev83782-test-static-root/city_hierarchy_407.yml) L3128、[网关物品目录](../../rebuild/local_service/data/city_items_407_catalog.json)和[简体中文名称表](../../rebuild/local_service/data/rev83782-test-static-root/iCity/localization/items.city.zh.strings)。当期层级 SHA-256 为 `58caaa0b311c01a79608162019b74c6bd64329bc41f137e21b670a2aeeef1686`，目录 SHA-256 为 `8bf6231c3d5f009cffb775480bcc35d2875db10f61b3ca2edf1d65403a458dcf`。
 
 ## 类映射规则
 
-[类映射加载与查询的反汇编](../analysis/native-reference/README.md#historical-evidence)
+[类映射加载与查询的反汇编](../../analysis/native-reference/README.md#historical-evidence)
 
 - 原生加载 `hierarchy:` 时按已注册的工厂父类建立映射。映射条目 `对象或类:版本` 的后缀是最低客户端构建号，无后缀取 0。超过当前构建号的条目跳过，同一个键保留满足条件的最大版本，同版本保留首次命中。依据是 4.07 原生函数 `0x019767b0`，版本比较在 `0x019769ea`、`0x019769f6` 和 `0x01976a64`。
-- 原生按对象名与目录父类分别查询类表。两者同时有结果时，父类条目的版本严格更大才替换对象名的结果。游艇服务站完工阶段直接映射到 `leisure_base`，同版本下优先于其目录父类的工地映射。依据是 `0x01977828`、`0x019778a8`、`0x019778e2` 和实机 `clean` 请求。[反汇编查询工具](../tools/README.md) · [引擎静态红线](COMPONENT-SPEC.md#class-factory)
-- 当时网关的 `is_house()` 和 `is_leisure()` 主要判断目录 `superclass`，完工和计时都使用该判断。核对时保留每个阶段自己的材料、后继阶段、收入和冷却配置。[网关分类](../rebuild/local_service/src/megapolis_local_service/catalog.py) · [升级入口](../rebuild/local_service/src/megapolis_local_service/handlers/buildsite_ops.py)
+- 原生按对象名与目录父类分别查询类表。两者同时有结果时，父类条目的版本严格更大才替换对象名的结果。游艇服务站完工阶段直接映射到 `leisure_base`，同版本下优先于其目录父类的工地映射。依据是 `0x01977828`、`0x019778a8`、`0x019778e2` 和实机 `clean` 请求。[反汇编查询工具](../../tools/README.md) · [引擎静态红线](../COMPONENT-SPEC.md#class-factory)
+- 当时网关的 `is_house()` 和 `is_leisure()` 主要判断目录 `superclass`，完工和计时都使用该判断。核对时保留每个阶段自己的材料、后继阶段、收入和冷却配置。[网关分类](../../rebuild/local_service/src/megapolis_local_service/catalog.py) · [升级入口](../../rebuild/local_service/src/megapolis_local_service/handlers/buildsite_ops.py)
 
 ## 已核实的代表类
 
@@ -31,7 +31,7 @@
 | `ny_tree_leisure_base` | 圣诞树 `ny2017_tree1` | 按目录父类映射到 `leisure_base`。预置为可收款后，实机发出 `clean`，5% 税率下任务计数增加 136。网关仅入账 130，并写入 3 小时冷却。该类分流待接。 |
 | `hospital_leisure_base` | 医院 `hospital` | 映射到 `leisure_base`，目录无金币和冷却配置。实机点击显示人口上限，重复点击未发出 `clean` 或 `pick`。继续按公共设施处理。 |
 
-[别墅及公寓验收](KNOWN-BUGS.md) · [游艇服务站客户端请求](../rebuild/local_service/data/scratch-building-class/requests.jsonl) · [游艇服务站网关复现](../rebuild/local_service/data/scratch-building-class/gateway-probe.json)
+[别墅及公寓验收](../KNOWN-BUGS.md) · [游艇服务站客户端请求](../../rebuild/local_service/data/scratch-building-class/requests.jsonl) · [游艇服务站网关复现](../../rebuild/local_service/data/scratch-building-class/gateway-probe.json)
 
 ## 多父类和版本条目
 
@@ -48,7 +48,7 @@
 
 商业版本映射 L8502 · 住宅版本映射 L10023
 
-圣诞树和交通大学的实机证据来自同一批请求，分别为对象 `8799020`（命令 4、5）和 `8799021`（命令 2、3）。[客户端请求](../rebuild/local_service/data/scratch-class-audit/requests.jsonl) · [隔离存档](../rebuild/local_service/data/scratch-class-audit/audit.db)
+圣诞树和交通大学的实机证据来自同一批请求，分别为对象 `8799020`（命令 4、5）和 `8799021`（命令 2、3）。[客户端请求](../../rebuild/local_service/data/scratch-class-audit/requests.jsonl) · [隔离存档](../../rebuild/local_service/data/scratch-class-audit/audit.db)
 
 ## 商业建筑候选
 
@@ -137,7 +137,7 @@
 
 ## 周期性金币结算排除清单
 
-这 34 个阶段均命中 `leisure_base` 映射，目录逐项确认均缺少 `extra_coins` 和 `abandoned_length`。按当前阶段配置排除在周期性金币结算分流之外。医院 `hospital` 已在隔离客户端确认，点击显示人口上限，未发出 `clean` 或 `pick` 请求。其余 33 个阶段的排除结论依据静态配置。[物品目录](../rebuild/local_service/data/city_items_407_catalog.json) · [医院实机记录](#续查实机记录)
+这 34 个阶段均命中 `leisure_base` 映射，目录逐项确认均缺少 `extra_coins` 和 `abandoned_length`。按当前阶段配置排除在周期性金币结算分流之外。医院 `hospital` 已在隔离客户端确认，点击显示人口上限，未发出 `clean` 或 `pick` 请求。其余 33 个阶段的排除结论依据静态配置。[物品目录](../../rebuild/local_service/data/city_items_407_catalog.json) · [医院实机记录](#续查实机记录)
 
 | 用途 | 条数 | 对象阶段 |
 | --- | ---: | --- |
@@ -165,4 +165,4 @@
 
 用第一轮结束后的存档副本，把网关时钟推进到每个冷却的最后一秒和到期瞬间。美国银行、泰姬陵和圣诞树均从 `state=4` 误转到 `state=2`，第二次 `clean` 被拒。巴洛克风格别墅的产出恢复，第二次 `pick` 成功。到期测试走网关时钟和 XML 序列化。
 
-[客户端请求](../rebuild/local_service/data/scratch-class-audit-followup/requests.jsonl) · [客户端结算日志](../rebuild/local_service/data/scratch-class-audit-followup/first-pass-client-head.log) · [首轮冷启动](../rebuild/local_service/data/scratch-class-audit-followup/reload-client.log) · [住宅实机日志](../rebuild/local_service/data/scratch-class-audit-followup/resident-client.log) · [末轮冷启动](../rebuild/local_service/data/scratch-class-audit-followup/final-reload-client.log) · [医院实机画面](../rebuild/local_service/data/scratch-class-audit-followup/service-small.jpg) · [到期测试记录](../rebuild/local_service/data/scratch-class-audit-followup/cooldown-probe.json)
+[客户端请求](../../rebuild/local_service/data/scratch-class-audit-followup/requests.jsonl) · [客户端结算日志](../../rebuild/local_service/data/scratch-class-audit-followup/first-pass-client-head.log) · [首轮冷启动](../../rebuild/local_service/data/scratch-class-audit-followup/reload-client.log) · [住宅实机日志](../../rebuild/local_service/data/scratch-class-audit-followup/resident-client.log) · [末轮冷启动](../../rebuild/local_service/data/scratch-class-audit-followup/final-reload-client.log) · [医院实机画面](../../rebuild/local_service/data/scratch-class-audit-followup/service-small.jpg) · [到期测试记录](../../rebuild/local_service/data/scratch-class-audit-followup/cooldown-probe.json)

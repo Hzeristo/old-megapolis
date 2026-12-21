@@ -2,7 +2,7 @@
 # Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
 # ELF VA [0x014cd38c, 0x014ce0c8)  file offset 0x014cd38c  ISA thumb
 # Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
-# .ARM.exidx 区间、虚表槽与 0x014cd842 的原生日志。0x014cd648 起查找并移除合同访客记录，0x014cd650 调 0x0177227a。 见 notes/CONTRACT-FRIEND-ASSIST.md。
+# .ARM.exidx 区间、虚表槽与 0x014cd842 的原生日志。0x014cd648 起查找并移除合同访客记录，0x014cd650 调 0x0177227a。 见 notes/gameplay/CONTRACT-FRIEND-ASSIST.md。
 # Linear disassembly can decode inline data as instructions.
 
 014cd38c: f0 b5        push {r4, r5, r6, r7, lr}

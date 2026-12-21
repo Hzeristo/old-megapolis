@@ -24,7 +24,7 @@ JSON 客户端 ── server.py ──────────────┤
 
 ### 2.1 静态适配与目录导出
 
-[abba_adapter.py](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) · [内容过滤名单](../rebuild/local_service/src/megapolis_local_service/classic_407.py) · [主城地标配置](../rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json) · [Room 1 工业园区解锁规格](ROOM1-INDUSTRIAL-PROGRESSION.md) · [二进制格式](NAMED-STORAGE-RECOVERY.md)
+[abba_adapter.py](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) · [内容过滤名单](../rebuild/local_service/src/megapolis_local_service/classic_407.py) · [主城地标配置](../rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json) · [Room 1 工业园区解锁规格](gameplay/ROOM1-INDUSTRIAL-PROGRESSION.md) · [二进制格式](assets/NAMED-STORAGE-RECOVERY.md)
 
 | 产物 | 处理内容 |
 | --- | --- |
@@ -53,7 +53,7 @@ JSON 客户端 ── server.py ──────────────┤
 
 - **4.07 客户端静态资产与渲染引擎红线**：
   - **8,192 B 整倍数分块读取缺陷（`0x1f6a324`）**：`read_stream_to_string()` 按 8,192 B 分块读取，文件长度若恰好为 `8192` 的整数倍会误判失败；`city_items_2_407.bin`、`city_hierarchy_407.yml`、`city_quests_407.yml`、`city_earth_407.dat`、`textures_2_png.plist` 均须满足 `len % 8192 != 0`。
-  - **类工厂与点位可见性**：`sqc_city_class_factory` 父类回退仅一跳（优先级规则见[建筑类映射](BUILDING-CLASS-AUDIT.md#类映射规则)，未注册超类会退化为棕布占位）；`drawing.auto_build_place*` 是固定地标自动生成的唯一入口，条目若同时落入 `hierarchy.surrogate` 会被静默遮蔽，落入 `drawing.passive` 则失去点击交互；`drawing.gui_features_groups.bus_station` 门控交通枢纽的地图气泡发车按钮（`0x0151262e`）与对话框车辆页签（`0x01028a48`），`central_warehouse_stage1..4` 须在该组保持启用；`key 10436 = 1` 启用 `AND` 解锁（缺省 `0 = OR` 会导致带前置点位提前放行或 `moutain_decor_base` 永不隐藏）；`auto_creatable_building_place` 的 `key 6` 只能有 **1 个目标**；工地 `key 121`（`0x014b8f80`）非零会静默禁用建造弹窗。
+  - **类工厂与点位可见性**：`sqc_city_class_factory` 父类回退仅一跳（优先级规则见[建筑类映射](gameplay/BUILDING-CLASS-AUDIT.md#类映射规则)，未注册超类会退化为棕布占位）；`drawing.auto_build_place*` 是固定地标自动生成的唯一入口，条目若同时落入 `hierarchy.surrogate` 会被静默遮蔽，落入 `drawing.passive` 则失去点击交互；`drawing.gui_features_groups.bus_station` 门控交通枢纽的地图气泡发车按钮（`0x0151262e`）与对话框车辆页签（`0x01028a48`），`central_warehouse_stage1..4` 须在该组保持启用；`key 10436 = 1` 启用 `AND` 解锁（缺省 `0 = OR` 会导致带前置点位提前放行或 `moutain_decor_base` 永不隐藏）；`auto_creatable_building_place` 的 `key 6` 只能有 **1 个目标**；工地 `key 121`（`0x014b8f80`）非零会静默禁用建造弹窗。
   - **YAML、分层贴图与地表覆盖层契约**：`city_quests.yml` 含 `&anchor` / `<<: *anchor` 引用，屏蔽任务只能设 `require: level 99999` 严禁删块；`complex_objects` 须解包 2019+ `skins: default: subitems:` 并保留 `- forest:` / `- road:` / `- bg:` 子层（背景 `local_layer: -1/-3`）；地标与工地阶段链的 `key 72`（`qtags`）与 `key 113`（`progress`）须对齐 `object_images.city@2x.zip :: scripts2/overlays.lua` 及 `city_earth_407.dat` 变体；无原生 `*_buildsite` 坐标的对象须结合 `textures_2.plist` 锚点（`key 19`）与 [`preview_layout.py`](../rebuild/local_service/tools/preview_layout.py)（`@2x` 步长 `+x=(+50,+25), +y=(+50,-25)`）叠加周边建筑与道路做 0 像素核验。
 
 ### 2.2 领域服务
@@ -78,7 +78,7 @@ JSON 客户端 ── server.py ──────────────┤
 | [`v1_api.py`](../rebuild/local_service/src/megapolis_local_service/v1_api.py) | JSON v1 API 控制器（与 4.07 legacy 协议解耦） |
 | [`domain.py`](../rebuild/local_service/src/megapolis_local_service/domain.py) | `LocalAuthority` 薄门面（支持上下文管理器 `__enter__`/`__exit__`，组合全部子模块并提供 `open_legacy_session(profile_id, room_id=...)`、`ensure_profile`、`apply_legacy_batch`、`apply_gateway_legacy_batch`、`get_npc_visit_city`） |
 | [`handlers/object_refs.py`](../rebuild/local_service/src/megapolis_local_service/handlers/object_refs.py) | 按命令区分对象 ID 和物品类型等字段，解析临时引用 |
-| [`contract_assistance.py`](../rebuild/local_service/src/megapolis_local_service/contract_assistance.py) | 编译合同邀请与席位条件，规则及实测见[合同协助](CONTRACT-FRIEND-ASSIST.md) |
+| [`contract_assistance.py`](../rebuild/local_service/src/megapolis_local_service/contract_assistance.py) | 编译合同邀请与席位条件，规则及实测见[合同协助](gameplay/CONTRACT-FRIEND-ASSIST.md) |
 
 #### SQLite 数据表
 

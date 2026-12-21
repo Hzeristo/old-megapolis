@@ -2,7 +2,7 @@
 # Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
 # ELF VA [0x01f67bf4, 0x01f67f3c)  file offset 0x01f67bf4  ISA thumb
 # Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
-# .ARM.exidx 区间与 0x02d39b84 虚表 address point。读取实例指定的 section，load_statics 的版本 2 分支使用 500，随后取字符串数据与偏移表。区间内含字面量和字符串。 见 notes/NAMED-STORAGE-RECOVERY.md。
+# .ARM.exidx 区间与 0x02d39b84 虚表 address point。读取实例指定的 section，load_statics 的版本 2 分支使用 500，随后取字符串数据与偏移表。区间内含字面量和字符串。 见 notes/assets/NAMED-STORAGE-RECOVERY.md。
 # Linear disassembly can decode inline data as instructions.
 
 01f67bf4: f0 b5        push {r4, r5, r6, r7, lr}

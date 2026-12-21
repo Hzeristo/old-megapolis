@@ -1,6 +1,6 @@
 # Named-storage 格式与原生反汇编参考
 
-样本记录于 2026-12-12。地址查询见[原生参考库](../analysis/native-reference/README.md)。
+样本记录于 2026-12-12。地址查询见[原生参考库](../../analysis/native-reference/README.md)。
 
 > **历史背景（一句话）**：2026-10-06 无真实 payload 时期通过跨版本反汇编与合成探针（`diagnostic-named-storage-v2-probe.bin` 等）闭合了外层机械语法，2026-12-12 已通过国际服公开 CDN 获取真实 `abba\x01/\x02/\x03` 线上样本并让零 native 绕过的 4.07 完整解析通过，本文仅保留仍具工程价值的二进制格式规格与反汇编锚点。
 
@@ -11,7 +11,7 @@
 
 ## 二、4.07 `libaCity.so` 关键反汇编锚点
 
-- `read_binary_information::load_statics`：`0x01a3374c..0x01a3514c`。`0x01a33878` 读取 requested version，`0x01a3387c` 与 `2` 比较。[反汇编](../analysis/native-reference/Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/named-storage/01a3374c-load-statics.disasm)
+- `read_binary_information::load_statics`：`0x01a3374c..0x01a3514c`。`0x01a33878` 读取 requested version，`0x01a3387c` 与 `2` 比较。[反汇编](../../analysis/native-reference/Megapolis_4.07_22480/armeabi-v7a/libaCity.so/sections/text/named-storage/01a3374c-load-statics.disasm)
 - `storage_repacker_2`：vtable address point `0x2d39b84`；slot 0（`0x01f68738`）返回 `2`；slot 1（`0x01f67bf4`）按实例配置打开字符串表 section（`load_statics` 的版本 2 分支传入 `500`），读取 entry id `1`（strings blob）与 `2`（32-bit LE offset table，`length % 4 == 0`）；slot 5 对应写回路径，Thumb 槽值 `0x01f67fbd` 归一化后为 `0x01f67fbc`。
 - `storage_container`：vtable address point `0x2d398f0`；header validator `0x1f652b0` 要求 8 字节头：
   - `0x00..0x03`：ASCII `abba`（`0x61626261`）

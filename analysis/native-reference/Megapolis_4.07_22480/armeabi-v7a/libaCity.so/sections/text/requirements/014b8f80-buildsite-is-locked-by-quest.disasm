@@ -2,7 +2,7 @@
 # Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
 # ELF VA [0x014b8f80, 0x014b90d4)  file offset 0x014b8f80  ISA thumb
 # Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
-# 已核对符号表 0x014b8f80。.ARM.exidx 函数区间。0x014b8fba 读取对应 ABBA key 121 的 quest_id，随后检查任务状态。用于核对工地建造弹窗的任务门槛。 见 notes/ENGINEERING-LESSONS.md。
+# 已核对符号表 0x014b8f80。.ARM.exidx 函数区间。0x014b8fba 读取对应 ABBA key 121 的 quest_id，随后检查任务状态。用于核对工地建造弹窗的任务门槛。 见 notes/COMPONENT-SPEC.md。
 # Linear disassembly can decode inline data as instructions.
 
 014b8f80: f0 b5        push {r4, r5, r6, r7, lr}

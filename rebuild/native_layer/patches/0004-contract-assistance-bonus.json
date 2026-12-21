@@ -16,6 +16,6 @@
     }
   ],
   "reason": "Contract assistance grants one fixed per-seat rate even when multiple building groups contribute seats. Keep native seat counting and only change the reward reducer.",
-  "runtime_evidence": "See notes/CONTRACT-FRIEND-ASSIST.md, rev 126 verification.",
+  "runtime_evidence": "See notes/gameplay/CONTRACT-FRIEND-ASSIST.md, rev 126 verification.",
   "rollback": "Restore the previous signed APK together with the matching city_items_2_407.bin and city_items_407_catalog.json from before rev 126."
 }

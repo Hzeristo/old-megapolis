@@ -9,6 +9,6 @@
 | `Megapolis_3.40_16974.apk` | 3.40 | 16974 | 2016-12-27 | [APKPure](https://apkpure.net/megapolis/com.socialquantum.acity/download/3.40) |
 | `Megapolis_4.07_22480.apk` | 4.07 | 22480 | 2018-11-06 | [APKPure](https://apkpure.net/megapolis/com.socialquantum.acity/download/4.07) |
 
-- [APK 历史版本索引](https://apkcombo.com/ar/megapolis/com.socialquantum.acity/old-versions/) · [JADX 1.5.6 发布页](https://github.com/skylot/jadx/releases/tag/v1.5.6) · [反编译结果与查询入口](../tools/README.md)
+- [APK 历史版本索引](https://apkcombo.com/ar/megapolis/com.socialquantum.acity/old-versions/) · [JADX 1.5.6 发布页](https://github.com/skylot/jadx/releases/tag/v1.5.6) · [反编译结果与查询入口](../../tools/README.md)
 - 2.80 至 4.07 原生库中的[国际服配置](http://bs-city-mobile-int.socialquantum.com/mobile_assets_city_int/apps_ios.yml)在 2026-12-12 返回 HTTP 200。对应[国际服 CDN](https://cdn-city-int-2.socialquantum.com) 冷备标记为 `live-rev83782-sidechannel`。采集范围与缺失项见[静态资源审计](WEB-ASSET-RECOVERY-AUDIT.md)。
 - 当时的 `revision.xml` 还列出 Windows Store（`9nblggh3lv5k`）与 Huawei AppGallery（`C108094203`）构建。原始 APK、JADX 发行包及 CDN 备份均留在 Git 忽略的本地路径。

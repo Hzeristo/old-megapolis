@@ -18,7 +18,7 @@
 
 [ABI 边界](include/megapolis/native_contract.h) · [加载器接口](include/megapolis/static_loader.h) · [实现](src/recovered/static_loader.cpp) · [冒烟测试](tests/static_loader_smoke.cpp)
 
-加载器解析最小 revision XML 并检查静态对象的存在性和大小。它没有实现完整 [Named-storage](../../notes/NAMED-STORAGE-RECOVERY.md) 读取器。[CMakeLists.txt](CMakeLists.txt) 将原始库作为 imported target 引入。
+加载器解析最小 revision XML 并检查静态对象的存在性和大小。它没有实现完整 [Named-storage](../../notes/assets/NAMED-STORAGE-RECOVERY.md) 读取器。[CMakeLists.txt](CMakeLists.txt) 将原始库作为 imported target 引入。
 
 从仓库根目录执行。配置脚本默认使用 `D:\Android\Sdk` 下的 CMake 3.22.1 和 NDK 21.4.7075529，目标为 API 28 / `armeabi-v7a`。它会写入用户级 Android 环境变量。
 

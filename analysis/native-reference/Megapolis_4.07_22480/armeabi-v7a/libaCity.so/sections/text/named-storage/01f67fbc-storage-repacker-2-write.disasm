@@ -2,7 +2,7 @@
 # Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
 # ELF VA [0x01f67fbc, 0x01f685f8)  file offset 0x01f67fbc  ISA thumb
 # Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
-# .ARM.exidx 区间与 0x02d39b84 虚表 address point。槽值 0x01f67fbd 携带 Thumb bit，归一化为 0x01f67fbc。区间内含字面量和字符串。 见 notes/NAMED-STORAGE-RECOVERY.md。
+# .ARM.exidx 区间与 0x02d39b84 虚表 address point。槽值 0x01f67fbd 携带 Thumb bit，归一化为 0x01f67fbc。区间内含字面量和字符串。 见 notes/assets/NAMED-STORAGE-RECOVERY.md。
 # Linear disassembly can decode inline data as instructions.
 
 01f67fbc: f0 b5        push {r4, r5, r6, r7, lr}

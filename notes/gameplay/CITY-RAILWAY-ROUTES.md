@@ -22,7 +22,7 @@
 
 港口和卡斯卡特各由 6 辆车覆盖，斯塔齐尼由 4 辆覆盖，釜山、布达佩斯西和特大城市联合各由 3 辆覆盖，其余 7 站各由 5 辆覆盖。60 次有效停靠正好用满 6 辆车的路线点。
 
-已逐段核对客户端配置中的连线，并用本地服务的产率函数在内存中复算。尚未在模拟器中逐站点选。[客户端铁路配置](../rebuild/local_service/data/rev83782-test-static-root/city_items_2_407.bin) · [服务端产率计算](../rebuild/local_service/src/megapolis_local_service/clock.py#L280)
+已逐段核对客户端配置中的连线，并用本地服务的产率函数在内存中复算。尚未在模拟器中逐站点选。[客户端铁路配置](../../rebuild/local_service/data/rev83782-test-static-root/city_items_2_407.bin) · [服务端产率计算](../../rebuild/local_service/src/megapolis_local_service/clock.py#L280)
 
 ## 工业园区铁路（Room 1）
 
@@ -47,4 +47,4 @@
 
 满产车次需求为：木材、煤炭、天然气和硅各 6 辆，铁矿和白金（基础 3 + 斗轮式挖掘机 1）各 4 辆，金矿 3 辆，石油 1（北）、石油 2（南）、钻石和铀各 2 辆，合计 43 次；单车单站产率恒为 `7.0038` 原材料/小时、`4,482.42` 金币/小时。本方案覆盖为木材、煤炭、天然气和硅各 6 辆，铁矿和白金各 4 辆，金矿 3 辆，石油 2（南）、钻石和铀各 2 辆，石油 1（北）1 辆，42 次有效停靠正好用满 6 辆车的路线点。
 
-已逐段核对客户端配置中的连线，并用本地服务的矿区产率函数在内存中复算。尚未在模拟器中逐站点选。[客户端铁路配置](../rebuild/local_service/data/rev83782-test-static-root/city_items_2_407.bin) · [Room 1 铁轨配置](../rebuild/local_service/data/rev83782-test-static-root/city_options_407.yml) · [服务端矿区产率计算](../rebuild/local_service/src/megapolis_local_service/mining_railway.py#L58)
+已逐段核对客户端配置中的连线，并用本地服务的矿区产率函数在内存中复算。尚未在模拟器中逐站点选。[客户端铁路配置](../../rebuild/local_service/data/rev83782-test-static-root/city_items_2_407.bin) · [Room 1 铁轨配置](../../rebuild/local_service/data/rev83782-test-static-root/city_options_407.yml) · [服务端矿区产率计算](../../rebuild/local_service/src/megapolis_local_service/mining_railway.py#L58)

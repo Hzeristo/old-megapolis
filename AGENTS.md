@@ -8,6 +8,9 @@
 
 - **技术与协议规格**（ABBA2 键映射、4.07 静态渲染引擎红线、SQLite 表与 XML/HTTP 协议）：[COMPONENT-SPEC.md](notes/COMPONENT-SPEC.md)
 - **问题跟踪与验收归档**（保留原问题编号，链接专题审计与实证路径）：[KNOWN-BUGS.md](notes/KNOWN-BUGS.md)
+- **玩法机制与专题规格**（`notes/gameplay/`）：[建筑类映射](notes/gameplay/BUILDING-CLASS-AUDIT.md) · [Room 1 工业园区解锁与铁轨](notes/gameplay/ROOM1-INDUSTRIAL-PROGRESSION.md) · [合同好友协助](notes/gameplay/CONTRACT-FRIEND-ASSIST.md)（[清单](notes/gameplay/CONTRACT-FRIEND-ASSIST.tsv)） · [铁路最优路线](notes/gameplay/CITY-RAILWAY-ROUTES.md)
+- **样本、资源与二进制格式**（`notes/assets/`）：[样本与来源](notes/assets/SOURCES.md)（[SHA-256](notes/assets/SHA256.json)） · [CDN 与 SQA 归档](notes/assets/WEB-ASSET-RECOVERY-AUDIT.md) · [Named-storage 格式](notes/assets/NAMED-STORAGE-RECOVERY.md)
+- **早期审计与历史设计**（`notes/archive/`，只读参考）：[早期端服边界审计](notes/archive/CLIENT-SERVER-AUDIT.md) · [首版单机替代规格](notes/archive/SINGLE-PLAYER-SUBSTITUTE-SPEC.md)
 - **CLI 与运维入口**（命令只留所属 README）：[根目录导航](README.md) · [启动与设备隔离](scripts/README.md) · [反汇编/TA/合图工具](tools/README.md) · [本地服务与适配器](rebuild/local_service/README.md) · [原生补丁登记簿](rebuild/native_layer/patches/README.md)
 - 不建按日期或会话滚动的交接文件，不在文档中维护测试总数、代码行数或完成率。
 

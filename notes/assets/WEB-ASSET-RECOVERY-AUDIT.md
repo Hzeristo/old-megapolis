@@ -1,6 +1,6 @@
 # 静态资源来源与归档格式审计 (`WEB-ASSET-RECOVERY-AUDIT`)
 
-资源采集与历史归档调查截至 2026-12-15。离线核查见[开发工具](../tools/README.md#离线合图与资产)。
+资源采集与历史归档调查截至 2026-12-15。离线核查见[开发工具](../../tools/README.md#离线合图与资产)。
 
 ---
 
@@ -37,4 +37,4 @@
 | **Archive.org / iOS 旧包** | 仅 2012 `Megapolis_1.6_ios_3.0.ipa` 内置早期明文 YAML（早于 2015–2018 老机场/家具厂）；[本仓库自 2.80 起的 Android 样本](SOURCES.md)由 CDN 动态下发静态目录，包内不含 `city_items_2.bin` |
 | **Wayback Machine / 4PDA / GitHub** | Wayback 仅存 2012 年 12 月 `rev 1442` 配置；4PDA 旧贴无免登录可下载全量缓存；GitHub 无现成私服/解包仓库 |
 
-当前工作流使用 `cdn_rev83782_snapshot` 只读冷备和 [4.07 适配器](../rebuild/local_service/README.md#适配器)。
+当前工作流使用 `cdn_rev83782_snapshot` 只读冷备和 [4.07 适配器](../../rebuild/local_service/README.md#适配器)。

@@ -2,7 +2,7 @@
 # Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
 # ELF VA [0x00c99c86, 0x00c99d1c)  file offset 0x00c99c86  ISA thumb
 # Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
-# 0x00c98310..0x00c9c180 内从 0x00c994a0 跳入的 slot contract 分支，结束于无条件转移之后。0x00c99cf0 和 0x00c99cfc 分别调用 0x0147add0 和 0x0147ace8，取席位上限后累加每席加成。基数赋值及 0x00c99d0e 的结果写回均保留。PC 相对字面量与后续公共路径在段外。 见 notes/CONTRACT-FRIEND-ASSIST.md。
+# 0x00c98310..0x00c9c180 内从 0x00c994a0 跳入的 slot contract 分支，结束于无条件转移之后。0x00c99cf0 和 0x00c99cfc 分别调用 0x0147add0 和 0x0147ace8，取席位上限后累加每席加成。基数赋值及 0x00c99d0e 的结果写回均保留。PC 相对字面量与后续公共路径在段外。 见 notes/gameplay/CONTRACT-FRIEND-ASSIST.md。
 # Linear disassembly can decode inline data as instructions.
 
 00c99c86: 5f f8 08 09  ldr.w r0, [pc, #-2312]

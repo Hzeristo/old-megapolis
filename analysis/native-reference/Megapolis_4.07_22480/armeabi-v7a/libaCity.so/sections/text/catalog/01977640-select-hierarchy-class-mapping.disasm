@@ -2,7 +2,7 @@
 # Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
 # ELF VA [0x01977640, 0x019788e0)  file offset 0x01977640  ISA thumb
 # Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
-# .ARM.exidx 与 sqc::info::sqc_object_info_provider 虚表槽 29。0x01977828 和 0x019778a8 查类表，0x019778e2 起读取两个版本值并比较，父类版本严格更高时优先。区间内含日志字符串和字面量。 见 notes/BUILDING-CLASS-AUDIT.md。
+# .ARM.exidx 与 sqc::info::sqc_object_info_provider 虚表槽 29。0x01977828 和 0x019778a8 查类表，0x019778e2 起读取两个版本值并比较，父类版本严格更高时优先。区间内含日志字符串和字面量。 见 notes/gameplay/BUILDING-CLASS-AUDIT.md。
 # Linear disassembly can decode inline data as instructions.
 
 01977640: f0 b5        push {r4, r5, r6, r7, lr}

@@ -2967,7 +2967,7 @@ ROOM1_CLASSIC_OPEN_LEVEL = 28
 
 
 # Room 1 (Mining Valley / Industrial Complex) raw-material level progression
-# and classic clickable `building_place` sets (see `notes/ROOM1-INDUSTRIAL-PROGRESSION.md`).
+# and classic clickable `building_place` sets (see `notes/gameplay/ROOM1-INDUSTRIAL-PROGRESSION.md`).
 ROOM1_RAW_EXTRACTOR_LEVELS: dict[str, int] = {
     "mining_wood_station": 28,
     "mining_ore_station": 30,

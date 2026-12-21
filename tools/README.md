@@ -8,7 +8,7 @@
 | --- | --- |
 | Activity、生命周期、下载接口 | [Java / JNI 审阅](../analysis/apk-dump/Megapolis_4.07_22480/JAVA-COUPLING-AUDIT.md) · [JNI 导出与字符串](../analysis/apk-dump/Megapolis_4.07_22480/native-binary-dump/NATIVE-BINARY-DUMP.md) |
 | 一个地址或一个模块 | [反汇编参考库](../analysis/native-reference/README.md) · [交叉引用报告](../analysis/apk-dump/Megapolis_4.07_22480/native-binary-dump/NATIVE-XREF-CALLGRAPH.md) · [已核对符号](../rebuild/local_service/tools/native_symbols_407.json) |
-| APK 来源、校验与补丁 | [样本清单](../notes/SOURCES.md) · [原生输入与构建](../rebuild/native_layer/README.md) · [补丁登记簿](../rebuild/native_layer/patches/README.md) |
+| APK 来源、校验与补丁 | [样本清单](../notes/assets/SOURCES.md) · [原生输入与构建](../rebuild/native_layer/README.md) · [补丁登记簿](../rebuild/native_layer/patches/README.md) |
 
 ```powershell
 python tools ref 0x01767020          # 只查保存的区间，输出 .disasm 路径和可定位的行号
@@ -72,5 +72,5 @@ print(render_scene(plist, data / "cdn_rev83782_asset_cache/iCity",
 ```
 
 - 核查缓存用 [precache_assets.py](../rebuild/local_service/tools/precache_assets.py)。在 `rebuild/local_service/` 下运行 `python tools/precache_assets.py --scopes all-plist --dry-run` 只统计缺口。去掉 `--dry-run` 会尝试从 CDN 下载。
-- [适配器与目录导出](../rebuild/local_service/README.md) · [打包工具](../rebuild/local_service/tools/repack_apk.py) · [静态资源来源和格式](../notes/WEB-ASSET-RECOVERY-AUDIT.md)。
+- [适配器与目录导出](../rebuild/local_service/README.md) · [打包工具](../rebuild/local_service/tools/repack_apk.py) · [静态资源来源和格式](../notes/assets/WEB-ASSET-RECOVERY-AUDIT.md)。
 - 早期报告工具保留用于复核原始证据，包括 [JNI 转储](../rebuild/local_service/tools/dump_native_binary.py)、[引用分析](../rebuild/local_service/tools/analyze_native_xrefs.py)、[合成探针](../rebuild/local_service/tools/build_named_storage_probe.py)和[本地归档扫描](../rebuild/local_service/tools/find_static_payloads.py)。

@@ -2,7 +2,7 @@
 # Megapolis_4.07_22480 / armeabi-v7a / libaCity.so / .text
 # ELF VA [0x021a22d4, 0x021a2ae4)  file offset 0x021a22d4  ISA thumb
 # Original ELF SHA-256 6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310
-# 已核对符号表 0x021a22d4。.ARM.exidx 函数区间。0x021a232a 调用原生归档打开入口。保留 .nqm 纹理查找、错误分支和 GPU 上传路径。 见 notes/WEB-ASSET-RECOVERY-AUDIT.md 和 notes/ENGINEERING-LESSONS.md。
+# 已核对符号表 0x021a22d4。.ARM.exidx 函数区间。0x021a232a 调用原生归档打开入口。保留 .nqm 纹理查找、错误分支和 GPU 上传路径。 见 notes/assets/WEB-ASSET-RECOVERY-AUDIT.md。
 # Linear disassembly can decode inline data as instructions.
 
 021a22d4: f0 b5        push {r4, r5, r6, r7, lr}
