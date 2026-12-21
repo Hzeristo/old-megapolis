@@ -36,6 +36,7 @@ from megapolis_local_service.abba_adapter import (
     patch_textures_plist_anchors,
 )
 from megapolis_local_service.catalog import CatalogRegistry
+from megapolis_local_service.gateway import sqa1_to_zip
 
 from _abba_test_support import (
     Abba2Builder,
@@ -105,6 +106,52 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         b.add_object("apartments_honeycomb_stage1", "residential_building_base", {82: "houses", 83: True, 10069: True})
         b.add_object("brick_house_new_art", "house_base", {82: "houses"})
         b.add_object("train_platform_back", "moutain_decor_base", {46: 1, 10070: b.rooms(0)})
+        # 5. Productivity station (11124/11149 -> 11134/11159) and regional station collection keys (11541/11542 -> 11559/11560)
+        b.add_object("demo_ore_equip", "productivity_station_base", {
+            73: b.qtags_raw("ore_mining_equipment"),
+            11149: {11150: "mining_ore_station"},
+            11124: {
+                11125: {
+                    11126: Repeat([
+                        {11127: "limit", 11128: "15"},
+                        {11127: "productivity_limit", 11128: "0.0025"},
+                        {11127: "type", 11128: "ore_res"},
+                    ]),
+                }
+            },
+        })
+        b.add_object("demo_mining_station", "train_station_x_buildsite_base", {
+            10101: "mining_trains",
+            11118: "ore_res",
+            11119: "ore_res",
+            11124: {
+                11125: {
+                    11126: Repeat([
+                        {11127: "limit", 11128: "40"},
+                        {11127: "productivity_limit", 11128: ""},
+                        {11127: "type", 11128: "ore_res"},
+                    ]),
+                }
+            },
+            11541: "mining_ore_resource",
+            11542: "mining_collection",
+        })
+        b.add_object("demo_passenger_station", "train_station_x_buildsite_base", {
+            10101: "train",
+            11541: "",
+            11542: "railway_collection",
+        })
+        # 6. Resource contract (11278..11281->11288..11291, 11318..11321->11338..11341)
+        #    & room resource capacity list (11133/11134->11143/11144); 10576 stays unmapped
+        #    to avoid duplicating a single left-side price icon on sqc_processing_plant_page.
+        b.add_object("demo_steel_contract", "contract_base", {
+            10576: "coal_res,ore_res",
+            11278: {11279: Repeat([{11280: "coal_res", 11281: 15}, {11280: "ore_res", 11281: 15}])},
+            11318: {11319: {11320: "steel_res", 11321: 12}},
+        })
+        b.add_object("demo_mining_cap", "city_object_base", {
+            11133: {11134: Repeat(["coal_res", "ore_res", "steel_res"])},
+        })
 
         src = self.root / "raw_items.bin"
         dst1 = self.root / "items_407_p1.bin"
@@ -135,6 +182,36 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(objs["brick_house_new_art"][81], ["houses"])
         self.assertEqual(objs["train_platform_back"][46], [DISABLED_PLACE_LEVEL])
         self.assertEqual(rooms_of(objs["train_platform_back"]), [DISABLED_PLACE_ROOM_ID])
+
+        equip = objs["demo_ore_equip"]
+        self.assertNotIn(11124, equip)
+        self.assertNotIn(11149, equip)
+        self.assertEqual(equip[11159][0][11160], ["mining_ore_station"])
+        self.assertIn(11135, equip[11134][0])
+        self.assertIn(11136, equip[11134][0][11135][0])
+        m_st = objs["demo_mining_station"]
+        self.assertNotIn(11541, m_st)
+        self.assertNotIn(11542, m_st)
+        self.assertEqual((m_st[11559], m_st[11560]), (["mining_ore_resource"], ["mining_collection"]))
+        p_st = objs["demo_passenger_station"]
+        self.assertNotIn(11541, p_st)
+        self.assertNotIn(11542, p_st)
+        self.assertEqual((p_st[11559], p_st[11560]), ([""], ["railway_collection"]))
+        sc = objs["demo_steel_contract"]
+        for old_k in (10594, 11278, 11318):
+            self.assertNotIn(old_k, sc)
+        self.assertEqual(sc[10576], ["coal_res,ore_res"])
+        self.assertEqual(
+            sc[11288][0][11289],
+            [{11290: ["coal_res"], 11291: [15]}, {11290: ["ore_res"], 11291: [15]}],
+        )
+        self.assertEqual(sc[11338][0][11339], [{11340: ["steel_res"], 11341: [12]}])
+        mc = objs["demo_mining_cap"]
+        self.assertNotIn(11133, mc)
+        self.assertEqual(mc[11143][0][11144], ["coal_res", "ore_res", "steel_res"])
+        syn_cat = extract_catalog_from_abba2(dst1, adapted_407=True)
+        self.assertEqual(syn_cat["demo_ore_equip"]["mining_limits"]["ore_res"], {"limit": 15.0, "productivity_limit": 0.0025})
+        self.assertEqual(syn_cat["demo_ore_equip"]["mining_tags"], ["ore_mining_equipment"])
 
         env = roots[GLOBAL_CONFIG_ROOT_KEY][0][GLOBAL_CONFIG_SOCNET_KEY][0][GLOBAL_CONFIG_ENV_KEY][0]
         self.assertIn(10523, env)
@@ -186,6 +263,10 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         )
         d_src.write_text(
             "drawing:\n"
+            "  gui_features_groups:\n"
+            "    bus_station:\n"
+            '#      - "central_warehouse_stage1"\n'
+            '#      - "central_warehouse_stage4"\n'
             "  auto_build_place:\n"
             '    - "demo_place"\n'
             "  passive:\n"
@@ -225,6 +306,10 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertIn("- forest:", h_txt)
         self.assertNotIn("first_furniture_workshop_place", h_txt.split("  passive:\n", 1)[1].split("  complex_objects:\n", 1)[0])
         self.assertIn('"keep_me_passive"', h_txt)
+        gfg_block = h_txt.split("  gui_features_groups:\n", 1)[1].split("  auto_build_place:\n", 1)[0]
+        self.assertIn('      - "central_warehouse_stage1"\n', gfg_block)
+        self.assertIn('      - "central_warehouse_stage4"\n', gfg_block)
+        self.assertNotIn('#      - "central_warehouse_stage1"', gfg_block)
         adapt_city_hierarchy_for_407(h_p1, h_p1, h_p2, quests_updates_path=qu_src)
         self.assertEqual(h_p1.read_bytes(), h_p2.read_bytes())
 
@@ -365,6 +450,289 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertTrue(did)
         self.assertIn("minimum = 0.1400", patched_lua.decode("utf-8"))
         self.assertEqual(repack_mod.patch_init_lua_zoom(patched_lua, 0.14, 0.85), (patched_lua, False))
+
+    def test_ui_zip_theme_color_and_yaml_restoration_idempotently(self) -> None:
+        apk_p = self.root / "baseline_407.apk"
+        apk_cell = {
+            "type": "milk_widget",
+            "tag": "cell",
+            "children": [
+                {
+                    "type": "milk_label",
+                    "tag": "caption",
+                    "text_shadow": True,
+                    "shadow_color": [0, 0, 0, 100],
+                    "shadow_size": [-1, 1],
+                },
+                {
+                    "type": "milk_label",
+                    "tag": "tick",
+                    "color": [95, 178, 220, 255],
+                    "text_shadow": True,
+                    "shadow_color": [0, 0, 0, 76],
+                    "shadow_size": [-1, 1],
+                },
+                {
+                    "type": "milk_label",
+                    "tag": "btn_label",
+                    "caption_id": "*\u0421ityBusesCreateRouteTrain",
+                },
+            ],
+        }
+        apk_space = {
+            "type": "milk_widget",
+            "tag": "rocket_part",
+            "children": [
+                {"type": "milk_label", "tag": "rocket_name", "color": [117, 173, 202, 255]},
+                {"type": "milk_label", "tag": "card_black", "color": [0, 0, 0, 255]},
+            ],
+        }
+        apk_yaml = (
+            "color: &color_white\n"
+            "    r: \"1\"\n"
+            "    g: \"1\"\n"
+            "    b: \"1\"\n"
+            "    a: \"1\"\n"
+            "shadow_layout: &shadow_black_03\n"
+            "    color: *color_black_03\n"
+            "    point:\n"
+            "        x: -1\n"
+            "        y: 1\n"
+            "label:\n"
+            "    color:\n"
+            "        <<: *color_white\n"
+            "    shadow_layout:\n"
+            "        <<: *shadow_black_03\n"
+            "    layout_rect:\n"
+            "        x: -9\n"
+            "        y: 38\n"
+            "    resource_id: \"*\u0421ityBusesChangeRoute\"\n"
+        )
+        with zipfile.ZipFile(apk_p, "w") as za:
+            za.writestr("assets/cell_phone.json", json.dumps(apk_cell, indent=4))
+            za.writestr("assets/space_cell_phone.json", json.dumps(apk_space, indent=4))
+            za.writestr("assets/route_dlg.yaml", apk_yaml)
+
+        zip_cell = {
+            "type": "milk_widget",
+            "tag": "cell",
+            "children": [
+                {
+                    "type": "milk_label",
+                    "tag": "caption",
+                    "color": [68, 121, 163, 255],
+                    "text_shadow": False,
+                },
+                {
+                    "type": "milk_label",
+                    "tag": "tick",
+                    "color": [68, 121, 163, 255],
+                    "text_shadow": False,
+                    "shadow_color": [0, 0, 0, 76],
+                    "shadow_size": [-1, 1],
+                },
+                {
+                    "type": "milk_label",
+                    "tag": "btn_label",
+                    "caption_id": "*CityBusesCreateRouteTrain",
+                },
+                {"type": "milk_image", "tag": "extra_child_kept"},
+            ],
+        }
+        zip_space = {
+            "type": "milk_widget",
+            "tag": "rocket_part",
+            "children": [
+                {"type": "milk_label", "tag": "rocket_name", "color": [102, 98, 94, 255]},
+                {"type": "milk_label", "tag": "card_black", "color": [0, 0, 0, 255]},
+            ],
+        }
+        zip_only = {
+            "type": "milk_widget",
+            "tag": "new_dlg",
+            "children": [
+                {"type": "milk_label", "tag": "title_label", "color": [68, 121, 163, 255], "text_shadow": False},
+            ],
+        }
+        zip_yaml = (
+            "color: &color_white\n"
+            "    r: \"1\"\n"
+            "    g: \"1\"\n"
+            "    b: \"1\"\n"
+            "    a: \"1\"\n"
+            "\n"
+            "color: &color_blue\n"
+            "    r: \"0.267\"\n"
+            "    g: \"0.475\"\n"
+            "    b: \"0.639\"\n"
+            "    a: \"1\"\n"
+            "\n"
+            "################ shadows ##############\n"
+            "shadow_layout: &shadow_black_03\n"
+            "    color: *color_black_03\n"
+            "    point:\n"
+            "        x: -1\n"
+            "        y: 1\n"
+            "label:\n"
+            "    color:\n"
+            "        <<: *color_blue\n"
+            "    layout_rect:\n"
+            "        x: -9\n"
+            "        y: 18\n"
+            "    resource_id: \"*CityBusesChangeRoute\"\n"
+            "- image_button_layout:\n"
+            "    name: \"buff_info_btn\"\n"
+        )
+        proc_yaml = (
+            "spinboard_layout: &processing_plant_spinboard\n"
+            '  name: "processing_plant_spinboard"\n'
+            '  create: "no"\n'
+            "theme_button_layout: &material_button\n"
+            '    name: "material_button"\n'
+            '    create: "no"\n'
+            "label_layout: &material_button_label\n"
+            '    name: "material_button_label"\n'
+            '    create: "no"\n'
+            "theme_button_layout: &material2_button\n"
+            '    name: "material2_button"\n'
+            '    create: "no"\n'
+            "label_layout: &material2_button_label\n"
+            '    name: "material2_button_label"\n'
+            '    create: "no"\n'
+            "forms:\n"
+            "  - label_layout:\n"
+            '      name: "label_description"\n'
+            "      color:\n"
+            "        r: 0.267\n"
+            "        g: 0.475\n"
+            "        b: 0.639\n"
+            "  - label_layout:\n"
+            '      name: "label_description"\n'
+            '      resource_id: "*MningMaterialsProductionTextInfo"\n'
+            "  - theme_button_layout:\n"
+            "      <<: *material_button\n"
+            "      layout_rect:\n"
+            "        x: 35\n"
+            "        y: 59\n"
+            "        cx: 96\n"
+            "        cy: 33\n"
+            "  - label_layout:\n"
+            "      <<: *material_button_label\n"
+            "      layout_rect:\n"
+            "        x: 0\n"
+            "        y: 0\n"
+            "        cx: 82\n"
+            "        cy: 33\n"
+            "  - theme_button_layout:\n"
+            "      <<: *material2_button\n"
+            "      layout_rect:\n"
+            "        x: 140\n"
+            "        y: 59\n"
+            "        cx: 96\n"
+            "        cy: 33\n"
+            "  - label_layout:\n"
+            "      <<: *material2_button_label\n"
+            "      layout_rect:\n"
+            "        x: 0\n"
+            "        y: 0\n"
+            "        cx: 82\n"
+            "        cy: 33\n"
+            "  - spinboard_layout:\n"
+            "      <<: *processing_plant_spinboard\n"
+            "      layout_rect:\n"
+            "        x: 20\n"
+            "        y: 28\n"
+            "        cx: 440\n"
+            "        cy: 186\n"
+        )
+        upd_zip = self.root / "client_images_update.zip"
+        with zipfile.ZipFile(upd_zip, "w") as zf:
+            zf.writestr("cell_phone.json", json.dumps(zip_cell, indent=4))
+            zf.writestr("space_cell_phone.json", json.dumps(zip_space, indent=4))
+            zf.writestr("zip_only_phone.json", json.dumps(zip_only, indent=4))
+            zf.writestr("route_dlg.yaml", zip_yaml)
+            zf.writestr("city_processing_plant_page.yaml", proc_yaml)
+
+        r1 = adapt_object_images_zip_for_407(upd_zip, baseline_apk=apk_p)
+        self.assertTrue(r1["patched"])
+        self.assertEqual(r1["theme_json_files_patched"], 3)
+        self.assertEqual(r1["theme_json_widgets_restored"], 4)
+        self.assertEqual(r1["theme_yaml_files_patched"], 2)
+        self.assertNotEqual(r1["size"] % 8192, 0)
+
+        with zipfile.ZipFile(upd_zip, "r") as zf:
+            out_cell = json.loads(zf.read("cell_phone.json").decode("utf-8"))
+            c0, c1, c2, c3 = out_cell["children"]
+            self.assertNotIn("color", c0)
+            self.assertTrue(c0["text_shadow"])
+            self.assertEqual(c0["shadow_color"], [0, 0, 0, 100])
+            self.assertEqual(c0["shadow_size"], [-1, 1])
+            self.assertEqual(c1["color"], [95, 178, 220, 255])
+            self.assertTrue(c1["text_shadow"])
+            self.assertEqual(c2["caption_id"], "*CityBusesCreateRouteTrain")
+            self.assertEqual(c3["tag"], "extra_child_kept")
+
+            out_space = json.loads(zf.read("space_cell_phone.json").decode("utf-8"))
+            self.assertEqual(out_space["children"][0]["color"], [117, 173, 202, 255])
+            self.assertEqual(out_space["children"][1]["color"], [0, 0, 0, 255])
+
+            out_only = json.loads(zf.read("zip_only_phone.json").decode("utf-8"))
+            t_lbl = out_only["children"][0]
+            self.assertNotIn("color", t_lbl)
+            self.assertTrue(t_lbl["text_shadow"])
+            self.assertEqual(t_lbl["shadow_color"], [0, 0, 0, 100])
+            self.assertEqual(t_lbl["shadow_size"], [-1, 1])
+
+            out_yaml = zf.read("route_dlg.yaml").decode("utf-8")
+            self.assertNotIn("0.267", out_yaml)
+            self.assertNotIn("&color_blue", out_yaml)
+            self.assertNotIn("*color_blue", out_yaml)
+            self.assertIn("<<: *color_white", out_yaml)
+            self.assertIn("shadow_layout:\n        <<: *shadow_black_03", out_yaml)
+            self.assertIn('resource_id: "*CityBusesChangeRoute"', out_yaml)
+            self.assertIn('name: "buff_info_btn"', out_yaml)
+            self.assertIn("y: 18", out_yaml)
+
+            out_proc = zf.read("city_processing_plant_page.yaml").decode("utf-8")
+            self.assertNotIn("0.267", out_proc)
+            self.assertEqual(out_proc.count('visible: "no"'), 6)
+            for wname in (
+                "material_button",
+                "material_button_label",
+                "material2_button",
+                "material2_button_label",
+                "label_description",
+            ):
+                self.assertRegex(out_proc, rf'name: "{wname}"\r?\n[ \t]+visible: "no"')
+            for anchor in ("material_button", "material_button_label", "material2_button", "material2_button_label"):
+                self.assertRegex(
+                    out_proc,
+                    rf"<<:\s*\*{anchor}\r?\n[ \t]+layout_rect:\r?\n[ \t]+x:\s*-2000\r?\n[ \t]+y:\s*-2000\r?\n[ \t]+cx:\s*0\r?\n[ \t]+cy:\s*0",
+                )
+            self.assertIn("cy: 186", out_proc)
+            self.assertNotRegex(out_proc, r'name: "processing_plant_spinboard"\r?\n[ \t]+visible: "no"')
+
+        pass1_bytes = upd_zip.read_bytes()
+        r2 = adapt_object_images_zip_for_407(upd_zip, baseline_apk=apk_p)
+        self.assertFalse(r2["patched"])
+        self.assertIn("city_processing_plant_page.yaml", r2["already_patched_members"])
+        self.assertEqual(r2["theme_json_files_patched"], 0)
+        self.assertEqual(r2["theme_yaml_files_patched"], 0)
+        self.assertEqual(upd_zip.read_bytes(), pass1_bytes)
+
+        # Fallback mode without baseline_apk still eliminates slate blue in JSON and inline YAML
+        fb_zip = self.root / "fallback_ui.zip"
+        with zipfile.ZipFile(fb_zip, "w") as zf:
+            zf.writestr("zip_only_phone.json", json.dumps(zip_only))
+            zf.writestr("inline.yaml", "color:\n    r: 0.267\n    g: 0.475\n    b: 0.639\n    a: 1\n")
+        rfb = adapt_object_images_zip_for_407(fb_zip)
+        self.assertEqual(rfb["theme_json_files_patched"], 1)
+        self.assertEqual(rfb["theme_yaml_files_patched"], 1)
+        with zipfile.ZipFile(fb_zip, "r") as zf:
+            self.assertNotIn("color", json.loads(zf.read("zip_only_phone.json").decode("utf-8"))["children"][0])
+            in_y = zf.read("inline.yaml").decode("utf-8")
+            self.assertNotIn("0.267", in_y)
+            self.assertIn("r: 1\n    g: 1\n    b: 1\n", in_y)
 
 
 class Room1LandmarkSyntheticTests(unittest.TestCase):
@@ -1178,14 +1546,22 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         self.assertTrue(raw_abp_r0)
 
         auto_build, passive, surrogates = set(), set(), set()
+        gui_features: dict[str, set[str]] = defaultdict(set)
         hier_parents: dict[str, list[str]] = defaultdict(list)
-        sec, sub = "", ""
+        sec, sub, gfg_group = "", "", ""
         for ln in h_txt.splitlines():
             if ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
-                sec, sub = ln.split(":", 1)[0].strip(), ""
+                sec, sub, gfg_group = ln.split(":", 1)[0].strip(), "", ""
             elif sec == "drawing":
                 if ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
-                    sub = ln.strip().split(":", 1)[0].strip()
+                    sub, gfg_group = ln.strip().split(":", 1)[0].strip(), ""
+                elif sub == "gui_features_groups":
+                    if ln.startswith("    ") and not ln.startswith("      ") and ":" in ln and not ln.lstrip().startswith("#"):
+                        gfg_group = ln.strip().split(":", 1)[0].strip()
+                    elif gfg_group and ln.lstrip().startswith("- "):
+                        v = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
+                        if v:
+                            gui_features[gfg_group].add(v)
                 elif sub in {"auto_build_place", "passive"} and ln.lstrip().startswith("- "):
                     v = ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip()
                     if v:
@@ -1213,6 +1589,11 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             self.assertEqual((objs[nm][65][0], objs[nm][66][0]), (30, 50), nm)
         self.assertIn("airport_back", auto_build)
         self.assertEqual((objs["airport_terminal_stage1"][65][0], objs["airport_terminal_stage1"][66][0]), (41, 74))
+        for stage in range(1, 5):
+            cw = f"central_warehouse_stage{stage}"
+            self.assertIn("train_transit_station", hier_parents[cw], cw)
+            self.assertIn(cw, gui_features["bus_station"], cw)
+            self.assertIn(cw, gui_features["mining_resource_warehouse"], cw)
 
         active_r0 = [n for n in sorted(auto_build) if n in objs and ((not rooms_of(objs[n])) or (0 in rooms_of(objs[n]))) and n not in disabled_set]
         self.assertTrue(active_r0)
@@ -1585,6 +1966,86 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         ):
             self.assertIn(stage1_tag, qtags_of(self.adp_objs[hub_stg]))
 
+        # Productivity stations (0x0154ed04: 11124->11134, 11149/11150->11159/11160) & regional station collection links (0x014012be: 11541/11542->11559/11560)
+        raw_prod_stations = [
+            name for name, dm in self.raw_objs.items()
+            if (dm.get(59) or [""])[0] == "productivity_station_base"
+        ]
+        self.assertTrue(raw_prod_stations)
+        for name in raw_prod_stations:
+            raw_dm = self.raw_objs[name]
+            adp_dm = self.adp_objs[name]
+            if 11124 in raw_dm:
+                self.assertNotIn(11124, adp_dm, name)
+                self.assertIn(11134, adp_dm, name)
+            if 11149 in raw_dm:
+                self.assertNotIn(11149, adp_dm, name)
+                self.assertIn(11159, adp_dm, name)
+                if raw_dm[11149][0].get(11150):
+                    self.assertEqual(adp_dm[11159][0].get(11160), raw_dm[11149][0][11150], name)
+        for eq_name, res_key in (
+            ("ore_mining_equipment_buildsite", "ore_res"),
+            ("ore_mining_equipment_stage4", "ore_res"),
+            ("coal_mining_equipment_buildsite", "coal_res"),
+            ("coal_mining_equipment_stage6", "coal_res"),
+        ):
+            self.assertGreater(reg.get_item(eq_name)["mining_limits"][res_key]["productivity_limit"], 0, eq_name)
+        self.assertEqual(reg.get_item("mining_quarry_stage7")["mining_limits"]["ore_res"]["limit"], 60.0)
+        self.assertEqual(reg.get_item("mining_quarry_stage7")["mining_limits"]["coal_res"]["limit"], 60.0)
+
+        raw_reg_stations = [
+            name for name, dm in self.raw_objs.items()
+            if (dm.get(59) or [""])[0] == "train_station_x_buildsite_base"
+            and (dm.get(10101) or [""])[0] in {"train", "mining_trains"}
+            and (11541 in dm or 11542 in dm)
+        ]
+        self.assertTrue(raw_reg_stations)
+        for name in raw_reg_stations:
+            raw_dm = self.raw_objs[name]
+            adp_dm = self.adp_objs[name]
+            self.assertNotIn(11541, adp_dm, name)
+            self.assertNotIn(11542, adp_dm, name)
+            if 11541 in raw_dm:
+                self.assertEqual(adp_dm[11559], raw_dm[11541], name)
+            if 11542 in raw_dm:
+                self.assertEqual(adp_dm[11560], raw_dm[11542], name)
+
+        # Resource contracts (0x01404410/0x0140442e: 11278..11281->11288..11291,
+        # 11318..11321->11338..11341) & resource capacity lists (0x01403a8c:
+        # 11133/11134->11143/11144) — independently enumerated from read-only snapshot.
+        # 10576 intentionally stays unmapped so sqc_processing_plant_page does not render
+        # a redundant single-resource left icon alongside require_material_plate.
+        raw_multi_in = [n for n, dm in self.raw_objs.items() if 10576 in dm]
+        raw_req_res = [n for n, dm in self.raw_objs.items() if 11278 in dm]
+        raw_prod_res = [n for n, dm in self.raw_objs.items() if 11318 in dm]
+        raw_cap_res = [n for n, dm in self.raw_objs.items() if 11133 in dm]
+        self.assertTrue(raw_multi_in and raw_req_res and raw_prod_res and raw_cap_res)
+        for name in raw_multi_in:
+            self.assertNotIn(10594, self.adp_objs[name], name)
+            self.assertEqual(self.adp_objs[name][10576], self.raw_objs[name][10576], name)
+        for name in raw_cap_res:
+            self.assertNotIn(11133, self.adp_objs[name], name)
+            self.assertIn(11143, self.adp_objs[name], name)
+            raw_list = self.raw_objs[name][11133][0].get(11134)
+            if raw_list:
+                self.assertEqual(self.adp_objs[name][11143][0].get(11144), raw_list, name)
+        for raw_names, old_top, new_top, old_c, new_c, old_s, new_s, old_q, new_q in (
+            (raw_req_res, 11278, 11288, 11279, 11289, 11280, 11290, 11281, 11291),
+            (raw_prod_res, 11318, 11338, 11319, 11339, 11320, 11340, 11321, 11341),
+        ):
+            for name in raw_names:
+                self.assertNotIn(old_top, self.adp_objs[name], name)
+                self.assertIn(new_top, self.adp_objs[name], name)
+                raw_items = self.raw_objs[name][old_top][0].get(old_c, [])
+                adp_items = self.adp_objs[name][new_top][0].get(new_c, [])
+                self.assertEqual(
+                    [(it.get(new_s), it.get(new_q)) for it in adp_items],
+                    [(it.get(old_s), it.get(old_q)) for it in raw_items],
+                    name,
+                )
+        for stale_k in (10594, 11133, 11278, 11318):
+            self.assertEqual([n for n, dm in self.adp_objs.items() if stale_k in dm], [], f"stale key {stale_k}")
+
         opt_lines = (self.p1_dir / "city_options_407.yml").read_text(encoding="utf-8").splitlines()
         in_rr = in_r1 = in_map = False
         r1_nodes: list[dict[str, Any]] = []
@@ -1676,6 +2137,147 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
                     queue.append(v)
         for st_pos in ((114, -10), (124, 46), (69, 23), (7, -9), (23, 41), (96, 84), (24, 72), (-13, 11), (-13, 104), (2, 128), (70, 145), (99, 148)):
             self.assertIn(st_pos, visited, f"Room-1 station {st_pos} disconnected from logistics center")
+
+    def test_client_images_update_ui_theme_adaptation_from_readonly_snapshot(self) -> None:
+        service_root = Path(__file__).resolve().parents[1]
+        repo_root = service_root.parent.parent
+        raw_fb = service_root / "data" / "cdn_rev83782_snapshot" / "unpacked" / "iCity" / "ui" / "feature_bundle.client_images.city@2x.zip"
+        baseline_apk = repo_root / "apks" / "Megapolis_4.07_22480.apk"
+        missing = [f"{k}={p}" for k, p in (("raw_client_images", raw_fb), ("baseline_apk", baseline_apk)) if not p.is_file()]
+        if missing:
+            self.skipTest("Missing required read-only UI snapshot inputs: " + ", ".join(missing))
+
+        p1_zip = self.p1_dir / "client_images_update.city32@2x.zip"
+        p1_zip.write_bytes(sqa1_to_zip(raw_fb.read_bytes()))
+
+        def _count_slate(zp: Path) -> tuple[int, int, int]:
+            json_files = 0
+            json_widgets = 0
+            yaml_files = 0
+            with zipfile.ZipFile(zp, "r") as zf:
+                for name in zf.namelist():
+                    if name.endswith(".json"):
+                        doc = json.loads(zf.read(name).decode("utf-8"))
+                        stack = [doc]
+                        hits = 0
+                        while stack:
+                            node = stack.pop()
+                            if isinstance(node, dict):
+                                col = node.get("color")
+                                if isinstance(col, list) and col[:3] == [68, 121, 163]:
+                                    hits += 1
+                                for ch in node.get("children", ()):
+                                    stack.append(ch)
+                        if hits:
+                            json_files += 1
+                            json_widgets += hits
+                    elif name.endswith(".yaml"):
+                        txt = zf.read(name).decode("utf-8", "replace")
+                        if "0.267" in txt or "&color_blue" in txt or "*color_blue" in txt:
+                            yaml_files += 1
+            return json_files, json_widgets, yaml_files
+
+        raw_jf, raw_jw, raw_yf = _count_slate(p1_zip)
+        self.assertGreater(raw_jf, 50, "Expected raw rev-83782 client_images to contain slate-blue JSON overrides")
+        self.assertGreater(raw_jw, 150)
+        self.assertGreaterEqual(raw_yf, 11)
+
+        r1 = adapt_object_images_zip_for_407(p1_zip, baseline_apk=baseline_apk)
+        self.assertTrue(r1["patched"])
+        self.assertGreaterEqual(r1["theme_json_files_patched"], raw_jf)
+        self.assertGreaterEqual(r1["theme_json_widgets_restored"], raw_jw)
+        self.assertEqual(r1["theme_yaml_files_patched"], raw_yf)
+        self.assertNotEqual(p1_zip.stat().st_size % 8192, 0)
+
+        after_jf, after_jw, after_yf = _count_slate(p1_zip)
+        self.assertEqual((after_jf, after_jw, after_yf), (0, 0, 0))
+
+        with zipfile.ZipFile(p1_zip, "r") as zf:
+            names = set(zf.namelist())
+            self.assertNotIn("beltway_map_dlg.lua", names)
+            self.assertIn("is_action_scheduled", zf.read("city_transit_dlg.lua").decode("utf-8"))
+            self.assertIn("_407_fast_move_buttons", zf.read("city_map_dlg_buttons.lua").decode("utf-8"))
+            for member in r1["patched_members"]:
+                if member in names:
+                    payload = zf.read(member)
+                    self.assertNotEqual(len(payload) % 8192, 0, f"{member} hit 8192-byte chunk edge")
+                    if member.endswith(".json"):
+                        json.loads(payload.decode("utf-8"))
+
+            def _find_tag(doc: dict, tag: str) -> dict:
+                stack = [doc]
+                while stack:
+                    cur = stack.pop()
+                    if isinstance(cur, dict):
+                        if cur.get("tag") == tag:
+                            return cur
+                        stack.extend(cur.get("children", ()))
+                raise AssertionError(f"Tag {tag!r} not found")
+
+            # Train & dock/port slot cells, cargo garage header, transit profit, spaceport cell
+            for cell_name in (
+                "city_transport_vehicle_page_cell_transit_phone.json",
+                "city_transport_vehicle_page_cell_transit_port_phone.json",
+                "city_transport_vehicle_page_cell_global_phone.json",
+            ):
+                cell_doc = json.loads(zf.read(cell_name).decode("utf-8"))
+                for tag in ("caption", "vehicle_price", "time_label"):
+                    lbl = _find_tag(cell_doc, tag)
+                    self.assertNotIn("color", lbl, f"{cell_name}:{tag} must default to white")
+                    self.assertTrue(lbl.get("text_shadow"), f"{cell_name}:{tag} must restore drop shadow")
+            self.assertIn("*CityBusesCreateRouteTrain", zf.read("city_transport_vehicle_page_cell_global_phone.json").decode("utf-8"))
+
+            wh_doc = json.loads(zf.read("warehouse_info_central_phone.json").decode("utf-8"))
+            pc = _find_tag(wh_doc, "progress_caption")
+            self.assertNotIn("color", pc)
+            self.assertTrue(pc.get("text_shadow"))
+
+            tr_doc = json.loads(zf.read("city_transit_dlg_phone.json").decode("utf-8"))
+            pl = _find_tag(tr_doc, "profit_label")
+            self.assertNotIn("color", pl)
+            self.assertTrue(pl.get("text_shadow"))
+
+            sp_doc = json.loads(zf.read("spaceport_rocket_assembly_cell_phone.json").decode("utf-8"))
+            rn = _find_tag(sp_doc, "rocket_name_label")
+            self.assertEqual(rn.get("color"), [117, 173, 202, 255])
+
+            veh_yaml = zf.read("city_transport_station_vehicle_page.yaml").decode("utf-8")
+            self.assertIn("*CityBusesChangeRoute", veh_yaml)
+            self.assertIn("shadow_layout:", veh_yaml)
+            route_yaml = zf.read("city_train_transport_station_route_dlg.yaml").decode("utf-8")
+            self.assertIn('name: "buff_info_btn"', route_yaml)
+            self.assertIn("<<: *color_white", route_yaml)
+
+            proc_yaml = zf.read("city_processing_plant_page.yaml").decode("utf-8")
+            self.assertEqual(proc_yaml.count('visible: "no"'), 6)
+            for wname in (
+                "material_button",
+                "material_button_label",
+                "material2_button",
+                "material2_button_label",
+                "label_description",
+            ):
+                self.assertRegex(proc_yaml, rf'name: "{wname}"\r?\n[ \t]+visible: "no"')
+            for anchor in ("material_button", "material_button_label", "material2_button", "material2_button_label"):
+                self.assertEqual(
+                    len(
+                        re.findall(
+                            rf"<<:\s*\*{anchor}\r?\n[ \t]+layout_rect:\r?\n[ \t]+x:\s*-2000\r?\n[ \t]+y:\s*-2000\r?\n[ \t]+cx:\s*0\r?\n[ \t]+cy:\s*0",
+                            proc_yaml,
+                        )
+                    ),
+                    2,
+                    f"Expected phone + tablet off-screen rect for *{anchor}",
+                )
+            self.assertNotRegex(proc_yaml, r'name: "processing_plant_spinboard"\r?\n[ \t]+visible: "no"')
+
+        p2_zip = self.p2_dir / "client_images_update.city32@2x.zip"
+        r2 = adapt_object_images_zip_for_407(p1_zip, p2_zip, baseline_apk=baseline_apk)
+        self.assertFalse(r2["patched"])
+        self.assertTrue(r2["already_patched"])
+        self.assertIn("city_processing_plant_page.yaml", r2["already_patched_members"])
+        self.assertEqual(r2["theme_json_files_patched"], 0)
+        self.assertEqual(r2["theme_yaml_files_patched"], 0)
 
 
 if __name__ == "__main__":

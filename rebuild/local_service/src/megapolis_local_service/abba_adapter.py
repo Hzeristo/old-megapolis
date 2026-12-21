@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import re
 import struct
@@ -1516,12 +1517,26 @@ REV83782_TO_407_TOP_KEY_MAP: dict[int, int] = {
     10539: 10557,
     10543: 10561,
     10550: 10568,
+    # Verified resource contract & room resource capacity key shifts in 4.07:
+    #   - `sqc_room_resource_info::read_from` (0x01403a8c): 11133->11143 (+10, nested 11134->11144,
+    #     capacity-to-resources list on mining/petroleum/transported capacity items).
+    #   - `sqc_city_resource_contract_info::read_from` (0x01404410 / 0x0140442e):
+    #     11278->11288 (+10, require_resources: 11279..11281 -> 11289..11291; drives 4.07
+    #     `city_shop_contract_cell` multi-resource `require_material_plate` at 0x017a0fa8) and
+    #     11318->11338 (+20, produce_resources: 11319..11321 -> 11339..11341).
+    #   Note: intentionally do NOT remap 10576->10594 (`sqc_city_item_info+736`), because
+    #   `sqc_processing_plant_page::process_contract_item` (0x010788ba) only supports a single
+    #   left-side price icon and overwrites the first input with the second, duplicating one
+    #   resource alongside `require_material_plate`.
     11072: 11074,
     11076: 11078,
     # Verified `sqc_railroad_buildsite_base_info::read_from_abba2` (0x0153c57a):
     #   - 11112 -> 11122 (+10: `railroad_tags` / `beltway_road_tags` / `pipe_tags`
     #     on 226 railroad/beltway/pipe buildsites; 11122 is unused in rev-83782).
     11112: 11122,
+    11133: 11143,
+    11278: 11288,
+    11318: 11338,
     # Verified Uber Telecom (`city_uber_telecom_info::read_from` 0x015947fc),
     # GSM upgrade (`city_population_picker_up_base_info::read_from` 0x01595c24),
     # and collection buff (`0x0140449c`) object property key shifts:
@@ -1568,6 +1583,9 @@ REV83782_TO_407_NESTED_KEY_SPEC: dict[int, dict[int, tuple[int, dict[int, int] |
     10539: {10540: (10558, {10541: 10559, 10542: 10560})},
     10543: {10544: (10562, {10545: 10563, 10546: 10564})},
     11076: {11077: (11079, {11078: 11080, 11079: 11081})},
+    11133: {11134: (11144, None)},
+    11278: {11279: (11289, {11280: 11290, 11281: 11291})},
+    11318: {11319: (11339, {11320: 11340, 11321: 11341})},
     11392: {11393: (11414, None)},
     11396: {11397: (11418, None)},
     11398: {11399: (11420, None)},
@@ -1583,12 +1601,19 @@ REV83782_TO_407_SUBTREE_KEY_SPEC: dict[int, dict[int, int]] = {
 
 # String fields read by the 4.07 station info loader (0x01400848).
 RAIL_STATION_STRING_KEYS_407 = {11081: 11083, 11120: 11130, 11121: 11131}
-# 4.07 regional station/vehicle info readers at 0x014010b4 and 0x0154d2f0.
+# 4.07 regional station/vehicle/productivity readers at 0x014010b4, 0x0154d2f0, and 0x0154ed04.
 RAIL_ROUTE_FIELDS_407 = {
-    "train_station_x_buildsite_base": {11118: 11128, 11119: 11129, 11124: 11134},
+    "train_station_x_buildsite_base": {
+        11118: 11128, 11119: 11129, 11124: 11134, 11541: 11559, 11542: 11560,
+    },
     "train_transport_base": {11144: 11154},
+    "productivity_station_base": {11124: 11134, 11149: 11159},
 }
-RAIL_ROUTE_SUBTREES_407 = {11124: range(11125, 11129), 11144: range(11145, 11148)}
+RAIL_ROUTE_SUBTREES_407 = {
+    11124: range(11125, 11129),
+    11144: range(11145, 11148),
+    11149: (11150,),
+}
 RAIL_FIELD_KEYS = frozenset(
     key
     for mapping in (RAIL_STATION_STRING_KEYS_407, *RAIL_ROUTE_FIELDS_407.values())
@@ -3842,9 +3867,9 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     for ro in _collect_nested_i32_offs(scan_pos, 10071)
                 )
                 scan_pos = _skip_abba2_value(raw, scan_pos)
-            elif fk == 11133:
+            elif fk in (11133, 11143):
                 p_warehouse_resources.extend(
-                    name for _, name in _collect_nested_str_offs(scan_pos, (11134,)) if name
+                    name for _, name in _collect_nested_str_offs(scan_pos, (11134, 11144)) if name
                 )
                 scan_pos = _skip_abba2_value(raw, scan_pos)
             elif fk == 16 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
@@ -3853,14 +3878,16 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
             elif fk == 11120 and ft == 0x08:
                 p_mining_res = get_str(struct.unpack_from("<I", raw, scan_pos + 1)[0])
                 scan_pos += 5
-            elif fk == 11278 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+            elif fk in (11278, 11288) and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                child_k, str_k = (11279, 11280) if fk == 11278 else (11289, 11290)
                 p_contract_in.extend(
-                    s for _o, s in _collect_nested_str_offs(scan_pos, (11280,), nested_child_key=11279)
+                    s for _o, s in _collect_nested_str_offs(scan_pos, (str_k,), nested_child_key=child_k)
                 )
                 scan_pos = _skip_abba2_value(raw, scan_pos)
-            elif fk == 11318 and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+            elif fk in (11318, 11338) and (ft & 0x3F) == 0x00 and (ft & 0xC0) != 0:
+                child_k, str_k = (11319, 11320) if fk == 11318 else (11339, 11340)
                 p_contract_out.extend(
-                    s for _o, s in _collect_nested_str_offs(scan_pos, (11320,), nested_child_key=11319)
+                    s for _o, s in _collect_nested_str_offs(scan_pos, (str_k,), nested_child_key=child_k)
                 )
                 scan_pos = _skip_abba2_value(raw, scan_pos)
             elif fk == 621 and ft == 0x04:
@@ -4326,7 +4353,7 @@ def adapt_city_items_for_407(src_path: str | Path, dst_path: str | Path) -> dict
                     raw, offset + 2, {11161: 11171, 11162: 11172, 11163: 11173}, remapped_nested
                 )
                 nested_keys_remapped += remapped
-        if transport_type in {"train", "mining_trains"}:
+        if transport_type in {"train", "mining_trains"} or superclass == "productivity_station_base":
             for source_key, target_key in route_fields.items():
                 source = railway_fields.get(source_key)
                 if source is None or target_key in railway_fields:
@@ -6353,7 +6380,7 @@ def adapt_city_hierarchy_for_407(
                     draw_rebuilt.append(existing_blk)
                 idx = end_i
                 continue
-        if in_drawing_sec and cur_drawing_subsec in ("layer_adjustment", "passive"):
+        if in_drawing_sec and cur_drawing_subsec in ("layer_adjustment", "passive", "gui_features_groups"):
             stripped_ln = ln.strip()
             if stripped_ln in classic_uncomment_lines:
                 eol = "\r\n" if ln.endswith("\r\n") else "\n"
@@ -8069,7 +8096,9 @@ def extract_catalog_from_abba2(
                 cargo_pos = mining_fields.get(11152)
                 if cargo_pos is not None:
                     entry["mining_cargo_resources"], _ = decode_string_list_container(cargo_pos, 11152)
-        elif superclass == "productivity_station_base" and (limit_pos := mining_fields.get(11124)) is not None:
+        elif superclass == "productivity_station_base" and (
+            limit_pos := mining_fields.get(11134, mining_fields.get(11124))
+        ) is not None:
             entry["mining_limits"] = resource_limits(limit_pos)
             if (tag_pos := mining_fields.get(72)) is not None:
                 entry["mining_tags"] = [
@@ -8426,10 +8455,328 @@ _CITY_MAP_FAST_MOVE_SHIM = (
 )
 
 
+_POST_407_SLATE_BLUE_RGB = (68, 121, 163)
+_DEFAULT_407_SHADOW_COLOR = [0, 0, 0, 100]
+_DEFAULT_407_SHADOW_SIZE = [-1, 1]
+_JSON_THEME_KEYS = ("color", "text_shadow", "shadow_color", "shadow_size")
+
+_YAML_THEME_LINE_RE = re.compile(
+    r"^(?:"
+    r"#.*"
+    r"|color:\s*(?:&color_blue|\*\w+)?"
+    r"|<<:\s*\*(?:color_white|color_blue|shadow_\w+|label_black_\w+|caption_shadow_\w+)"
+    r"|[rgba]:\s*\"?[0-9.]+\"?"
+    r"|shadow_layout:"
+    r"|point:"
+    r"|[xy]:\s*-?[0-9.]+"
+    r")$"
+)
+
+_YAML_SLATE_TRIPLE_RE = re.compile(
+    r"(?P<ir>[ \t]*)r:[ \t]*(?P<qr>\"?)0\.267(?P=qr)(?P<tr_r>[ \t]*\r?\n)"
+    r"(?P<ig>[ \t]*)g:[ \t]*(?P<qg>\"?)0\.475(?P=qg)(?P<tr_g>[ \t]*\r?\n)"
+    r"(?P<ib>[ \t]*)b:[ \t]*(?P<qb>\"?)0\.639(?P=qb)(?P<tr_b>[ \t]*\r?\n)"
+)
+
+
+def _rgba_luminance(rgba: Any) -> float | None:
+    if (
+        isinstance(rgba, list)
+        and len(rgba) >= 3
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in rgba[:3])
+    ):
+        return 0.299 * float(rgba[0]) + 0.587 * float(rgba[1]) + 0.114 * float(rgba[2])
+    return None
+
+
+def _is_slate_blue_rgba(rgba: Any) -> bool:
+    return (
+        isinstance(rgba, list)
+        and len(rgba) >= 3
+        and tuple(rgba[:3]) == _POST_407_SLATE_BLUE_RGB
+    )
+
+
+def _index_json_ui_widgets(root_node: Any) -> dict[tuple[tuple[Any, Any, int], ...], dict[str, Any]]:
+    indexed: dict[tuple[tuple[Any, Any, int], ...], dict[str, Any]] = {}
+    if not isinstance(root_node, dict):
+        return indexed
+
+    def _walk(node: dict[str, Any], path: tuple[tuple[Any, Any, int], ...]) -> None:
+        children = node.get("children")
+        if not isinstance(children, list):
+            return
+        seen: dict[tuple[Any, Any], int] = {}
+        for child in children:
+            if not isinstance(child, dict):
+                continue
+            sig = (child.get("type"), child.get("tag"))
+            occ = seen.get(sig, 0)
+            seen[sig] = occ + 1
+            child_path = path + ((sig[0], sig[1], occ),)
+            indexed[child_path] = child
+            _walk(child, child_path)
+
+    root_key = ((root_node.get("type"), root_node.get("tag"), 0),)
+    indexed[root_key] = root_node
+    _walk(root_node, root_key)
+    return indexed
+
+
+def _restore_407_json_theme(raw: bytes, baseline_raw: bytes | None) -> tuple[bytes, int]:
+    """Restore classic 4.07 blue-dialog text colors/shadows inside a JSON UI layout.
+
+    Rev-83782's `client_images_update` recolored 78 JSON layouts (177 widgets) from
+    white/light-blue + drop shadow to slate blue `[68, 121, 163, 255]` without shadow
+    (plus 4 layouts to dark gray/black) for a post-4.07 light-background UI theme,
+    making them illegible on 4.07's classic blue dialog background.
+    """
+    try:
+        z_doc = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return raw, 0
+    if not isinstance(z_doc, dict):
+        return raw, 0
+
+    a_map: dict[tuple[tuple[Any, Any, int], ...], dict[str, Any]] | None = None
+    if baseline_raw is not None:
+        try:
+            a_doc = json.loads(baseline_raw.decode("utf-8"))
+            if isinstance(a_doc, dict):
+                a_map = _index_json_ui_widgets(a_doc)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            a_map = None
+
+    z_map = _index_json_ui_widgets(z_doc)
+    restored = 0
+    for key, zn in z_map.items():
+        zc = zn.get("color")
+        if a_map is not None and key in a_map:
+            an = a_map[key]
+            ac = an.get("color")
+            ac_luma = _rgba_luminance(ac)
+            zc_luma = _rgba_luminance(zc)
+            apk_is_light = (ac is None) or (ac_luma is not None and ac_luma >= 140.0)
+            needs_restore = _is_slate_blue_rgba(zc) or (
+                zc != ac and apk_is_light and zc_luma is not None and zc_luma < 115.0
+            )
+            if needs_restore:
+                for prop in _JSON_THEME_KEYS:
+                    if prop in an:
+                        zn[prop] = an[prop]
+                    else:
+                        zn.pop(prop, None)
+                restored += 1
+        elif _is_slate_blue_rgba(zc):
+            zn.pop("color", None)
+            zn["text_shadow"] = True
+            if "shadow_color" not in zn:
+                zn["shadow_color"] = list(_DEFAULT_407_SHADOW_COLOR)
+            if "shadow_size" not in zn:
+                zn["shadow_size"] = list(_DEFAULT_407_SHADOW_SIZE)
+            restored += 1
+
+    if restored == 0:
+        return raw, 0
+    out = (json.dumps(z_doc, indent=4, ensure_ascii=False) + "\n").encode("utf-8")
+    if len(out) % 8192 == 0:
+        out += b"\n"
+    return out, restored
+
+
+def _is_theme_yaml_hunk(a_slice: list[str], z_slice: list[str]) -> bool:
+    lines = [line.strip() for line in (a_slice + z_slice) if line.strip()]
+    if not lines:
+        return False
+    has_theme_anchor = any(
+        line.startswith(
+            (
+                "color:",
+                "shadow_layout:",
+                "<<: *color_",
+                "<<: *shadow_",
+                "<<: *label_black_",
+                "<<: *caption_shadow_",
+                "r:",
+                "g:",
+                "b:",
+            )
+        )
+        for line in lines
+    )
+    if not has_theme_anchor:
+        return False
+    return all(_YAML_THEME_LINE_RE.match(line) is not None for line in lines)
+
+
+def _restore_407_yaml_theme(raw: bytes, baseline_raw: bytes | None) -> tuple[bytes, int]:
+    """Restore 4.07 white text colors & shadow_layout blocks in rev-83782 YAML layouts.
+
+    Reverts only color/shadow theme hunks (`&color_blue` / `0.267, 0.475, 0.639` and
+    deleted `shadow_layout` blocks) while preserving non-theme functional fixes such as
+    Latin `*CityBuses*` resource IDs and `buff_info_btn`.
+    """
+    z_text = raw.decode("utf-8", "replace")
+    if "0.267" not in z_text and "&color_blue" not in z_text and "*color_blue" not in z_text:
+        return raw, 0
+
+    reverted = 0
+    if baseline_raw is not None:
+        a_lines = baseline_raw.decode("utf-8", "replace").splitlines(keepends=True)
+        z_lines = z_text.splitlines(keepends=True)
+        out_lines: list[str] = []
+        matcher = difflib.SequenceMatcher(None, a_lines, z_lines)
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal":
+                out_lines.extend(z_lines[j1:j2])
+            elif _is_theme_yaml_hunk(a_lines[i1:i2], z_lines[j1:j2]):
+                out_lines.extend(a_lines[i1:i2])
+                reverted += 1
+            else:
+                out_lines.extend(z_lines[j1:j2])
+        z_text = "".join(out_lines)
+
+    # Fallback (e.g. without baseline APK or zip-only YAML): rewrite inline slate triple to white.
+    def _replace_triple(m: re.Match[str]) -> str:
+        return (
+            f"{m.group('ir')}r: {m.group('qr')}1{m.group('qr')}{m.group('tr_r')}"
+            f"{m.group('ig')}g: {m.group('qg')}1{m.group('qg')}{m.group('tr_g')}"
+            f"{m.group('ib')}b: {m.group('qb')}1{m.group('qb')}{m.group('tr_b')}"
+        )
+
+    z_text, inline_count = _YAML_SLATE_TRIPLE_RE.subn(_replace_triple, z_text)
+    reverted += inline_count
+    if reverted == 0:
+        return raw, 0
+
+    out = z_text.encode("utf-8")
+    if len(out) % 8192 == 0:
+        out += b"\n"
+    return out, reverted
+
+
+_PROCESSING_PLANT_HIDDEN_WIDGETS = frozenset({
+    "material_button",
+    "material_button_label",
+    "material2_button",
+    "material2_button_label",
+    "label_description",
+})
+_PROCESSING_PLANT_OFFSCREEN_ANCHORS = frozenset({
+    "material_button",
+    "material_button_label",
+    "material2_button",
+    "material2_button_label",
+})
+_YAML_NAME_LINE_RE = re.compile(r'^(?P<indent>[ \t]*)name:\s*"(?P<name>[^"]+)"[^\r\n]*(?P<eol>\r?\n?)$')
+_YAML_MERGE_ANCHOR_RE = re.compile(r'^(?P<indent>[ \t]*)<<:\s*\*(?P<anchor>[A-Za-z0-9_]+)[^\r\n]*$')
+_YAML_RECT_KEY_RE = re.compile(r'^(?P<indent>[ \t]*)(?P<key>x|y|cx|cy):\s*(?P<val>-?\d+)[^\r\n]*(?P<eol>\r?\n?)$')
+
+
+def _hide_legacy_mining_chain_in_processing_plant_yaml(raw: bytes) -> tuple[bytes, int]:
+    """Hide pre-Nov-2018 Mining Valley metallurgy/ferroconcrete banner & buttons in 4.07.
+
+    `sqc_processing_plant_page` (0x0107740c) auto-creates `label_description`
+    (`*MningMaterialsProductionTextInfo`) and dynamically instantiates `material_button` /
+    `material2_button` via `create_button_from_layout` (0x00df27e8), which ignores
+    `visible: "no"` on `create: "no"` templates and throws if the named layout is absent.
+    Setting `visible: "no"` hides `label_description`, while zeroing and moving the
+    `material*_button*` `layout_rect` off-screen (`x: -2000, y: -2000, cx: 0, cy: 0`) on
+    both phone and tablet forms hides and disables the obsolete buttons cleanly without
+    affecting the working `资源加工` (`i`) popup or contract spinboard.
+    """
+    lines = raw.decode("utf-8", "replace").splitlines(keepends=True)
+    out_lines: list[str] = []
+    changes = 0
+    total = len(lines)
+    idx = 0
+    while idx < total:
+        line = lines[idx]
+        m_name = _YAML_NAME_LINE_RE.match(line)
+        if m_name is not None and m_name.group("name") in _PROCESSING_PLANT_HIDDEN_WIDGETS:
+            out_lines.append(line)
+            indent = m_name.group("indent")
+            indent_len = len(indent)
+            has_visible = False
+            for j in range(idx + 1, total):
+                nxt = lines[j]
+                stripped = nxt.lstrip(" \t")
+                if not stripped or stripped.startswith("#"):
+                    continue
+                nxt_indent = len(nxt) - len(stripped)
+                if nxt_indent < indent_len or (nxt_indent == indent_len and stripped.startswith("- ")):
+                    break
+                if nxt_indent == indent_len and stripped.startswith("visible:"):
+                    has_visible = True
+                    break
+            if not has_visible:
+                eol = m_name.group("eol") or "\n"
+                out_lines.append(f'{indent}visible: "no"{eol}')
+                changes += 1
+            idx += 1
+            continue
+
+        m_merge = _YAML_MERGE_ANCHOR_RE.match(line)
+        if m_merge is not None and m_merge.group("anchor") in _PROCESSING_PLANT_OFFSCREEN_ANCHORS:
+            out_lines.append(line)
+            block_indent = len(m_merge.group("indent"))
+            idx += 1
+            in_rect = False
+            rect_indent = -1
+            target_vals = {"x": "-2000", "y": "-2000", "cx": "0", "cy": "0"}
+            while idx < total:
+                sub = lines[idx]
+                stripped = sub.lstrip(" \t")
+                if not stripped or stripped.startswith("#"):
+                    out_lines.append(sub)
+                    idx += 1
+                    continue
+                sub_indent = len(sub) - len(stripped)
+                if sub_indent < block_indent or (sub_indent == block_indent and stripped.startswith("- ")):
+                    break
+                if sub_indent == block_indent and stripped.startswith("layout_rect:"):
+                    in_rect = True
+                    rect_indent = sub_indent
+                    out_lines.append(sub)
+                    idx += 1
+                    continue
+                if in_rect:
+                    if sub_indent <= rect_indent:
+                        in_rect = False
+                    else:
+                        m_rk = _YAML_RECT_KEY_RE.match(sub)
+                        if m_rk is not None:
+                            k = m_rk.group("key")
+                            want = target_vals[k]
+                            if m_rk.group("val") != want:
+                                eol = m_rk.group("eol") or "\n"
+                                out_lines.append(f"{m_rk.group('indent')}{k}: {want}{eol}")
+                                changes += 1
+                            else:
+                                out_lines.append(sub)
+                            idx += 1
+                            continue
+                out_lines.append(sub)
+                idx += 1
+            continue
+
+        out_lines.append(line)
+        idx += 1
+    if changes == 0:
+        return raw, 0
+    out = "".join(out_lines).encode("utf-8")
+    if len(out) % 8192 == 0:
+        out += b"\n"
+    return out, changes
+
+
 def adapt_object_images_zip_for_407(
-    src_zip: str | Path, dst_zip: str | Path | None = None
+    src_zip: str | Path,
+    dst_zip: str | Path | None = None,
+    *,
+    baseline_apk: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Patch post-4.07 Lua scripts inside UI update zips for 4.07 compatibility.
+    """Patch post-4.07 Lua scripts and light-theme UI colors inside UI update zips for 4.07.
 
     1. `scripts2/airport_new_plane.lua`: injects local fallback for `get_table_size`
        (added after 4.07).
@@ -8449,14 +8796,35 @@ def adapt_object_images_zip_for_407(
     6. `beltway_map_dlg.lua`: lets the APK supply its original dialog when the
        update requires collection fields absent from 4.07's `beltway_params`.
     7. `city_transit_dlg.lua`: guards the scheduled-action query introduced after 4.07.
+    8. UI theme color restoration (`.json` & `.yaml`, esp. `client_images_update.*.zip`):
+       reverts post-4.07 light-theme slate-blue (`[68, 121, 163, 255]` / YAML
+       `0.267, 0.475, 0.639`) and dark overrides back to classic 4.07 blue-dialog
+       white/light text with drop shadows, using `baseline_apk` when supplied to
+       preserve functional updates (`*CityBuses*` resource IDs, `buff_info_btn`, etc.).
+    9. `city_processing_plant_page.yaml`: hides the obsolete pre-Nov-2018 Mining Valley
+       `label_description` banner and `material_button` / `material2_button` (`[ 冶金 ]` /
+       `[ 钢筋混凝土 ]`) buttons whose hardcoded C++ material scheme was removed in rev-83782.
     """
     src = Path(src_zip)
     dst = Path(dst_zip) if dst_zip is not None else src
     patched_members: list[str] = []
     already_patched_members: list[str] = []
+    theme_json_files_patched = 0
+    theme_json_widgets_restored = 0
+    theme_yaml_files_patched = 0
+    theme_yaml_hunks_reverted = 0
+
+    baseline_assets: dict[str, bytes] = {}
+    if baseline_apk is not None:
+        with zipfile.ZipFile(Path(baseline_apk), "r") as zapk:
+            for member in zapk.namelist():
+                if member.startswith("assets/") and (member.endswith(".json") or member.endswith(".yaml")):
+                    baseline_assets[member[len("assets/") :]] = zapk.read(member)
 
     tmp_dst = dst.with_suffix(dst.suffix + ".tmp")
-    with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(tmp_dst, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+    entries_out: list[tuple[zipfile.ZipInfo, bytes]] = []
+    with zipfile.ZipFile(src, "r") as zin:
+        src_comment = zin.comment
         for info in zin.infolist():
             raw = zin.read(info.filename)
             if info.filename == "beltway_map_dlg.lua" and b"beltway_params.collection_profit_percent" in raw:
@@ -8527,7 +8895,45 @@ def adapt_object_images_zip_for_407(
                     body, ending, tail = text.rpartition("\nreturn regional_route")
                     raw = (body + "\n" + _REGIONAL_ROUTE_SOUNDS_EXPORTS + ending.lstrip() + tail).encode("utf-8")
                     patched_members.append(info.filename)
-            zout.writestr(info, raw)
+            elif info.filename.endswith(".json"):
+                base_raw = baseline_assets.get(Path(info.filename).name)
+                new_raw, restored = _restore_407_json_theme(raw, base_raw)
+                if restored > 0:
+                    raw = new_raw
+                    theme_json_files_patched += 1
+                    theme_json_widgets_restored += restored
+                    patched_members.append(info.filename)
+            elif info.filename.endswith(".yaml"):
+                base_raw = baseline_assets.get(Path(info.filename).name)
+                yaml_changed = False
+                new_raw, reverted = _restore_407_yaml_theme(raw, base_raw)
+                if reverted > 0:
+                    raw = new_raw
+                    theme_yaml_files_patched += 1
+                    theme_yaml_hunks_reverted += reverted
+                    yaml_changed = True
+                if Path(info.filename).name == "city_processing_plant_page.yaml":
+                    new_raw, hidden = _hide_legacy_mining_chain_in_processing_plant_yaml(raw)
+                    if hidden > 0:
+                        raw = new_raw
+                        yaml_changed = True
+                    elif not yaml_changed:
+                        already_patched_members.append(info.filename)
+                if yaml_changed:
+                    patched_members.append(info.filename)
+            entries_out.append((info, raw))
+
+    def _write_archive(comment: bytes) -> int:
+        with zipfile.ZipFile(tmp_dst, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+            if comment:
+                zout.comment = comment
+            for info, payload in entries_out:
+                zout.writestr(info, payload)
+        return tmp_dst.stat().st_size
+
+    out_size = _write_archive(src_comment)
+    if out_size % 8192 == 0:
+        out_size = _write_archive(src_comment + b" 407-pad" if src_comment else b"407-pad")
     tmp_dst.replace(dst)
     return {
         "src": str(src),
@@ -8536,7 +8942,11 @@ def adapt_object_images_zip_for_407(
         "already_patched": bool(already_patched_members) and not patched_members,
         "patched_members": patched_members,
         "already_patched_members": already_patched_members,
-        "size": dst.stat().st_size,
+        "theme_json_files_patched": theme_json_files_patched,
+        "theme_json_widgets_restored": theme_json_widgets_restored,
+        "theme_yaml_files_patched": theme_yaml_files_patched,
+        "theme_yaml_hunks_reverted": theme_yaml_hunks_reverted,
+        "size": out_size,
     }
 
 
@@ -9428,9 +9838,16 @@ def main() -> None:
     )
     parser.add_argument(
         "--patch-object-images-zip",
+        action="append",
+        type=Path,
+        default=[],
+        help="Optional (repeatable): patch Lua scripts and 4.07 UI theme colors in-place inside a UI zip (object_images or client_images_update)",
+    )
+    parser.add_argument(
+        "--baseline-apk",
         type=Path,
         default=None,
-        help="Optional: patch scripts2/airport_new_plane.lua get_table_size in-place inside an object_images zip",
+        help="Optional: read-only Megapolis 4.07 APK used as the color/shadow baseline when patching UI zips",
     )
     parser.add_argument(
         "--adapt-city-earth",
@@ -9486,8 +9903,8 @@ def main() -> None:
     if args.adapt_city_options:
         o_report = adapt_city_options_for_407(*args.adapt_city_options)
         print(json.dumps(o_report, indent=2))
-    if args.patch_object_images_zip:
-        z_report = adapt_object_images_zip_for_407(args.patch_object_images_zip)
+    for ui_zip_path in args.patch_object_images_zip:
+        z_report = adapt_object_images_zip_for_407(ui_zip_path, baseline_apk=args.baseline_apk)
         print(json.dumps(z_report, indent=2))
     if args.adapt_city_earth:
         e_report = adapt_city_earth_for_407(*args.adapt_city_earth)

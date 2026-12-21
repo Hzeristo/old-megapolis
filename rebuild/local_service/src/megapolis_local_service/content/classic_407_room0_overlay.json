@@ -759,7 +759,11 @@
       "#    airport_repair_stage1: 1": "    airport_repair_stage1: 1",
       "#    airport_repair_stage2: 1": "    airport_repair_stage2: 1",
       "#    airport_repair_stage3: 1": "    airport_repair_stage3: 1",
-      "# - airport_back": "    - airport_back"
+      "# - airport_back": "    - airport_back",
+      "#      - \"central_warehouse_stage1\"": "      - \"central_warehouse_stage1\"",
+      "#      - \"central_warehouse_stage2\"": "      - \"central_warehouse_stage2\"",
+      "#      - \"central_warehouse_stage3\"": "      - \"central_warehouse_stage3\"",
+      "#      - \"central_warehouse_stage4\"": "      - \"central_warehouse_stage4\""
     },
     "road_links_overrides": {
       "airport_terminal_stage1": "    airport_terminal_stage1:\n      road_west:\n        x: -2\n        y: -4\n        flag: 1\n      road_east:\n        x: 10\n        y: -4\n        flag: 1\n"
