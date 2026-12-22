@@ -13,7 +13,7 @@
 ```
 
 - [桌面入口](../Play_Megapolis_407.bat)用 Windows PowerShell 调用 [start_game.ps1](start_game.ps1) 的 `-Desktop` 模式。默认启动离线网关、启用主机 GPU、建立 `adb reverse tcp:8765 tcp:8765`、同步变动的静态文件并启动应用。默认禁用 Quick Boot 快照，模拟器用户数据仍持久化。
-- 默认镜像长边上限 1280，最高 60 FPS、6 Mbps。`-VideoMaxSize 0` 用设备原始分辨率和 12 Mbps。窗口用 `-WindowWidth` 或 `-Fullscreen` 调整。左键点按或拖图，滚轮缩放，Ctrl + 左键拖动连续缩放，右键返回。
+- 默认使用设备原始分辨率（`-VideoMaxSize 0`），最高 60 FPS、20 Mbps（`-VideoBitRate` 可覆盖；`-VideoMaxSize 1280` 降为 8 Mbps）。默认窗口宽 2240（`2240×1260`，适配 2K 桌面；可传 `-WindowWidth 1920` 点对点或 `-Fullscreen` 全屏）。左键点按或拖图，滚轮缩放，Ctrl + 左键拖动连续缩放，右键返回。
 - 关窗默认调用 [stop_game.ps1](stop_game.ps1)。`-KeepRunningOnExit` 保持后台。手动停止时可用 `-KeepEmulator` 或 `-KeepGateway`。停止脚本按 AVD 名称定位模拟器，Android shell 超时后仍会尝试关闭，按端口停止网关。
 - [switch_language.ps1](switch_language.ps1) 支持 `-Serial` 和 `-NoRelaunch`。启动时未指定语言且设备缺少偏好时才初始化为简体中文。
 

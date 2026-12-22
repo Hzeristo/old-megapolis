@@ -11,7 +11,8 @@ param(
     [string]$Lang = "",
     [switch]$Desktop,
     [string]$ScrcpyPath = "",
-    [int]$WindowWidth = 1600,
+    [ValidateRange(0, 8192)]
+    [int]$WindowWidth = 2240,
     [switch]$Fullscreen,
     [switch]$Borderless,
     [switch]$Mute,
@@ -23,7 +24,8 @@ param(
     [switch]$ReinstallApk,
     [switch]$SkipLaunchApp,
     [ValidateRange(0, 8192)]
-    [int]$VideoMaxSize = 1280
+    [int]$VideoMaxSize = 0,
+    [string]$VideoBitRate = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -353,13 +355,20 @@ if (-not $SkipLaunchApp) {
 if ($Desktop) {
     # Force scrcpy to reuse Android SDK's adb.exe so adb reverse tunnel is never reset.
     $env:ADB = $adb
-    $videoBitRate = if ($VideoMaxSize -gt 0 -and $VideoMaxSize -le 1280) { "6M" } else { "12M" }
+    $effectiveBitRate = if ($VideoBitRate) {
+        $VideoBitRate
+    } elseif ($VideoMaxSize -gt 0 -and $VideoMaxSize -le 1280) {
+        "8M"
+    } else {
+        # Match API 28 x86 OMX.google.h264.encoder max bitrate ceiling (20000000 bps).
+        "20M"
+    }
     $scrcpyArgs = @(
         "--serial=$serial",
         "--window-title=Megapolis 4.07",
         "--no-audio",
         "--max-fps=60",
-        "--video-bit-rate=$videoBitRate",
+        "--video-bit-rate=$effectiveBitRate",
         "--stay-awake"
     )
     if ($VideoMaxSize -gt 0) {
@@ -367,7 +376,7 @@ if ($Desktop) {
     }
     if ($Fullscreen) {
         $scrcpyArgs += "--fullscreen"
-    } else {
+    } elseif ($WindowWidth -gt 0) {
         $scrcpyArgs += "--window-width=$WindowWidth"
     }
     if ($Borderless) {
