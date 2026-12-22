@@ -18,6 +18,7 @@ python tools test -p test_legacy_sync.py -v
 | [test_static_adaptation.py](tests/test_static_adaptation.py) | 静态适配合成回归、Room 1 故障注入与只读快照跨层不变量门禁 |
 | [test_mining_railway.py](tests/test_mining_railway.py) | 矿业铁路产率、改线结转与跨区货运 |
 | [test_industrial_port.py](tests/test_industrial_port.py) | 工业园区贸易港口散货船生成、订单装船、许可证入库与超时结算 |
+| [test_new_airport_transport.py](tests/test_new_airport_transport.py) | 新机场客机选站发乘客、货机装载 6 种加工品、XML 持久化与结算/取消 |
 | [test_object_refs.py](tests/test_object_refs.py) | 临时对象引用、跨批重放、歧义处理 |
 | [test_emu_ui.py](tests/test_emu_ui.py) | 离线检查 TA 定位协议、`settings.ini`、预设坐标、网格和帧差 |
 
