@@ -120,6 +120,9 @@ _ROOM0_OVERLAY_PATH = Path(__file__).resolve().parent / "content" / "classic_407
 _CLASSIC_MATERIALS_2018_PATH = (
     Path(__file__).resolve().parent / "content" / "classic_407_materials_2018.json"
 )
+_CLASSIC_PRICING_2018_PATH = (
+    Path(__file__).resolve().parent / "content" / "classic_407_pricing_2018.json"
+)
 
 
 def _load_room0_overlay() -> dict[str, Any]:
@@ -139,9 +142,27 @@ def _load_classic_materials_2018() -> dict[str, tuple[tuple[str, int], ...]]:
     return result
 
 
+def _load_classic_pricing_2018() -> dict[str, dict[str, int]]:
+    with _CLASSIC_PRICING_2018_PATH.open("r", encoding="utf-8") as fh:
+        payload = json.load(fh)
+    raw_overrides = payload.get("overrides") or {}
+    result: dict[str, dict[str, int]] = {}
+    for obj_name, fields in raw_overrides.items():
+        clean: dict[str, int] = {}
+        for k in ("level", "cost_buy_game", "build_exp"):
+            if k in fields and fields[k] is not None:
+                clean[k] = int(fields[k])
+        if clean:
+            result[str(obj_name)] = clean
+    return result
+
+
 _ROOM0_OVERLAY: dict[str, Any] = _load_room0_overlay()
 CLASSIC_407_CLASSIC_MATERIAL_OVERRIDES: dict[str, tuple[tuple[str, int], ...]] = (
     _load_classic_materials_2018()
+)
+CLASSIC_407_CLASSIC_PRICING_OVERRIDES: dict[str, dict[str, int]] = (
+    _load_classic_pricing_2018()
 )
 
 # Unified 2019 3rd-gen art style (`*_new_art` / `*_new2` / `*_new3` / `*_new`
@@ -236,7 +257,7 @@ BELTWAY_PLACE_TO_STATION: dict[str, str] = {
 #   for Road Junction / Transport Overpass, Lv.31 for Ring Road, Lv.28 for
 #   Leviathan Bridge, with stage levels capped to match so early builds advance
 #   cleanly).
-ROAD_JUNCTION_CLASSIC_OPEN_LEVEL = 9
+ROAD_JUNCTION_CLASSIC_OPEN_LEVEL = 10
 RING_ROAD_CLASSIC_OPEN_LEVEL = 31
 
 CLASSIC_407_RING_ROAD_SPECS: dict[str, dict[str, Any]] = {
@@ -1616,6 +1637,25 @@ CLASSIC_MINING_CARGO = (
 GLOBAL_CONFIG_ROOT_KEY = 10200
 GLOBAL_CONFIG_SOCNET_KEY = 10201
 GLOBAL_CONFIG_ENV_KEY = 10203
+CITY_HALL_CONFIG_ROOT_KEY_REV83782 = 10474
+CITY_HALL_CONFIG_ROOT_KEY_407 = 10492
+TAX_COLLECTOR_CONFIG_ROOT_KEY_REV83782 = 10476
+TAX_COLLECTOR_CONFIG_ROOT_KEY_407 = 10494
+CITY_HALL_AUTO_PRESENT_KEY_REV83782 = 11291
+CITY_HALL_AUTO_PRESENT_KEY_407 = 11301
+# Verified `scq_city_hall_config_info` (0x013f5150), `scq_city_tax_collector_config_info`
+# (0x013f53f0), and `city_hall_auto_present` (0x013f3330 -> country_config+424 -> 0x013e45e0)
+# key-ID shifts inside global config (`10200 -> 10201 -> 10203`):
+#   - `10474 -> 10492`, `10475 -> 10493` (+18): default City Hall type (`city_hall_new_art`)
+#   - `10476 -> 10494`, `10477 -> 10495` (+18): default Tax Office type (`tax_collector_new_art`)
+#   - `11291 -> 11301` (+10): initial free City Hall salary operations (`50`) granted on completion
+REV83782_TO_407_CITY_HALL_CONFIG_KEY_MAP: dict[int, int] = {
+    10474: 10492,
+    10475: 10493,
+    10476: 10494,
+    10477: 10495,
+    11291: 11301,
+}
 TRANSPORT_CONFIG_ROOT_KEY_REV83782 = 10505
 ROOM_RESOURCES_ROOT_KEY_REV83782 = 11135
 ROOM_RESOURCES_ROOT_KEY_407 = 11145
@@ -1995,10 +2035,12 @@ def _remap_global_config_sections(
     remapped_uber_telecom: dict[str, int],
     remapped_spaceport: dict[str, int] | None = None,
     remapped_rooms_coordinates: dict[str, int] | None = None,
-) -> tuple[int, int, int, int, int, int]:
+    remapped_city_hall: dict[str, int] | None = None,
+) -> tuple[int, int, int, int, int, int, int]:
     """Remap shifted rev-83782 global config sections inside `10200 -> 10201 -> 10203`.
 
     Handles sentinel-headed sections in-place:
+      - `10474 -> 10492`, `10476 -> 10494`, `11291 -> 11301`: City Hall, Tax Collector, and `city_hall_auto_present`
       - `10505 -> 10523`: `city_transport_config`
       - `10564 -> 10582`: `rooms_coordinates` (all room/zone anchor & expansion formulas)
       - `11135 -> 11145`: `room_resources` (4.07 room resource loader at 0x013303aa)
@@ -2015,15 +2057,17 @@ def _remap_global_config_sections(
     size_bits = tag & 0xC0
     base_type = tag & 0x3F
     if base_type != 0x00 or size_bits == 0:
-        return _skip_abba2_value(raw, pos), 0, 0, 0, 0, 0
+        return _skip_abba2_value(raw, pos), 0, 0, 0, 0, 0, 0
     cnt, p = _read_count(raw, pos + 1, size_bits)
     n_tc = 0
     n_rc = 0
     n_uc = 0
     n_ut = 0
     n_sp = 0
+    n_ch = 0
     sp_counts = remapped_spaceport if remapped_spaceport is not None else {}
     rc_counts = remapped_rooms_coordinates if remapped_rooms_coordinates is not None else {}
+    ch_counts = remapped_city_hall if remapped_city_hall is not None else {}
     for _ in range(cnt):
         k = struct.unpack_from("<H", raw, p)[0]
         p += 2
@@ -2050,7 +2094,26 @@ def _remap_global_config_sections(
                 ek_off = p
                 ek = struct.unpack_from("<H", raw, ek_off)[0]
                 p += 2
-                if ek == TRANSPORT_CONFIG_ROOT_KEY_REV83782:
+                if ek in (
+                    CITY_HALL_CONFIG_ROOT_KEY_REV83782,
+                    TAX_COLLECTOR_CONFIG_ROOT_KEY_REV83782,
+                ):
+                    new_ek = REV83782_TO_407_CITY_HALL_CONFIG_KEY_MAP[ek]
+                    struct.pack_into("<H", raw, ek_off, new_ek)
+                    tag_name = f"{ek}->{new_ek}"
+                    ch_counts[tag_name] = ch_counts.get(tag_name, 0) + 1
+                    p, sub = _remap_abba2_subtree_keys(
+                        raw, p, REV83782_TO_407_CITY_HALL_CONFIG_KEY_MAP, ch_counts
+                    )
+                    n_ch += 1 + sub
+                elif ek == CITY_HALL_AUTO_PRESENT_KEY_REV83782:
+                    new_ek = CITY_HALL_AUTO_PRESENT_KEY_407
+                    struct.pack_into("<H", raw, ek_off, new_ek)
+                    tag_name = f"{ek}->{new_ek}"
+                    ch_counts[tag_name] = ch_counts.get(tag_name, 0) + 1
+                    p = _skip_abba2_value(raw, p)
+                    n_ch += 1
+                elif ek == TRANSPORT_CONFIG_ROOT_KEY_REV83782:
                     new_ek = REV83782_TO_407_TRANSPORT_CONFIG_KEY_MAP[ek]
                     struct.pack_into("<H", raw, ek_off, new_ek)
                     tag_name = f"{ek}->{new_ek}"
@@ -2103,7 +2166,7 @@ def _remap_global_config_sections(
                     n_sp += 1 + sub
                 else:
                     p = _skip_abba2_value(raw, p)
-    return p, n_tc, n_uc, n_ut, n_sp, n_rc
+    return p, n_tc, n_uc, n_ut, n_sp, n_rc, n_ch
 
 
 def _encode_dict_header(count: int) -> bytes:
@@ -4078,6 +4141,15 @@ def adapt_city_items_for_407(
                 "contract_outputs": tuple(dict.fromkeys(p_contract_out)),
             }
 
+    for p_nm, p_ov in CLASSIC_407_CLASSIC_PRICING_OVERRIDES.items():
+        pm = pre_obj_meta.get(p_nm)
+        if pm is None:
+            continue
+        if "level" in p_ov:
+            pm["level"] = p_ov["level"]
+        if "cost_buy_game" in p_ov:
+            pm["cost_buy_game"] = p_ov["cost_buy_game"]
+
     (
         dynamic_complex_rewires,
         global_req_replace,
@@ -4160,6 +4232,7 @@ def adapt_city_items_for_407(
     nested_keys_remapped = 0
     transport_config_keys_remapped = 0
     rooms_coordinates_keys_remapped = 0
+    city_hall_config_keys_remapped = 0
     unique_collections_keys_remapped = 0
     uber_telecom_config_keys_remapped = 0
     spaceport_config_keys_remapped = 0
@@ -4183,6 +4256,7 @@ def adapt_city_items_for_407(
     post_407_places_disabled = 0
     classic_rail_materials_restored = 0
     classic_materials_2018_restored = 0
+    classic_pricing_2018_restored = 0
     classic_3rd_gen_art_unified = 0
     compat_house_leisure_patched = 0
     classic_item_chains_patched = 0
@@ -4196,6 +4270,7 @@ def adapt_city_items_for_407(
     remapped_nested: dict[str, int] = {}
     remapped_transport: dict[str, int] = {}
     remapped_rooms_coordinates: dict[str, int] = {}
+    remapped_city_hall: dict[str, int] = {}
     remapped_collections: dict[str, int] = {}
     remapped_uber_telecom: dict[str, int] = {}
     remapped_spaceport: dict[str, int] = {}
@@ -4246,7 +4321,7 @@ def adapt_city_items_for_407(
                     )
         if root_key == GLOBAL_CONFIG_ROOT_KEY:
             gc_val_start = pos
-            pos, n_tc, n_uc, n_ut, n_sp, n_rc = _remap_global_config_sections(
+            pos, n_tc, n_uc, n_ut, n_sp, n_rc, n_ch = _remap_global_config_sections(
                 raw,
                 pos,
                 remapped_transport,
@@ -4254,9 +4329,11 @@ def adapt_city_items_for_407(
                 remapped_uber_telecom,
                 remapped_spaceport,
                 remapped_rooms_coordinates,
+                remapped_city_hall,
             )
             transport_config_keys_remapped += n_tc
             rooms_coordinates_keys_remapped += n_rc
+            city_hall_config_keys_remapped += n_ch
             unique_collections_keys_remapped += n_uc
             uber_telecom_config_keys_remapped += n_ut
             spaceport_config_keys_remapped += n_sp
@@ -4404,7 +4481,7 @@ def adapt_city_items_for_407(
                 shop_vis_val_off = pos + 1
             elif eff_k == SHOP_ACTION_OVERRIDE_407_KEY and vtag == 0x01:
                 shop_action_override_val_off = pos + 1
-            elif eff_k in (17, 20, 43, 46, 65, 66, 96, 121) and vtag == 0x04:
+            elif eff_k in (17, 20, 31, 43, 46, 65, 66, 96, 121) and vtag == 0x04:
                 i32_val_offs[eff_k] = pos + 1
             elif k == 6 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 creates_val_span = (pos, _skip_abba2_value(raw, pos))
@@ -5180,6 +5257,33 @@ def adapt_city_items_for_407(
             chain_patch = {**dyn_cp, **static_cp}
         else:
             chain_patch = static_cp if static_cp is not None else dyn_cp
+        # Restore authentic 2013–2018 Megapolis unlock levels, coin costs, and
+        # completion XP on the 73 Room-0 landmark/infrastructure groups that
+        # rev-83782 rewrote onto the 2024 Megapolis 2.0 `1.12^n` / `1.25^k` ladder.
+        # Runs before `chain_patch` and `effective_level_caps` so Ring Road
+        # Rule-A early-megabuck caps remain authoritative on `_real`/stages.
+        classic_pricing_override = CLASSIC_407_CLASSIC_PRICING_OVERRIDES.get(type_name)
+        if classic_pricing_override:
+            restored_2018_pricing = False
+            for field_nm, abba_key in (
+                ("level", 46),
+                ("cost_buy_game", 17),
+                ("build_exp", 31),
+            ):
+                if field_nm not in classic_pricing_override:
+                    continue
+                desired_val = int(classic_pricing_override[field_nm])
+                if abba_key in i32_val_offs:
+                    if struct.unpack_from("<i", raw, i32_val_offs[abba_key])[0] != desired_val:
+                        struct.pack_into("<i", raw, i32_val_offs[abba_key], desired_val)
+                        restored_2018_pricing = True
+                elif abba_key not in present_407_keys:
+                    extra_kvs.append(struct.pack("<HBi", abba_key, 0x04, desired_val))
+                    present_407_keys.add(abba_key)
+                    restored_2018_pricing = True
+            if restored_2018_pricing:
+                classic_pricing_2018_restored += 1
+
         if chain_patch is not None:
             patched_chain = False
             if chain_patch.get("clear_requires"):
@@ -5568,6 +5672,7 @@ def adapt_city_items_for_407(
         "nested_keys_remapped": nested_keys_remapped,
         "transport_config_keys_remapped": transport_config_keys_remapped,
         "rooms_coordinates_keys_remapped": rooms_coordinates_keys_remapped,
+        "city_hall_config_keys_remapped": city_hall_config_keys_remapped,
         "unique_collections_keys_remapped": unique_collections_keys_remapped,
         "uber_telecom_config_keys_remapped": uber_telecom_config_keys_remapped,
         "spaceport_config_keys_remapped": spaceport_config_keys_remapped,
@@ -5592,6 +5697,7 @@ def adapt_city_items_for_407(
         "post_407_places_disabled": post_407_places_disabled,
         "classic_rail_materials_restored": classic_rail_materials_restored,
         "classic_materials_2018_restored": classic_materials_2018_restored,
+        "classic_pricing_2018_restored": classic_pricing_2018_restored,
         "classic_3rd_gen_art_unified": classic_3rd_gen_art_unified,
         "compat_house_leisure_patched": compat_house_leisure_patched,
         "classic_item_chains_patched": classic_item_chains_patched,
@@ -5606,6 +5712,7 @@ def adapt_city_items_for_407(
         "remapped_nested_counts": dict(sorted(remapped_nested.items())),
         "remapped_transport_config_counts": dict(sorted(remapped_transport.items())),
         "remapped_rooms_coordinates_counts": dict(sorted(remapped_rooms_coordinates.items())),
+        "remapped_city_hall_config_counts": dict(sorted(remapped_city_hall.items())),
         "remapped_unique_collections_counts": dict(sorted(remapped_collections.items())),
         "remapped_uber_telecom_config_counts": dict(sorted(remapped_uber_telecom.items())),
         "remapped_spaceport_config_counts": dict(sorted(remapped_spaceport.items())),
@@ -5680,7 +5787,8 @@ quest_goals_hints_templates:
     - {source: field, action: center}
     - {source: visit_room}
   "event:change_tax":
-    - {source: field, object: city_hall_new}
+    - {source: field, object: tax_collector_new_art}
+    - {source: field, object: tax_collector}
     - {source: field}
   "event:tourists_collect":
     - {source: field}
@@ -6940,44 +7048,261 @@ def adapt_city_hierarchy_for_407(
     }
 
 
-def _restore_beltway_road_buildsites(text: str) -> str:
-    """Use the classic construction classes for the surviving ground and tunnel tiles."""
-    road_numbers = r"(?:1[23]|8[4-9]|9[0-9]|10[0134])"
-    template = re.compile(
-        r"(?m)^  - &(?:beltway_road_template"
-        + road_numbers
-        + r"|beltway_vert_tunnel[56]_template|template_vert_tunnel4_autobuild)\n"
-        r"(?:^    .*\n|^#.*\n)*"
+def _adapt_room0_prebuilt_beltway_roads(text: str) -> tuple[str, dict[str, int]]:
+    """Convert Room-0 Ring Road ground & underwater-tunnel segments (`railroad -> "0" -> map`)
+    to pre-built `type: "fake"` finished tiles matching Room-0 passenger railways and
+    Room-1 pre-built tracks, while preserving all 38 `type: "building"` Ring Road hubs,
+    bridges, and tunnel portals as well as `map.train` (`undersea_tunnel_quest`, pipelines).
+
+    Idempotent on Pass 2: returns zero-change stats and byte-identical YAML.
+    """
+    lines = text.splitlines(keepends=True)
+    default_eol = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    stats = {
+        "room0_prebuilt_beltway_templates": 0,
+        "room0_prebuilt_beltway_tiles": 0,
+    }
+
+    tpl_anchor_re = re.compile(r"^\s*-\s*&([A-Za-z0-9_]+)\b")
+    bw_tpl_name_re = re.compile(
+        r"^(?:beltway_road_template(?:1[23]|8[4-9]|9[0-9]|10[0-6])"
+        r"|beltway_(?:uw|vert|hor)_tunnel\d+_template"
+        r"|template_vert_tunnel4_autobuild)$"
     )
-
-    def restore_template(match: re.Match[str]) -> str:
-        block = re.sub(
-            rf'(?m)^(    class: ")beltway_road({road_numbers})"$',
-            r'\1beltway_road_buildsite\2"',
-            match[0],
-        )
-        block = re.sub(
-            r'(?m)^(    class: ")(beltway_vert_tunnel[456])(?:_autobuild)?"$',
-            r'\1\2_buildsite"',
-            block,
-        )
-        return re.sub(r'(?m)^    type: "fake"\n', "", block)
-
-    text = template.sub(restore_template, text)
-    ground = re.compile(
-        r'(?m)^      - class: "beltway_road(84|85|86|94)_free"[^\n]*\n'
-        r'(?:^        .*\n)*'
+    bw_tpl_ref_re = re.compile(
+        r"<<:\s*\*(?:beltway_road_template(?:1[23]|8[4-9]|9[0-9]|10[0-6])"
+        r"|beltway_(?:uw|vert|hor)_tunnel\d+_template"
+        r"|template_vert_tunnel4_autobuild)\b"
     )
+    bw_cls_match_re = re.compile(
+        r'class:\s*["\']?beltway_(?:road|uw_tunnel|vert_tunnel|hor_tunnel|crossing)'
+    )
+    bw_road_bs_re = re.compile(
+        r'(class:\s*["\']?)beltway_road_buildsite(1[23]|8[4-9]|9[0-9]|10[0134])(["\']?)'
+    )
+    bw_road_free_re = re.compile(
+        r'(class:\s*["\']?)beltway_road(84|85|86|94)_free(["\']?)'
+    )
+    bw_tunnel_re = re.compile(
+        r'(class:\s*["\']?)(beltway_(?:uw|vert|hor)_tunnel\d+)(?:_buildsite|_autobuild|_fake)(["\']?)'
+    )
+    type_line_re = re.compile(r'^(\s*(?:-\s+)?)type:\s*(["\']?)([A-Za-z0-9_]+)\2(\s*(?:#.*)?)$')
+    pos_re = re.compile(r"(?<![a-z_])pos:\s*\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]")
+    req_line_re = re.compile(r"^(\s*)require:\s*(.*)$")
 
-    def restore_ground(match: re.Match[str]) -> str:
-        block = match[0].replace(f"beltway_road{match[1]}_free", f"beltway_road_buildsite{match[1]}", 1)
-        if "\n        placeholder:" not in block:
-            first, rest = block.split("\n", 1)
-            block = f"{first}\n        placeholder: milestones\n{rest}"
-        return block
+    def _split_eol(s: str) -> tuple[str, str]:
+        if s.endswith("\r\n"):
+            return s[:-2], "\r\n"
+        if s.endswith("\n"):
+            return s[:-1], "\n"
+        return s, ""
 
-    text = ground.sub(restore_ground, text)
-    return re.sub(r'(?m)^(        class: ")(beltway_uw_tunnel[123])_fake"$', r'\1\2_buildsite"', text)
+    def _rewrite_bw_class(body: str) -> str:
+        body = bw_road_bs_re.sub(r"\1beltway_road\2\3", body)
+        body = bw_road_free_re.sub(r"\1beltway_road\2\3", body)
+        body = bw_tunnel_re.sub(r"\1\2\3", body)
+        return body
+
+    def _normalize_r0_bw_block(orig_block: list[str]) -> list[str]:
+        new_block: list[str] = []
+        has_fake_type = False
+        skip_req_indent: int | None = None
+
+        for raw_ln in orig_block:
+            body, eol = _split_eol(raw_ln)
+            eol = eol or default_eol
+            stripped = body.lstrip()
+
+            if stripped.startswith("#"):
+                new_block.append(raw_ln)
+                continue
+
+            indent = len(body) - len(stripped)
+            if skip_req_indent is not None:
+                if stripped and indent > skip_req_indent:
+                    continue
+                skip_req_indent = None
+
+            m_req = req_line_re.match(body)
+            if m_req:
+                rest = m_req.group(2).split("#", 1)[0].strip()
+                if not rest:
+                    skip_req_indent = len(m_req.group(1))
+                continue
+
+            body = _rewrite_bw_class(body)
+
+            mt = type_line_re.match(body)
+            if mt:
+                if has_fake_type:
+                    continue
+                if mt.group(3) != "fake":
+                    body = f'{mt.group(1)}type: "fake"{mt.group(4)}'
+                has_fake_type = True
+
+            new_block.append(body + eol)
+
+        if not has_fake_type:
+            insert_at = 1
+            for k, ln in enumerate(new_block):
+                if pos_re.search(ln):
+                    insert_at = k + 1
+                    break
+            new_block.insert(insert_at, f'        type: "fake"{default_eol}')
+
+        if new_block != orig_block:
+            stats["room0_prebuilt_beltway_tiles"] += 1
+        return new_block
+
+    out_lines: list[str] = []
+    in_templates = False
+    cur_tpl_anchor: str | None = None
+    cur_tpl_buf: list[str] = []
+
+    def _flush_tpl() -> None:
+        nonlocal cur_tpl_anchor, cur_tpl_buf
+        if not cur_tpl_buf:
+            return
+        if cur_tpl_anchor and bw_tpl_name_re.match(cur_tpl_anchor):
+            rebuilt_tpl: list[str] = []
+            has_fake_type = False
+            for ln in cur_tpl_buf:
+                body, eol = _split_eol(ln)
+                eol = eol or default_eol
+                if body.lstrip().startswith("#"):
+                    rebuilt_tpl.append(ln)
+                    continue
+                body = _rewrite_bw_class(body)
+                mt = type_line_re.match(body)
+                if mt:
+                    if has_fake_type:
+                        continue
+                    if mt.group(3) != "fake":
+                        body = f'{mt.group(1)}type: "fake"{mt.group(4)}'
+                    has_fake_type = True
+                rebuilt_tpl.append(body + eol)
+            if not has_fake_type:
+                insert_at = 1
+                for k, ln in enumerate(rebuilt_tpl):
+                    if not _split_eol(ln)[0].lstrip().startswith("#") and re.match(r"^\s*class:\s*", ln):
+                        insert_at = k + 1
+                        break
+                rebuilt_tpl.insert(insert_at, f'    type: "fake"{default_eol}')
+            if rebuilt_tpl != cur_tpl_buf:
+                stats["room0_prebuilt_beltway_templates"] += 1
+            out_lines.extend(rebuilt_tpl)
+        else:
+            out_lines.extend(cur_tpl_buf)
+        cur_tpl_anchor = None
+        cur_tpl_buf = []
+
+    i = 0
+    n = len(lines)
+    in_railroad_sec = False
+    in_railroad_room0 = False
+
+    while i < n:
+        ln = lines[i]
+        body, _ = _split_eol(ln)
+
+        if ln.startswith("railroad_templates:"):
+            in_templates = True
+            out_lines.append(ln)
+            i += 1
+            continue
+
+        if in_templates:
+            if ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+                _flush_tpl()
+                in_templates = False
+            else:
+                ma = tpl_anchor_re.match(body)
+                if ma:
+                    _flush_tpl()
+                    cur_tpl_anchor = ma.group(1)
+                    cur_tpl_buf = [ln]
+                elif cur_tpl_anchor is not None:
+                    cur_tpl_buf.append(ln)
+                else:
+                    out_lines.append(ln)
+                i += 1
+                continue
+
+        if ln.startswith("railroad:"):
+            in_railroad_sec = True
+            in_railroad_room0 = False
+            out_lines.append(ln)
+            i += 1
+            continue
+        if in_railroad_sec and ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+            in_railroad_sec = False
+            in_railroad_room0 = False
+            out_lines.append(ln)
+            i += 1
+            continue
+        if in_railroad_sec and ln.startswith("  ") and not ln.startswith("    ") and ":" in ln and not ln.lstrip().startswith("#"):
+            room_key = ln.strip().split(":", 1)[0].strip().strip('"').strip("'")
+            in_railroad_room0 = room_key == "0"
+            out_lines.append(ln)
+            i += 1
+            continue
+
+        if in_railroad_room0 and re.match(r"^    map:\s*(?:#.*)?$", body):
+            out_lines.append(ln)
+            i += 1
+            while i < n:
+                ml = lines[i]
+                mb, _ = _split_eol(ml)
+                if mb.strip() and not mb.lstrip().startswith("#") and (len(mb) - len(mb.lstrip())) <= 4:
+                    break
+
+                if re.match(r"^      -\s+", mb):
+                    blk = [ml]
+                    j = i + 1
+                    while j < n:
+                        nl = lines[j]
+                        nb, _ = _split_eol(nl)
+                        if not nb.strip():
+                            break
+                        if re.match(r"^      -\s+", nb):
+                            break
+                        if nb.lstrip().startswith("#"):
+                            if "---" in nb or re.match(r"^\s*#\s*-\s+(?:<<:|class:|type:)", nb):
+                                break
+                            blk.append(nl)
+                            j += 1
+                            continue
+                        if (len(nb) - len(nb.lstrip())) <= 6:
+                            break
+                        blk.append(nl)
+                        j += 1
+
+                    is_building_item = any(
+                        not _split_eol(x)[0].lstrip().startswith("#")
+                        and re.match(r'^\s*(?:-\s+)?type:\s*["\']?building["\']?', _split_eol(x)[0])
+                        for x in blk
+                    )
+                    is_bw_road_tile = not is_building_item and any(
+                        not _split_eol(x)[0].lstrip().startswith("#")
+                        and (bw_tpl_ref_re.search(_split_eol(x)[0]) or bw_cls_match_re.search(_split_eol(x)[0]))
+                        for x in blk
+                    )
+                    if is_bw_road_tile:
+                        out_lines.extend(_normalize_r0_bw_block(blk))
+                    else:
+                        out_lines.extend(blk)
+                    i = j
+                    continue
+
+                out_lines.append(ml)
+                i += 1
+            continue
+
+        out_lines.append(ln)
+        i += 1
+
+    _flush_tpl()
+    return "".join(out_lines), stats
 
 
 def _restore_beltway_route_links(text: str) -> str:
@@ -7631,7 +7956,8 @@ def adapt_city_options_for_407(
             rebuilt_lines.append(logistics_connector)
         rebuilt_lines.append(line)
     _flush_zro_extras("\n")
-    out = _restore_beltway_road_buildsites(_restore_beltway_route_links("".join(rebuilt_lines)))
+    out = _restore_beltway_route_links("".join(rebuilt_lines))
+    out, r0_bw_stats = _adapt_room0_prebuilt_beltway_roads(out)
     out, r1_rail_stats = _adapt_room1_prebuilt_railroads(out)
 
     has_templates = any(line.startswith("quest_goals_hints_templates:") for line in out.splitlines())
@@ -7649,6 +7975,8 @@ def adapt_city_options_for_407(
         "dst": str(dst),
         "injected_quest_goals_hints_templates": injected,
         "beltway_requires_rewired": beltway_requires_rewired,
+        "room0_prebuilt_beltway_templates": r0_bw_stats["room0_prebuilt_beltway_templates"],
+        "room0_prebuilt_beltway_tiles": r0_bw_stats["room0_prebuilt_beltway_tiles"],
         "room1_prebuilt_rail_tiles": r1_rail_stats["room1_prebuilt_rail_tiles"],
         "room1_mining_road_shells_restored": r1_rail_stats["room1_mining_road_shells_restored"],
         "room1_commented_rail_tiles_restored": r1_rail_stats["room1_commented_rail_tiles_restored"],
@@ -7700,6 +8028,7 @@ def extract_catalog_from_abba2(
 
     wanted_int_keys = {
         1: "abandoned_length",
+        3: "automate_count",
         5: "time_build_length",
         17: "cost_buy_game",
         20: "cost_buy_real",
@@ -8756,6 +9085,31 @@ def extract_global_configs_from_abba2(
             if zones_out:
                 rooms_coordinates[str(rid)] = zones_out
 
+    city_hall_config: dict[str, Any] = {}
+    ch_raw = prod_cfg.get(CITY_HALL_CONFIG_ROOT_KEY_407)
+    ch_type_key = 10493
+    if ch_raw is None:
+        ch_raw = prod_cfg.get(CITY_HALL_CONFIG_ROOT_KEY_REV83782)
+        ch_type_key = 10475
+    if isinstance(ch_raw, list):
+        ch_type = dict(ch_raw).get(ch_type_key)
+        if isinstance(ch_type, str) and ch_type:
+            city_hall_config["city_hall_type"] = ch_type
+    tc_raw = prod_cfg.get(TAX_COLLECTOR_CONFIG_ROOT_KEY_407)
+    tc_type_key = 10495
+    if tc_raw is None:
+        tc_raw = prod_cfg.get(TAX_COLLECTOR_CONFIG_ROOT_KEY_REV83782)
+        tc_type_key = 10477
+    if isinstance(tc_raw, list):
+        tc_type = dict(tc_raw).get(tc_type_key)
+        if isinstance(tc_type, str) and tc_type:
+            city_hall_config["tax_collector_type"] = tc_type
+    auto_present = prod_cfg.get(CITY_HALL_AUTO_PRESENT_KEY_407)
+    if auto_present is None:
+        auto_present = prod_cfg.get(CITY_HALL_AUTO_PRESENT_KEY_REV83782)
+    if isinstance(auto_present, int):
+        city_hall_config["city_hall_auto_present"] = int(auto_present)
+
     return {
         "spaceport_config": parse_spaceport_like(prod_cfg.get(11421)),
         "research_base_config": parse_spaceport_like(prod_cfg.get(11671)),
@@ -8763,6 +9117,7 @@ def extract_global_configs_from_abba2(
         "action_costs": action_costs,
         "military_orders_config": mil_cfg,
         "rooms_coordinates": rooms_coordinates,
+        "city_hall_config": city_hall_config,
     }
 
 

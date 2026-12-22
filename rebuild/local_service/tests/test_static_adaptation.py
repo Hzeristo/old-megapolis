@@ -815,17 +815,21 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             self.assertNotIn("beltway_geo_quantum", qtags_of(ob), bk)
             self.assertNotIn(108, ob, bk)
 
-        # Rule-A levels & sequential key 626 prerequisites on both targets
-        self.assertEqual(objs["road_junction_buildsite"][46], [9])
-        self.assertEqual(objs["road_junction_buildsite_real"][46], [9])
+        # Classic 2013–2018 coin levels/prices + Rule-A early megabuck levels & sequential key 626 prerequisites
+        self.assertEqual(objs["road_junction_buildsite"][46], [19])
+        self.assertEqual(objs["road_junction_buildsite"][17], [300_000])
+        self.assertEqual(objs["road_junction_buildsite_real"][46], [10])
         self.assertEqual(cnf_clauses_of(objs["road_junction_buildsite"]), [])
-        self.assertEqual(objs["transport_overpass_buildsite"][46], [11])
-        self.assertEqual(objs["transport_overpass_buildsite_real"][46], [9])
-        self.assertEqual(objs["transport_overpass_stage1"][46], [9])
+        self.assertEqual(objs["transport_overpass_buildsite"][46], [23])
+        self.assertEqual(objs["transport_overpass_buildsite"][17], [600_000])
+        self.assertEqual(objs["transport_overpass_buildsite_real"][46], [10])
+        self.assertEqual(objs["transport_overpass_stage1"][46], [10])
         self.assertEqual(cnf_clauses_of(objs["transport_overpass_buildsite"]), [["road_junction"]])
         self.assertEqual(cnf_clauses_of(objs["transport_overpass_buildsite_real"]), [["road_junction"]])
-        self.assertEqual(objs["bridge_leviathan_buildsite"][46], [28])
-        self.assertEqual(objs["bridge_leviathan_buildsite_real"][46], [28])
+        self.assertEqual(objs["bridge_leviathan_buildsite"][46], [55])
+        self.assertEqual(objs["bridge_leviathan_buildsite"][17], [535_000])
+        self.assertEqual(objs["bridge_leviathan_buildsite_real"][46], [31])
+        self.assertEqual(objs["bridge_leviathan_stage1"][46], [31])
         self.assertEqual(
             cnf_clauses_of(objs["bridge_leviathan_buildsite"]),
             [["beltway_ring_stage1", "beltway_ring_stage2", "beltway_ring_stage3"]],
@@ -840,9 +844,11 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         )
         self.assertEqual(cnf_clauses_of(objs["beltway_geo_quantum_buildsite"]), [["bridge_leviathan_stage1"]])
         self.assertEqual(cnf_clauses_of(objs["beltway_geo_quantum_buildsite_real"]), [["bridge_leviathan_stage1"]])
-        self.assertEqual(objs["beltway_cobra_buildsite"][46], [78])
+        self.assertEqual(objs["beltway_cobra_buildsite"][46], [31])
+        self.assertEqual(objs["beltway_cobra_buildsite"][17], [30_000])
         self.assertEqual(objs["beltway_cobra_buildsite_real"][46], [31])
         self.assertEqual(objs["beltway_cobra_stage1"][46], [31])
+        self.assertEqual(objs["beltway_cobra_stage1"][31], [700])
         self.assertEqual(cnf_clauses_of(objs["beltway_cobra_buildsite"]), [["beltway_costalis_stage3"]])
         self.assertEqual(cnf_clauses_of(objs["beltway_cobra_buildsite_real"]), [["beltway_costalis_stage3"]])
         for nm in (
@@ -852,12 +858,131 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         ):
             self.assertEqual(cnf_clauses_of(objs[nm]), [["beltway_boomslang_stage1"]], nm)
 
+    def test_classic_2018_pricing_and_level_restoration_synthetic(self) -> None:
+        b = Abba2Builder()
+        # 1. Red Gate Bridge (inflated Lv.92 / 10,145,100 / exp 19,800; buildsite lacks key 31)
+        b.add_object("bridge_red_gate_place", "building_place", {
+            6: b.targets("bridge_red_gate_buildsite"), 46: 24, 61: -71187, 10070: b.rooms(0),
+        })
+        b.add_object("bridge_red_gate_buildsite", "railroad_bridge_object_base", {
+            17: 10_145_100, 46: 92, 69: "bridge_red_gate", 10070: b.rooms(0),
+        })
+        b.add_object("bridge_red_gate_buildsite_real", "railroad_bridge_object_base", {
+            20: 1, 46: 92, 69: "bridge_red_gate", 10070: b.rooms(0),
+        })
+        b.add_object("bridge_red_gate", "railroad_bridge_object_base", {
+            31: 19_800, 46: 92, 10070: b.rooms(0),
+        })
+        # 2. Royal Station (inflated Lv.59 / 1,477,500)
+        b.add_object("train_royal_station_buildsite", "train_station_x_buildsite_base", {
+            17: 1_477_500, 31: 100, 46: 59, 69: "train_royal_station_stage1", 10070: b.rooms(0),
+        })
+        b.add_object("train_royal_station_buildsite_real", "train_station_x_buildsite_base", {
+            20: 1, 31: 100, 46: 59, 69: "train_royal_station_stage1", 10070: b.rooms(0),
+        })
+        b.add_object("train_royal_station_stage4", "train_station_x_buildsite_base", {
+            17: 1_477_500, 31: 1500, 46: 59, 10070: b.rooms(0),
+        })
+        # 3. Underground Railroad Tunnel Entrance (inflated 133,800 / Lv.1)
+        b.add_object("railroad_tunnel1_place", "building_place", {
+            6: b.targets("railroad_tunnel1_buildsite"), 46: 16, 61: -71191, 10070: b.rooms(0),
+        })
+        b.add_object("railroad_tunnel1_buildsite", "railroad_tunnel_object_base", {
+            17: 133_800, 31: 100, 46: 1, 69: "railroad_tunnel1", 10070: b.rooms(0),
+        })
+        b.add_object("railroad_tunnel1_buildsite_real", "railroad_tunnel_object_base", {
+            20: 1, 31: 100, 46: 1, 69: "railroad_tunnel1", 10070: b.rooms(0),
+        })
+        b.add_object("railroad_tunnel1", "railroad_tunnel_object_base", {
+            17: 133_800, 31: 500, 46: 1, 10070: b.rooms(0),
+        })
+        # 4. Noah's Ark (inflated Lv.94 / 12,726,000 / exp 35,000; early MB stays Lv.28)
+        b.add_object("noahs_ark_buildsite", "buildsite_terrain_base", {
+            17: 12_726_000, 46: 94, 69: "noahs_ark_stage2", 10070: b.rooms(0),
+        })
+        b.add_object("noahs_ark_buildsite_real", "buildsite_terrain_base", {
+            20: 13, 46: 28, 69: "noahs_ark_stage2", 10070: b.rooms(0),
+        })
+        b.add_object("noahs_ark_stage2", "terrain_base", {
+            31: 35_000, 46: 1, 10070: b.rooms(0),
+        })
+
+        src = self.root / "pricing_syn.bin"
+        p1 = self.root / "pricing_syn_p1.bin"
+        p2 = self.root / "pricing_syn_p2.bin"
+        src.write_bytes(b.to_bytes())
+        s1 = adapt_city_items_for_407(src, p1)
+        s2 = adapt_city_items_for_407(p1, p2)
+        self.assertGreater(s1["classic_pricing_2018_restored"], 0)
+        self.assertEqual(s2["classic_pricing_2018_restored"], 0)
+        self.assertEqual(p1.read_bytes(), p2.read_bytes(), "Classic pricing adaptation must be idempotent")
+
+        objs, _ = parse_abba2(p1.read_bytes(), want_obj_keys=None)
+        self.assertEqual(objs["bridge_red_gate_buildsite"][46], [24])
+        self.assertEqual(objs["bridge_red_gate_buildsite"][17], [41_000])
+        self.assertEqual(objs["bridge_red_gate_buildsite"][31], [100])
+        self.assertEqual(objs["bridge_red_gate_buildsite_real"][46], [24])
+        self.assertEqual(objs["bridge_red_gate_buildsite_real"][20], [1])
+        self.assertEqual(objs["bridge_red_gate"][46], [24])
+        self.assertEqual(objs["bridge_red_gate"][31], [300])
+        self.assertEqual(objs["train_royal_station_buildsite"][46], [24])
+        self.assertEqual(objs["train_royal_station_buildsite"][17], [778_000])
+        self.assertEqual(objs["train_royal_station_buildsite_real"][46], [24])
+        self.assertEqual(objs["train_royal_station_stage4"][17], [778_000])
+        self.assertEqual(objs["railroad_tunnel1_buildsite"][46], [24])
+        self.assertEqual(objs["railroad_tunnel1_buildsite"][17], [36_000])
+        self.assertEqual(objs["railroad_tunnel1"][17], [36_000])
+        self.assertEqual(objs["railroad_tunnel1_place"][46], [1])
+        self.assertEqual(objs["noahs_ark_buildsite"][46], [78])
+        self.assertEqual(objs["noahs_ark_buildsite"][17], [3_400_000])
+        self.assertEqual(objs["noahs_ark_buildsite_real"][46], [28])
+        self.assertEqual(objs["noahs_ark_stage2"][31], [2_200])
+
     def test_options_and_quests_and_earth_synthetic(self) -> None:
         o_src = self.root / "options.yml"
         o_p1 = self.root / "options_407.yml"
         o_p2 = self.root / "options_407_p2.yml"
         o_src.write_text(
-            'railroad:\n  "0":\n    map:\n'
+            'railroad_templates:\n'
+            '  - &beltway_road_template84\n'
+            '    class: "beltway_road_buildsite84"\n'
+            '    level: 31\n'
+            '  - &beltway_road_template102\n'
+            '    class: "beltway_road_buildsite102"\n'
+            '    level: 9\n'
+            '  - &beltway_road_template103\n'
+            '    class: "beltway_road103"\n'
+            '    type: "fake"\n'
+            '    level: 9\n'
+            '  - &beltway_road_template104\n'
+            '    class: "beltway_road104"\n'
+            '    type: "fake"\n'
+            '    level: 9\n'
+            '  - &beltway_uw_tunnel1_template\n'
+            '    class: "beltway_uw_tunnel1_buildsite"\n'
+            '    level: 9\n'
+            '  - &template_vert_tunnel4_autobuild\n'
+            '    class: "beltway_vert_tunnel4_autobuild"\n'
+            '    feature:\n'
+            '      - "atoll_release"\n'
+            '  - &pipe_template1\n'
+            '    class: "pipe_buildsite"\n'
+            '    level: 47\n'
+            'railroad:\n  "0":\n'
+            '    map.train:\n'
+            '      - class: "undersea_tunnel_final1"\n'
+            '        pos: [83, -95]\n'
+            '        type: "fake"\n'
+            '        require: "tunnel_inlet_out"\n'
+            '        tags: [undersea_tunnel_quest]\n'
+            '      - <<: *pipe_template1\n'
+            '        pos: [193, 183]\n'
+            '        require: "pipeline_junction_stage1"\n'
+            '        tags: ["pipeline"]\n'
+            '    map:\n'
+            '      - type: "building"\n'
+            '        pos: [18, 172]\n'
+            '        tags: ["beltway_ring", "beltway_ring_geo_quantum"]\n'
             '      - <<: *beltway_road_template102\n'
             '        pos: [25, 216]\n'
             '        next_pos: [15, 215]\n'
@@ -881,6 +1006,29 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             '        prev_pos: [25, 216]\n'
             '        require: "beltway_road7_project_stage8"\n'
             '        tags: ["beltway_ring_geo_quantum", "beltway_road"]\n'
+            '      - class: "beltway_road84_free"\n'
+            '        pos: [-100, 93]\n'
+            '        type: "start_point"\n'
+            '        require: "beltway_guron_stage1"\n'
+            '        tags: ["beltway_ying_yang_novum", "beltway_road"]\n'
+            '      - class: "beltway_crossing1_free"\n'
+            '        pos: [-98, 95]\n'
+            '        tags: ["beltway_ying_yang_novum", "beltway_road"]\n'
+            '      - <<: *beltway_uw_tunnel1_template\n'
+            '        class: "beltway_uw_tunnel1_fake"\n'
+            '        pos: [-19, -98]\n'
+            '        require: "beltway_exit_harbor_stage1"\n'
+            '        tags: ["beltway_arena_solar"]\n'
+            '      - <<: *template_vert_tunnel4_autobuild\n'
+            '        pos: [-33, -82]\n'
+            '        type: "start_point"\n'
+            '        require: "beltway_tunnel_exit1_stage1"\n'
+            '        tags: ["beltway_arena_solar"]\n'
+            '      - class: "road_with_separator"\n'
+            '        pos: [-97, 114]\n'
+            '        type: "fake"\n'
+            '        require:\n'
+            '          - "beltway_crossing1_free"\n'
             'roads:\n  "0":\n    zone_road_objects:\n      "1":\n        field_create_object_class: "city2_expand9_real"\n        objects:\n          - 100009\n'
             '    fake_segments:\n      - from: [72, 149] # Gelicon\n        to: [73, 148]\n'
             '        require:\n          - "beltway_gelicon_project_stage1"\n'
@@ -894,18 +1042,42 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         ro1 = adapt_city_options_for_407(o_src, o_p1)
         self.assertEqual(ro1["road_segments_repaired"], 1)
         self.assertGreater(ro1["zone_road_objects_restored"], 0)
+        self.assertEqual(ro1["room0_prebuilt_beltway_templates"], 4)
+        self.assertEqual(ro1["room0_prebuilt_beltway_tiles"], 8)
         o_txt = o_p1.read_text(encoding="utf-8")
         self.assertNotIn("_project_", o_txt)
+        # Beltway templates converted to finished classes + type: "fake"; non-beltway pipe untouched
+        self.assertIn('  - &beltway_road_template84\n    class: "beltway_road84"\n    type: "fake"\n', o_txt)
+        self.assertIn('  - &beltway_road_template102\n    class: "beltway_road_buildsite102"\n    type: "fake"\n', o_txt)
+        self.assertIn('  - &beltway_uw_tunnel1_template\n    class: "beltway_uw_tunnel1"\n    type: "fake"\n', o_txt)
+        self.assertIn('  - &template_vert_tunnel4_autobuild\n    class: "beltway_vert_tunnel4"\n    type: "fake"\n', o_txt)
+        self.assertIn('  - &pipe_template1\n    class: "pipe_buildsite"\n    level: 47\n', o_txt)
+        # map.train undersea_tunnel_quest and pipeline stay untouched (inlet gets beltway_aquamarine_arena tag only)
+        self.assertIn('        require: "tunnel_inlet_out"\n        tags: [undersea_tunnel_quest, beltway_aquamarine_arena]\n', o_txt)
+        self.assertIn('        pos: [193, 183]\n        require: "pipeline_junction_stage1"\n', o_txt)
+        # Ring Road building landmark and military road_with_separator stay intact
+        self.assertIn('      - type: "building"\n        pos: [18, 172]\n', o_txt)
+        self.assertIn('      - class: "road_with_separator"\n        pos: [-97, 114]\n        type: "fake"\n        require:\n          - "beltway_crossing1_free"\n', o_txt)
+        # Ring Road road & tunnel tiles are all pre-built type: "fake" with links intact and requires stripped
         self.assertIn("next_pos: [23, 215]", o_txt)
         self.assertIn("prev_pos: [16, 215]", o_txt)
-        self.assertIn("      - <<: *beltway_road_template104\n        pos: [23, 215]\n", o_txt)
-        self.assertIn('        require: "bridge_leviathan_stage1"\n', o_txt)
+        self.assertIn('      - <<: *beltway_road_template104\n        pos: [23, 215]\n        next_pos: [22, 215]\n        prev_pos: [25, 216]\n        type: "fake"\n', o_txt)
+        self.assertIn('      - class: "beltway_road84"\n        pos: [-100, 93]\n        type: "fake"\n', o_txt)
+        self.assertIn('      - class: "beltway_crossing1_free"\n        pos: [-98, 95]\n        type: "fake"\n', o_txt)
+        self.assertIn('      - <<: *beltway_uw_tunnel1_template\n        class: "beltway_uw_tunnel1"\n        pos: [-19, -98]\n        type: "fake"\n', o_txt)
+        self.assertNotIn('type: "start_point"', o_txt)
+        self.assertNotIn('require: "bridge_leviathan_stage1"', o_txt)
+        self.assertNotIn('require: "beltway_guron_stage1"', o_txt)
+        self.assertNotIn('require: "beltway_exit_harbor_stage1"', o_txt)
+        self.assertNotIn('require: "beltway_tunnel_exit1_stage1"', o_txt)
         self.assertIn('- "bridge_leviathan_buildsite"', o_txt)
         self.assertIn('- "bridge_leviathan_stage1"', o_txt)
         self.assertIn('- "beltway_geo_quantum_stage3"', o_txt)
         ro2 = adapt_city_options_for_407(o_p1, o_p2)
         self.assertEqual(ro2["road_segments_repaired"], 0)
         self.assertEqual(ro2["zone_road_objects_restored"], 0)
+        self.assertEqual(ro2["room0_prebuilt_beltway_templates"], 0)
+        self.assertEqual(ro2["room0_prebuilt_beltway_tiles"], 0)
         self.assertEqual(o_p1.read_bytes(), o_p2.read_bytes())
 
         bad_opts = self.root / "bad_options.yml"
@@ -1491,6 +1663,90 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertFalse(rz2["patched"])
         self.assertIn("city_transit_dlg.lua", rz2["already_patched_members"])
         self.assertEqual(ui_zip.read_bytes(), pass1_zip_bytes)
+
+    def test_city_hall_global_config_keys_and_automate_count_export(self) -> None:
+        b = Abba2Builder()
+        b.add_root(
+            GLOBAL_CONFIG_ROOT_KEY,
+            {
+                GLOBAL_CONFIG_SOCNET_KEY: {
+                    10202: "sqsocial",
+                    GLOBAL_CONFIG_ENV_KEY: {
+                        10204: "prod",
+                        10474: {10475: "city_hall_new_art"},
+                        10476: {10477: "tax_collector_new_art"},
+                        11291: 50,
+                    },
+                }
+            },
+        )
+        b.add_object(
+            "city_automate30",
+            "automate_base",
+            {3: 30, 20: 1, 31: 1, 82: "automation", 83: True, 90: 11101},
+        )
+        b.add_object(
+            "city_automate2500",
+            "automate_base",
+            {3: 2500, 20: 15, 31: 1, 82: "automation", 83: True, 90: 11106},
+        )
+        b.add_object(
+            "city_hall_new_art",
+            "city_hall_leisure_base",
+            {5: 60000, 17: 25000, 31: 180, 46: 8, 82: "leisures", 83: True, 90: 40123},
+        )
+        src = self.root / "city_hall_raw.bin"
+        p1 = self.root / "city_hall_p1.bin"
+        p2 = self.root / "city_hall_p2.bin"
+        src.write_bytes(b.to_bytes())
+
+        rep1 = adapt_city_items_for_407(src, p1)
+        self.assertEqual(rep1["city_hall_config_keys_remapped"], 5)
+        self.assertEqual(
+            rep1["remapped_city_hall_config_counts"],
+            {
+                "10474->10492": 1,
+                "10475->10493": 1,
+                "10476->10494": 1,
+                "10477->10495": 1,
+                "11291->11301": 1,
+            },
+        )
+        rep2 = adapt_city_items_for_407(p1, p2)
+        self.assertEqual(rep2["city_hall_config_keys_remapped"], 0)
+        self.assertEqual(p1.read_bytes(), p2.read_bytes())
+
+        # Verify raw 4.07 keys inside rk=10200 -> 10201 -> 10203 directly
+        _, roots = parse_abba2(p1, decode_extra_roots=frozenset({GLOBAL_CONFIG_ROOT_KEY}))
+        gc_prod = roots[GLOBAL_CONFIG_ROOT_KEY][0][GLOBAL_CONFIG_SOCNET_KEY][0][GLOBAL_CONFIG_ENV_KEY][0]
+        self.assertEqual(gc_prod[10492][0][10493], ["city_hall_new_art"])
+        self.assertEqual(gc_prod[10494][0][10495], ["tax_collector_new_art"])
+        self.assertEqual(gc_prod[11301], [50])
+        for old_key in (10474, 10476, 11291):
+            self.assertNotIn(old_key, gc_prod)
+
+        # Verify catalog and global config extractors
+        cat = extract_catalog_from_abba2(p1, adapted_407=True)
+        self.assertEqual(cat["city_automate30"]["automate_count"], 30)
+        self.assertEqual(cat["city_automate2500"]["automate_count"], 2500)
+        cfgs = extract_global_configs_from_abba2(p1, adapted_407=True)
+        self.assertEqual(
+            cfgs["city_hall_config"],
+            {
+                "city_hall_type": "city_hall_new_art",
+                "tax_collector_type": "tax_collector_new_art",
+                "city_hall_auto_present": 50,
+            },
+        )
+
+        # Verify event:change_tax points at 4.07 tax_collector_new_art, not 2019+ city_hall_new
+        opts_src = self.root / "city_options_raw.yml"
+        opts_dst = self.root / "city_options_407.yml"
+        opts_src.write_text("quests_options:\n  foo: bar\n", encoding="utf-8")
+        adapt_city_options_for_407(opts_src, opts_dst)
+        opts_text = opts_dst.read_text(encoding="utf-8")
+        self.assertIn("object: tax_collector_new_art", opts_text)
+        self.assertNotIn("object: city_hall_new", opts_text)
 
 
 class Room1LandmarkSyntheticTests(unittest.TestCase):
@@ -3297,12 +3553,18 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
                 ring_issues.append(f"{base}: bs/bsr cnf mismatch {bs_cnf} != {bsr_cnf}")
             if base != "road_junction" and not bs_cnf:
                 ring_issues.append(f"{base}: missing prerequisite on targets")
-            raw_bs_lv = (raw_objs[bs].get(46) or [1])[0]
-            if (bso.get(46) or [0])[0] != raw_bs_lv:
-                ring_issues.append(f"{bs}: coin level changed {bso.get(46)} != {raw_bs_lv}")
-            open_lv = 9 if base in {"road_junction", "transport_overpass"} else 31
-            raw_bsr_lv = (raw_objs[bsr].get(46) or [1])[0]
-            want_bsr_lv = open_lv if base == "transport_overpass" else min(raw_bsr_lv, open_lv)
+            # Authentic 2013–2018 classic coin levels + Rule-A early megabuck caps
+            expected_coin_lv = {
+                "road_junction": 19,
+                "transport_overpass": 23,
+                "tunnel_inlet_in": 41,
+                "tunnel_inlet_out": 41,
+                "bridge_leviathan": 55,
+            }.get(base, 31)
+            if (bso.get(46) or [0])[0] != expected_coin_lv:
+                ring_issues.append(f"{bs}: coin level {bso.get(46)} != {expected_coin_lv}")
+            open_lv = 10 if base in {"road_junction", "transport_overpass"} else 31
+            want_bsr_lv = open_lv
             if (bsro.get(46) or [0])[0] != want_bsr_lv:
                 ring_issues.append(f"{bsr}: Rule-A level {bsro.get(46)} != {want_bsr_lv}")
             for st_nm in (f"{base}_stage1", f"{base}_stage2", f"{base}_stage3", base):
@@ -3403,25 +3665,125 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         for hub in ("geo_quantum", "gelicon", "novum", "solar", "costalis", "smart", "arena"):
             self.assertTrue({f"beltway_{hub}_stage{s}" for s in (1, 2, 3)} <= rl_keys, hub)
 
-        # 4. Great Lakes beltway_ring_geo_quantum chain continuity and Room-0 fake_segments purity
+        # 4. Great Lakes beltway_ring_geo_quantum chain continuity, Room-0 pre-built Ring Road invariants, and fake_segments purity
         rr_sec = o_txt.split("railroad:\n", 1)[1].split('\n  "1":', 1)[0]
+        r0_map_sec = rr_sec.split("\n    map:\n", 1)[1]
+        tpl_sec = o_txt.split("\nrailroad:\n", 1)[0]
+        tpl_info: dict[str, tuple[str | None, str | None]] = {}
+        for m_t in re.finditer(r'(?m)^  - &([A-Za-z0-9_]+)\r?\n((?:^    .*\r?\n|^#.*\r?\n)*)', tpl_sec):
+            clean_t = "\n".join(l for l in m_t.group(2).splitlines() if not l.lstrip().startswith("#"))
+            mc = re.search(r'(?m)^    class:\s*"?([^"\s#]+)"?', clean_t)
+            mt = re.search(r'(?m)^    type:\s*"?([^"\s#]+)"?', clean_t)
+            tpl_info[m_t.group(1)] = (mc.group(1) if mc else None, mt.group(1) if mt else None)
+
         gq_nodes: dict[tuple[int, int], dict[str, Any]] = {}
-        for m in re.finditer(r'(?ms)^      - [^\n]+\n.*?(?=^      - |^ {0,4}[\w"\']|\Z)', rr_sec):
-            blk = m.group(0)
-            if "beltway_ring_geo_quantum" not in blk:
+        prebuilt_bw_tiles: list[tuple[tuple[int, int] | None, str | None]] = []
+        prebuilt_bw_buildings = 0
+        prebuilt_bw_issues: list[str] = []
+        active_r0_blocks: list[str] = []
+        cur_blk: list[str] = []
+        for ln in r0_map_sec.splitlines():
+            s = ln.lstrip()
+            if not s or s.startswith("#"):
                 continue
+            if re.match(r"^      -\s+", ln):
+                if cur_blk:
+                    active_r0_blocks.append("\n".join(cur_blk))
+                cur_blk = [ln]
+            elif cur_blk and (len(ln) - len(s)) >= 8:
+                cur_blk.append(ln)
+            else:
+                if cur_blk:
+                    active_r0_blocks.append("\n".join(cur_blk))
+                    cur_blk = []
+        if cur_blk:
+            active_r0_blocks.append("\n".join(cur_blk))
+
+        # Independently derive expected Room-0 Ring Road non-building tile positions from read-only snapshot + 30 restored junction tiles
+        raw_opts_txt = self.inputs["raw_opts"].read_text(encoding="utf-8", errors="replace")
+        raw_r0_map = raw_opts_txt.split("railroad:\n", 1)[1].split('\n  "1":', 1)[0].split("\n    map:\n", 1)[1]
+        raw_tpl_sec = raw_opts_txt.split("\nrailroad:\n", 1)[0]
+        raw_tpl_cls: dict[str, str] = {}
+        for m_rt in re.finditer(r'(?m)^  - &([A-Za-z0-9_]+)\r?\n((?:^    .*\r?\n|^#.*\r?\n)*)', raw_tpl_sec):
+            c_rt = "\n".join(l for l in m_rt.group(2).splitlines() if not l.lstrip().startswith("#"))
+            mc_rt = re.search(r'(?m)^    class:\s*"?([^"\s#]+)"?', c_rt)
+            if mc_rt:
+                raw_tpl_cls[m_rt.group(1)] = mc_rt.group(1)
+        expected_bw_positions: set[tuple[int, int]] = (
+            {(-105, y) for y in (*range(18, 26), *range(55, 60))}
+            | {(-87, 2), *((x, 2) for x in range(-69, -64))}
+            | {(x, 176) for x in range(39, 44)}
+            | {(x, 215) for x in range(16, 24)}
+        )
+        raw_cur: list[str] = []
+        raw_blocks: list[str] = []
+        for ln in raw_r0_map.splitlines():
+            s = ln.lstrip()
+            if not s or s.startswith("#"):
+                continue
+            if re.match(r"^      -\s+", ln):
+                if raw_cur:
+                    raw_blocks.append("\n".join(raw_cur))
+                raw_cur = [ln]
+            elif raw_cur and (len(ln) - len(s)) >= 8:
+                raw_cur.append(ln)
+            else:
+                if raw_cur:
+                    raw_blocks.append("\n".join(raw_cur))
+                    raw_cur = []
+        if raw_cur:
+            raw_blocks.append("\n".join(raw_cur))
+        for rblk in raw_blocks:
+            if re.search(r'(?m)^(?:      - |        )type:\s*"?building"?', rblk):
+                continue
+            mtpl = re.search(r"<<:\s*\*([A-Za-z0-9_]+)", rblk)
+            mcls = re.search(r'(?m)^(?:      - |        )class:\s*"?([^"\s#]+)"?', rblk)
+            rcls = mcls.group(1) if mcls else (raw_tpl_cls.get(mtpl.group(1), "") if mtpl else "")
+            if rcls.startswith("beltway_"):
+                pm = re.search(r"(?m)^        pos:\s*\[(-?\d+),\s*(-?\d+)\]", rblk)
+                if pm:
+                    expected_bw_positions.add((int(pm.group(1)), int(pm.group(2))))
+
+        for blk in active_r0_blocks:
             pm = re.search(r"(?m)^        pos:\s*\[(-?\d+),\s*(-?\d+)\]", blk)
-            if not pm:
+            xy = (int(pm.group(1)), int(pm.group(2))) if pm else None
+            mtpl = re.search(r"<<:\s*\*([A-Za-z0-9_]+)", blk)
+            mcls = re.search(r'(?m)^(?:      - |        )class:\s*"?([^"\s#]+)"?', blk)
+            mtyp = re.search(r'(?m)^(?:      - |        )type:\s*"?([^"\s#]+)"?', blk)
+            mrq = re.search(r'(?m)^        require:\s*"?([^"\s#]+)"?', blk)
+            t_cls, t_typ = tpl_info.get(mtpl.group(1), (None, None)) if mtpl else (None, None)
+            e_cls = mcls.group(1) if mcls else t_cls
+            e_typ = mtyp.group(1) if mtyp else t_typ
+            is_bw_road = bool(e_cls and e_cls.startswith("beltway_"))
+            is_bw_bld = e_typ == "building" and "beltway_" in blk
+            if "beltway_ring_geo_quantum" in blk and xy is not None:
+                pr = re.search(r"(?m)^        prev_pos:\s*\[(-?\d+),\s*(-?\d+)\]", blk)
+                nx = re.search(r"(?m)^        next_pos:\s*\[(-?\d+),\s*(-?\d+)\]", blk)
+                gq_nodes[xy] = {
+                    "prev": (int(pr.group(1)), int(pr.group(2))) if pr else None,
+                    "next": (int(nx.group(1)), int(nx.group(2))) if nx else None,
+                    "req": mrq.group(1) if mrq else None,
+                    "type": e_typ,
+                }
+            if is_bw_bld:
+                prebuilt_bw_buildings += 1
                 continue
-            xy = (int(pm.group(1)), int(pm.group(2)))
-            pr = re.search(r"(?m)^        prev_pos:\s*\[(-?\d+),\s*(-?\d+)\]", blk)
-            nx = re.search(r"(?m)^        next_pos:\s*\[(-?\d+),\s*(-?\d+)\]", blk)
-            rq = re.search(r'(?m)^        require:\s*"([^"]+)"', blk)
-            gq_nodes[xy] = {
-                "prev": (int(pr.group(1)), int(pr.group(2))) if pr else None,
-                "next": (int(nx.group(1)), int(nx.group(2))) if nx else None,
-                "req": rq.group(1) if rq else None,
-            }
+            if not is_bw_road:
+                continue
+            prebuilt_bw_tiles.append((xy, e_cls))
+            if e_typ != "fake":
+                prebuilt_bw_issues.append(f"{xy}: expected type=fake, got {e_typ!r} ({e_cls})")
+            if mrq is not None:
+                prebuilt_bw_issues.append(f"{xy}: leftover require={mrq.group(1)!r} ({e_cls})")
+            if not e_cls or e_cls not in objs:
+                prebuilt_bw_issues.append(f"{xy}: class {e_cls!r} missing from city_items_2_407.bin")
+            elif (objs[e_cls].get(10405) or [False])[0] is not True:
+                prebuilt_bw_issues.append(f"{xy}: class {e_cls!r} lacks railroad_complete (10405=True)")
+
+        self.assertGreaterEqual(prebuilt_bw_buildings, 35)
+        self.assertEqual({xy for xy, _ in prebuilt_bw_tiles}, expected_bw_positions)
+        self.assertEqual(prebuilt_bw_issues, [], f"Pre-built Room-0 Ring Road issues: {prebuilt_bw_issues[:10]}")
+
         expected_chain = [(23, 191), (25, 216), *((x, 215) for x in range(23, -6, -1)), (-20, 206)]
         for i, xy in enumerate(expected_chain):
             self.assertIn(xy, gq_nodes, f"Missing beltway_ring_geo_quantum tile {xy}")
@@ -3430,7 +3792,12 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             if i + 1 < len(expected_chain):
                 self.assertEqual(gq_nodes[xy]["next"], expected_chain[i + 1], f"Broken next_pos at {xy}")
             if xy != (23, 191) and xy != (-20, 206):
-                self.assertEqual(gq_nodes[xy]["req"], "bridge_leviathan_stage1", f"Unexpected require at {xy}")
+                self.assertEqual(gq_nodes[xy]["type"], "fake", f"Expected pre-built fake tile at {xy}")
+                self.assertIsNone(gq_nodes[xy]["req"], f"Unexpected require at {xy}")
+
+        # Shared Business Island Inlet tunnel in map.train keeps its tunnel_inlet_out gate
+        r0_train_sec = rr_sec.split("\n    map:\n", 1)[0]
+        self.assertIn('require: "tunnel_inlet_out"\n        tags: [undersea_tunnel_quest, beltway_aquamarine_arena]', r0_train_sec)
 
         roads_r0 = o_txt.split("roads:\n", 1)[1].split("\nrailroad:", 1)[0]
         leftover_beltway_proj = [
@@ -3645,6 +4012,141 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         for name in ("beltway_aquapolis_stage2", "italian_villa_new2_real", "villa_be", "apartments_honeycomb_stage1"):
             self.assertTrue(reg.is_house(name), f"Audited house missed: {name}")
             self.assertFalse(reg.is_leisure(name), f"House misclassified as leisure: {name}")
+
+    def test_room0_classic_2018_pricing_and_levels_from_snapshot(self) -> None:
+        raw_objs = self.raw_objs
+        adp_objs = self.adp_objs
+        cat_objs = extract_catalog_from_abba2(self.p1_dir / "city_items_2_407.bin", adapted_407=True)
+
+        # 1. Independently confirm raw rev-83782 contains Megapolis-2.0 exponential distortions
+        # and adapted bin + exported catalog both restore 2013–2018 Wiki values.
+        verified_anchors = [
+            # (buildsite, finished, raw_lv, raw_coins, want_lv, want_coins, want_fin_exp)
+            ("bridge_red_gate_buildsite", "bridge_red_gate", 92, 10_145_100, 24, 41_000, 300),
+            ("egeon_bridge_buildsite", "egeon_bridge_stage1", 84, 6_447_400, 55, 430_000, 3_500),
+            ("crossing_taipan_buildsite", "crossing_taipan_stage1", 80, 5_139_800, 55, 280_000, 2_000),
+            ("forth_bridge_buildsite", "forth_bridge", 68, 2_603_900, 24, 36_000, 400),
+            ("railway_junction_buildsite", "railway_junction_stage1", 66, 2_324_900, 24, 31_000, 300),
+            ("hudson_bridge_buildsite", "hudson_bridge", 55, 939_000, 24, 31_000, 400),
+            ("bridge_gustave_flaubert_buildsite", "bridge_gustave_flaubert", 51, 596_800, 24, 26_000, 200),
+            ("longbow_bridge_buildsite", "longbow_bridge", 22, 35_200, 24, 5_000, 300),
+            ("train_royal_station_buildsite", "train_royal_station_stage4", 59, 1_477_500, 24, 778_000, 1_500),
+            ("railroad_tunnel1_buildsite", "railroad_tunnel1", 1, 133_800, 24, 36_000, 500),
+            ("railroad_tunnel3_buildsite", "railroad_tunnel3", 1, 85_600, 24, 10_000, 100),
+            ("underwater_rail_tunnel_in_buildsite", "underwater_rail_tunnel_in", 1, 209_100, 24, 32_000, 1_500),
+            ("underwater_rail_tunnel_out_buildsite", "underwater_rail_tunnel_out", 1, 261_400, 24, 32_000, 1_500),
+            ("beltway_cobra_buildsite", "beltway_cobra_stage1", 78, 4_589_100, 31, 30_000, 700),
+            ("beltway_poloz_buildsite", "beltway_poloz_stage1", 70, 2_916_400, 31, 30_000, 700),
+            ("beltway_entry_harbor_buildsite", "beltway_entry_harbor_stage1", 64, 3_043_900, 31, 10_000, 250),
+            ("tunnel_inlet_in_buildsite", "tunnel_inlet_in", 37, 510_600, 41, 50_000, 2_600),
+            ("bridge_leviathan_buildsite", "bridge_leviathan_stage1", 28, 61_900, 55, 535_000, 4_000),
+            ("noahs_ark_buildsite", "noahs_ark_stage2", 94, 12_726_000, 78, 3_400_000, 2_200),
+            ("bus_station_buildsite", "bus_station_stage3", 32, 86_900, 10, 120_000, 350),
+            ("underwater_tunnel_buildsite", "underwater_tunnel_step5_stage2", 23, 35_200, 35, 400_000, 750),
+            ("erasmus_bridge_buildsite", "erasmus_bridge", 10, 54_800, 35, 350_000, 1_250),
+        ]
+        for bs, fin, r_lv, r_c, w_lv, w_c, w_exp in verified_anchors:
+            self.assertEqual((raw_objs[bs].get(46) or [None])[0], r_lv, f"{bs} raw level")
+            self.assertEqual((raw_objs[bs].get(17) or [None])[0], r_c, f"{bs} raw coins")
+            self.assertEqual((adp_objs[bs].get(46) or [None])[0], w_lv, f"{bs} adapted level")
+            self.assertEqual((adp_objs[bs].get(17) or [None])[0], w_c, f"{bs} adapted coins")
+            self.assertEqual(cat_objs[bs]["level"], w_lv, f"{bs} catalog level")
+            self.assertEqual(cat_objs[bs]["cost_buy_game"], w_c, f"{bs} catalog coins")
+            self.assertEqual((adp_objs[fin].get(31) or [None])[0], w_exp, f"{fin} adapted exp")
+            self.assertEqual(cat_objs[fin].get("build_exp"), w_exp, f"{fin} catalog exp")
+
+        # 2. Independently discover all Room-0 railroad bridge/tunnel/train-station buildsites
+        # and all 42 Ring Road buildsites from raw_objs: zero formula-inflated non-500 prices remain,
+        # zero bs.level < bsr.level inversions, and zero produced_stage.level > effective bsr.level traps.
+        checked_buildsites: set[str] = set()
+        for nm, rm in raw_objs.items():
+            if not nm.endswith("_buildsite") or 0 not in rooms_of(rm):
+                continue
+            sc = (rm.get(59) or [""])[0]
+            if sc in {"railroad_bridge_object_base", "railroad_tunnel_object_base", "underwater_tunnel_base"} or (
+                nm.startswith(("beltway_", "bridge_leviathan_", "coral_island_", "tunnel_inlet_", "train_"))
+                or nm in {"road_junction_buildsite", "transport_overpass_buildsite", "bus_station_buildsite", "noahs_ark_buildsite"}
+            ):
+                if (adp_objs[nm].get(46) or [0])[0] < DISABLED_PLACE_LEVEL:
+                    checked_buildsites.add(nm)
+        self.assertGreaterEqual(len(checked_buildsites), 70)
+
+        issues: list[str] = []
+        for bs in sorted(checked_buildsites):
+            ao = adp_objs[bs]
+            coins = (ao.get(17) or [0])[0]
+            if coins > 0 and coins % 500 != 0:
+                issues.append(f"{bs}: non-500 formula coin cost {coins}")
+            bs_lv = (ao.get(46) or [1])[0]
+            bsr = f"{bs}_real"
+            if bsr in adp_objs:
+                bsr_lv = (adp_objs[bsr].get(46) or [1])[0]
+                if bs_lv < bsr_lv:
+                    issues.append(f"{bs}: inverted bs.level={bs_lv} < bsr.level={bsr_lv}")
+                prod = (ao.get(69) or [""])[0]
+                if prod and prod in adp_objs:
+                    prod_lv = (adp_objs[prod].get(46) or [1])[0]
+                    if prod_lv > bsr_lv:
+                        issues.append(f"{bs}->{prod}: stage level {prod_lv} > bsr.level={bsr_lv}")
+        self.assertEqual(issues, [], f"Classic pricing/level invariants violated: {issues[:10]}")
+
+    def test_snapshot_city_hall_configs_and_automate_packs(self) -> None:
+        raw_k3_objs, raw_roots = parse_abba2(
+            self.inputs["raw_items"],
+            want_obj_keys=frozenset({3, 58, 59}),
+            decode_extra_roots=frozenset({GLOBAL_CONFIG_ROOT_KEY}),
+        )
+        _, adp_roots = parse_abba2(
+            self.p1_dir / "city_items_2_407.bin",
+            want_obj_keys=frozenset({58}),
+            decode_extra_roots=frozenset({GLOBAL_CONFIG_ROOT_KEY}),
+        )
+
+        def find_prod(roots: dict[int, list]) -> dict[int, list]:
+            for gc in roots.get(GLOBAL_CONFIG_ROOT_KEY, ()):
+                for soc in gc.get(GLOBAL_CONFIG_SOCNET_KEY, ()):
+                    if (soc.get(10202) or [""])[0] == "sqsocial":
+                        for env in soc.get(GLOBAL_CONFIG_ENV_KEY, ()):
+                            if (env.get(10204) or [""])[0] == "prod":
+                                return env
+            self.fail("Missing sqsocial:prod entry under rk=10200")
+
+        raw_prod = find_prod(raw_roots)
+        adp_prod = find_prod(adp_roots)
+
+        # Independently derive expected City Hall / Tax Collector / initial salary values from raw snapshot
+        exp_ch = raw_prod[10474][0][10475][0]
+        exp_tc = raw_prod[10476][0][10477][0]
+        exp_present = raw_prod[11291][0]
+        self.assertGreater(exp_present, 0)
+
+        self.assertEqual(adp_prod[10492][0][10493][0], exp_ch)
+        self.assertEqual(adp_prod[10494][0][10495][0], exp_tc)
+        self.assertEqual(adp_prod[11301][0], exp_present)
+        for stale_key in (10474, 10476, 11291):
+            self.assertNotIn(stale_key, adp_prod)
+
+        cfgs = extract_global_configs_from_abba2(self.p1_dir / "city_items_2_407.bin", adapted_407=True)
+        self.assertEqual(
+            cfgs["city_hall_config"],
+            {
+                "city_hall_type": exp_ch,
+                "tax_collector_type": exp_tc,
+                "city_hall_auto_present": exp_present,
+            },
+        )
+
+        # Independently discover all automate_base packs from raw snapshot and verify catalog key-3 export
+        raw_automate = {
+            nm: (rm.get(3) or [0])[0]
+            for nm, rm in raw_k3_objs.items()
+            if (rm.get(59) or [""])[0] == "automate_base"
+        }
+        self.assertGreaterEqual(len(raw_automate), 7)
+        cat = extract_catalog_from_abba2(self.p1_dir / "city_items_2_407.bin", adapted_407=True)
+        for nm, expected_count in sorted(raw_automate.items()):
+            self.assertGreater(expected_count, 0, nm)
+            self.assertEqual(cat[nm].get("automate_count"), expected_count, nm)
 
 
 if __name__ == "__main__":

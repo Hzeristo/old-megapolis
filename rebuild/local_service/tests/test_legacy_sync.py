@@ -2769,6 +2769,58 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         xml_s3 = ET.fromstring(city_to_xml(city_again, type_id_resolver=self.authority.type_id_for))
         self.assertIsNotNone(xml_s3.find(f"./field/pipe_stage3[@id='{id_bs}']"))
 
+    def test_room0_prebuilt_beltway_roads_cleanup_migration_and_idempotency(self) -> None:
+        """One-shot Room-0 pre-built Ring Road migration removes legacy per-tile road/tunnel/crossing rows while preserving hubs/bridges and Room-1 objects."""
+        pid = "apk_room0_bw_road_cleanup"
+        self.authority.ensure_profile(pid)
+        stale_tiles = [
+            ("beltway_road93", 41, 176),
+            ("beltway_road94", 39, 176),
+            ("beltway_road_buildsite102", 25, 216),
+            ("beltway_road_buildsite103", 15, 215),
+            ("beltway_road_buildsite104", 23, 215),
+            ("beltway_uw_tunnel1_buildsite", -19, -98),
+            ("beltway_vert_tunnel4_buildsite", -33, -82),
+            ("beltway_crossing1_free", -98, 95),
+        ]
+        keep_landmarks = [
+            ("beltway_ring_stage3", 18, 172, 0),
+            ("beltway_gelicon_stage1", 72, 159, 0),
+            ("bridge_leviathan_stage1", 23, 191, 0),
+            ("beltway_hoover_bridge_buildsite", -26, 166, 0),
+            ("beltway_road93", 41, 176, 1),  # room 1 must not be touched by room 0 cleanup
+        ]
+        stale_ids: list[str] = []
+        keep_ids: list[str] = []
+        with self.authority.repo.transaction():
+            # Simulate a pre-existing save created before room0_prebuilt_beltway_roads_v1
+            self.authority.repo._conn.execute(
+                "DELETE FROM applied_migrations WHERE profile_id = ? AND migration_key = ?",
+                (pid, "room0_prebuilt_beltway_roads_v1"),
+            )
+            for tname, x, y in stale_tiles:
+                oid = self.authority.repo.allocate_object_id(pid)
+                self.authority.repo.upsert_object(pid, oid, type_name=tname, x=x, y=y, room_id=0, object_state="2")
+                stale_ids.append(oid)
+            for tname, x, y, room in keep_landmarks:
+                oid = self.authority.repo.allocate_object_id(pid)
+                self.authority.repo.upsert_object(pid, oid, type_name=tname, x=x, y=y, room_id=room, object_state="2")
+                keep_ids.append(oid)
+
+        city = self.authority.open_legacy_session(pid, room_id=0)
+        r0_ids = {o["object_id"] for o in city["objects"]}
+        for oid in stale_ids:
+            self.assertNotIn(oid, r0_ids)
+        for oid in keep_ids[:4]:
+            self.assertIn(oid, r0_ids)
+        r1_rows = {o["object_id"] for o in self.authority.open_legacy_session(pid, room_id=1)["objects"]}
+        self.assertIn(keep_ids[4], r1_rows)
+
+        # Idempotent on second session open (no extra version bump, does not re-run)
+        ver_before = int(self.authority.repo.require_profile(pid)["state_version"])
+        self.authority.open_legacy_session(pid, room_id=0)
+        self.assertEqual(int(self.authority.repo.require_profile(pid)["state_version"]), ver_before)
+
     def test_fortune_spin_deterministic_persistence_and_set_completion(self) -> None:
         from megapolis_local_service.models import sqc_roll_in_range
 
@@ -3194,6 +3246,198 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         with repo.transaction():
             repo.delete_object(pid, roads.pop(32))
         self.assertEqual(access_roads(self.authority.open_legacy_session(pid)), roads)
+
+    def test_city_hall_salary_hiring_autocollect_and_phantom_cleanup(self) -> None:
+        cat_path = self.root / "city_hall_catalog.json"
+        cat_path.write_text(
+            json.dumps(
+                {
+                    "objects": {
+                        "city_hall_new_art": {
+                            "superclass": "city_hall_leisure_base",
+                            "type_id": 40123,
+                            "time_build_length": 60000,
+                            "cost_buy_game": 25000,
+                            "build_exp": 180,
+                        },
+                        "city_hall_gambling": {
+                            "superclass": "city_hall_leisure_base",
+                            "type_id": 40313,
+                            "time_build_length": 60000,
+                            "cost_buy_game": 230000,
+                            "build_exp": 890,
+                        },
+                        "city_automate30": {
+                            "superclass": "automate_base",
+                            "type_id": 11101,
+                            "cost_buy_real": 1,
+                            "build_exp": 1,
+                            "automate_count": 30,
+                        },
+                        "city_automate2500": {
+                            "superclass": "automate_base",
+                            "type_id": 11106,
+                            "cost_buy_real": 15,
+                            "build_exp": 1,
+                            "automate_count": 2500,
+                        },
+                        "log_hut": {
+                            "superclass": "house_base",
+                            "type_id": 1001,
+                            "population_increase": 10,
+                            "stage_length": 60000,
+                            "exp": 1,
+                        },
+                        "burger_joint": {
+                            "superclass": "leisure_base",
+                            "type_id": 1002,
+                            "extra_coins": 50,
+                            "abandoned_length": 60000,
+                            "max_population_increase": 250,
+                            "exp": 2,
+                        },
+                    },
+                    "configs": {
+                        "city_hall_config": {
+                            "city_hall_type": "city_hall_new_art",
+                            "tax_collector_type": "tax_collector_new_art",
+                            "city_hall_auto_present": 50,
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        db_path = self.root / "city_hall_test.db"
+        auth = LocalAuthority(
+            db_path,
+            self.root / "profiles_ch",
+            self.catalog,
+            clock_source=lambda: self.clock[0],
+            default_city_template=self.template,
+            legacy_catalog_path=cat_path,
+        )
+        try:
+            pid = "apk_city_hall_player"
+            city0 = auth.open_legacy_session(pid)
+            xml0 = ET.fromstring(city_to_xml(city0, self.template))
+            self.assertNotIn("auto", xml0.attrib)
+            with auth.repo.transaction():
+                auth.repo.add_profile_rewards(pid, coins_delta=500000, gold_delta=100)
+
+            # 1. Create City Hall -> force_build -> one-time 50 initial salary ops granted
+            res_create = auth.apply_legacy_batch(
+                pid, [{"cmd_id": 1, "command": "create", "klass": "city_hall_new_art", "x": 57, "y": 53, "uxtime": self.clock[0]}]
+            )
+            ch_id = res_create["applied"][0]["object_id"]
+            self.assertEqual(auth.repo.require_profile(pid)["auto_operations"], 0)
+            res_finish = auth.apply_legacy_batch(
+                pid, [{"cmd_id": 2, "command": "force_build", "item_id": ch_id, "uxtime": self.clock[0]}]
+            )
+            self.assertEqual(res_finish["applied"][0]["status"], "force_built")
+            self.assertEqual(auth.repo.require_profile(pid)["auto_operations"], 50)
+            xml_after_build = ET.fromstring(city_to_xml(auth.open_legacy_session(pid), self.template))
+            self.assertEqual(xml_after_build.attrib.get("auto"), "50")
+
+            # Building a second City Hall must NOT re-grant the one-time bonus
+            res_ch2 = auth.apply_legacy_batch(
+                pid, [{"cmd_id": 3, "command": "create", "klass": "city_hall_gambling", "x": 60, "y": 53, "uxtime": self.clock[0]}]
+            )
+            auth.apply_legacy_batch(
+                pid, [{"cmd_id": 4, "command": "force_build", "item_id": res_ch2["applied"][0]["object_id"], "uxtime": self.clock[0]}]
+            )
+            self.assertEqual(auth.repo.require_profile(pid)["auto_operations"], 50)
+
+            # 2. Hire NPC bots via set_io (`in` -> input_fill, `out` -> output_fill), reject duplicates, partial keep
+            res_io1 = auth.apply_legacy_batch(
+                pid, [{"cmd_id": 5, "command": "set_io", "item_id": ch_id, "in": "-1", "out": "0", "uxtime": self.clock[0]}]
+            )
+            self.assertEqual(res_io1["applied"][0]["status"], "io_updated")
+            self.assertFalse(res_io1["field_sync_required"])
+            res_io2 = auth.apply_legacy_batch(
+                pid, [{"cmd_id": 6, "command": "set_io", "item_id": ch_id, "in": "", "out": "-2", "uxtime": self.clock[0]}]
+            )
+            self.assertEqual(res_io2["applied"][0]["in"], "-1")
+            self.assertEqual(res_io2["applied"][0]["out"], "-2")
+            res_dup = auth.apply_legacy_batch(
+                pid, [{"cmd_id": 7, "command": "set_io", "item_id": ch_id, "in": "npc_01", "out": "npc_01", "uxtime": self.clock[0]}]
+            )
+            self.assertEqual(res_dup["applied"][0]["status"], "rejected_duplicate_agent")
+
+            # Verify cold-reload XML serialization preserves exact input_fill="-1", output_fill="-2"
+            xml_hired = ET.fromstring(city_to_xml(auth.open_legacy_session(pid), self.template))
+            ch_el = next(el for el in xml_hired.findall("./field/city_hall_new_art") if el.attrib.get("id") == ch_id)
+            self.assertEqual(ch_el.attrib.get("input_fill"), "-1")
+            self.assertEqual(ch_el.attrib.get("output_fill"), "-2")
+
+            # Also verify non-numeric friend ID survives output_fill persistence & XML round-trip
+            auth.apply_legacy_batch(
+                pid, [{"cmd_id": 8, "command": "set_io", "item_id": ch_id, "in": "-1", "out": "npc_01", "uxtime": self.clock[0]}]
+            )
+            xml_friend = ET.fromstring(city_to_xml(auth.open_legacy_session(pid), self.template))
+            ch_el_f = next(el for el in xml_friend.findall("./field/city_hall_new_art") if el.attrib.get("id") == ch_id)
+            self.assertEqual(ch_el_f.attrib.get("output_fill"), "npc_01")
+
+            # 3. Buy salary pack via `create city_automate2500`: credits auto, deducts gold, zero field rows, no field_sync
+            gold_before = int(auth.repo.require_profile(pid)["gold"])
+            count_before = len(auth.get_city(pid, room_id=0)["objects"])
+            res_buy = auth.apply_legacy_batch(
+                pid, [{"cmd_id": 9, "command": "create", "klass": "city_automate2500", "x": 0, "y": 0, "uxtime": self.clock[0]}]
+            )
+            self.assertEqual(res_buy["applied"][0]["status"], "automate_purchased")
+            self.assertEqual(res_buy["applied"][0]["auto_gain"], 2500)
+            self.assertFalse(res_buy["field_sync_required"])
+            self.assertEqual(int(auth.repo.require_profile(pid)["gold"]), gold_before - 15)
+            self.assertEqual(int(auth.repo.require_profile(pid)["auto_operations"]), 2550)
+            self.assertEqual(len(auth.get_city(pid, room_id=0)["objects"]), count_before)
+            ack_xml = ET.fromstring(
+                command_ack_to_xml(pid, res_buy["server_time"], city=res_buy["city"], include_field=False)
+            )
+            self.assertEqual(ack_xml.attrib.get("auto"), "2550")
+
+            # 4. Auto-collect clean (commercial) and pick (house) deduct `auto`, rejected cooldown does not
+            objs = auth.get_city(pid, room_id=0)["objects"]
+            burger_id = next(str(r["object_id"]) for r in objs if r["type_name"] == "burger_joint")
+            house_id = next(str(r["object_id"]) for r in objs if r["type_name"] == "log_hut")
+            res_auto = auth.apply_legacy_batch(
+                pid,
+                [
+                    {"cmd_id": 10, "command": "clean", "item_id": burger_id, "auto": "2", "uxtime": self.clock[0]},
+                    {"cmd_id": 11, "command": "pick", "item_id": house_id, "auto": "2", "uxtime": self.clock[0]},
+                    # Duplicate immediately on cooldown must NOT deduct salary
+                    {"cmd_id": 12, "command": "clean", "item_id": burger_id, "auto": "2", "uxtime": self.clock[0]},
+                    {"cmd_id": 13, "command": "pick", "item_id": house_id, "auto": "2", "uxtime": self.clock[0]},
+                ],
+            )
+            self.assertEqual(res_auto["applied"][0]["status"], "cleaned")
+            self.assertEqual(res_auto["applied"][1]["status"], "picked")
+            self.assertEqual(res_auto["applied"][2]["status"], "rejected_cooldown")
+            self.assertEqual(res_auto["applied"][3]["status"], "rejected_cooldown")
+            self.assertEqual(int(auth.repo.require_profile(pid)["auto_operations"]), 2546)
+
+            # 5. Draining auto_operations to 0 omits `<country auto=...>` cleanly
+            with auth.repo.transaction():
+                auth.repo.adjust_auto_operations(pid, -2546)
+            xml_zero = ET.fromstring(city_to_xml(auth.open_legacy_session(pid), self.template))
+            self.assertNotIn("auto", xml_zero.attrib)
+
+            # 6. Legacy phantom `city_automate2500` rows are deleted and credited idempotently on session open
+            with auth.repo.transaction():
+                for phantom_id in ("990001", "990002"):
+                    auth.repo.upsert_object(
+                        pid, phantom_id, room_id=0, type_name="city_automate2500", x=0, y=0, object_state="2"
+                    )
+            reloaded = auth.open_legacy_session(pid)
+            self.assertEqual(reloaded["profile"]["auto_operations"], 5000)
+            self.assertFalse(any(o["type_name"].startswith("city_automate") for o in reloaded["objects"]))
+            xml_clean = ET.fromstring(city_to_xml(reloaded, self.template))
+            self.assertEqual(xml_clean.attrib.get("auto"), "5000")
+            self.assertEqual(xml_clean.findall("./field/city_automate2500"), [])
+            # Second session open is an idempotent no-op
+            reloaded2 = auth.open_legacy_session(pid)
+            self.assertEqual(reloaded2["profile"]["auto_operations"], 5000)
+        finally:
+            auth.close()
 
 
 if __name__ == "__main__":

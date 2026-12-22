@@ -135,9 +135,9 @@ def _populate_field_objects(
         field.remove(child)
     for idx, obj in enumerate(objects, start=8645139):
         type_name = str(obj["type_name"])
-        # Older saves may contain the auto-created distribution office alone.
-        # Filter the wire view without deleting the persisted object.
-        if type_name in HIDDEN_407_OBJECTS:
+        # Older saves may contain the auto-created distribution office or phantom
+        # `city_automate*` salary packs. Never emit them on `<field>`.
+        if type_name in HIDDEN_407_OBJECTS or type_name.startswith("city_automate"):
             continue
         raw_id = str(obj["object_id"])
         numeric_id = raw_id if raw_id.isdigit() else str(idx)
@@ -507,6 +507,7 @@ _RESERVED_COUNTRY_ATTRS: frozenset[str] = frozenset(
         "population",
         "max_population",
         "tax",
+        "auto",
         "respect",
         "respect_level",
         "server_time",
@@ -545,6 +546,11 @@ def _apply_profile_attrs(
     country.set("population", str(profile.get("population", 1115)))
     country.set("max_population", str(profile.get("max_population", 2125)))
     country.set("tax", str(profile.get("tax", 0)))
+    auto_ops = max(0, int(profile.get("auto_operations") or 0))
+    if auto_ops > 0:
+        country.set("auto", str(auto_ops))
+    else:
+        country.attrib.pop("auto", None)
     country.set("respect", str(profile.get("respect", 0)))
     country.set("respect_level", str(profile.get("respect_level", 1)))
     country.set("server_time", str(profile["logical_time"]))
@@ -668,7 +674,6 @@ def city_to_xml(
         "country",
         {
             "spent_coins": "",
-            "auto": "",
             "quest_flag": "0",
             "version": "",
             "adv_counter": "0",

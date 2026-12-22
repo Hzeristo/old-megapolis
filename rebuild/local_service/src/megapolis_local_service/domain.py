@@ -147,6 +147,12 @@ class LocalAuthority:
             self.repo.migrate_legacy_unsupported_objects(profile_id, catalog=self.catalog_registry)
             self.repo.ensure_solo_npcs(profile_id)
             ensure_daily_npc_gifts(self.repo, self.catalog_registry, profile_id, now_sec)
+        else:
+            phantom_removed, _ = self.repo.cleanup_phantom_automate_objects(
+                profile_id, catalog=self.catalog_registry
+            )
+            if phantom_removed:
+                self.repo.bump_version(profile_id)
         profile = self.repo.require_profile(profile_id)
         self.repo.sync_level_room_unlocks(profile_id, int(profile["level"]))
         for rid in ROOM_DEFAULTS:

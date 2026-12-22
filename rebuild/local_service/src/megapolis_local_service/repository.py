@@ -151,7 +151,9 @@ class CityRepository:
                     unlocked_items_json TEXT NOT NULL DEFAULT '[]',
                     rewarded_level INTEGER NOT NULL DEFAULT 0,
                     shed_capacity INTEGER NOT NULL DEFAULT 999,
-                    roll_counter INTEGER NOT NULL DEFAULT 0
+                    roll_counter INTEGER NOT NULL DEFAULT 0,
+                    auto_operations INTEGER NOT NULL DEFAULT 0,
+                    auto_initialized INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS objects (
                     profile_id TEXT NOT NULL,
@@ -354,6 +356,8 @@ class CityRepository:
                 ("rewarded_level", "INTEGER NOT NULL DEFAULT 0"),
                 ("shed_capacity", f"INTEGER NOT NULL DEFAULT {DEFAULT_SHED_CAPACITY}"),
                 ("roll_counter", "INTEGER NOT NULL DEFAULT 0"),
+                ("auto_operations", "INTEGER NOT NULL DEFAULT 0"),
+                ("auto_initialized", "INTEGER NOT NULL DEFAULT 0"),
             ]
             for col, spec in profile_additions:
                 if col not in profile_cols:
@@ -716,6 +720,80 @@ class CityRepository:
             (new_val, profile_id),
         )
         return new_val
+
+    def adjust_auto_operations(
+        self, profile_id: str, delta: int, *, mark_initialized: bool = True
+    ) -> int:
+        """Adjust `<country auto="..."/>` City Hall salary fund and return the new balance."""
+        profile = self.require_profile(profile_id)
+        cur = max(0, int(profile["auto_operations"] or 0))
+        new_val = max(0, cur + int(delta))
+        if mark_initialized:
+            self._conn.execute(
+                "UPDATE profiles SET auto_operations = ?, auto_initialized = 1 WHERE profile_id = ?",
+                (new_val, profile_id),
+            )
+        else:
+            self._conn.execute(
+                "UPDATE profiles SET auto_operations = ? WHERE profile_id = ?",
+                (new_val, profile_id),
+            )
+        return new_val
+
+    def grant_initial_city_hall_auto(self, profile_id: str, amount: int) -> int:
+        """Grant the one-time `city_hall_auto_present` salary bonus on first City Hall completion."""
+        bonus = max(0, int(amount))
+        if bonus <= 0:
+            return 0
+        profile = self.require_profile(profile_id)
+        if int(profile["auto_initialized"] or 0) or int(profile["auto_operations"] or 0) > 0:
+            return 0
+        self._conn.execute(
+            "UPDATE profiles SET auto_operations = ?, auto_initialized = 1 WHERE profile_id = ?",
+            (bonus, profile_id),
+        )
+        return bonus
+
+    def cleanup_phantom_automate_objects(
+        self, profile_id: str, *, catalog: Any | None = None
+    ) -> tuple[int, int]:
+        """Delete phantom `city_automate*` field rows left by older gateways and credit their salary ops."""
+        rows = self._conn.execute(
+            "SELECT object_id, type_name FROM objects WHERE profile_id = ?",
+            (profile_id,),
+        ).fetchall()
+        stale_ids: list[str] = []
+        recovered_auto = 0
+        for row in rows:
+            tname = str(row["type_name"] or "")
+            is_auto = (
+                (catalog is not None and hasattr(catalog, "is_automate") and catalog.is_automate(tname))
+                or tname.startswith("city_automate")
+            )
+            if not is_auto:
+                continue
+            stale_ids.append(str(row["object_id"]))
+            if catalog is not None and hasattr(catalog, "automate_count"):
+                recovered_auto += max(0, int(catalog.automate_count(tname)))
+            elif tname.startswith("city_automate"):
+                digits = ""
+                for ch in tname[len("city_automate") :]:
+                    if ch.isdigit():
+                        digits += ch
+                    else:
+                        break
+                if digits:
+                    recovered_auto += int(digits)
+        if not stale_ids:
+            return 0, 0
+        placeholders = ",".join("?" for _ in stale_ids)
+        self._conn.execute(
+            f"DELETE FROM objects WHERE profile_id = ? AND object_id IN ({placeholders})",
+            (profile_id, *stale_ids),
+        )
+        if recovered_auto > 0:
+            self.adjust_auto_operations(profile_id, recovered_auto, mark_initialized=True)
+        return len(stale_ids), recovered_auto
 
     def effective_shed_capacity(self, profile_id: str) -> int:
         profile = self.require_profile(profile_id)
@@ -1118,6 +1196,26 @@ class CityRepository:
         "dead_end_railroad3",
     })
 
+    # Room-0 per-tile Ring Road / underwater-tunnel road classes superseded by
+    # pre-built `type: "fake"` tiles in `city_options_407.yml -> railroad -> "0" -> map`.
+    # Strictly excludes all Ring Road hubs, bridges, tunnel portals, and landmarks.
+    _ROOM0_PREBUILT_BELTWAY_ROAD_LEGACY_TYPES: frozenset[str] = frozenset({
+        *(f"beltway_road_buildsite{n}" for n in (12, 13, *range(84, 107))),
+        *(f"beltway_road{n}" for n in (12, 13, *range(84, 107))),
+        *(f"beltway_road{n}_free" for n in (84, 85, 86, 94)),
+        *(f"beltway_uw_tunnel{n}_buildsite" for n in range(1, 5)),
+        *(f"beltway_uw_tunnel{n}" for n in range(1, 5)),
+        *(f"beltway_uw_tunnel{n}_fake" for n in range(1, 5)),
+        *(f"beltway_vert_tunnel{n}_buildsite" for n in range(4, 10)),
+        *(f"beltway_vert_tunnel{n}" for n in range(4, 10)),
+        "beltway_vert_tunnel4_autobuild",
+        *(f"beltway_hor_tunnel{n}_buildsite" for n in range(1, 4)),
+        *(f"beltway_hor_tunnel{n}" for n in range(1, 4)),
+        *(f"beltway_hor_tunnel{n}_fake" for n in range(1, 4)),
+        "beltway_crossing1_free",
+        "beltway_crossing2_free",
+    })
+
     # Canonical 81-tile Room 0 petroleum pipeline (`city_options.yml -> railroad -> "0" -> map`,
     # `tags: ["pipeline"]`) between `pipeline_junction` `(193, 183)` and `pumping_station`
     # `(220, 127)`. Materialized as real `pipe*_stage3` objects (max throughput 36/h; qtags
@@ -1268,6 +1366,23 @@ class CityRepository:
                     (profile_id, *stale_ids),
                 )
                 removed += len(stale_ids)
+        if self.mark_migration_applied(profile_id, "room0_prebuilt_beltway_roads_v1"):
+            r0_bw_rows = self._conn.execute(
+                "SELECT object_id, type_name FROM objects WHERE profile_id = ? AND room_id = 0",
+                (profile_id,),
+            ).fetchall()
+            stale_bw_ids = [
+                str(r["object_id"])
+                for r in r0_bw_rows
+                if str(r["type_name"]) in self._ROOM0_PREBUILT_BELTWAY_ROAD_LEGACY_TYPES
+            ]
+            if stale_bw_ids:
+                placeholders = ",".join("?" for _ in stale_bw_ids)
+                self._conn.execute(
+                    f"DELETE FROM objects WHERE profile_id = ? AND room_id = 0 AND object_id IN ({placeholders})",
+                    (profile_id, *stale_bw_ids),
+                )
+                removed += len(stale_bw_ids)
         profile_row = self.get_profile(profile_id)
         if (
             profile_row is not None
@@ -1307,6 +1422,8 @@ class CityRepository:
                             (stage3_type, profile_id, oid),
                         )
                         migrated += 1
+        phantom_removed, _ = self.cleanup_phantom_automate_objects(profile_id, catalog=catalog)
+        removed += phantom_removed
         if migrated or removed:
             self.bump_version(profile_id)
         return {"migrated": migrated, "removed": removed}
@@ -1414,7 +1531,7 @@ class CityRepository:
         level: int = 1,
         object_state: str = "2",
         rotation: int = 0,
-        output_fill: int | None = None,
+        output_fill: str | int | None = None,
         input_fill: str | int | None = None,
         process_end_ms: int = 0,
         contract_id: str | None = None,
@@ -2360,10 +2477,11 @@ class CityRepository:
         profile = self.require_profile(profile_id)
         now_ms = int(profile["logical_time"]) * 1000
         tpl_level = safe_int(root.attrib.get("level"), DEFAULT_LEVEL)
+        tpl_auto = max(0, safe_int(root.attrib.get("auto"), 0))
         self._conn.execute(
             "UPDATE profiles SET level = ?, rewarded_level = ?, exp = ?, current_level_exp = ?, next_level_exp = ?, "
             "gold = ?, coins = ?, population = ?, max_population = ?, tax = ?, "
-            "respect = ?, respect_level = ? WHERE profile_id = ?",
+            "respect = ?, respect_level = ?, auto_operations = ?, auto_initialized = ? WHERE profile_id = ?",
             (
                 tpl_level,
                 tpl_level,
@@ -2377,6 +2495,8 @@ class CityRepository:
                 safe_int(root.attrib.get("tax"), 0),
                 safe_int(root.attrib.get("respect"), 0),
                 safe_int(root.attrib.get("respect_level"), 1),
+                tpl_auto,
+                1 if tpl_auto > 0 else 0,
                 profile_id,
             ),
         )
@@ -2401,6 +2521,13 @@ class CityRepository:
                     max_id = max(max_id, int(obj_id))
                 rem_ms = safe_int(elem.attrib.get("process_end"), 0)
                 extra = {k: v for k, v in elem.attrib.items() if k not in known_attrs}
+                raw_out_attr = elem.attrib.get("output_fill")
+                if raw_out_attr is None:
+                    parsed_out: str | int | None = None
+                elif raw_out_attr.lstrip("-").isdigit():
+                    parsed_out = int(raw_out_attr)
+                else:
+                    parsed_out = raw_out_attr
                 self.upsert_object(
                     profile_id,
                     obj_id,
@@ -2410,7 +2537,7 @@ class CityRepository:
                     level=safe_int(elem.attrib.get("level"), 1),
                     object_state=str(elem.attrib.get("state") or "2"),
                     rotation=parse_bool_flag(elem.attrib.get("rotation")),
-                    output_fill=safe_int(elem.attrib["output_fill"]) if "output_fill" in elem.attrib else None,
+                    output_fill=parsed_out,
                     input_fill=elem.attrib.get("input_fill"),
                     process_end_ms=(now_ms + rem_ms) if rem_ms > 0 else 0,
                     contract_id=elem.attrib.get("contract_id"),
@@ -2576,6 +2703,7 @@ class CityRepository:
                 "bus_region": DEFAULT_PLAYER_BUS_REGION,
                 "shed_capacity": max(int(profile["shed_capacity"] or 0), DEFAULT_SHED_CAPACITY),
                 "roll_counter": int(profile["roll_counter"] or 0),
+                "auto_operations": max(0, int(profile["auto_operations"] or 0)),
             },
             "room_id": target_room,
             "shed": self.list_shed_items(profile_id),

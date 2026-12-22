@@ -1,0 +1,944 @@
+{
+  "_meta": {
+    "description": "Classic 2013-2018 Megapolis unlock levels, coin costs, and completion XP restoring the 73 Room-0 landmark/infrastructure groups (72 from classic_407_materials_2018.json plus Royal Station) that rev-83782 overwrote with the 2024 Megapolis 2.0 `5000 * 1.12^n` / `85600 * 1.25^k` progression ladder.",
+    "source": "sqmegapolis.fandom.com historical revisions <= 2018-12-31, cross-checked against preserved classic city_quests.yml unlock levels (quest70063/70065/70067), preserved raw *_place levels (e.g. bridge_red_gate_place=24, train_royal_station_place=24), and preserved raw cost_sell_game (e.g. bus_station=24,000, airport_repair=30,000, beach=3,000).",
+    "total_groups": 73,
+    "total_objects": 223
+  },
+  "overrides": {
+    "airport_repair_buildsite": {
+      "level": 22,
+      "cost_buy_game": 150000
+    },
+    "airport_repair_stage1": {
+      "level": 3,
+      "cost_buy_game": 150000,
+      "build_exp": 1000
+    },
+    "airport_repair_stage2": {
+      "level": 3,
+      "cost_buy_game": 150000,
+      "build_exp": 1500
+    },
+    "airport_repair_stage3": {
+      "level": 3,
+      "cost_buy_game": 150000,
+      "build_exp": 3000
+    },
+    "beach_buildsite_v3": {
+      "level": 1,
+      "cost_buy_game": 15000
+    },
+    "beach_buildsite_v3_real": {
+      "level": 1
+    },
+    "beach_stage2_v3": {
+      "level": 1,
+      "build_exp": 1000
+    },
+    "beltway_boomslang_buildsite": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 500
+    },
+    "beltway_boomslang_buildsite_real": {
+      "level": 31,
+      "build_exp": 500
+    },
+    "beltway_boomslang_stage1": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 700
+    },
+    "beltway_cobra_buildsite": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 500
+    },
+    "beltway_cobra_buildsite_real": {
+      "level": 31,
+      "build_exp": 500
+    },
+    "beltway_cobra_stage1": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 700
+    },
+    "beltway_entry_aquapolis_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "beltway_entry_aquapolis_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "beltway_entry_aquapolis_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "beltway_entry_harbor_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "beltway_entry_harbor_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "beltway_entry_harbor_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "beltway_exit_aquapolis_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "beltway_exit_aquapolis_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "beltway_exit_aquapolis_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "beltway_exit_harbor_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "beltway_exit_harbor_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "beltway_exit_harbor_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "beltway_greip_bridge_buildsite": {
+      "level": 31,
+      "cost_buy_game": 55000,
+      "build_exp": 300
+    },
+    "beltway_greip_bridge_buildsite_real": {
+      "level": 31,
+      "build_exp": 300
+    },
+    "beltway_greip_bridge_stage1": {
+      "level": 31,
+      "cost_buy_game": 55000,
+      "build_exp": 600
+    },
+    "beltway_greip_bridge_stage2": {
+      "level": 31,
+      "cost_buy_game": 55000,
+      "build_exp": 600
+    },
+    "beltway_guron_buildsite": {
+      "level": 31,
+      "cost_buy_game": 50000,
+      "build_exp": 900
+    },
+    "beltway_guron_buildsite_real": {
+      "level": 31,
+      "build_exp": 900
+    },
+    "beltway_guron_stage1": {
+      "level": 31,
+      "cost_buy_game": 50000,
+      "build_exp": 1000
+    },
+    "beltway_hoover_bridge_buildsite": {
+      "level": 31,
+      "cost_buy_game": 50000,
+      "build_exp": 900
+    },
+    "beltway_hoover_bridge_buildsite_real": {
+      "level": 31,
+      "build_exp": 900
+    },
+    "beltway_hoover_bridge_stage1": {
+      "level": 31,
+      "cost_buy_game": 50000,
+      "build_exp": 1000
+    },
+    "beltway_krite_buildsite": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 500
+    },
+    "beltway_krite_buildsite_real": {
+      "level": 31,
+      "build_exp": 500
+    },
+    "beltway_krite_stage1": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 700
+    },
+    "beltway_poloz_buildsite": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 500
+    },
+    "beltway_poloz_buildsite_real": {
+      "level": 31,
+      "build_exp": 500
+    },
+    "beltway_poloz_stage1": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 700
+    },
+    "beltway_rinofis_buildsite": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 500
+    },
+    "beltway_rinofis_buildsite_real": {
+      "level": 31,
+      "build_exp": 500
+    },
+    "beltway_rinofis_stage1": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 700
+    },
+    "beltway_stone_tunnel_entry_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "beltway_stone_tunnel_entry_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "beltway_stone_tunnel_entry_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "beltway_stone_tunnel_exit_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "beltway_stone_tunnel_exit_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "beltway_stone_tunnel_exit_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "beltway_suspension_bridge_buildsite": {
+      "level": 31,
+      "cost_buy_game": 17000,
+      "build_exp": 200
+    },
+    "beltway_suspension_bridge_buildsite_real": {
+      "level": 31,
+      "build_exp": 200
+    },
+    "beltway_suspension_bridge_entry_buildsite": {
+      "level": 31,
+      "cost_buy_game": 17000,
+      "build_exp": 200
+    },
+    "beltway_suspension_bridge_entry_buildsite_real": {
+      "level": 31,
+      "build_exp": 200
+    },
+    "beltway_suspension_bridge_entry_stage1": {
+      "level": 31,
+      "cost_buy_game": 17000,
+      "build_exp": 400
+    },
+    "beltway_suspension_bridge_exit_buildsite": {
+      "level": 31,
+      "cost_buy_game": 17000,
+      "build_exp": 200
+    },
+    "beltway_suspension_bridge_exit_buildsite_real": {
+      "level": 31,
+      "build_exp": 200
+    },
+    "beltway_suspension_bridge_exit_stage1": {
+      "level": 31,
+      "cost_buy_game": 17000,
+      "build_exp": 400
+    },
+    "beltway_suspension_bridge_stage1": {
+      "level": 31,
+      "cost_buy_game": 17000,
+      "build_exp": 400
+    },
+    "beltway_tiflops_buildsite": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 500
+    },
+    "beltway_tiflops_buildsite_real": {
+      "level": 31,
+      "build_exp": 500
+    },
+    "beltway_tiflops_stage1": {
+      "level": 31,
+      "cost_buy_game": 30000,
+      "build_exp": 700
+    },
+    "beltway_tunnel_exit1_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "beltway_tunnel_exit1_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "beltway_tunnel_exit1_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "beltway_tunnel_exit2_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "beltway_tunnel_exit2_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "beltway_tunnel_exit2_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "beltway_tunnel_exit4_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "beltway_tunnel_exit4_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "beltway_tunnel_exit4_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "beltway_tunnel_exit5_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "beltway_tunnel_exit5_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "beltway_tunnel_exit5_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "beyond_river_station_buildsite": {
+      "level": 50,
+      "cost_buy_game": 120000
+    },
+    "beyond_river_station_stage1": {
+      "level": 41
+    },
+    "beyond_river_station_stage2": {
+      "level": 41,
+      "build_exp": 600
+    },
+    "big_baseball_stadium_buildsite": {
+      "level": 17,
+      "cost_buy_game": 100000
+    },
+    "big_baseball_stadium_stage1": {
+      "level": 15,
+      "cost_buy_game": 100000
+    },
+    "big_baseball_stadium_stage2": {
+      "level": 15,
+      "cost_buy_game": 100000
+    },
+    "bridge": {
+      "build_exp": 150
+    },
+    "bridge_buildsite": {
+      "level": 1,
+      "cost_buy_game": 50000
+    },
+    "bridge_buildsite_v2": {
+      "level": 1,
+      "cost_buy_game": 50000
+    },
+    "bridge_buildsite_v2_real": {
+      "level": 1
+    },
+    "bridge_gustave_flaubert": {
+      "level": 24,
+      "build_exp": 200
+    },
+    "bridge_gustave_flaubert_buildsite": {
+      "level": 24,
+      "cost_buy_game": 26000,
+      "build_exp": 100
+    },
+    "bridge_gustave_flaubert_buildsite_real": {
+      "level": 24,
+      "build_exp": 100
+    },
+    "bridge_leviathan_buildsite": {
+      "level": 55,
+      "cost_buy_game": 535000,
+      "build_exp": 1700
+    },
+    "bridge_leviathan_buildsite_real": {
+      "level": 55,
+      "build_exp": 1700
+    },
+    "bridge_leviathan_stage1": {
+      "level": 31,
+      "build_exp": 4000
+    },
+    "bridge_red_gate": {
+      "level": 24,
+      "build_exp": 300
+    },
+    "bridge_red_gate_buildsite": {
+      "level": 24,
+      "cost_buy_game": 41000,
+      "build_exp": 100
+    },
+    "bridge_red_gate_buildsite_real": {
+      "level": 24,
+      "build_exp": 100
+    },
+    "bus_station_buildsite": {
+      "level": 10,
+      "cost_buy_game": 120000,
+      "build_exp": 200
+    },
+    "bus_station_buildsite_real": {
+      "level": 10,
+      "build_exp": 200
+    },
+    "bus_station_new_buildsite": {
+      "level": 10,
+      "cost_buy_game": 120000,
+      "build_exp": 200
+    },
+    "bus_station_new_buildsite_real": {
+      "level": 10,
+      "build_exp": 200
+    },
+    "bus_station_new_stage1": {
+      "level": 10,
+      "cost_buy_game": 120000,
+      "build_exp": 250
+    },
+    "bus_station_new_stage2": {
+      "level": 10,
+      "cost_buy_game": 120000,
+      "build_exp": 300
+    },
+    "bus_station_new_stage3": {
+      "level": 10,
+      "cost_buy_game": 120000,
+      "build_exp": 350
+    },
+    "bus_station_stage1": {
+      "level": 10,
+      "cost_buy_game": 120000,
+      "build_exp": 250
+    },
+    "bus_station_stage2": {
+      "level": 10,
+      "cost_buy_game": 120000,
+      "build_exp": 300
+    },
+    "bus_station_stage3": {
+      "level": 10,
+      "cost_buy_game": 120000,
+      "build_exp": 350
+    },
+    "coral_island_left_exit_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "coral_island_left_exit_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "coral_island_left_exit_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "coral_island_right_exit_buildsite": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "coral_island_right_exit_buildsite_real": {
+      "level": 31,
+      "build_exp": 100
+    },
+    "coral_island_right_exit_stage1": {
+      "level": 31,
+      "cost_buy_game": 10000,
+      "build_exp": 250
+    },
+    "crossing_taipan_buildsite": {
+      "level": 55,
+      "cost_buy_game": 280000,
+      "build_exp": 1200
+    },
+    "crossing_taipan_buildsite_real": {
+      "level": 55,
+      "build_exp": 1200
+    },
+    "crossing_taipan_stage1": {
+      "level": 55,
+      "build_exp": 2000
+    },
+    "desalination_plant_buildsite": {
+      "level": 50,
+      "cost_buy_game": 500000
+    },
+    "desalination_plant_stage1": {
+      "level": 20
+    },
+    "desalination_plant_stage4": {
+      "level": 20
+    },
+    "egeon_bridge_buildsite": {
+      "level": 55,
+      "cost_buy_game": 430000,
+      "build_exp": 1300
+    },
+    "egeon_bridge_buildsite_real": {
+      "level": 55,
+      "build_exp": 1300
+    },
+    "egeon_bridge_stage1": {
+      "level": 55,
+      "build_exp": 3500
+    },
+    "erasmus_bridge_buildsite": {
+      "level": 35,
+      "cost_buy_game": 350000
+    },
+    "forth_bridge": {
+      "level": 24,
+      "build_exp": 400
+    },
+    "forth_bridge_buildsite": {
+      "level": 24,
+      "cost_buy_game": 36000,
+      "build_exp": 100
+    },
+    "forth_bridge_buildsite_real": {
+      "level": 24,
+      "build_exp": 100
+    },
+    "heliport_buildsite": {
+      "level": 50,
+      "cost_buy_game": 1500000
+    },
+    "heliport_stage1": {
+      "level": 30
+    },
+    "heliport_stage4": {
+      "level": 30,
+      "build_exp": 1200
+    },
+    "hps_buildsite": {
+      "level": 10,
+      "cost_buy_game": 250000
+    },
+    "hps_buildsite_oto2": {
+      "level": 10,
+      "cost_buy_game": 250000
+    },
+    "hps_hydroelectric5": {
+      "level": 1,
+      "cost_buy_game": 250000,
+      "build_exp": 1000
+    },
+    "hps_stage1": {
+      "build_exp": 850
+    },
+    "hps_stage2": {
+      "build_exp": 1000
+    },
+    "hps_stage3": {
+      "build_exp": 1000
+    },
+    "hudson_bridge": {
+      "level": 24,
+      "build_exp": 400
+    },
+    "hudson_bridge_buildsite": {
+      "level": 24,
+      "cost_buy_game": 31000,
+      "build_exp": 100
+    },
+    "hudson_bridge_buildsite_real": {
+      "level": 24,
+      "build_exp": 100
+    },
+    "interchange_point_buildsite": {
+      "level": 50,
+      "cost_buy_game": 95000
+    },
+    "interchange_point_stage1": {
+      "level": 41
+    },
+    "interchange_point_stage3": {
+      "level": 41,
+      "build_exp": 750
+    },
+    "island_hotel_buildsite": {
+      "level": 33,
+      "cost_buy_game": 350000
+    },
+    "island_hotel_buildsite_v2": {
+      "level": 33,
+      "cost_buy_game": 350000
+    },
+    "island_hotel_complete_v2": {
+      "level": 1,
+      "build_exp": 1000
+    },
+    "lighthouse": {
+      "build_exp": 950
+    },
+    "lighthouse_buildsite": {
+      "level": 35,
+      "cost_buy_game": 250000
+    },
+    "logistics_center_buildsite": {
+      "level": 30,
+      "cost_buy_game": 100000
+    },
+    "logistics_center_stage1": {
+      "level": 10
+    },
+    "logistics_center_stage2": {
+      "level": 10,
+      "build_exp": 2000
+    },
+    "longbow_bridge": {
+      "level": 24,
+      "build_exp": 300
+    },
+    "longbow_bridge_buildsite": {
+      "level": 24,
+      "cost_buy_game": 5000,
+      "build_exp": 100
+    },
+    "longbow_bridge_buildsite_real": {
+      "level": 24,
+      "build_exp": 100
+    },
+    "marine_station": {
+      "build_exp": 500
+    },
+    "marine_station_buildsite": {
+      "level": 25,
+      "cost_buy_game": 300000
+    },
+    "noahs_ark_buildsite": {
+      "level": 78,
+      "cost_buy_game": 3400000
+    },
+    "noahs_ark_stage1": {
+      "level": 28
+    },
+    "noahs_ark_stage2": {
+      "build_exp": 2200
+    },
+    "north_bridge": {
+      "build_exp": 1000
+    },
+    "north_bridge_buildsite": {
+      "level": 20,
+      "cost_buy_game": 300000
+    },
+    "north_bridge_second": {
+      "build_exp": 1000
+    },
+    "north_bridge_second_buildsite": {
+      "level": 32,
+      "cost_buy_game": 325000
+    },
+    "north_station_buildsite": {
+      "level": 50,
+      "cost_buy_game": 70000
+    },
+    "north_station_up2": {
+      "level": 41,
+      "build_exp": 500
+    },
+    "railroad_tunnel1": {
+      "level": 24,
+      "cost_buy_game": 36000
+    },
+    "railroad_tunnel1_buildsite": {
+      "level": 24,
+      "cost_buy_game": 36000
+    },
+    "railroad_tunnel1_buildsite_real": {
+      "level": 24
+    },
+    "railroad_tunnel3": {
+      "level": 24,
+      "cost_buy_game": 10000
+    },
+    "railroad_tunnel3_buildsite": {
+      "level": 24,
+      "cost_buy_game": 10000
+    },
+    "railroad_tunnel3_buildsite_real": {
+      "level": 24
+    },
+    "railroad_tunnel4": {
+      "level": 24,
+      "cost_buy_game": 10000
+    },
+    "railroad_tunnel4_buildsite": {
+      "level": 24,
+      "cost_buy_game": 10000
+    },
+    "railroad_tunnel4_buildsite_real": {
+      "level": 24
+    },
+    "railroad_tunnel5": {
+      "level": 24,
+      "cost_buy_game": 36000
+    },
+    "railroad_tunnel5_buildsite": {
+      "level": 24,
+      "cost_buy_game": 36000
+    },
+    "railroad_tunnel5_buildsite_real": {
+      "level": 24
+    },
+    "railroad_tunnel7": {
+      "level": 24,
+      "cost_buy_game": 5000,
+      "build_exp": 100
+    },
+    "railroad_tunnel7_buildsite": {
+      "level": 24,
+      "cost_buy_game": 5000
+    },
+    "railroad_tunnel8": {
+      "level": 24,
+      "cost_buy_game": 10000,
+      "build_exp": 100
+    },
+    "railroad_tunnel8_buildsite": {
+      "level": 24,
+      "cost_buy_game": 10000,
+      "build_exp": 50
+    },
+    "railroad_tunnel8_buildsite_real": {
+      "level": 24,
+      "build_exp": 50
+    },
+    "railway_junction_buildsite": {
+      "level": 24,
+      "cost_buy_game": 31000,
+      "build_exp": 100
+    },
+    "railway_junction_buildsite_real": {
+      "level": 24,
+      "build_exp": 100
+    },
+    "railway_junction_stage1": {
+      "level": 24,
+      "cost_buy_game": 31000,
+      "build_exp": 300
+    },
+    "road_junction": {
+      "build_exp": 1000
+    },
+    "road_junction_buildsite": {
+      "level": 19,
+      "cost_buy_game": 300000,
+      "build_exp": 500
+    },
+    "tidal_power_station_buildsite": {
+      "level": 50,
+      "cost_buy_game": 500000
+    },
+    "tidal_power_station_stage1": {
+      "level": 20
+    },
+    "tidal_power_station_stage4": {
+      "level": 20
+    },
+    "traction_substation_buildsite": {
+      "level": 50,
+      "cost_buy_game": 100000
+    },
+    "traction_substation_up3": {
+      "level": 41,
+      "build_exp": 520
+    },
+    "train_royal_station_buildsite": {
+      "level": 24,
+      "cost_buy_game": 778000
+    },
+    "train_royal_station_buildsite_real": {
+      "level": 24
+    },
+    "train_royal_station_stage1": {
+      "level": 24
+    },
+    "train_royal_station_stage2": {
+      "level": 24
+    },
+    "train_royal_station_stage3": {
+      "level": 24
+    },
+    "train_royal_station_stage4": {
+      "level": 24,
+      "cost_buy_game": 778000
+    },
+    "transport_overpass": {
+      "build_exp": 750
+    },
+    "transport_overpass_buildsite": {
+      "level": 23,
+      "cost_buy_game": 600000,
+      "build_exp": 350
+    },
+    "transport_overpass_stage1": {
+      "cost_buy_game": 600000,
+      "build_exp": 500
+    },
+    "tunnel_inlet_in": {
+      "level": 31,
+      "cost_buy_game": 50000,
+      "build_exp": 2600
+    },
+    "tunnel_inlet_in_buildsite": {
+      "level": 41,
+      "cost_buy_game": 50000,
+      "build_exp": 1600
+    },
+    "tunnel_inlet_in_buildsite_real": {
+      "level": 41,
+      "build_exp": 1600
+    },
+    "tunnel_inlet_out": {
+      "level": 31,
+      "cost_buy_game": 135000,
+      "build_exp": 2600
+    },
+    "tunnel_inlet_out_buildsite": {
+      "level": 41,
+      "cost_buy_game": 135000,
+      "build_exp": 1600
+    },
+    "tunnel_inlet_out_buildsite_real": {
+      "level": 41,
+      "build_exp": 1600
+    },
+    "underwater_rail_tunnel": {
+      "level": 24,
+      "cost_buy_game": 32000
+    },
+    "underwater_rail_tunnel_buildsite": {
+      "level": 24,
+      "cost_buy_game": 32000
+    },
+    "underwater_rail_tunnel_buildsite_real": {
+      "level": 24
+    },
+    "underwater_rail_tunnel_in": {
+      "level": 24,
+      "cost_buy_game": 32000
+    },
+    "underwater_rail_tunnel_in_buildsite": {
+      "level": 24,
+      "cost_buy_game": 32000
+    },
+    "underwater_rail_tunnel_in_buildsite_real": {
+      "level": 24
+    },
+    "underwater_rail_tunnel_out": {
+      "level": 24,
+      "cost_buy_game": 32000
+    },
+    "underwater_rail_tunnel_out_buildsite": {
+      "level": 24,
+      "cost_buy_game": 32000
+    },
+    "underwater_rail_tunnel_out_buildsite_real": {
+      "level": 24
+    },
+    "underwater_tunnel_buildsite": {
+      "level": 35,
+      "cost_buy_game": 400000
+    },
+    "underwater_tunnel_step5_stage2": {
+      "level": 15,
+      "cost_buy_game": 400000,
+      "build_exp": 750
+    },
+    "water_station_buildsite": {
+      "level": 25,
+      "cost_buy_game": 220000
+    },
+    "water_station_stage1": {
+      "level": 15
+    },
+    "water_system_buildsite": {
+      "level": 10,
+      "cost_buy_game": 35000
+    },
+    "water_system_buildsite_oto2": {
+      "level": 10,
+      "cost_buy_game": 35000
+    },
+    "water_system_stage4": {
+      "build_exp": 1000
+    },
+    "wwtp_buildsite": {
+      "level": 35,
+      "cost_buy_game": 180000
+    },
+    "wwtp_stage1": {
+      "build_exp": 600
+    },
+    "wwtp_stage2": {
+      "build_exp": 700
+    },
+    "wwtp_stage4": {
+      "build_exp": 1500
+    },
+    "yacht_club": {
+      "build_exp": 1000
+    },
+    "yacht_club_buildsite": {
+      "level": 35,
+      "cost_buy_game": 500000
+    }
+  }
+}

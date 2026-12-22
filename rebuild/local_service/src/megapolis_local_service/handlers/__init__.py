@@ -64,7 +64,7 @@ def _dispatch_pick(
     if catalog.is_regional_station(type_name):
         return handle_pick_regional_station(repo, catalog, clock, ctx, row, cmd)
     if catalog.is_house(type_name):
-        return handle_pick_house(repo, catalog, clock, ctx, row)
+        return handle_pick_house(repo, catalog, clock, ctx, row, cmd)
     return handle_pick_contract_or_flight(repo, catalog, clock, ctx, row)
 
 

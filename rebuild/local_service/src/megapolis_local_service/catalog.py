@@ -1644,6 +1644,45 @@ class CatalogRegistry:
     def is_uber_telecom(self, type_name: str) -> bool:
         return self.superclass(type_name) in UBER_TELECOM_SUPERCLASSES
 
+    def is_city_hall(self, type_name: str) -> bool:
+        """Identify 4.07 `sqc_city_hall` buildings (`city_hall_leisure_base`)."""
+        return (
+            self.superclass(type_name) == "city_hall_leisure_base"
+            or self.resolve_native_class(type_name) == "city_hall_leisure_base"
+        )
+
+    def is_automate(self, type_name: str) -> bool:
+        """Identify 4.07 `sqc_automate_base` salary fund packs (`city_automate*`)."""
+        return (
+            self.superclass(type_name) == "automate_base"
+            or self.resolve_native_class(type_name) == "automate_base"
+            or str(type_name or "").startswith("city_automate")
+        )
+
+    def automate_count(self, type_name: str) -> int:
+        """Return salary operation points granted by a `city_automate*` pack."""
+        explicit = int(self.get_item(type_name).get("automate_count") or 0)
+        if explicit > 0:
+            return explicit
+        clean = str(type_name or "")
+        if clean.startswith("city_automate"):
+            digits = ""
+            for ch in clean[len("city_automate") :]:
+                if ch.isdigit():
+                    digits += ch
+                else:
+                    break
+            if digits:
+                return int(digits)
+        return 0
+
+    def city_hall_auto_present(self) -> int:
+        """Return initial free City Hall salary operations (`city_hall_auto_present`)."""
+        cfg = self.global_configs.get("city_hall_config")
+        if isinstance(cfg, dict) and isinstance(cfg.get("city_hall_auto_present"), int):
+            return max(0, int(cfg["city_hall_auto_present"]))
+        return 50
+
     def is_pumping_station(self, type_name: str) -> bool:
         return self.superclass(type_name) in PUMPING_STATION_SUPERCLASSES
 

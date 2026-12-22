@@ -100,6 +100,10 @@ def insert_legacy_object(
         input_fill=None,
         process_end_ms=process_end_ms,
     )
+    if state == "2" and not from_shed and catalog.is_city_hall(type_name):
+        bonus = catalog.city_hall_auto_present()
+        if bonus > 0:
+            repo.grant_initial_city_hall_auto(ctx.profile_id, bonus)
     return obj_id
 
 
@@ -118,6 +122,7 @@ def handle_pick_house(
     clock: ClockAndTimerEngine,
     ctx: CommandContext,
     row: Any,
+    cmd: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     item_id = str(row["object_id"])
     info = catalog.get_item(str(row["type_name"]))
@@ -139,6 +144,9 @@ def handle_pick_house(
     max_pop = int(profile["max_population"])
     new_pop = min(max_pop, cur_pop + output_fill) if max_pop > 0 else cur_pop + output_fill
     repo.add_profile_rewards(ctx.profile_id, exp_delta=exp_gain, population_value=new_pop)
+    auto_cost = max(0, safe_int((cmd or {}).get("auto"), 0))
+    if auto_cost > 0:
+        repo.adjust_auto_operations(ctx.profile_id, -auto_cost, mark_initialized=True)
     repo.update_object(
         ctx.profile_id,
         item_id,
@@ -146,13 +154,16 @@ def handle_pick_house(
         output_fill=0,
         process_end_ms=ctx.cmd_now_ms + stage_ms,
     )
-    return {
+    out: dict[str, Any] = {
         "status": "picked",
         "item_id": item_id,
         "population_gain": new_pop - cur_pop,
         "exp_gain": exp_gain,
         "cooldown_ms": stage_ms,
     }
+    if auto_cost > 0:
+        out["auto_spent"] = auto_cost
+    return out
 
 
 def handle_clean(
@@ -210,19 +221,25 @@ def handle_clean(
         coins_gain += coins_gain * tax // 100
     exp_gain = max(0, int(info.get("exp") or 1))
     repo.add_profile_rewards(ctx.profile_id, coins_delta=coins_gain, exp_delta=exp_gain)
+    auto_cost = max(0, safe_int(cmd.get("auto"), 0))
+    if auto_cost > 0:
+        repo.adjust_auto_operations(ctx.profile_id, -auto_cost, mark_initialized=True)
     repo.update_object(
         ctx.profile_id,
         item_id,
         object_state="4",
         process_end_ms=ctx.cmd_now_ms + cooldown_ms,
     )
-    return {
+    out: dict[str, Any] = {
         "status": "cleaned",
         "item_id": item_id,
         "coins_gain": coins_gain,
         "exp_gain": exp_gain,
         "cooldown_ms": cooldown_ms,
     }
+    if auto_cost > 0:
+        out["auto_spent"] = auto_cost
+    return out
 
 
 def handle_mass_tick(
@@ -274,6 +291,29 @@ def handle_create(
         return apply_expand(repo, catalog, ctx, type_name, cmd)
     if catalog.room_for_unlocker(type_name) is not None:
         return apply_room_unlocker(repo, catalog, ctx, type_name)
+    if catalog.is_automate(type_name):
+        # 4.07 `sqc_automate_base` (`0x0148d0f8`) credits `country/@auto` from
+        # ABBA2 key 3 without placing any object on `<field>`.
+        info = catalog.get_item(type_name)
+        cost_coins = max(0, int(info.get("cost_buy_game") or 0))
+        cost_gold = max(0, int(info.get("cost_buy_real") or 0))
+        spent_coins, spent_gold = repo.deduct_currency(
+            ctx.profile_id, coins=cost_coins, gold=cost_gold, clamp=True
+        )
+        exp_gain = max(0, int(info.get("build_exp") or 0))
+        if exp_gain > 0:
+            repo.add_profile_rewards(ctx.profile_id, exp_delta=exp_gain)
+        auto_gain = catalog.automate_count(type_name)
+        new_auto = repo.adjust_auto_operations(ctx.profile_id, auto_gain, mark_initialized=True)
+        return {
+            "status": "automate_purchased",
+            "type_name": type_name,
+            "spent_coins": spent_coins,
+            "spent_gold": spent_gold,
+            "exp_gain": exp_gain,
+            "auto_gain": auto_gain,
+            "auto_operations": new_auto,
+        }
     instant_spec = catalog.instant_contract_create_spec(type_name)
     if instant_spec is not None:
         spent_coins, spent_gold = repo.deduct_currency(
@@ -466,6 +506,58 @@ def handle_force_build(
     return {"status": "force_build_noop", "item_id": item_id, "state": str(row["object_state"])}
 
 
+def handle_set_io(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist 4.07 `set_io` City Hall official hiring (`sqc_set_io_command_handler` 0x00cefe6c).
+
+    Verified native XML <-> offset bindings (`0x01492e48`, `0x01492e4c`):
+      - `in`  -> `input_fill`  (`[obj+76]`): Fiscal / Tax Agent (`"-1"` bot, `"0"` empty, or friend ID)
+      - `out` -> `output_fill` (`[obj+72]`): Municipality Officer (`"-2"` bot, `"0"` empty, or friend ID)
+    """
+    item_id = str(cmd.get("item_id") or "").strip()
+    if not item_id:
+        return {"status": "ignored_no_item_id"}
+    row = repo.get_object(ctx.profile_id, item_id)
+    if row is None:
+        return {"status": "object_not_found", "item_id": item_id}
+    type_name = str(row["type_name"])
+    if not catalog.is_city_hall(type_name):
+        return {"status": "rejected_not_city_hall", "item_id": item_id, "type_name": type_name}
+    raw_in = str(cmd.get("in") or "").strip()
+    raw_out = str(cmd.get("out") or "").strip()
+    if not raw_in and not raw_out:
+        return {"status": "ignored_empty_io", "item_id": item_id}
+    cur_in = str(row["input_fill"]) if row["input_fill"] not in (None, "") else "0"
+    cur_out = str(row["output_fill"]) if row["output_fill"] not in (None, "") else "0"
+    new_in = raw_in or cur_in
+    new_out = raw_out or cur_out
+    if new_in == new_out and new_in != "0":
+        return {
+            "status": "rejected_duplicate_agent",
+            "item_id": item_id,
+            "in": new_in,
+            "out": new_out,
+            "needs_resync": True,
+        }
+    repo.update_object(
+        ctx.profile_id,
+        item_id,
+        input_fill=new_in,
+        output_fill=new_out,
+    )
+    return {
+        "status": "io_updated",
+        "item_id": item_id,
+        "in": new_in,
+        "out": new_out,
+    }
+
+
 def register_city_ops(registry: dict[str, Any], pick_dispatcher: Any) -> None:
     def _multi_pick(
         repo: CityRepository,
@@ -501,6 +593,7 @@ def register_city_ops(registry: dict[str, Any], pick_dispatcher: Any) -> None:
             "move": handle_move,
             "sell": handle_sell,
             "force_build": handle_force_build,
+            "set_io": handle_set_io,
             "multi_pick_object": _multi_pick,
         }
     )

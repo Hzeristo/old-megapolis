@@ -170,6 +170,10 @@ class ClockAndTimerEngine:
                     object_state="2",
                     process_end_ms=0,
                 )
+                if self.catalog.is_city_hall(type_name):
+                    bonus = self.catalog.city_hall_auto_present()
+                    if bonus > 0:
+                        self.repo.grant_initial_city_hall_auto(profile_id, bonus)
             from .handlers.expand_room_ops import unlock_zones_for_object
 
             obj_room = int(row["room_id"] if "room_id" in row.keys() and row["room_id"] is not None else 0)
