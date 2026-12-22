@@ -110,4 +110,18 @@ $outLines = ($map.Keys | Sort-Object | ForEach-Object { "$_=$($map[$_])" })
 & $adb push $tmpPref "$remoteDir/preferences.txt" | Out-Null
 Remove-Item $tmpPref -ErrorAction SilentlyContinue
 
+if ($Lang -eq "zh") {
+    $pinyinIme = "com.google.android.inputmethod.pinyin/.PinyinIME"
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $allImes = (& $adb shell "ime list -a -s" 2>$null | Out-String)
+    if ($allImes -match [regex]::Escape($pinyinIme)) {
+        & $adb shell "pm grant com.google.android.inputmethod.pinyin android.permission.READ_CONTACTS" 2>$null | Out-Null
+        & $adb shell "ime enable $pinyinIme" 2>$null | Out-Null
+        & $adb shell "ime set $pinyinIme" 2>$null | Out-Null
+    }
+    & $adb shell "settings put secure show_ime_with_hard_keyboard 1" 2>$null | Out-Null
+    $ErrorActionPreference = $prevEap
+}
+
 Write-Output "Device seeded cleanly (StaticObjects_Version=108, language=$Lang [$langCode])."

@@ -5,6 +5,7 @@ import io
 import json
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import zipfile
@@ -111,6 +112,86 @@ def patch_init_lua_zoom(
     return patched.encode("utf-8"), count == 1
 
 
+def patch_manifest_keyboard_config_changes(data: bytes) -> tuple[bytes, bool]:
+    """Add android:configChanges `keyboard` (0x0010) to ACity in binary AndroidManifest.xml.
+
+    Stock 4.07 declares `android:configChanges="0x4a0"` (screenSize|orientation|keyboardHidden)
+    on `com.socialquantum.acity.ACity`, omitting `keyboard` (0x0010). Attaching or detaching a
+    physical/UHID keyboard (such as `scrcpy --keyboard=uhid`) therefore triggers a full Activity
+    restart and reloads the game. Setting the `keyboard` bit (0x4a0 -> 0x4b0) prevents restarts
+    while preserving binary AXML structure and exact file length.
+    """
+    if len(data) < 40 or struct.unpack_from("<H", data, 0)[0] != 0x0003:
+        return data, False
+    sp_type, sp_hdr_sz, _sp_sz, str_cnt, _style_cnt, flags, str_start, _style_start = struct.unpack_from(
+        "<HHIIIIII", data, 8
+    )
+    if sp_type != 0x0001 or str_cnt == 0:
+        return data, False
+    is_utf8 = bool(flags & 0x100)
+    offsets = struct.unpack_from(f"<{str_cnt}I", data, 8 + sp_hdr_sz)
+
+    def read_str(idx: int) -> str:
+        if idx >= str_cnt:
+            return ""
+        p = 8 + str_start + offsets[idx]
+        if is_utf8:
+            n1 = data[p]
+            p += 1
+            if n1 & 0x80:
+                p += 1
+            n2 = data[p]
+            p += 1
+            if n2 & 0x80:
+                n2 = ((n2 & 0x7F) << 8) | data[p]
+                p += 1
+            return data[p : p + n2].decode("utf-8", errors="replace")
+        n = struct.unpack_from("<H", data, p)[0]
+        p += 2
+        if n & 0x8000:
+            n = ((n & 0x7FFF) << 16) | struct.unpack_from("<H", data, p)[0]
+            p += 2
+        return data[p : p + n * 2].decode("utf-16le", errors="replace")
+
+    pos = 8
+    buf = bytearray(data)
+    patched = False
+    while pos + 8 <= len(data):
+        chunk_type, hdr_sz, chunk_sz = struct.unpack_from("<HHI", data, pos)
+        if chunk_sz < 8 or pos + chunk_sz > len(data):
+            break
+        if chunk_type == 0x0102:  # RES_XML_START_ELEMENT_TYPE
+            elem_name = read_str(struct.unpack_from("<I", data, pos + 20)[0])
+            attr_start, attr_size, attr_count = struct.unpack_from("<HHH", data, pos + 24)
+            if elem_name == "activity" and attr_size == 20:
+                # ResXMLTree_attrExt starts after the 16-byte ResXMLTree_node header.
+                attrs_base = pos + 16 + attr_start
+                act_name = ""
+                cfg_data_off = None
+                cfg_val = 0
+                for idx in range(attr_count):
+                    a_off = attrs_base + idx * attr_size
+                    if a_off + 20 > pos + chunk_sz:
+                        break
+                    a_ns, a_name, _a_raw, _a_sz, _a_r0, a_dt, a_val = struct.unpack_from("<IIIHBBI", data, a_off)
+                    if read_str(a_ns) != "http://schemas.android.com/apk/res/android":
+                        continue
+                    key = read_str(a_name)
+                    if key == "name" and a_dt == 0x03:
+                        act_name = read_str(a_val)
+                    elif key == "configChanges" and a_dt in (0x10, 0x11):
+                        cfg_data_off = a_off + 16
+                        cfg_val = a_val
+                if act_name == "com.socialquantum.acity.ACity" and cfg_data_off is not None:
+                    new_val = cfg_val | 0x0010  # CONFIG_KEYBOARD
+                    if new_val != cfg_val:
+                        struct.pack_into("<I", buf, cfg_data_off, new_val)
+                        patched = True
+                        break
+        pos += chunk_sz
+    return bytes(buf), patched
+
+
 def rewrite_native_static_hosts(data: bytes, endpoint: str) -> tuple[bytes, list[str]]:
     """Redirect the native fallback static host used before YAML is downloaded.
 
@@ -177,7 +258,7 @@ def build_offline_iap_classes2(
     d8_bat: Path,
     jadx_jar: Path,
 ) -> dict[str, str]:
-    """Compile offline Java bridges (PaymentSystemGP_R3 + ACountryView wheel-zoom) into APK's classes2.dex."""
+    """Compile offline Java bridges (PaymentSystemGP_R3 + ACountryView + EditTextBackEvent) into APK's classes2.dex."""
     iap_dir = Path(__file__).resolve().parent / "offline_iap"
     src_dir = iap_dir / "src"
     src_files = sorted(str(p) for p in src_dir.rglob("*.java"))
@@ -201,7 +282,20 @@ def build_offline_iap_classes2(
         # 1. Compile stubs (compile-time only, never dexed)
         stub_files = [str(p) for p in stubs_dir.rglob("*.java")]
         subprocess.run(
-            ["javac", "-source", "8", "-target", "8", "-cp", str(android_jar), "-d", str(stub_classes), *stub_files],
+            [
+                "javac",
+                "-source",
+                "8",
+                "-target",
+                "8",
+                "-cp",
+                str(android_jar),
+                "-sourcepath",
+                str(src_dir),
+                "-d",
+                str(stub_classes),
+                *stub_files,
+            ],
             check=True,
         )
 
@@ -243,6 +337,7 @@ def build_offline_iap_classes2(
                 str(out_dex),
                 "Lcom/socialquantum/acountry/iap/PaymentSystemGP_R3",
                 "Lcom/socialquantum/acountry/ACountryView",
+                "Lcom/socialquantum/acountry/EditTextBackEvent",
             ],
             check=True,
             capture_output=True,
@@ -285,6 +380,10 @@ def repack(
             if name == "classes2.dex" and classes2_dex is not None:
                 data = classes2_dex.read_bytes()
                 changed.append(f"<replaced classes2.dex with offline IAP bridge: {classes2_dex.name}>")
+            if name == "AndroidManifest.xml" and classes2_dex is not None:
+                data, did_manifest = patch_manifest_keyboard_config_changes(data)
+                if did_manifest:
+                    changed.append("<patched AndroidManifest.xml ACity configChanges |= keyboard (0x0010)>")
             if name.endswith("/libaCity.so"):
                 if native_library is not None:
                     data = native_library.read_bytes()

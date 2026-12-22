@@ -49,7 +49,8 @@ if (Test-Path $avdConfig) {
         @("hw.ramSize", "4G"),
         @("vm.heapSize", "512M"),
         @("hw.gpu.enabled", "yes"),
-        @("hw.gpu.mode", "host")
+        @("hw.gpu.mode", "host"),
+        @("hw.keyboard", "yes")
     )) {
         $k, $v = $kv[0], $kv[1]
         $pat = "(?m)^" + [regex]::Escape($k) + "=.*$"

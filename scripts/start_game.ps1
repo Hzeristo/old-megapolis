@@ -25,7 +25,9 @@ param(
     [switch]$SkipLaunchApp,
     [ValidateRange(0, 8192)]
     [int]$VideoMaxSize = 0,
-    [string]$VideoBitRate = ""
+    [string]$VideoBitRate = "",
+    [ValidateSet("uhid", "sdk")]
+    [string]$KeyboardMode = "uhid"
 )
 
 $ErrorActionPreference = "Stop"
@@ -217,6 +219,7 @@ $lowlandApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_low
 $produceButtonLayoutApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_produce_button_layout_signed.apk"
 $room0BoundsApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_room0_bounds_signed.apk"
 $roomInfoBoundsApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_room_info_bounds_signed.apk"
+$imeInputApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_ime_input_signed.apk"
 $defaultApk = $previousApk
 if (Test-Path -LiteralPath $lowLatencyApk) { $defaultApk = $lowLatencyApk }
 if (Test-Path -LiteralPath $catalogLookupApk) { $defaultApk = $catalogLookupApk }
@@ -225,6 +228,7 @@ if (Test-Path -LiteralPath $lowlandApk) { $defaultApk = $lowlandApk }
 if (Test-Path -LiteralPath $produceButtonLayoutApk) { $defaultApk = $produceButtonLayoutApk }
 if (Test-Path -LiteralPath $room0BoundsApk) { $defaultApk = $room0BoundsApk }
 if (Test-Path -LiteralPath $roomInfoBoundsApk) { $defaultApk = $roomInfoBoundsApk }
+if (Test-Path -LiteralPath $imeInputApk) { $defaultApk = $imeInputApk }
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 $pmPath = ""
@@ -245,7 +249,7 @@ if (-not $ReinstallApk -and $defaultApk -ne $previousApk) {
             # Local 4.07 release from Dec 13, before the fixed lighthouse build.
             "3ad278cd483cfe1cca2f57715ca2a3139b30d6959657caecf9a1063775993e66" = "54988024"
         }
-        foreach ($olderApk in @($previousApk, $lowLatencyApk, $catalogLookupApk, $roomScopeApk, $lowlandApk, $produceButtonLayoutApk, $room0BoundsApk)) {
+        foreach ($olderApk in @($previousApk, $lowLatencyApk, $catalogLookupApk, $roomScopeApk, $lowlandApk, $produceButtonLayoutApk, $room0BoundsApk, $roomInfoBoundsApk)) {
             if ($olderApk -ne $defaultApk -and (Test-Path -LiteralPath $olderApk)) {
                 $olderPackage = Get-Item -LiteralPath $olderApk
                 $knownUpgrade[(Get-FileHash -LiteralPath $olderApk).Hash] = [string]$olderPackage.Length
@@ -333,6 +337,26 @@ if ($Lang) {
     & $switchLang -Lang zh -AdbPath $adb -Serial $serial -OnlyIfUnset -NoRelaunch
 }
 
+# 5.5. Enable preinstalled Google Pinyin IME when still on stock English LatinIME (preserving any custom IME),
+#      and keep soft IME visible alongside hardware/UHID keyboards so PlatformUI layout detection stays open.
+$pinyinIme = "com.google.android.inputmethod.pinyin/.PinyinIME"
+$stockLatinIme = "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME"
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$allImes = (& $adb -s $serial shell "ime list -a -s" 2>$null | Out-String)
+if ($allImes -match [regex]::Escape($pinyinIme)) {
+    $curIme = (& $adb -s $serial shell "settings get secure default_input_method" 2>$null | Out-String).Trim()
+    $wantZhIme = (-not $Lang) -or ($Lang -eq "zh")
+    if ($wantZhIme -and ((-not $curIme) -or ($curIme -eq "null") -or ($curIme -eq $stockLatinIme))) {
+        & $adb -s $serial shell "pm grant com.google.android.inputmethod.pinyin android.permission.READ_CONTACTS" 2>$null | Out-Null
+        & $adb -s $serial shell "ime enable $pinyinIme" 2>$null | Out-Null
+        & $adb -s $serial shell "ime set $pinyinIme" 2>$null | Out-Null
+        Write-Output "Enabled Chinese IME ($pinyinIme) on $serial."
+    }
+}
+& $adb -s $serial shell "settings put secure show_ime_with_hard_keyboard 1" 2>$null | Out-Null
+$ErrorActionPreference = $prevEap
+
 # 6. Launch Megapolis 4.07 APK
 if (-not $SkipLaunchApp) {
     Write-Output "Launching com.socialquantum.acity ..."
@@ -369,6 +393,7 @@ if ($Desktop) {
         "--no-audio",
         "--max-fps=60",
         "--video-bit-rate=$effectiveBitRate",
+        "--keyboard=$KeyboardMode",
         "--stay-awake"
     )
     if ($VideoMaxSize -gt 0) {
@@ -389,6 +414,7 @@ if ($Desktop) {
     Write-Output "  Mouse Wheel       : Zoom in/out at cursor (ACountryView wheel bridge)"
     Write-Output "  Ctrl + Left Drag  : Continuous pinch-to-zoom"
     Write-Output "  Right Click       : Back / dismiss dialog"
+    Write-Output "  Chinese Input     : Type Pinyin directly (Space=commit, Enter=confirm, Esc=hide, Alt+V=paste)"
     Write-Output "  Close Window      : Auto-save & stop emulator/gateway (pass -KeepRunningOnExit to keep warm)"
     Write-Output ""
 
