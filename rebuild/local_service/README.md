@@ -21,6 +21,7 @@ python tools test -p test_legacy_sync.py -v
 | [test_new_airport_transport.py](tests/test_new_airport_transport.py) | 新机场客机选站发乘客、货机装载 6 种加工品、XML 持久化与结算/取消 |
 | [test_object_refs.py](tests/test_object_refs.py) | 临时对象引用、跨批重放、歧义处理 |
 | [test_emu_ui.py](tests/test_emu_ui.py) | 离线检查 TA 定位协议、`settings.ini`、预设坐标、网格和帧差 |
+| [test_repack_apk.py](tests/test_repack_apk.py) | 离线校验 `repack_apk.py` 的二进制 `AndroidManifest.xml` `configChanges` 修补 |
 
 在本目录也可直接运行 `$env:PYTHONPATH = 'src'` 后执行 `python -m unittest discover -s tests -v`。部分集成用例依赖本地只读快照，检查测试输出中的 `skipped`。测试与实机验收门禁见[协作契约](../../AGENTS.md)。
 

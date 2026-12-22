@@ -4,7 +4,7 @@
 
 ## 默认组合
 
-[启动器](../../../scripts/start_game.ps1) 优先选择含 `0003` 至 `0011` 的 `offline-gameplay-room-info-bounds`。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
+[启动器](../../../scripts/start_game.ps1) 优先选择 `Megapolis_4.07_ime_input_signed.apk`（原生库与 `offline-gameplay-room-info-bounds` 的 `0003` 至 `0011` 逐字节一致，仅在 `--offline-iap` 打包阶段叠加 Java 侧 `EditTextBackEvent` 输入法按键透传与 `ACity` 清单 `configChanges |= keyboard` 修复，无新增 `libaCity.so` 补丁）。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
 
 `0001`、`0002` 是早期静态资源诊断实验。4.07 以原始库为构建基线。`offline-gameplay` 组合启用灯塔出库补丁 `0003` 和合同席位加成补丁 `0004`。`offline-gameplay-low-latency` 在此基础上启用命令同步补丁 `0005`。
 
@@ -34,7 +34,7 @@
 
 ```powershell
 $data = 'rebuild/local_service/data'
-$build = Join-Path $data 'build-room-info-bounds'
+$build = Join-Path $data 'build-ime-input'
 $sdkTools = Join-Path $env:ANDROID_SDK_ROOT 'build-tools/36.0.0'
 python rebuild/native_layer/tools/patch_libaCity.py analysis/runtime/native-baseline/libaCity.so `
   "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-room-info-bounds
@@ -42,13 +42,13 @@ python rebuild/local_service/tools/repack_apk.py apks/Megapolis_4.07_22480.apk "
   --endpoint 127.0.0.1:8765 --native-library "$build/libaCity.so" --offline-iap
 & "$sdkTools/zipalign.exe" -f 4 "$build/unsigned.apk" "$build/aligned.apk"
 & "$sdkTools/apksigner.bat" sign --ks "$data/native-static.keystore" --ks-key-alias local `
-  --out "$build/Megapolis_4.07_room_info_bounds_signed.apk" "$build/aligned.apk"
-& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_room_info_bounds_signed.apk"
+  --out "$build/Megapolis_4.07_ime_input_signed.apk" "$build/aligned.apk"
+& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_ime_input_signed.apk"
 ```
 
 签名验证通过后，把构建目录里的签名 APK 放到 `rebuild/local_service/data/`。等级门槛单项组合 `offline-gameplay-extra-object-level-gate` 仍可用于隔离对照。
 
-回退 `0011` 时，把 `Megapolis_4.07_room_info_bounds_signed.apk` 移出默认路径（若同时回退至不含 `0011` 的旧包，须一并停用 `legacy_xml.py` 的 `room_information` 输出），保留 `Megapolis_4.07_room0_bounds_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
+回退输入法桥接包时，把 `Megapolis_4.07_ime_input_signed.apk` 移出默认路径并保留 `Megapolis_4.07_room_info_bounds_signed.apk`；回退 `0011` 时，再移出 `Megapolis_4.07_room_info_bounds_signed.apk`（若同时回退至不含 `0011` 的旧包，须一并停用 `legacy_xml.py` 的 `room_information` 输出），保留 `Megapolis_4.07_room0_bounds_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
 
 ## 登记要求
 
