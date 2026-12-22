@@ -1857,6 +1857,8 @@ class CatalogRegistry:
         produce_resources: dict[str, int] = {}
         unlock_items: list[str] = []
         pick_and_sell_coins = 0
+        pick_passengers_coins = 0
+        cancel_coins = 0
         launch_rocket = str(info.get("launch_rocket") or "").strip()
         launch_coins = 0
 
@@ -1962,6 +1964,26 @@ class CatalogRegistry:
                     ):
                         pick_and_sell_coins = e["qty"]
 
+                pax_entries = tier_rule.get("pick_passengers") or []
+                for e in pax_entries:
+                    if (
+                        isinstance(e, dict)
+                        and e.get("item") == "coins"
+                        and isinstance(e.get("qty"), int)
+                        and e["qty"] > 0
+                    ):
+                        pick_passengers_coins = e["qty"]
+
+                cancel_entries = tier_rule.get("cancel") or []
+                for e in cancel_entries:
+                    if (
+                        isinstance(e, dict)
+                        and e.get("item") == "coins"
+                        and isinstance(e.get("qty"), int)
+                        and e["qty"] > 0
+                    ):
+                        cancel_coins = e["qty"]
+
         for field_name in ("produce_barn_item", "produce_item", "produce_model"):
             prod_item = str(info.get(field_name) or "").strip()
             if prod_item and prod_item not in produce_barn_items:
@@ -1992,6 +2014,13 @@ class CatalogRegistry:
             "produce_resources": produce_resources,
             "unlock_items": unlock_items,
             "pick_and_sell_coins": pick_and_sell_coins,
+            "pick_passengers_coins": pick_passengers_coins,
+            "cancel_coins": cancel_coins,
+            "transport_contract_type": str(info.get("transport_contract_type") or "").strip(),
+            "max_stops": max(0, int(info.get("max_stops") or 0)),
+            "resource_capacity": max(0, int(info.get("resource_capacity") or 0)),
+            "transport_resources": [str(r) for r in (info.get("transport_resources") or []) if str(r)],
+            "contract_transport_type": str(info.get("contract_transport_type") or "").strip(),
             "launch_rocket": launch_rocket,
             "launch_coins": launch_coins,
             "tier_index": selected_tier,

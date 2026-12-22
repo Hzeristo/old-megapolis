@@ -5,7 +5,13 @@ from typing import Any
 
 from ..catalog import CatalogRegistry
 from ..clock import ClockAndTimerEngine
-from ..models import CONTRACT_VISITORS_ATTR, SOLO_NPC_BY_USER_ID, CommandContext, safe_int
+from ..models import (
+    CONTRACT_VISITORS_ATTR,
+    SOLO_NPC_BY_USER_ID,
+    CommandContext,
+    parse_complex_fill,
+    safe_int,
+)
 from ..repository import CityRepository
 from .endgame_ops import (
     handle_conveyor_cancel,
@@ -24,6 +30,40 @@ def _parse_route_stops(raw_route: str | None) -> list[str]:
         return []
     sep = ";" if ";" in text else ","
     return [tok.strip() for tok in text.split(sep) if tok.strip()]
+
+
+def _parse_cargo_resources(
+    raw_resources: str | None,
+    catalog: CatalogRegistry,
+) -> tuple[dict[str, int], bool]:
+    """Parse 4.07 airport cargo `resources` payload (`<type_id>:<qty>,...`)."""
+    text = str(raw_resources or "").strip()
+    if not text:
+        return {}, False
+    sep = ";" if ";" in text else ","
+    parsed: dict[str, int] = {}
+    for tok in text.split(sep):
+        part = tok.strip()
+        if not part:
+            continue
+        if ":" not in part:
+            return {}, False
+        raw_key, _, raw_qty = part.partition(":")
+        key_text = raw_key.strip()
+        qty_text = raw_qty.strip()
+        if not key_text or not qty_text:
+            return {}, False
+        try:
+            qty = int(qty_text)
+        except ValueError:
+            return {}, False
+        if qty <= 0:
+            return {}, False
+        res_name = catalog.resolve_type_name(key_text)
+        if not res_name:
+            return {}, False
+        parsed[res_name] = parsed.get(res_name, 0) + qty
+    return parsed, bool(parsed)
 
 
 def _contract_assistance_capacity(
@@ -77,7 +117,13 @@ def handle_cancel_contract(
 ) -> dict[str, Any]:
     item_id = str(cmd.get("item_id") or "").strip()
     row = repo.get_object(ctx.profile_id, item_id)
-    if row is None or row["contract_id"] not in catalog.contract_assistance:
+    if row is None:
+        return handle_conveyor_cancel(repo, catalog, clock, ctx, cmd)
+    cid = str(row["contract_id"] or "").strip()
+    is_assistance = cid in catalog.contract_assistance
+    transport_spec = catalog.contract_spec(cid) if cid and not is_assistance else None
+    is_airport_transport = bool(transport_spec and transport_spec.get("transport_contract_type"))
+    if not is_assistance and not is_airport_transport:
         return handle_conveyor_cancel(repo, catalog, clock, ctx, cmd)
     if int(row["room_id"]) != ctx.room_id:
         return {"status": "object_not_found", "item_id": item_id}
@@ -85,9 +131,21 @@ def handle_cancel_contract(
     if row["object_state"] != "3":
         return {"status": "rejected_inactive_contract", "item_id": item_id, "needs_resync": True}
     extra = json.loads(row["extra_attrs_json"] or "{}")
-    refund = catalog.contract_spec(row["contract_id"])["cost_coins"] // 2
-    repo.add_profile_rewards(ctx.profile_id, coins_delta=refund)
-    for key in (CONTRACT_VISITORS_ATTR, "contract_tier", "route", "route_stops", "man_hour"):
+    if is_assistance:
+        refund = catalog.contract_spec(cid)["cost_coins"] // 2
+    else:
+        refund = max(0, int((transport_spec or {}).get("cancel_coins") or 0))
+    if refund > 0:
+        repo.add_profile_rewards(ctx.profile_id, coins_delta=refund)
+    for key in (
+        CONTRACT_VISITORS_ATTR,
+        "contract_tier",
+        "route",
+        "route_stops",
+        "route_length",
+        "resources",
+        "man_hour",
+    ):
         extra.pop(key, None)
     repo.update_object(
         ctx.profile_id, item_id, object_state="2", output_fill=None, process_end_ms=0,
@@ -146,6 +204,13 @@ def handle_put_contract_or_flight(
             "consume_resources": {},
             "produce_resources": {},
             "unlock_items": [],
+            "pick_passengers_coins": 0,
+            "cancel_coins": 0,
+            "transport_contract_type": "",
+            "max_stops": 0,
+            "resource_capacity": 0,
+            "transport_resources": [],
+            "contract_transport_type": "",
             "launch_rocket": "",
             "launch_coins": 0,
             "tier_index": 0,
@@ -153,6 +218,41 @@ def handle_put_contract_or_flight(
     )
     if catalog.is_spaceport_launching_pad(obj_type) or spec.get("launch_rocket"):
         return handle_spaceport_launch_put(repo, catalog, clock, ctx, row, contract_id, spec)
+
+    transport_mode = str(spec.get("transport_contract_type") or "")
+    raw_route = str(cmd.get("route") or "").strip()
+    stops = _parse_route_stops(raw_route)
+    cargo_items: dict[str, int] = {}
+    if transport_mode == "transportation_passengers":
+        max_stops = int(spec.get("max_stops") or 0)
+        if not stops or (max_stops > 0 and len(stops) > max_stops):
+            return {
+                "status": "rejected_invalid_route",
+                "item_id": item_id,
+                "contract_id": contract_id,
+                "stops": len(stops),
+                "max_stops": max_stops,
+                "needs_resync": True,
+            }
+    elif transport_mode == "transportation_resources":
+        cargo_items, cargo_ok = _parse_cargo_resources(cmd.get("resources"), catalog)
+        cap = int(spec.get("resource_capacity") or 0)
+        allowed_cargo = set(spec.get("transport_resources") or [])
+        total_cargo = sum(cargo_items.values())
+        if (
+            not cargo_ok
+            or total_cargo <= 0
+            or (cap > 0 and total_cargo > cap)
+            or (allowed_cargo and any(r not in allowed_cargo for r in cargo_items))
+        ):
+            return {
+                "status": "rejected_invalid_cargo",
+                "item_id": item_id,
+                "contract_id": contract_id,
+                "total_cargo": total_cargo,
+                "resource_capacity": cap,
+                "needs_resync": True,
+            }
 
     # Consume required barn parts (e.g. Spaceport / Research Base assembly factories)
     # and converter `affect_items` (comma-separated barn item names or `name:qty`).
@@ -186,7 +286,11 @@ def handle_put_contract_or_flight(
                 "required": b_qty,
                 "needs_resync": True,
             }
-    for r_name, r_qty in (spec.get("consume_resources") or {}).items():
+    total_consume_resources: dict[str, int] = dict(spec.get("consume_resources") or {})
+    for r_name, r_qty in cargo_items.items():
+        if r_qty > 0:
+            total_consume_resources[r_name] = total_consume_resources.get(r_name, 0) + r_qty
+    for r_name, r_qty in total_consume_resources.items():
         if r_qty > 0 and repo.get_resource(ctx.profile_id, r_name) < r_qty:
             return {
                 "status": "rejected_not_enough_resource",
@@ -199,7 +303,7 @@ def handle_put_contract_or_flight(
     for b_item, b_qty in consume_barn.items():
         if b_qty > 0:
             repo.consume_barn_item(ctx.profile_id, b_item, b_qty, now_sec=ctx.now_sec)
-    for r_name, r_qty in (spec.get("consume_resources") or {}).items():
+    for r_name, r_qty in total_consume_resources.items():
         if r_qty > 0:
             repo.consume_resource(ctx.profile_id, r_name, r_qty)
 
@@ -213,14 +317,25 @@ def handle_put_contract_or_flight(
 
     extra = json.loads(row["extra_attrs_json"] or "{}")
     extra.pop(CONTRACT_VISITORS_ATTR, None)
-    raw_route = str(cmd.get("route") or "").strip()
-    stops = _parse_route_stops(raw_route)
-    if raw_route:
+    if transport_mode == "transportation_passengers":
         extra["route"] = raw_route
         extra["route_stops"] = str(len(stops))
-    else:
+        extra["route_length"] = str(len(stops))
+        extra.pop("resources", None)
+    elif transport_mode == "transportation_resources":
+        extra["resources"] = ",".join(f"{r}:{q}" for r, q in sorted(cargo_items.items()))
         extra.pop("route", None)
         extra.pop("route_stops", None)
+        extra.pop("route_length", None)
+    else:
+        extra.pop("route_length", None)
+        extra.pop("resources", None)
+        if raw_route:
+            extra["route"] = raw_route
+            extra["route_stops"] = str(len(stops))
+        else:
+            extra.pop("route", None)
+            extra.pop("route_stops", None)
     if cmd.get("man_hour"):
         extra["man_hour"] = str(cmd["man_hour"]).strip()
     extra["contract_tier"] = str(int(spec.get("tier_index") or 0))
@@ -250,6 +365,8 @@ def handle_put_contract_or_flight(
         "route_stops": len(stops) if stops else 1,
         "tier_index": int(spec.get("tier_index") or 0),
     }
+    if cargo_items:
+        out["loaded_resources"] = cargo_items
     if consume_barn:
         out["consumed_barn_items"] = consume_barn
         out["barn_sync_required"] = True
@@ -289,6 +406,7 @@ def handle_pick_contract_or_flight(
     produced_barn: dict[str, int] = {}
     unlocked_now: list[str] = []
     assistance_coins = 0
+    cargo_coins = 0
     if contract_id:
         tier_idx = safe_int(extra.get("contract_tier"), -1) if "contract_tier" in extra else None
         unlocked_items = repo.list_unlocked_items(ctx.profile_id)
@@ -297,14 +415,30 @@ def handle_pick_contract_or_flight(
             unlocked_items=unlocked_items,
             tier_index=tier_idx if (tier_idx is not None and tier_idx >= 0) else None,
         )
-        coins_gain = spec["reward_coins"] * route_stops
-        if assistance:
-            visitor_count = min(
-                len(extra.get(CONTRACT_VISITORS_ATTR, [])), _contract_assistance_capacity(repo, ctx, assistance)
+        transport_mode = str(spec.get("transport_contract_type") or "")
+        if transport_mode == "transportation_passengers":
+            route_len = max(0, safe_int(extra.get("route_length") or extra.get("route_stops"), 0))
+            route_stops = route_len
+            coins_gain = spec["reward_coins"] + int(spec.get("pick_passengers_coins") or 0) * route_len
+            exp_gain = spec["reward_exp"]
+        elif transport_mode == "transportation_resources":
+            cargo_map = parse_complex_fill(str(extra.get("resources") or ""))
+            cargo_coins = sum(
+                qty * catalog.resource_pick_cost(catalog.resolve_type_name(res_key))
+                for res_key, qty in cargo_map.items()
+                if qty > 0
             )
-            assistance_coins = visitor_count * assistance["bonus_coins"]
-            coins_gain += assistance_coins
-        exp_gain = spec["reward_exp"] * route_stops
+            coins_gain = spec["reward_coins"] + cargo_coins
+            exp_gain = spec["reward_exp"]
+        else:
+            coins_gain = spec["reward_coins"] * route_stops
+            if assistance:
+                visitor_count = min(
+                    len(extra.get(CONTRACT_VISITORS_ATTR, [])), _contract_assistance_capacity(repo, ctx, assistance)
+                )
+                assistance_coins = visitor_count * assistance["bonus_coins"]
+                coins_gain += assistance_coins
+            exp_gain = spec["reward_exp"] * route_stops
         for b_item, b_qty in (spec.get("produce_barn_items") or {}).items():
             if b_item and int(b_qty) > 0:
                 repo.add_barn_item(ctx.profile_id, str(b_item), int(b_qty), now_sec=ctx.now_sec)
@@ -325,6 +459,8 @@ def handle_pick_contract_or_flight(
 
     extra.pop("route", None)
     extra.pop("route_stops", None)
+    extra.pop("route_length", None)
+    extra.pop("resources", None)
     extra.pop("man_hour", None)
     extra.pop("contract_tier", None)
     extra.pop(CONTRACT_VISITORS_ATTR, None)
@@ -346,6 +482,8 @@ def handle_pick_contract_or_flight(
         "exp_gain": exp_gain,
         "route_stops": route_stops,
     }
+    if cargo_coins:
+        out["cargo_coins"] = cargo_coins
     if produced_barn:
         out["produced_barn_items"] = produced_barn
         out["barn_sync_required"] = True

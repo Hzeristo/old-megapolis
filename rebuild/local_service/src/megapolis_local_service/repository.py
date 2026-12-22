@@ -1120,42 +1120,42 @@ class CityRepository:
 
     # Canonical 81-tile Room 0 petroleum pipeline (`city_options.yml -> railroad -> "0" -> map`,
     # `tags: ["pipeline"]`) between `pipeline_junction` `(193, 183)` and `pumping_station`
-    # `(220, 127)`. Materialized as real `pipe*_stage2` objects (throughput 22/h) once a
-    # profile reaches the native petroleum unlock level (`47`) so pumping works immediately
-    # while keeping native Level 2 -> Level 3 (`pipe*_stage3`, 36/h) upgrades intact.
-    _ROOM0_PIPELINE_STAGE2_UNLOCK_LEVEL: int = 47
-    _ROOM0_PREBUILT_PIPELINE_STAGE2_TILES: tuple[tuple[int, int, str], ...] = (
-        (193, 183, "pipe_stage2"), (193, 182, "pipe2_stage2"), (193, 181, "pipe4_stage2"),
-        (193, 180, "pipe_stage2"), (193, 179, "pipe3_stage2"), (193, 178, "pipe_stage2"),
-        (193, 177, "pipe5_stage2"), (193, 176, "pipe_stage2"), (193, 175, "pipe3_stage2"),
-        (193, 174, "pipe_stage2"), (193, 173, "pipe2_stage2"), (193, 172, "pipe_stage2"),
-        (193, 171, "pipe3_stage2"), (193, 170, "pipe_stage2"), (193, 169, "pipe2_stage2"),
-        (193, 168, "pipe_stage2"), (193, 167, "pipe3_stage2"), (193, 166, "pipe_stage2"),
-        (193, 165, "pipe2_stage2"), (193, 164, "pipe_stage2"), (193, 163, "pipe4_stage2"),
-        (193, 162, "pipe_stage2"), (193, 161, "pipe3_stage2"), (193, 160, "pipe_stage2"),
-        (193, 159, "pipe5_stage2"), (193, 158, "pipe_stage2"), (193, 157, "pipe3_stage2"),
-        (193, 156, "pipe_stage2"), (193, 155, "pipe2_stage2"), (193, 154, "pipe_stage2"),
-        (193, 153, "pipe3_stage2"), (193, 152, "pipe_stage2"), (193, 151, "pipe5_stage2"),
-        (193, 150, "pipe_stage2"), (193, 149, "pipe4_stage2"), (193, 148, "pipe_stage2"),
-        (193, 147, "pipe2_stage2"), (193, 146, "pipe_stage2"), (193, 145, "pipe3_stage2"),
-        (193, 144, "pipe_stage2"), (193, 143, "pipe2_stage2"), (193, 142, "pipe_stage2"),
-        (193, 141, "pipe3_stage2"), (193, 140, "pipe_stage2"), (193, 139, "pipe2_stage2"),
-        (193, 138, "pipe_stage2"), (193, 137, "pipe3_stage2"), (193, 136, "pipe_stage2"),
-        (193, 135, "pipe5_stage2"), (193, 134, "pipe_stage2"), (193, 133, "pipe2_stage2"),
-        (193, 132, "pipe_stage2"), (193, 131, "pipe3_stage2"), (193, 130, "pipe_stage2"),
-        (193, 129, "pipe4_stage2"), (195, 127, "pipe_turn_stage2"), (196, 127, "pipe6_stage2"),
-        (197, 127, "pipe7_stage2"), (198, 127, "pipe6_stage2"), (199, 127, "pipe8_stage2"),
-        (200, 127, "pipe6_stage2"), (201, 127, "pipe7_stage2"), (202, 127, "pipe6_stage2"),
-        (203, 127, "pipe8_stage2"), (204, 127, "pipe6_stage2"), (205, 127, "pipe10_stage2"),
-        (206, 127, "pipe6_stage2"), (207, 127, "pipe9_stage2"), (208, 127, "pipe6_stage2"),
-        (209, 127, "pipe7_stage2"), (210, 127, "pipe6_stage2"), (211, 127, "pipe8_stage2"),
-        (212, 127, "pipe6_stage2"), (213, 127, "pipe7_stage2"), (214, 127, "pipe6_stage2"),
-        (215, 127, "pipe8_stage2"), (216, 127, "pipe6_stage2"), (217, 127, "pipe7_stage2"),
-        (218, 127, "pipe6_stage2"), (219, 127, "pipe9_stage2"), (220, 127, "pipe6_stage2"),
+    # `(220, 127)`. Materialized as real `pipe*_stage3` objects (max throughput 36/h; qtags
+    # retain `pipe_stage1`/`pipe_stage2`/`pipe_stage3`) once a profile reaches the native
+    # petroleum unlock level (`47`), upgrading any pre-existing buildsite/stage1/stage2 rows.
+    _ROOM0_PIPELINE_UNLOCK_LEVEL: int = 47
+    _ROOM0_PREBUILT_PIPELINE_STAGE3_TILES: tuple[tuple[int, int, str], ...] = (
+        (193, 183, "pipe_stage3"), (193, 182, "pipe2_stage3"), (193, 181, "pipe4_stage3"),
+        (193, 180, "pipe_stage3"), (193, 179, "pipe3_stage3"), (193, 178, "pipe_stage3"),
+        (193, 177, "pipe5_stage3"), (193, 176, "pipe_stage3"), (193, 175, "pipe3_stage3"),
+        (193, 174, "pipe_stage3"), (193, 173, "pipe2_stage3"), (193, 172, "pipe_stage3"),
+        (193, 171, "pipe3_stage3"), (193, 170, "pipe_stage3"), (193, 169, "pipe2_stage3"),
+        (193, 168, "pipe_stage3"), (193, 167, "pipe3_stage3"), (193, 166, "pipe_stage3"),
+        (193, 165, "pipe2_stage3"), (193, 164, "pipe_stage3"), (193, 163, "pipe4_stage3"),
+        (193, 162, "pipe_stage3"), (193, 161, "pipe3_stage3"), (193, 160, "pipe_stage3"),
+        (193, 159, "pipe5_stage3"), (193, 158, "pipe_stage3"), (193, 157, "pipe3_stage3"),
+        (193, 156, "pipe_stage3"), (193, 155, "pipe2_stage3"), (193, 154, "pipe_stage3"),
+        (193, 153, "pipe3_stage3"), (193, 152, "pipe_stage3"), (193, 151, "pipe5_stage3"),
+        (193, 150, "pipe_stage3"), (193, 149, "pipe4_stage3"), (193, 148, "pipe_stage3"),
+        (193, 147, "pipe2_stage3"), (193, 146, "pipe_stage3"), (193, 145, "pipe3_stage3"),
+        (193, 144, "pipe_stage3"), (193, 143, "pipe2_stage3"), (193, 142, "pipe_stage3"),
+        (193, 141, "pipe3_stage3"), (193, 140, "pipe_stage3"), (193, 139, "pipe2_stage3"),
+        (193, 138, "pipe_stage3"), (193, 137, "pipe3_stage3"), (193, 136, "pipe_stage3"),
+        (193, 135, "pipe5_stage3"), (193, 134, "pipe_stage3"), (193, 133, "pipe2_stage3"),
+        (193, 132, "pipe_stage3"), (193, 131, "pipe3_stage3"), (193, 130, "pipe_stage3"),
+        (193, 129, "pipe4_stage3"), (195, 127, "pipe_turn_stage3"), (196, 127, "pipe6_stage3"),
+        (197, 127, "pipe7_stage3"), (198, 127, "pipe6_stage3"), (199, 127, "pipe8_stage3"),
+        (200, 127, "pipe6_stage3"), (201, 127, "pipe7_stage3"), (202, 127, "pipe6_stage3"),
+        (203, 127, "pipe8_stage3"), (204, 127, "pipe6_stage3"), (205, 127, "pipe10_stage3"),
+        (206, 127, "pipe6_stage3"), (207, 127, "pipe9_stage3"), (208, 127, "pipe6_stage3"),
+        (209, 127, "pipe7_stage3"), (210, 127, "pipe6_stage3"), (211, 127, "pipe8_stage3"),
+        (212, 127, "pipe6_stage3"), (213, 127, "pipe7_stage3"), (214, 127, "pipe6_stage3"),
+        (215, 127, "pipe8_stage3"), (216, 127, "pipe6_stage3"), (217, 127, "pipe7_stage3"),
+        (218, 127, "pipe6_stage3"), (219, 127, "pipe9_stage3"), (220, 127, "pipe6_stage3"),
     )
     _ROOM0_PIPELINE_UPGRADEABLE_TYPES: frozenset[str] = frozenset({
         *(f"pipe{sfx}_{st}" for sfx in ("", "2", "3", "4", "5", "6", "7", "8", "9", "10", "_turn")
-          for st in ("buildsite", "stage1")),
+          for st in ("buildsite", "stage1", "stage2")),
     })
 
     def migrate_legacy_unsupported_objects(
@@ -1271,8 +1271,8 @@ class CityRepository:
         profile_row = self.get_profile(profile_id)
         if (
             profile_row is not None
-            and int(profile_row["level"]) >= self._ROOM0_PIPELINE_STAGE2_UNLOCK_LEVEL
-            and self.mark_migration_applied(profile_id, "room0_prebuilt_pipeline_stage2_v1")
+            and int(profile_row["level"]) >= self._ROOM0_PIPELINE_UNLOCK_LEVEL
+            and self.mark_migration_applied(profile_id, "room0_prebuilt_pipeline_stage3_v1")
         ):
             r0_by_pos: dict[tuple[int, int], list[tuple[str, str]]] = {}
             for r0 in self._conn.execute(
@@ -1282,14 +1282,14 @@ class CityRepository:
                 r0_by_pos.setdefault((int(r0["x"]), int(r0["y"])), []).append(
                     (str(r0["object_id"]), str(r0["type_name"]))
                 )
-            for px, py, stage2_type in self._ROOM0_PREBUILT_PIPELINE_STAGE2_TILES:
+            for px, py, stage3_type in self._ROOM0_PREBUILT_PIPELINE_STAGE3_TILES:
                 existing = r0_by_pos.get((px, py))
                 if not existing:
                     new_oid = self.allocate_object_id(profile_id)
                     self.upsert_object(
                         profile_id,
                         new_oid,
-                        type_name=stage2_type,
+                        type_name=stage3_type,
                         x=px,
                         y=py,
                         room_id=0,
@@ -1304,7 +1304,7 @@ class CityRepository:
                             "UPDATE objects SET type_name = ?, rotation = 0, object_state = '2', "
                             "input_fill = NULL, output_fill = NULL, contract_id = NULL, process_end_ms = 0 "
                             "WHERE profile_id = ? AND object_id = ?",
-                            (stage2_type, profile_id, oid),
+                            (stage3_type, profile_id, oid),
                         )
                         migrated += 1
         if migrated or removed:

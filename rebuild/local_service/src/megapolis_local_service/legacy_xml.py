@@ -202,7 +202,12 @@ def _populate_field_objects(
                 and v is not None
                 and str(v) != ""
             ):
-                attrs[str(k)] = str(v)
+                if k == "resources":
+                    encoded = _encode_wire_input_fill(str(v), type_id_resolver)
+                    if encoded:
+                        attrs["resources"] = encoded
+                else:
+                    attrs[str(k)] = str(v)
         SubElement(field, type_name, attrs)
 
 

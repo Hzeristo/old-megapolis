@@ -1706,6 +1706,23 @@ PETROLEUM_FIELD_KEYS = frozenset(
     for key in (*mapping, *mapping.values())
 )
 
+# 4.07 New Airport transportation contracts (`sqc_airport_transport_contract_info::read_from`
+# @ 0x0154f7a4): rev-83782 stores the 5 contract fields at 11191..11194 (nested 11195) and
+# 11197 (-10 from 4.07's 11201..11204 / 11205 / 11207). Remapped strictly on
+# `transportation_contract_base` because 11201/11203 are used by `mega_collector` and 11207
+# by `military_base_object_base`.
+AIRPORT_TRANSPORT_CONTRACT_FIELDS_407: dict[int, int] = {
+    11191: 11201,
+    11192: 11202,
+    11193: 11203,
+    11194: 11204,
+    11197: 11207,
+}
+AIRPORT_TRANSPORT_CONTRACT_SUBTREE_407: dict[int, int] = {11195: 11205}
+AIRPORT_TRANSPORT_CONTRACT_FIELD_KEYS = frozenset(AIRPORT_TRANSPORT_CONTRACT_FIELDS_407) | frozenset(
+    AIRPORT_TRANSPORT_CONTRACT_FIELDS_407.values()
+)
+
 # Room-1 Trade Port (`sqc_city_industrial_port_info::read_from` @ 0x015a0c34) reads
 # `cargo_ships_limit` at key 638 (int32: 1/2/3 across stage1..3).
 # Bulk carriers (`sqc_city_industrial_ship_info::read_from` @ 0x015a0780) read
@@ -4456,6 +4473,7 @@ def adapt_city_items_for_407(
         mining_resource_fields: dict[int, tuple[int, int]] = {}
         mining_bonus_fields: list[int] = []
         petroleum_fields: dict[int, tuple[int, int]] = {}
+        airport_transport_fields: dict[int, tuple[int, int]] = {}
 
         for _ in range(obj_cnt):
             k_off = pos
@@ -4473,6 +4491,8 @@ def adapt_city_items_for_407(
                 mining_bonus_fields.append(k_off)
             if k in PETROLEUM_FIELD_KEYS:
                 petroleum_fields[k] = (k_off, _skip_abba2_value(raw, pos))
+            if k in AIRPORT_TRANSPORT_CONTRACT_FIELD_KEYS:
+                airport_transport_fields[k] = (k_off, _skip_abba2_value(raw, pos))
             if k in (
                 BELTWAY_COINS_LIMIT_REV83782_KEY,
                 BELTWAY_STATION_TAG_REV83782_KEY,
@@ -4669,6 +4689,18 @@ def adapt_city_items_for_407(
                     struct.pack_into("<H", raw, source[0], target_key)
                     keys_remapped += 1
                     remapped_by_id[source_key] = remapped_by_id.get(source_key, 0) + 1
+        if superclass == "transportation_contract_base":
+            for source_key, target_key in AIRPORT_TRANSPORT_CONTRACT_FIELDS_407.items():
+                source = airport_transport_fields.get(source_key)
+                if source is not None and target_key not in airport_transport_fields:
+                    struct.pack_into("<H", raw, source[0], target_key)
+                    keys_remapped += 1
+                    remapped_by_id[source_key] = remapped_by_id.get(source_key, 0) + 1
+                    if source_key == 11194:
+                        _, remapped = _remap_abba2_subtree_keys(
+                            raw, source[0] + 2, AIRPORT_TRANSPORT_CONTRACT_SUBTREE_407, remapped_nested
+                        )
+                        nested_keys_remapped += remapped
         if type_name in ROOM1_WAREHOUSE_TYPES and room1_warehouse_resources:
             # 4.07's resource_warehouse_base reads the capacity key and item list
             # from the warehouse itself. rev-83782 keeps the list on the capacity item.
@@ -8064,6 +8096,7 @@ def extract_catalog_from_abba2(
             "put",
             "pick",
             "pick_and_sell",
+            "pick_passengers",
             "cancel",
             "force",
             "complete_collection",
@@ -8427,6 +8460,7 @@ def extract_catalog_from_abba2(
         entry: dict[str, Any] = {}
         mining_fields: dict[int, int] = {}
         bonus_fields: list[int] = []
+        airport_transport_fields: dict[int, int] = {}
         for _ in range(obj_cnt):
             k = struct.unpack_from("<H", buf, pos)[0]
             pos += 2
@@ -8437,6 +8471,8 @@ def extract_catalog_from_abba2(
                 mining_fields[k] = pos
                 if k in {11160, 11170}:
                     bonus_fields.append(pos)
+            if k in AIRPORT_TRANSPORT_CONTRACT_FIELD_KEYS:
+                airport_transport_fields[k] = pos
             if k in wanted_int_keys and vtag == 0x04:
                 val_int = struct.unpack_from("<i", buf, pos + 1)[0]
                 # Omit zero values on sparse expand/endgame-only fields to keep catalog compact.
@@ -8548,6 +8584,31 @@ def extract_catalog_from_abba2(
                     entry[name] = struct.unpack_from("<i", buf, value + 1)[0]
                 elif value is not None and (string := text_at(value)):
                     entry[name] = string
+        if superclass == "transportation_contract_base":
+            # 11207 is shared with `military_branch` on military objects; keep it scoped here.
+            entry.pop("military_branch", None)
+            mode_pos = airport_transport_fields.get(11201, airport_transport_fields.get(11191))
+            if mode_pos is not None and (mode_str := text_at(mode_pos)):
+                entry["transport_contract_type"] = mode_str
+            stops_pos = airport_transport_fields.get(11202, airport_transport_fields.get(11192))
+            if stops_pos is not None and buf[stops_pos] == 0x04:
+                max_stops_val = struct.unpack_from("<i", buf, stops_pos + 1)[0]
+                if max_stops_val > 0:
+                    entry["max_stops"] = max_stops_val
+            cap_pos = airport_transport_fields.get(11203, airport_transport_fields.get(11193))
+            if cap_pos is not None and buf[cap_pos] == 0x04:
+                cap_val = struct.unpack_from("<i", buf, cap_pos + 1)[0]
+                if cap_val > 0:
+                    entry["resource_capacity"] = cap_val
+            res_sub_key = 11205 if 11204 in airport_transport_fields else 11195
+            res_pos = airport_transport_fields.get(11204, airport_transport_fields.get(11194))
+            if res_pos is not None:
+                tr_resources, _ = decode_string_list_container(res_pos, res_sub_key)
+                if tr_resources:
+                    entry["transport_resources"] = tr_resources
+            tr_pos = airport_transport_fields.get(11207, airport_transport_fields.get(11197))
+            if tr_pos is not None and (tr_str := text_at(tr_pos)):
+                entry["contract_transport_type"] = tr_str
         if entry.get("transport_type") not in {"train", "mining_trains"} or (
             entry.get("transport_type") == "train" and superclass not in RAIL_ROUTE_FIELDS_407
         ):
@@ -9234,7 +9295,12 @@ def adapt_object_images_zip_for_407(
        bundled 4.07 station sound scripts while retaining the module return.
     6. `beltway_map_dlg.lua`: lets the APK supply its original dialog when the
        update requires collection fields absent from 4.07's `beltway_params`.
-    7. `city_transit_dlg.lua`: guards the scheduled-action query introduced after 4.07.
+    7. `city_transit_dlg.lua`: guards the scheduled-action query, removes post-4.07
+       airport collection buff hooks (`buff_section_name`,
+       `increase_airport_contract_productivity`, `show_airport_contract_buff_info_dlg`),
+       and restores 4.07 `show_show_not_enough_bucks_dialog(2)` / 3-arg `show_msgbox_ex_dlg`
+       signatures; drops post-4.07 `city_airport_transport_upgrade.lua` so the 4.07 APK
+       supplies its native version.
     8. UI theme color restoration (`.json` & `.yaml`, esp. `client_images_update.*.zip`):
        reverts post-4.07 light-theme slate-blue (`[68, 121, 163, 255]` / YAML
        `0.267, 0.475, 0.639`) and dark overrides back to classic 4.07 blue-dialog
@@ -9275,6 +9341,15 @@ def adapt_object_images_zip_for_407(
             if (
                 info.filename == "petroleum_pumping_station_bubble.lua"
                 and b"show_show_not_enough_bucks_dialog( force_cost, 3 )" in raw
+            ):
+                patched_members.append(info.filename)
+                continue
+            if (
+                info.filename == "city_airport_transport_upgrade.lua"
+                and (
+                    b"buff_section_name" in raw
+                    or b"increase_airport_contract_productivity" in raw
+                )
             ):
                 patched_members.append(info.filename)
                 continue
@@ -9325,22 +9400,79 @@ def adapt_object_images_zip_for_407(
                 elif _CITY_MAP_NOTIFY_NEW in text:
                     already_patched_members.append(info.filename)
             elif info.filename == "city_transit_dlg.lua":
-                old = b"if framework:scene_view():get_tool_context():is_action_scheduled("
-                new = (
-                    b"local tool_context = framework:scene_view():get_tool_context()\n\t"
-                    b"if tool_context.is_action_scheduled and tool_context:is_action_scheduled("
-                )
                 changed = False
-                if old in raw:
-                    raw = raw.replace(old, new, 1)
-                    changed = True
                 stripped, n_theme = _MILK_DIALOG_THEME_ARG_RE.subn(b"", raw)
                 if n_theme:
                     raw = stripped
                     changed = True
+                text = raw.decode("utf-8")
+                old_sched = "if framework:scene_view():get_tool_context():is_action_scheduled("
+                new_sched = (
+                    "local tool_context = framework:scene_view():get_tool_context()\n\t"
+                    "if tool_context.is_action_scheduled and tool_context:is_action_scheduled("
+                )
+                if old_sched in text:
+                    text = text.replace(old_sched, new_sched, 1)
+                    changed = True
+                # 4.07 lacks `show_airport_contract_buff_info_dlg`, `contract_info.buff_section_name`,
+                # and `increase_airport_contract_productivity`; disable the buff button & buff hooks.
+                new_text, n_sub = re.subn(
+                    r'[ \t]*collection_info\s*=\s*framework:object_factory\(\):get_unique_collections_config\(\):get_unique_collection_info\("airport_collection"\)\r?\n'
+                    r'[ \t]*if\s+collection_info\s+then\r?\n'
+                    r'[ \t]*need_show_buff_info\s*=\s*true\r?\n'
+                    r'[ \t]*end\r?\n?',
+                    "\t\tneed_show_buff_info = false\n",
+                    text,
+                )
+                if n_sub:
+                    text = new_text
+                    changed = True
+                old_buff_call = "framework:dialogs():show_airport_contract_buff_info_dlg(contract_info.type_name)"
+                new_buff_call = (
+                    "if framework:dialogs().show_airport_contract_buff_info_dlg then "
+                    "framework:dialogs():show_airport_contract_buff_info_dlg(contract_info.type_name) end"
+                )
+                if old_buff_call in text and "framework:dialogs().show_airport_contract_buff_info_dlg" not in text:
+                    text = text.replace(old_buff_call, new_buff_call)
+                    changed = True
+                new_text, n_buff = re.subn(
+                    r'[ \t]*local\s+contract_info\s*=\s*framework:object_factory\(\):get_object_info_by_type_id\(vehicle\.contract_id\)\r?\n'
+                    r'[ \t]*if\s+contract_info\s+and\s+contract_info\.buff_section_name\s+then\r?\n'
+                    r'[ \t]*local\s+unique_buildings_controller\s*=\s*framework:game\(\):get_unique_building_controller\(\)\r?\n'
+                    r'[ \t]*if\s+unique_buildings_controller\s+then\r?\n'
+                    r'[ \t]*total_profit\s*=\s*unique_buildings_controller:increase_airport_contract_productivity\(total_profit,\s*contract_info\.buff_section_name\)\r?\n'
+                    r'[ \t]*end\r?\n'
+                    r'[ \t]*end\r?\n?',
+                    "",
+                    text,
+                )
+                if n_buff:
+                    text = new_text
+                    changed = True
+                old_bucks = "show_show_not_enough_bucks_dialog( send_cost_mining_resources, 2 )"
+                if old_bucks in text:
+                    text = text.replace(old_bucks, "show_show_not_enough_bucks_dialog(2)")
+                    changed = True
+                new_text, n_msg = re.subn(
+                    r'show_msgbox_ex_dlg\(([^,\r\n]+),\s*([^,\r\n]+),\s*"",\s*nil,\s*"\*CityOk"\)',
+                    r'show_msgbox_ex_dlg(\1, \2, "")',
+                    text,
+                )
+                if n_msg:
+                    text = new_text
+                    changed = True
+                raw_out = text.encode("utf-8")
                 if changed:
+                    if len(raw_out) % 8192 == 0:
+                        raw_out += b"\n"
+                    raw = raw_out
                     patched_members.append(info.filename)
-                elif new in raw:
+                elif (
+                    "tool_context.is_action_scheduled" in text
+                    and "buff_section_name" not in text
+                    and old_bucks not in text
+                    and 'nil, "*CityOk"' not in text
+                ):
                     already_patched_members.append(info.filename)
             elif info.filename == "regional_route_sounds_impl.lua":
                 text = raw.decode("utf-8")

@@ -1147,6 +1147,149 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             self.assertNotIn("0.267", in_y)
             self.assertIn("r: 1\n    g: 1\n    b: 1\n", in_y)
 
+    def test_airport_transport_contracts_remap_extract_and_lua_patch_idempotently(self) -> None:
+        b = Abba2Builder()
+        # Use exact ABBA2 key-620 drop_actions schema (`621 -> 616 -> 617 -> 618/619`).
+        def _action_block(actions: list[tuple[str, list[tuple[str, str]]]]) -> dict[int, object]:
+            return {
+                621: {
+                    616: {
+                        617: Repeat([
+                            {
+                                618: act,
+                                619: {
+                                    606: {
+                                        610: {
+                                            611: Repeat([
+                                                {609: item, 612: {613: {614: "min_quantity", 615: qty}}}
+                                                for item, qty in deltas
+                                            ])
+                                        }
+                                    }
+                                },
+                            }
+                            for act, deltas in actions
+                        ])
+                    }
+                }
+            }
+
+        b.add_object("demo_pax_flight", "transportation_contract_base", {
+            11191: "transportation_passengers",
+            11192: 6,
+            11193: 0,
+            11194: {},
+            11197: "train",
+            620: _action_block([
+                ("put", [("trains_passengers", "-400")]),
+                ("pick", [("exp", "200"), ("big_airport_time_resource", "14400")]),
+                ("pick_passengers", [("coins", "5000")]),
+                ("cancel", [("coins", "1000")]),
+            ]),
+        })
+        b.add_object("demo_cargo_flight", "transportation_contract_base", {
+            11191: "transportation_resources",
+            11192: 0,
+            11193: 48,
+            11194: {11195: Repeat(["plastic_res", "fuel_res"])},
+            11197: "mining_trains",
+        })
+        b.add_object("demo_collector", "mega_collector", {11201: 100, 11203: 5})
+        b.add_object("demo_military", "military_base_object_base", {11207: "army"})
+        src_bin = self.root / "airport_src.bin"
+        dst1 = self.root / "airport_p1.bin"
+        dst2 = self.root / "airport_p2.bin"
+        src_bin.write_bytes(b.to_bytes())
+
+        adapt_city_items_for_407(src_bin, dst1)
+        adapt_city_items_for_407(dst1, dst2)
+        self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
+
+        objs, _ = parse_abba2(dst1.read_bytes())
+        pax = objs["demo_pax_flight"]
+        cargo = objs["demo_cargo_flight"]
+        for k_old in (11191, 11192, 11193, 11194, 11197):
+            self.assertNotIn(k_old, pax)
+            self.assertNotIn(k_old, cargo)
+        self.assertEqual(pax[11201], ["transportation_passengers"])
+        self.assertEqual(pax[11202], [6])
+        self.assertEqual(pax[11207], ["train"])
+        self.assertEqual(cargo[11201], ["transportation_resources"])
+        self.assertEqual(cargo[11203], [48])
+        self.assertEqual(cargo[11204][0][11205], ["plastic_res", "fuel_res"])
+        self.assertEqual(cargo[11207], ["mining_trains"])
+        self.assertEqual(objs["demo_collector"][11201], [100])
+        self.assertEqual(objs["demo_collector"][11203], [5])
+        self.assertEqual(objs["demo_military"][11207], ["army"])
+
+        cat_objs = extract_catalog_from_abba2(dst1, adapted_407=True)
+        self.assertEqual(cat_objs["demo_pax_flight"]["transport_contract_type"], "transportation_passengers")
+        self.assertEqual(cat_objs["demo_pax_flight"]["max_stops"], 6)
+        self.assertEqual(cat_objs["demo_pax_flight"]["contract_transport_type"], "train")
+        self.assertNotIn("military_branch", cat_objs["demo_pax_flight"])
+        cat_json = self.root / "airport_cat.json"
+        cat_json.write_text(json.dumps({"objects": cat_objs}), encoding="utf-8")
+        reg = CatalogRegistry(legacy_catalog_path=cat_json)
+        pax_spec = reg.contract_spec("demo_pax_flight")
+        self.assertEqual(pax_spec["pick_passengers_coins"], 5000)
+        self.assertEqual(pax_spec["cancel_coins"], 1000)
+        self.assertEqual(pax_spec["consume_resources"], {"trains_passengers": 400})
+        self.assertEqual(pax_spec["reward_exp"], 200)
+        self.assertEqual(cat_objs["demo_cargo_flight"]["transport_contract_type"], "transportation_resources")
+        self.assertEqual(cat_objs["demo_cargo_flight"]["resource_capacity"], 48)
+        self.assertEqual(cat_objs["demo_cargo_flight"]["transport_resources"], ["plastic_res", "fuel_res"])
+        self.assertEqual(cat_objs["demo_cargo_flight"]["contract_transport_type"], "mining_trains")
+        self.assertNotIn("military_branch", cat_objs["demo_cargo_flight"])
+        self.assertEqual(cat_objs["demo_military"]["military_branch"], "army")
+
+        # Synthetic UI zip patching for city_transit_dlg.lua and city_airport_transport_upgrade.lua
+        ui_zip = self.root / "airport_ui.zip"
+        transit_lua = (
+            "function on_buff_info_pressed()\n"
+            "\tframework:dialogs():show_airport_contract_buff_info_dlg(contract_info.type_name)\n"
+            "end\n"
+            "function on_init_dialog()\n"
+            "\tif framework:scene_view():get_tool_context():is_action_scheduled(1) then return end\n"
+            "\telseif transport_object_type == sqc.city.transport_object_type.plane_object then\n"
+            '        collection_info = framework:object_factory():get_unique_collections_config():get_unique_collection_info("airport_collection")\n'
+            "        if collection_info then\n"
+            "            need_show_buff_info = true\n"
+            "        end\n"
+            "        local contract_info = framework:object_factory():get_object_info_by_type_id(vehicle.contract_id)\n"
+            "        if contract_info and contract_info.buff_section_name then\n"
+            "            local unique_buildings_controller = framework:game():get_unique_building_controller()\n"
+            "            if unique_buildings_controller then\n"
+            "                total_profit = unique_buildings_controller:increase_airport_contract_productivity(total_profit, contract_info.buff_section_name)\n"
+            "            end\n"
+            "        end\n"
+            "        framework:dialogs():show_show_not_enough_bucks_dialog( send_cost_mining_resources, 2 )\n"
+            '        framework:dialogs():show_msgbox_ex_dlg(error_caption, text_dlg, "", nil, "*CityOk")\n'
+            "end\n"
+        )
+        upgrade_lua = "local t = object_info.buff_section_name\n"
+        with zipfile.ZipFile(ui_zip, "w") as zf:
+            zf.writestr("city_transit_dlg.lua", transit_lua)
+            zf.writestr("city_airport_transport_upgrade.lua", upgrade_lua)
+
+        rz1 = adapt_object_images_zip_for_407(ui_zip)
+        self.assertTrue(rz1["patched"])
+        with zipfile.ZipFile(ui_zip, "r") as zf:
+            self.assertNotIn("city_airport_transport_upgrade.lua", zf.namelist())
+            patched_lua = zf.read("city_transit_dlg.lua").decode("utf-8")
+            self.assertIn("tool_context.is_action_scheduled", patched_lua)
+            self.assertIn("need_show_buff_info = false", patched_lua)
+            self.assertNotIn("need_show_buff_info = true", patched_lua)
+            self.assertNotIn("buff_section_name", patched_lua)
+            self.assertNotIn("increase_airport_contract_productivity", patched_lua)
+            self.assertIn("show_show_not_enough_bucks_dialog(2)", patched_lua)
+            self.assertIn('show_msgbox_ex_dlg(error_caption, text_dlg, "")', patched_lua)
+            self.assertNotIn('nil, "*CityOk"', patched_lua)
+        pass1_zip_bytes = ui_zip.read_bytes()
+        rz2 = adapt_object_images_zip_for_407(ui_zip)
+        self.assertFalse(rz2["patched"])
+        self.assertIn("city_transit_dlg.lua", rz2["already_patched_members"])
+        self.assertEqual(ui_zip.read_bytes(), pass1_zip_bytes)
+
 
 class Room1LandmarkSyntheticTests(unittest.TestCase):
     """Standalone Room-1 synthetic regressions & fault-injection detectors (zero local data dependency)."""
@@ -2774,9 +2917,16 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             self.assertNotIn("beltway_map_dlg.lua", names)
             self.assertNotIn("petroleum_pumping_station_page.lua", names)
             self.assertNotIn("petroleum_pumping_station_bubble.lua", names)
-            self.assertNotIn("milk_dialog_theme_type", zf.read("city_transit_dlg.lua").decode("utf-8"))
+            self.assertNotIn("city_airport_transport_upgrade.lua", names)
+            transit_lua = zf.read("city_transit_dlg.lua").decode("utf-8")
+            self.assertNotIn("milk_dialog_theme_type", transit_lua)
             self.assertNotIn("milk_dialog_theme_type", zf.read("collection_materials_page.lua").decode("utf-8"))
-            self.assertIn("is_action_scheduled", zf.read("city_transit_dlg.lua").decode("utf-8"))
+            self.assertIn("is_action_scheduled", transit_lua)
+            self.assertNotIn("need_show_buff_info = true", transit_lua)
+            self.assertNotIn("buff_section_name", transit_lua)
+            self.assertNotIn("increase_airport_contract_productivity", transit_lua)
+            self.assertIn("show_show_not_enough_bucks_dialog(2)", transit_lua)
+            self.assertNotIn('nil, "*CityOk"', transit_lua)
             self.assertIn("_407_fast_move_buttons", zf.read("city_map_dlg_buttons.lua").decode("utf-8"))
             self.assertNotIn("order_activated_time", zf.read("industrial_ship_activate_cmd.lua").decode("utf-8"))
             ship_dlg = zf.read("city_industrial_ship_dlg.lua").decode("utf-8")
@@ -3004,7 +3154,7 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         ]
         self.assertEqual(leftover_beltway_proj, [], f"Active _project_ requires left in Room-0 roads: {leftover_beltway_proj[:10]}")
 
-    def test_room0_prebuilt_pipeline_stage2_matches_readonly_options_and_assets(self) -> None:
+    def test_room0_prebuilt_pipeline_stage3_matches_readonly_options_and_assets(self) -> None:
         from megapolis_local_service.repository import CityRepository
 
         # Independently parse read-only rev-83782 `city_options.yml` (`pipe_template*` + `railroad -> "0" -> map` `tags: ["pipeline"]`)
@@ -3036,24 +3186,80 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             mc = re.search(r'class:\s*"([^"]+)"', blk)
             raw_cls = tpl_class[mt.group(1)] if mt else (mc.group(1) if mc else "")
             self.assertTrue(raw_cls.endswith("_buildsite"), f"Unexpected raw pipeline class {raw_cls!r}")
-            expected_tiles.append((int(pm.group(1)), int(pm.group(2)), re.sub(r"_buildsite$", "_stage2", raw_cls)))
+            expected_tiles.append((int(pm.group(1)), int(pm.group(2)), re.sub(r"_buildsite$", "_stage3", raw_cls)))
 
         self.assertEqual(len(expected_tiles), 81)
         self.assertEqual(len({(x, y) for x, y, _ in expected_tiles}), 81)
-        self.assertEqual(list(CityRepository._ROOM0_PREBUILT_PIPELINE_STAGE2_TILES), expected_tiles)
+        self.assertEqual(list(CityRepository._ROOM0_PREBUILT_PIPELINE_STAGE3_TILES), expected_tiles)
 
-        # Verify every stage2 class exists in adapted ABBA2 with 22/h throughput, stage3 produce, and plist + cached PNG
+        # Verify every stage3 class exists in adapted ABBA2 with 36/h throughput, stage1..3 qtags, no further produce, and plist + cached PNG
         plist, _ = load_textures_plist_with_anchor_presence(self.p1_dir / "textures_2_png.plist")
         cache_dir = self.inputs["asset_cache_icity"]
-        for s2_cls in sorted({c for _, _, c in expected_tiles}):
-            dm = self.adp_objs.get(s2_cls)
-            self.assertIsNotNone(dm, f"Missing {s2_cls} in adapted city_items_2_407.bin")
+        for s3_cls in sorted({c for _, _, c in expected_tiles}):
+            dm = self.adp_objs.get(s3_cls)
+            self.assertIsNotNone(dm, f"Missing {s3_cls} in adapted city_items_2_407.bin")
             self.assertEqual((dm.get(59) or [None])[0], "pipe_buildsite_base")
-            self.assertEqual((dm.get(11281) or [None])[0], "0.0061187744140625")
-            self.assertEqual((dm.get(69) or [None])[0], re.sub(r"_stage2$", "_stage3", s2_cls))
-            tex = f"{s2_cls}_v1"
+            self.assertEqual((dm.get(11281) or [None])[0], "0.010009765625")
+            self.assertIsNone((dm.get(69) or [None])[0])
+            qtags = set((dm.get(72) or [{}])[0].get(73, []))
+            self.assertTrue({"pipe_stage1", "pipe_stage2", "pipe_stage3"} <= qtags, f"{s3_cls} missing stage qtags: {qtags}")
+            tex = f"{s3_cls}_v1"
             self.assertIn(tex, plist, f"Missing {tex} in textures_2_png.plist")
             self.assertTrue((cache_dir / f"{tex}.png").is_file(), f"Missing {tex}.png in asset cache")
+
+    def test_new_airport_transportation_contracts_remapped_and_exported_from_snapshot(self) -> None:
+        raw_tc = {
+            name: d
+            for name, d in self.raw_objs.items()
+            if (d.get(59) or [None])[0] == "transportation_contract_base"
+        }
+        self.assertEqual(len(raw_tc), 42)
+        cat_objs = extract_catalog_from_abba2(self.p1_dir / "city_items_2_407.bin", adapted_407=True)
+        cat_path = self.p1_dir / "airport_contract_catalog.json"
+        cat_path.write_text(json.dumps({"objects": cat_objs}), encoding="utf-8")
+        reg = CatalogRegistry(legacy_catalog_path=cat_path)
+
+        pax_count = 0
+        cargo_count = 0
+        for name, raw_d in sorted(raw_tc.items()):
+            adp_d = self.adp_objs[name]
+            for old_k in (11191, 11192, 11193, 11194, 11197):
+                self.assertNotIn(old_k, adp_d, f"{name} still has unmapped key {old_k}")
+            raw_mode = raw_d[11191][0]
+            self.assertEqual(adp_d[11201], [raw_mode])
+            self.assertEqual(adp_d[11202], raw_d[11192])
+            self.assertEqual(adp_d[11203], raw_d[11193])
+            self.assertEqual(adp_d[11207], raw_d[11197])
+            self.assertNotIn("military_branch", cat_objs[name])
+
+            spec = reg.contract_spec(name)
+            self.assertEqual(spec["transport_contract_type"], raw_mode)
+            self.assertEqual(spec["contract_transport_type"], raw_d[11197][0])
+            if raw_mode == "transportation_passengers":
+                pax_count += 1
+                self.assertGreater(spec["max_stops"], 0)
+                self.assertEqual(spec["max_stops"], raw_d[11192][0])
+                self.assertGreater(spec["pick_passengers_coins"], 0, f"{name} missing pick_passengers coins")
+                self.assertGreater(spec["consume_resources"].get("trains_passengers", 0), 0)
+            else:
+                self.assertEqual(raw_mode, "transportation_resources")
+                cargo_count += 1
+                expected_res = list(raw_d[11194][0][11195])
+                self.assertEqual(adp_d[11204][0][11205], expected_res)
+                self.assertEqual(spec["resource_capacity"], raw_d[11193][0])
+                self.assertEqual(spec["transport_resources"], expected_res)
+                self.assertGreater(spec["reward_coins"], 0)
+
+        self.assertEqual((pax_count, cargo_count), (21, 21))
+        # Collision guard: mega_collector (11201/11203) and military_base_object_base (11207) preserved
+        for name, raw_d in self.raw_objs.items():
+            sc = (raw_d.get(59) or [None])[0]
+            if sc == "mega_collector" and 11201 in raw_d:
+                self.assertEqual(self.adp_objs[name][11201], raw_d[11201])
+            elif sc == "military_base_object_base" and 11207 in raw_d:
+                self.assertEqual(self.adp_objs[name][11207], raw_d[11207])
+                if raw_d[11207][0]:
+                    self.assertEqual(cat_objs[name]["military_branch"], raw_d[11207][0])
 
 
 if __name__ == "__main__":
