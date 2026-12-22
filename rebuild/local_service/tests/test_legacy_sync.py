@@ -568,6 +568,288 @@ class LegacySyncAndTimerTests(unittest.TestCase):
                 catalog.legacy_objects[name] = {**income, **fields}
                 self.assertEqual(catalog.is_leisure(name), expected)
 
+    def test_commercial_hierarchy_classes_upgrade_tax_cooldown_and_exclusions(self) -> None:
+        hierarchy = self.root / "city_hierarchy_407.yml"
+        hierarchy.write_text(
+            "hierarchy:\n"
+            "  city_buildsite_base:\n"
+            "    - 'buildsite_leisure_base'\n"
+            "  terrain_base:\n"
+            "    - 'gambling_phoenix_concert_hall_stage4'\n"
+            "    - 'beltway_aquapolis_stage2'\n"
+            "  leisure_base:\n"
+            "    - 'bank_of_america'\n"
+            "    - 'taj_mahal_leisure_base'\n"
+            "    - 'ny_tree_leisure_base'\n"
+            "    - 'hospital_leisure_base'\n"
+            "    - 'boat_station_stage2'\n"
+            "    - 'gambling_phoenix_concert_hall_stage4: 5600'\n"
+            "    - 'absolute_world_stage14'\n"
+            "  leisure_buildsite_base:\n"
+            "    - 'house_of_fashion'\n"
+            "  competition_leisure:\n"
+            "    - 'asian_dragon_leisure_base'\n"
+            "  global_room_object_info:\n"
+            "    - 'chrismas_liner_base'\n"
+            "  house_base:\n"
+            "    - 'italian_villa_house_base'\n"
+            "    - 'beltway_aquapolis_stage2: 8000'\n",
+            encoding="utf-8-sig",
+        )
+        items = {
+            "gambling_phoenix_concert_hall_stage3": {
+                "superclass": "buildsite_leisure_base",
+                "materials": {"ceramic_tile": 1},
+                "produce": "gambling_phoenix_concert_hall_stage4",
+            },
+            "gambling_phoenix_concert_hall_stage4": {
+                "superclass": "buildsite_leisure_base",
+                "extra_coins": 11_000,
+                "abandoned_length": 72_000_000,
+                "max_population_increase": 22_000,
+                "exp": 300,
+            },
+            "boat_station_stage1": {
+                "superclass": "buildsite_terrain_base",
+                "materials": {"anchor": 1},
+                "produce": "boat_station_stage2",
+            },
+            "boat_station_stage2": {
+                "superclass": "buildsite_leisure_base",
+                "extra_coins": 3_100,
+                "abandoned_length": 36_000_000,
+                "max_population_increase": 15_800,
+                "exp": 100,
+            },
+            "bank_of_america": {
+                "superclass": "bank_of_america_leisure_base",
+                "extra_coins": 800,
+                "abandoned_length": 21_600_000,
+                "max_population_increase": 17_500,
+                "exp": 50,
+            },
+            "taj_mahal_new_art": {
+                "superclass": "taj_mahal_leisure_base",
+                "extra_coins": 8_000,
+                "abandoned_length": 50_400_000,
+                "max_population_increase": 28_000,
+                "exp": 150,
+            },
+            "ny2017_tree1": {
+                "superclass": "ny_tree_leisure_base",
+                "extra_coins": 130,
+                "abandoned_length": 10_800_000,
+                "max_population_increase": 4_600,
+                "exp": 6,
+            },
+            "alexander_nevsky_cathedral_real": {
+                "superclass": "asian_dragon_leisure_base",
+                "extra_coins": 420,
+                "abandoned_length": 28_800_000,
+                "max_population_increase": 8_000,
+                "exp": 20,
+            },
+            "chrismas_liner_stage2": {
+                "superclass": "chrismas_liner_base",
+                "extra_coins": 700,
+                "abandoned_length": 10_800_000,
+                "materials": {"steel": 1},
+                "produce": "chrismas_liner_stage3",
+            },
+            "chrismas_liner_stage3": {
+                "superclass": "chrismas_liner_base",
+                "extra_coins": 870,
+                "abandoned_length": 10_800_000,
+                "max_population_increase": 5_000,
+                "exp": 25,
+            },
+            "hospital": {
+                "superclass": "hospital_leisure_base",
+                "max_population_increase": 12_000,
+            },
+            "absolute_world_stage14": {
+                "superclass": "project_buildsite_base",
+                "max_population_increase": 40_000,
+            },
+            "house_of_fashion": {
+                "superclass": "buildsite_leisure_base",
+                "extra_coins": 3_000,
+                "abandoned_length": 36_000_000,
+                "materials": {"glass": 10},
+            },
+            "italian_villa_new2_real": {
+                "superclass": "italian_villa_house_base",
+                "population_increase": 550,
+                "stage_length": 18_000_000,
+                "exp": 28,
+            },
+            "beltway_aquapolis_stage2": {
+                "superclass": "terrain_base",
+                "population_increase": 3_900,
+                "stage_length": 28_800_000,
+                "exp": 170,
+            },
+        }
+        self.authority.close()
+        self.authority = LocalAuthority(
+            self.db_path,
+            self.root / "profiles",
+            self.catalog,
+            clock_source=lambda: self.clock[0],
+            default_city_template=self.template,
+            city_hierarchy_path=hierarchy,
+        )
+        self.authority.catalog_registry.legacy_objects.update(items)
+        reg = self.authority.catalog_registry
+
+        for name in (
+            "gambling_phoenix_concert_hall_stage4",
+            "boat_station_stage2",
+            "bank_of_america",
+            "taj_mahal_new_art",
+            "ny2017_tree1",
+            "alexander_nevsky_cathedral_real",
+            "chrismas_liner_stage3",
+        ):
+            self.assertTrue(reg.is_leisure(name), f"Expected collectible commercial: {name}")
+        for name in (
+            "gambling_phoenix_concert_hall_stage3",
+            "boat_station_stage1",
+            "chrismas_liner_stage2",
+            "hospital",
+            "absolute_world_stage14",
+            "house_of_fashion",
+            "italian_villa_new2_real",
+            "beltway_aquapolis_stage2",
+        ):
+            self.assertFalse(reg.is_leisure(name), f"Expected non-collectible leisure: {name}")
+        self.assertTrue(reg.is_house("italian_villa_new2_real"))
+        self.assertTrue(reg.is_house("beltway_aquapolis_stage2"))
+
+        pid = "commercial_audit_player"
+        self._ensure_apk_profile(pid)
+        with self.authority.repo.transaction():
+            self.authority.repo.set_tax(pid, 5)
+            self.authority.repo.add_profile_rewards(pid, gold_delta=20, max_population_delta=50_000)
+            phoenix_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, phoenix_id, type_name="gambling_phoenix_concert_hall_stage3", x=40, y=50, object_state="2"
+            )
+            boat_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, boat_id, type_name="boat_station_stage1", x=44, y=50, object_state="2"
+            )
+            seeded_ids: dict[str, str] = {}
+            for idx, tname in enumerate(
+                (
+                    "bank_of_america",
+                    "taj_mahal_new_art",
+                    "ny2017_tree1",
+                    "alexander_nevsky_cathedral_real",
+                    "chrismas_liner_stage3",
+                    "hospital",
+                    "italian_villa_new2_real",
+                    "beltway_aquapolis_stage2",
+                )
+            ):
+                oid = self.authority.repo.allocate_object_id(pid)
+                self.authority.repo.upsert_object(
+                    pid, oid, type_name=tname, x=50 + idx * 2, y=50, object_state="2"
+                )
+                seeded_ids[tname] = oid
+
+        # Re-open heals legacy state=2 commercial buildings to state=5 without touching hospital.
+        self.authority.open_legacy_session(pid)
+        for tname in ("bank_of_america", "taj_mahal_new_art", "ny2017_tree1", "alexander_nevsky_cathedral_real", "chrismas_liner_stage3"):
+            self.assertEqual(self.authority.repo.get_object(pid, seeded_ids[tname])["object_state"], "5")
+        self.assertEqual(self.authority.repo.get_object(pid, seeded_ids["hospital"])["object_state"], "2")
+        self.assertEqual(self.authority.repo.get_object(pid, seeded_ids["italian_villa_new2_real"])["output_fill"], 550)
+        self.assertEqual(self.authority.repo.get_object(pid, seeded_ids["beltway_aquapolis_stage2"])["output_fill"], 3900)
+
+        # Finish last material on Phoenix & Boat Station -> immediate state=5 and first taxable clean.
+        up_res = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 1, "command": "buy_all_materials", "item_id": phoenix_id},
+                {"cmd_id": 2, "command": "buy_all_materials", "item_id": boat_id},
+            ],
+        )
+        self.assertEqual([a["status"] for a in up_res["applied"]], ["upgraded", "upgraded"])
+        self.assertEqual(self.authority.repo.get_object(pid, phoenix_id)["object_state"], "5")
+        self.assertEqual(self.authority.repo.get_object(pid, phoenix_id)["output_fill"], 22_000)
+        self.assertEqual(self.authority.repo.get_object(pid, boat_id)["object_state"], "5")
+
+        coins_before = int(self.authority.repo.require_profile(pid)["coins"])
+        pop_before = int(self.authority.repo.require_profile(pid)["population"])
+        clean_targets = [
+            (phoenix_id, 11_550),
+            (boat_id, 3_255),
+            (seeded_ids["bank_of_america"], 840),
+            (seeded_ids["taj_mahal_new_art"], 8_400),
+            (seeded_ids["ny2017_tree1"], 136),
+            (seeded_ids["alexander_nevsky_cathedral_real"], 441),
+            (seeded_ids["chrismas_liner_stage3"], 913),
+        ]
+        batch = [
+            {"cmd_id": 10 + i, "command": "clean", "item_id": oid}
+            for i, (oid, _) in enumerate(clean_targets)
+        ] + [
+            {"cmd_id": 20, "command": "clean", "item_id": seeded_ids["hospital"]},
+            {"cmd_id": 21, "command": "pick", "item_id": seeded_ids["italian_villa_new2_real"]},
+            {"cmd_id": 22, "command": "pick", "item_id": seeded_ids["beltway_aquapolis_stage2"]},
+        ]
+        res = self.authority.apply_legacy_batch(pid, batch)
+        for i, (_, expected_coins) in enumerate(clean_targets):
+            self.assertEqual(res["applied"][i]["status"], "cleaned")
+            self.assertEqual(res["applied"][i]["coins_gain"], expected_coins)
+        self.assertEqual(res["applied"][len(clean_targets)]["status"], "rejected_cooldown")
+        self.assertEqual(res["applied"][len(clean_targets)]["state"], "2")
+        self.assertEqual(res["applied"][len(clean_targets) + 1]["population_gain"], 550)
+        self.assertEqual(res["applied"][len(clean_targets) + 2]["population_gain"], 3_900)
+
+        # Cold restart preserves taxed coins, population, state=4 commercial cooldowns & state=3 house cooldowns.
+        self.authority.close()
+        self.clock[0] += 1
+        self.authority = LocalAuthority(
+            self.db_path,
+            self.root / "profiles",
+            self.catalog,
+            clock_source=lambda: self.clock[0],
+            default_city_template=self.template,
+            city_hierarchy_path=hierarchy,
+        )
+        self.authority.catalog_registry.legacy_objects.update(items)
+        reloaded = self.authority.open_legacy_session(pid)
+        self.assertEqual(reloaded["profile"]["coins"], coins_before + sum(c for _, c in clean_targets))
+        self.assertEqual(reloaded["profile"]["population"], pop_before + 550 + 3_900)
+        field = ET.fromstring(city_to_xml(reloaded, self.template)).find("field")
+        self.assertEqual(field.find(f"bank_of_america[@id='{seeded_ids['bank_of_america']}']").get("state"), "4")
+        self.assertEqual(field.find(f"hospital[@id='{seeded_ids['hospital']}']").get("state"), "2")
+        self.assertIsNone(field.find(f"hospital[@id='{seeded_ids['hospital']}']").get("process_end"))
+
+        # Advance past longest cooldown (72,000 s) -> all commercial return to state=5 & re-collect with tax; houses return to state=2.
+        self.clock[0] += 72_000
+        settled = self.authority.get_city(pid)
+        by_id = {o["object_id"]: o for o in settled["objects"]}
+        for oid, _ in clean_targets:
+            self.assertEqual(by_id[oid]["state"], "5")
+        self.assertEqual(by_id[seeded_ids["hospital"]]["state"], "2")
+        self.assertEqual(by_id[seeded_ids["italian_villa_new2_real"]]["state"], "2")
+        self.assertEqual(by_id[seeded_ids["italian_villa_new2_real"]]["output_fill"], 550)
+
+        recollect = self.authority.apply_legacy_batch(
+            pid,
+            [
+                {"cmd_id": 30 + i, "command": "clean", "item_id": oid}
+                for i, (oid, _) in enumerate(clean_targets)
+            ] + [{"cmd_id": 40, "command": "pick", "item_id": seeded_ids["italian_villa_new2_real"]}],
+        )
+        for i, (_, expected_coins) in enumerate(clean_targets):
+            self.assertEqual(recollect["applied"][i]["status"], "cleaned")
+            self.assertEqual(recollect["applied"][i]["coins_gain"], expected_coins)
+        self.assertEqual(recollect["applied"][-1]["status"], "picked")
+        self.assertEqual(recollect["applied"][-1]["population_gain"], 550)
+
     def test_burger_joint_clean_idempotent_replay_and_sqlite_restart_persistence(self) -> None:
         self._ensure_apk_profile()
         batch = [

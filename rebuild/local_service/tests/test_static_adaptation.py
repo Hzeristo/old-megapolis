@@ -570,8 +570,12 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             "  auto_build_place:\n"
             '    - "demo_place"\n'
             '    - "beltway_geo_quantum_back"\n'
+            '    - "beltway_geo_quantum_place"\n'
+            '    - "beltway_hoover_bridge_place"\n'
+            '    - "beltway_hoover_bridge_place:8000"\n'
             "  passive:\n"
             '    - "first_furniture_workshop_place"\n'
+            '    - "beltway_geo_quantum_back"\n'
             '    - "keep_me_passive"\n'
             "  road_links:\n"
             "    bridge_leviathan_project_stage4: &bridge_leviathan_project_stage4\n"
@@ -640,9 +644,14 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertIn("    beltway_geo_quantum_stage1:\n      road_1:\n", rl_part)
         self.assertIn("    skinned_demo:\n      subitems:\n", h_txt)
         self.assertIn("- forest:", h_txt)
-        self.assertNotIn("first_furniture_workshop_place", h_txt.split("  passive:\n", 1)[1].split("  road_links:\n", 1)[0])
-        self.assertIn('"beltway_geo_quantum_back"', h_txt.split("  passive:\n", 1)[1].split("  road_links:\n", 1)[0])
-        self.assertIn('"keep_me_passive"', h_txt)
+        abp_part = h_txt.split("  auto_build_place:\n", 1)[1].split("  passive:\n", 1)[0]
+        self.assertNotIn('"beltway_geo_quantum_back"', abp_part)
+        self.assertIn('"beltway_geo_quantum_place"', abp_part)
+        self.assertEqual(abp_part.count("beltway_hoover_bridge_place"), 1)
+        passive_part = h_txt.split("  passive:\n", 1)[1].split("  road_links:\n", 1)[0]
+        self.assertNotIn("first_furniture_workshop_place", passive_part)
+        self.assertNotIn('"beltway_geo_quantum_back"', passive_part)
+        self.assertIn('"keep_me_passive"', passive_part)
         gfg_block = h_txt.split("  gui_features_groups:\n", 1)[1].split("  auto_build_place:\n", 1)[0]
         self.assertIn('      - "central_warehouse_stage1"\n', gfg_block)
         self.assertIn('      - "central_warehouse_stage4"\n', gfg_block)
@@ -650,7 +659,200 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         adapt_city_hierarchy_for_407(h_p1, h_p1, h_p2, quests_updates_path=qu_src)
         self.assertEqual(h_p1.read_bytes(), h_p2.read_bytes())
 
-        # 2. Options: Gelicon/Leviathan/Geoquantum fake_segments repair, Great Lakes road link restoration, classic zone_road_objects backfill, diagonal road guard
+    def test_ring_road_single_object_building_place_and_rule_a_synthetic(self) -> None:
+        b = Abba2Builder()
+        # 1. Opening links: road_junction (bs=9, bsr=14->9) & transport_overpass (bs=11, bsr=1->9, st1=11->9)
+        b.add_object("road_junction_place", "auto_creatable_building_place", {
+            6: b.targets("road_junction_project_buildsite"), 44: "road_junction_old", 46: 9,
+            73: b.qtags_raw("road_junction", "road_junction_place", "auto_creatable_building_place"),
+            10070: b.rooms(0),
+        })
+        b.add_object("road_junction_back", "moutain_decor_base", {
+            46: 1, 83: True, 10070: b.rooms(0), 753: b.hide_if_raw("road_junction_project_buildsite"),
+        })
+        b.add_object("road_junction_buildsite", "road_junction_buildsite_terrain_base", {
+            17: 9000, 46: 9, 69: "road_junction", 82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("road_junction_buildsite_real", "road_junction_buildsite_terrain_base", {
+            20: 5, 46: 14, 69: "road_junction", 82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("road_junction", "terrain_base", {46: 1, 10070: b.rooms(0)})
+        b.add_object("transport_overpass_place", "auto_creatable_building_place", {
+            6: b.targets("transport_overpass_project_buildsite"), 44: "old_ovp", 46: 9,
+            73: b.qtags_raw("transport_overpass", "transport_overpass_place", "auto_creatable_building_place"),
+            76: {77: "road_junction_project_stage3"},
+            626: {627: {629: "road_junction_project_stage3"}},
+            10070: b.rooms(0),
+        })
+        b.add_object("transport_overpass_back", "moutain_decor_base", {
+            46: 1, 83: True, 10070: b.rooms(0), 753: b.hide_if_raw("transport_overpass_project_buildsite"),
+        })
+        b.add_object("transport_overpass_buildsite", "transport_overpass_buildsite_terrain_base", {
+            17: 11300, 46: 11, 69: "transport_overpass", 82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("transport_overpass_buildsite_real", "transport_overpass_buildsite_terrain_base", {
+            20: 5, 46: 1, 69: "transport_overpass", 82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("transport_overpass_stage1", "transport_overpass_buildsite_terrain_base", {
+            46: 11, 69: "transport_overpass", 10070: b.rooms(0),
+        })
+        b.add_object("transport_overpass", "transport_overpass_terrain_base", {46: 1, 10070: b.rooms(0)})
+
+        # 2. Ring Road hub (beltway_ring -> beltway_geo_quantum) + Leviathan bridge
+        b.add_object("beltway_ring_stage1", "beltway_transportation_base", {46: 31, 69: "beltway_ring_stage2", 10070: b.rooms(0)})
+        b.add_object("beltway_ring_stage2", "beltway_transportation_base", {46: 31, 69: "beltway_ring_stage3", 10070: b.rooms(0)})
+        b.add_object("beltway_ring_stage3", "beltway_transportation_base", {
+            46: 31, 109: struct.pack("<BBf", 0x49, 4, 0.24), 10070: b.rooms(0),
+        })
+        b.add_object("bridge_leviathan_place", "auto_creatable_building_place", {
+            6: b.targets("bridge_leviathan_project_buildsite"), 46: 9,
+            73: b.qtags_raw("bridge_leviathan", "bridge_leviathan_place", "auto_creatable_building_place"),
+            626: {627: {629: "beltway_ring_project_stage4"}}, 10070: b.rooms(0),
+        })
+        b.add_object("bridge_leviathan_back", "moutain_decor_base", {46: 1, 83: True, 10070: b.rooms(0)})
+        b.add_object("bridge_leviathan_buildsite", "buildsite_terrain_base", {
+            17: 50000, 46: 28, 69: "bridge_leviathan_stage1", 626: {627: {629: "transport_overpass"}},
+            82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("bridge_leviathan_buildsite_real", "buildsite_terrain_base", {
+            20: 3, 46: 28, 69: "bridge_leviathan_stage1", 626: {627: {629: "transport_overpass"}},
+            82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("bridge_leviathan_stage1", "terrain_base", {
+            46: 28, 626: {627: {629: "transport_overpass"}}, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_geo_quantum_place", "auto_creatable_building_place", {
+            6: b.targets("beltway_geo_quantum_project_buildsite"), 46: 11,
+            73: b.qtags_raw("beltway_geo_quantum_place", "auto_creatable_building_place"),
+            626: {627: {629: "beltway_road7_project_stage8"}}, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_geo_quantum_back", "moutain_decor_base", {
+            46: 1, 73: b.qtags_raw("beltway_geo_quantum_back", "moutain_decor_base"),
+            83: True, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_geo_quantum_buildsite", "city_buildsite_base", {
+            17: 100000, 46: 31, 69: "beltway_geo_quantum_stage1",
+            82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_geo_quantum_buildsite_real", "city_buildsite_base", {
+            20: 3, 46: 31, 69: "beltway_geo_quantum_stage1",
+            82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_geo_quantum_stage1", "beltway_transportation_base", {46: 31, 69: "beltway_geo_quantum_stage2", 10070: b.rooms(0)})
+        b.add_object("beltway_geo_quantum_stage2", "beltway_transportation_base", {46: 31, 69: "beltway_geo_quantum_stage3", 10070: b.rooms(0)})
+        b.add_object("beltway_geo_quantum_stage3", "beltway_transportation_base", {
+            46: 31, 109: struct.pack("<BBf", 0x49, 4, 0.34), 10070: b.rooms(0),
+        })
+
+        # 3. High-level Rule-A bridge (beltway_cobra Lv.78 -> bsr Lv.31, stage1 Lv.31) + circular prereq repair
+        b.add_object("beltway_costalis_stage3", "beltway_transportation_base", {46: 31, 10070: b.rooms(0)})
+        b.add_object("beltway_cobra_place", "auto_creatable_building_place", {
+            6: b.targets("beltway_cobra_project_buildsite"), 46: 11,
+            73: b.qtags_raw("beltway_cobra", "beltway_cobra_place", "auto_creatable_building_place"),
+            626: {627: {629: "beltway_road2_project_stage7"}}, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_cobra_back", "moutain_decor_base", {46: 1, 83: True, 10070: b.rooms(0)})
+        b.add_object("beltway_cobra_buildsite", "buildsite_terrain_base", {
+            17: 900000, 46: 78, 69: "beltway_cobra_stage1",
+            82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_cobra_buildsite_real", "buildsite_terrain_base", {
+            20: 3, 46: 78, 69: "beltway_cobra_stage1",
+            82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_cobra_stage1", "terrain_base", {46: 78, 10070: b.rooms(0)})
+
+        b.add_object("beltway_boomslang_stage1", "terrain_base", {46: 48, 10070: b.rooms(0)})
+        b.add_object("beltway_suspension_bridge_entry_place", "auto_creatable_building_place", {
+            6: b.targets("beltway_suspension_bridge_entry_project_buildsite"), 46: 11,
+            73: b.qtags_raw("beltway_suspension_bridge_entry", "beltway_suspension_bridge_entry_place"),
+            626: {627: {629: "beltway_boomslang_project_stage4"}}, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_suspension_bridge_entry_buildsite", "buildsite_terrain_base", {
+            17: 400000, 46: 49, 69: "beltway_suspension_bridge_entry_stage1",
+            626: {627: {629: "beltway_suspension_bridge_stage1"}},
+            82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_suspension_bridge_entry_buildsite_real", "buildsite_terrain_base", {
+            20: 3, 46: 49, 69: "beltway_suspension_bridge_entry_stage1",
+            626: {627: {629: "beltway_suspension_bridge_stage1"}},
+            82: "buildsite", 83: True, 10069: True, 10070: b.rooms(0),
+        })
+        b.add_object("beltway_suspension_bridge_entry_stage1", "terrain_base", {
+            46: 49, 626: {627: {629: "beltway_suspension_bridge_stage1"}}, 10070: b.rooms(0),
+        })
+
+        src = self.root / "ring_road_syn.bin"
+        p1 = self.root / "ring_road_syn_p1.bin"
+        p2 = self.root / "ring_road_syn_p2.bin"
+        src.write_bytes(b.to_bytes())
+        adapt_city_items_for_407(src, p1)
+        adapt_city_items_for_407(p1, p2)
+        self.assertEqual(p1.read_bytes(), p2.read_bytes(), "Ring Road adaptation must be idempotent")
+
+        objs, _ = parse_abba2(p1.read_bytes(), want_obj_keys=None)
+        for pl, expected_qtags, expected_targets in (
+            ("road_junction_place", {"road_junction_place", "building_place"}, ["road_junction_buildsite", "road_junction_buildsite_real"]),
+            ("transport_overpass_place", {"transport_overpass_place", "building_place"}, ["transport_overpass_buildsite", "transport_overpass_buildsite_real"]),
+            ("bridge_leviathan_place", {"bridge_leviathan_place", "building_place"}, ["bridge_leviathan_buildsite", "bridge_leviathan_buildsite_real"]),
+            ("beltway_geo_quantum_place", {"beltway_geo_quantum", "beltway_geo_quantum_place", "building_place"}, ["beltway_geo_quantum_buildsite", "beltway_geo_quantum_buildsite_real"]),
+            ("beltway_cobra_place", {"beltway_cobra_place", "building_place"}, ["beltway_cobra_buildsite", "beltway_cobra_buildsite_real"]),
+            ("beltway_suspension_bridge_entry_place", {"beltway_suspension_bridge_entry_place", "building_place"}, ["beltway_suspension_bridge_entry_buildsite", "beltway_suspension_bridge_entry_buildsite_real"]),
+        ):
+            o = objs[pl]
+            self.assertEqual(o[59], ["building_place"], pl)
+            self.assertEqual(o[46], [1], pl)
+            self.assertEqual(cnf_clauses_of(o), [], pl)
+            self.assertNotIn(BUILDING_PLACE_REQUIRE_MODE_KEY, o, pl)
+            self.assertEqual(targets_of(o), expected_targets, pl)
+            self.assertEqual(qtags_of(o), expected_qtags, pl)
+
+        for bk in ("road_junction_back", "transport_overpass_back", "bridge_leviathan_back", "beltway_geo_quantum_back", "beltway_cobra_back"):
+            ob = objs[bk]
+            self.assertEqual(ob[46], [DISABLED_PLACE_LEVEL], bk)
+            self.assertEqual(rooms_of(ob), [DISABLED_PLACE_ROOM_ID], bk)
+            self.assertEqual(ob[82], [False], bk)
+            self.assertNotIn("beltway_geo_quantum", qtags_of(ob), bk)
+            self.assertNotIn(108, ob, bk)
+
+        # Rule-A levels & sequential key 626 prerequisites on both targets
+        self.assertEqual(objs["road_junction_buildsite"][46], [9])
+        self.assertEqual(objs["road_junction_buildsite_real"][46], [9])
+        self.assertEqual(cnf_clauses_of(objs["road_junction_buildsite"]), [])
+        self.assertEqual(objs["transport_overpass_buildsite"][46], [11])
+        self.assertEqual(objs["transport_overpass_buildsite_real"][46], [9])
+        self.assertEqual(objs["transport_overpass_stage1"][46], [9])
+        self.assertEqual(cnf_clauses_of(objs["transport_overpass_buildsite"]), [["road_junction"]])
+        self.assertEqual(cnf_clauses_of(objs["transport_overpass_buildsite_real"]), [["road_junction"]])
+        self.assertEqual(objs["bridge_leviathan_buildsite"][46], [28])
+        self.assertEqual(objs["bridge_leviathan_buildsite_real"][46], [28])
+        self.assertEqual(
+            cnf_clauses_of(objs["bridge_leviathan_buildsite"]),
+            [["beltway_ring_stage1", "beltway_ring_stage2", "beltway_ring_stage3"]],
+        )
+        self.assertEqual(
+            cnf_clauses_of(objs["bridge_leviathan_buildsite_real"]),
+            [["beltway_ring_stage1", "beltway_ring_stage2", "beltway_ring_stage3"]],
+        )
+        self.assertEqual(
+            cnf_clauses_of(objs["bridge_leviathan_stage1"]),
+            [["beltway_ring_stage1", "beltway_ring_stage2", "beltway_ring_stage3"]],
+        )
+        self.assertEqual(cnf_clauses_of(objs["beltway_geo_quantum_buildsite"]), [["bridge_leviathan_stage1"]])
+        self.assertEqual(cnf_clauses_of(objs["beltway_geo_quantum_buildsite_real"]), [["bridge_leviathan_stage1"]])
+        self.assertEqual(objs["beltway_cobra_buildsite"][46], [78])
+        self.assertEqual(objs["beltway_cobra_buildsite_real"][46], [31])
+        self.assertEqual(objs["beltway_cobra_stage1"][46], [31])
+        self.assertEqual(cnf_clauses_of(objs["beltway_cobra_buildsite"]), [["beltway_costalis_stage3"]])
+        self.assertEqual(cnf_clauses_of(objs["beltway_cobra_buildsite_real"]), [["beltway_costalis_stage3"]])
+        for nm in (
+            "beltway_suspension_bridge_entry_buildsite",
+            "beltway_suspension_bridge_entry_buildsite_real",
+            "beltway_suspension_bridge_entry_stage1",
+        ):
+            self.assertEqual(cnf_clauses_of(objs[nm]), [["beltway_boomslang_stage1"]], nm)
+
+    def test_options_and_quests_and_earth_synthetic(self) -> None:
         o_src = self.root / "options.yml"
         o_p1 = self.root / "options_407.yml"
         o_p2 = self.root / "options_407_p2.yml"
@@ -3026,17 +3228,99 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
 
     def test_room0_beltway_render_road_links_and_great_lakes_route_contracts(self) -> None:
         objs = self.adp_objs
+        raw_objs = self.raw_objs
         h_txt = (self.p1_dir / "city_hierarchy_407.yml").read_text(encoding="utf-8", errors="replace")
         o_txt = (self.p1_dir / "city_options_407.yml").read_text(encoding="utf-8", errors="replace")
         plist, _ = load_textures_plist_with_anchor_presence(self.p1_dir / "textures_2_png.plist")
         cache_dir = self.inputs["asset_cache_icity"]
 
-        # 1. Leviathan unlock prerequisite, hierarchy registration, and passive *_back decors
-        self.assertEqual(cnf_clauses_of(objs["bridge_leviathan_place"]), [["beltway_ring_stage1"]])
+        # 1. Independently discover all 42 Ring Road / Road Junction / Transport Overpass
+        # single-object clickable `building_place` chains from raw rev-83782 `city_items_2.bin`
+        # and verify zero companion `*_back` collisions, dual targets, Rule-A levels, and tags.
+        ring_places = sorted(
+            nm for nm, rm in raw_objs.items()
+            if nm.endswith("_place")
+            and (
+                nm in {"road_junction_place", "transport_overpass_place"}
+                or nm.startswith(("beltway_", "bridge_leviathan_", "coral_island_", "tunnel_inlet_"))
+            )
+            and not re.match(r"^beltway_(?:road|tunnel)\d+_place$", nm)
+            and f"{nm[:-6]}_buildsite" in raw_objs
+            and f"{nm[:-6]}_buildsite_real" in raw_objs
+        )
+        self.assertEqual(len(ring_places), 42, f"Expected 42 raw Ring Road places, found {len(ring_places)}")
+
+        m_abp = re.search(r"(?ms)^  auto_build_place:[^\n]*\n(.*?)(?=^  [A-Za-z0-9_]+:|\Z)", h_txt)
+        self.assertIsNotNone(m_abp)
+        abp_bases = [
+            it.split(":", 1)[0]
+            for it in re.findall(r'(?m)^\s*-\s*"?([A-Za-z0-9_:]+)"?', m_abp.group(1))
+        ]
+        abp_counts = defaultdict(int)
+        for nm in abp_bases:
+            abp_counts[nm] += 1
+
         m_passive = re.search(r"(?ms)^  passive:\n(.*?)(?=^  [A-Za-z0-9_]+:|\Z)", h_txt)
         self.assertIsNotNone(m_passive)
         passive_items = set(re.findall(r'(?m)^\s*-\s*"?([A-Za-z0-9_]+)"?', m_passive.group(1)))
-        self.assertTrue({"beltway_geo_quantum_back", "beltway_gelicon_back", "bridge_leviathan_back"} <= passive_items)
+
+        hub_stations = {
+            "beltway_ring", "beltway_ying_yang", "beltway_solar", "beltway_aquamarine",
+            "beltway_gelicon", "beltway_smart", "beltway_novum", "beltway_costalis",
+            "beltway_arena", "beltway_geo_quantum",
+        }
+        ring_issues: list[str] = []
+        for pl in ring_places:
+            base = pl[:-6]
+            bs, bsr = f"{base}_buildsite", f"{base}_buildsite_real"
+            bk = "beltway_spiderboat_harbor_project_back" if base == "beltway_spiderboat_harbor" else f"{base}_back"
+            po, bso, bsro, bko = objs[pl], objs[bs], objs[bsr], objs[bk]
+            if (po.get(59) or [""])[0] != "building_place" or (po.get(46) or [0])[0] != 1:
+                ring_issues.append(f"{pl}: sc={po.get(59)} lv={po.get(46)}")
+            req75_entries = [item for d in (po.get(75) or ()) if isinstance(d, dict) for item in d.values()]
+            if cnf_clauses_of(po) or req75_entries or BUILDING_PLACE_REQUIRE_MODE_KEY in po:
+                ring_issues.append(f"{pl}: leftover gate req626={cnf_clauses_of(po)} req75={req75_entries} rm={po.get(BUILDING_PLACE_REQUIRE_MODE_KEY)}")
+            if targets_of(po) != [bs, bsr]:
+                ring_issues.append(f"{pl}: targets={targets_of(po)}")
+            expected_qtags = {base, pl, "building_place"} if base in hub_stations else {pl, "building_place"}
+            if qtags_of(po) != expected_qtags:
+                ring_issues.append(f"{pl}: qtags={sorted(qtags_of(po))} != {sorted(expected_qtags)}")
+            if abp_counts[pl] != 1 or pl in passive_items:
+                ring_issues.append(f"{pl}: abp_count={abp_counts[pl]} passive={pl in passive_items}")
+            if (bko.get(46) or [0])[0] != DISABLED_PLACE_LEVEL or DISABLED_PLACE_ROOM_ID not in rooms_of(bko):
+                ring_issues.append(f"{bk}: not disabled lv={bko.get(46)} rooms={rooms_of(bko)}")
+            if abp_counts[bk] != 0 or bk in passive_items or base in qtags_of(bko):
+                ring_issues.append(f"{bk}: active in abp={abp_counts[bk]} passive={bk in passive_items} qtags={sorted(qtags_of(bko))}")
+            # Both coin & megabuck targets must enforce identical sequential prerequisites + Rule A levels
+            bs_cnf, bsr_cnf = cnf_clauses_of(bso), cnf_clauses_of(bsro)
+            if bs_cnf != bsr_cnf:
+                ring_issues.append(f"{base}: bs/bsr cnf mismatch {bs_cnf} != {bsr_cnf}")
+            if base != "road_junction" and not bs_cnf:
+                ring_issues.append(f"{base}: missing prerequisite on targets")
+            raw_bs_lv = (raw_objs[bs].get(46) or [1])[0]
+            if (bso.get(46) or [0])[0] != raw_bs_lv:
+                ring_issues.append(f"{bs}: coin level changed {bso.get(46)} != {raw_bs_lv}")
+            open_lv = 9 if base in {"road_junction", "transport_overpass"} else 31
+            raw_bsr_lv = (raw_objs[bsr].get(46) or [1])[0]
+            want_bsr_lv = open_lv if base == "transport_overpass" else min(raw_bsr_lv, open_lv)
+            if (bsro.get(46) or [0])[0] != want_bsr_lv:
+                ring_issues.append(f"{bsr}: Rule-A level {bsro.get(46)} != {want_bsr_lv}")
+            for st_nm in (f"{base}_stage1", f"{base}_stage2", f"{base}_stage3", base):
+                if st_nm in objs and (objs[st_nm].get(46) or [1])[0] > want_bsr_lv:
+                    ring_issues.append(f"{st_nm}: stage level {objs[st_nm].get(46)} > {want_bsr_lv}")
+            for tgt_nm in (bs, bsr):
+                to = objs[tgt_nm]
+                if (to.get(81) or [""])[0] != "buildsite" or not (to.get(82) or [False])[0] or not (to.get(10069) or [False])[0]:
+                    ring_issues.append(f"{tgt_nm}: shop flags dept={to.get(81)} avail={to.get(82)} vis={to.get(10069)}")
+        self.assertEqual(ring_issues, [], f"Ring Road single-object / Rule-A contract failures: {ring_issues[:10]}")
+        self.assertEqual(
+            cnf_clauses_of(objs["bridge_leviathan_buildsite"]),
+            [["beltway_ring_stage1", "beltway_ring_stage2", "beltway_ring_stage3"]],
+        )
+        self.assertEqual(
+            cnf_clauses_of(objs["beltway_suspension_bridge_entry_buildsite_real"]),
+            [["beltway_boomslang_stage1"]],
+        )
         hier_sec = h_txt.split("hierarchy:\n", 1)[1].split("\ndrawing:\n", 1)[0]
         hier_children: dict[str, set[str]] = defaultdict(set)
         cur_p = ""
@@ -3045,6 +3329,7 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
                 cur_p = ln.strip().split(":", 1)[0].strip()
             elif cur_p and ln.lstrip().startswith("- "):
                 hier_children[cur_p].add(ln.lstrip()[2:].split("#", 1)[0].strip().strip('"').strip("'").split(":", 1)[0].strip())
+        self.assertEqual(set(ring_places) & hier_children["auto_creatable_building_place"], set())
         self.assertTrue({"bridge_leviathan_buildsite", "bridge_leviathan_buildsite_real", "bridge_leviathan_stage1"} <= hier_children["terrain_base"])
         self.assertTrue({"bridge_leviathan_buildsite", "bridge_leviathan_buildsite_real"} <= hier_children["city_buildsite_base"])
 
@@ -3260,6 +3545,106 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
                 self.assertEqual(self.adp_objs[name][11207], raw_d[11207])
                 if raw_d[11207][0]:
                     self.assertEqual(cat_objs[name]["military_branch"], raw_d[11207][0])
+
+    def test_commercial_and_house_native_hierarchy_classification_from_snapshot(self) -> None:
+        h_path = self.p1_dir / "city_hierarchy_407.yml"
+        cat_objs = extract_catalog_from_abba2(self.p1_dir / "city_items_2_407.bin", adapted_407=True)
+        cat_path = self.p1_dir / "commercial_class_catalog.json"
+        cat_path.write_text(json.dumps({"objects": cat_objs}), encoding="utf-8")
+        reg = CatalogRegistry(legacy_catalog_path=cat_path, city_hierarchy_path=h_path)
+
+        # Independently parse `hierarchy:` using 4.07 build 22480 precedence (0x019767b0 / 0x01977828).
+        h_text = h_path.read_text(encoding="utf-8-sig")
+        h_sec = re.search(r"^hierarchy:[ \t]*(?:#[^\n]*)?\n(.*?)(?=^[^\s#]|\Z)", h_text, re.M | re.S)
+        self.assertIsNotNone(h_sec)
+        h_map: dict[str, tuple[int, str]] = {}
+        cur_cls = ""
+        for line in h_sec.group(1).splitlines():
+            mh = re.match(r"^  ([\w.-]+):", line)
+            if mh:
+                cur_cls = mh.group(1)
+                continue
+            me = re.fullmatch(
+                r"""[ \t]+-[ \t]+(?P<q>["']?)(?P<n>[\w.-]+)[ \t]*(?::[ \t]*(?P<b>\d+)[ \t]*)?(?P=q)[ \t]*(?:#.*)?""",
+                line,
+            )
+            if cur_cls and me:
+                b = int(me.group("b") or 0)
+                n = me.group("n")
+                if h_map.get(n, (-1, ""))[0] < b <= 22480:
+                    h_map[n] = (b, cur_cls)
+
+        native_leisure_rtti = {
+            "leisure_base",
+            "leisure_buildsite_base",
+            "leisure_buildsite_base_give_profit_immediately",
+            "competition_leisure",
+            "global_room_object_info",
+            "new_year_leisure",
+            "lost_island_leisure",
+            "shop_department_leisure_base",
+        }
+        expected_leisure: set[str] = set()
+        for tname, info in cat_objs.items():
+            sc = str(info.get("superclass") or "")
+            d = h_map.get(tname, (-1, ""))
+            p = h_map.get(sc, (-1, ""))
+            resolved = (p if p[0] > d[0] else d)[1] or sc
+            if (
+                resolved in native_leisure_rtti
+                and int(info.get("extra_coins") or 0) > 0
+                and int(info.get("abandoned_length") or 0) > 0
+                and not any(info.get(k) for k in ("materials", "consumes", "contracts", "produce"))
+            ):
+                expected_leisure.add(tname)
+
+        actual_leisure = {tname for tname in cat_objs if reg.is_leisure(tname)}
+        self.assertEqual(actual_leisure, expected_leisure)
+        self.assertGreater(len(expected_leisure), 9000)
+
+        # Audited representative commercial stages must all be collectible.
+        for name in (
+            "bank_of_america",
+            "taj_mahal_new_art",
+            "ny2017_tree1",
+            "boat_station_stage2",
+            "gambling_phoenix_concert_hall_stage4",
+            "gambling_game_center_drive_stage4",
+            "gambling_shopping_center_cherry_stage4",
+            "beyond_river_station_stage2",
+            "alexander_nevsky_cathedral_real",
+            "chrismas_liner_stage3",
+            "liner_bon_voyage_stage2",
+            "buche_flago_apts",
+            "university_of_railway",
+        ):
+            self.assertTrue(reg.is_leisure(name), f"Audited commercial stage missed: {name}")
+
+        # Audited exclusions (zero-coin services, project finals, intermediate stages, materials-without-produce) stay False.
+        for name in (
+            "hospital",
+            "fire_station",
+            "police_department",
+            "oncologic_center",
+            "absolute_world_stage14",
+            "christmas_tree_stage3",
+            "am_steinhof_church_chest_action",
+            "abbey_of_cluny",
+            "traffic_management",
+            "chrismas_liner_stage2",
+            "academy_mechanical_stage1",
+            "house_of_fashion",
+            "marina_stadium_stage1",
+            "mbl_headquarters_stage1",
+            "mbl_headquarters_reb_stage1",
+            "speed_boat_repair_stage1",
+        ):
+            self.assertFalse(reg.is_leisure(name), f"Excluded stage falsely classified as leisure: {name}")
+
+        # Audited residential stages remain houses and non-leisure.
+        for name in ("beltway_aquapolis_stage2", "italian_villa_new2_real", "villa_be", "apartments_honeycomb_stage1"):
+            self.assertTrue(reg.is_house(name), f"Audited house missed: {name}")
+            self.assertFalse(reg.is_leisure(name), f"House misclassified as leisure: {name}")
 
 
 if __name__ == "__main__":

@@ -1028,6 +1028,8 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
         "shop_department": "leisures",
         "width": 2,
         "height": 1,
+        "extra_coins": 100,
+        "abandoned_length": 10800000,
     },
     "menara_tower": {
         "superclass": "leisure_base",
@@ -1039,6 +1041,8 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
         "height": 2,
         "max_population_increase": 21400,
         "build_exp": 2000,
+        "extra_coins": 2700,
+        "abandoned_length": 54000000,
     },
     # Native 4.07 Building Storehouse (`warehouse_new` / `/country/@shed`) chain.
     "warehouse_buildsite_new": {
@@ -1355,6 +1359,38 @@ FILL_CONTRACT_FACTORY_SUPERCLASSES = frozenset(
 )
 
 
+# Native 4.07 C++ factory classes inheriting from `sqc_leisure_base`
+# (libaCity.so RTTI / `vfunc[169]` `local_proc_clean` at 0x014c587c), plus
+# compat superclasses used when no hierarchy file is supplied in unit tests.
+_NATIVE_LEISURE_CLASSES = frozenset(
+    {
+        "leisure_base",
+        "leisure_buildsite_base",
+        "leisure_buildsite_base_give_profit_immediately",
+        "competition_leisure",
+        "global_room_object_info",
+        "new_year_leisure",
+        "lost_island_leisure",
+        "shop_department_leisure_base",
+        "leisure_set_item_base",
+        "commercial_building_base",
+    }
+)
+
+# Native 4.07 C++ factory classes inheriting from `sqc_house_base`, plus
+# compat superclasses used when no hierarchy file is supplied in unit tests.
+_NATIVE_HOUSE_CLASSES = frozenset(
+    {
+        "house_base",
+        "house_base_give_profit_immediately",
+        "bungalow",
+        "house_set_item_base",
+        "italian_villa_house_base",
+        "residential_building_base",
+    }
+)
+
+
 class CatalogRegistry:
     """Read-only lookup over both v1 JSON catalog and 4.07 abba2 static catalog."""
 
@@ -1547,33 +1583,44 @@ class CatalogRegistry:
     def superclass(self, type_name: str) -> str:
         return str(self.get_item(type_name).get("superclass") or "")
 
+    def resolve_native_class(self, type_name: str) -> str:
+        """Resolve the 4.07 C++ factory class via `city_hierarchy_407.yml` precedence."""
+        info = self.get_item(type_name)
+        sc = str(info.get("superclass") or "")
+        direct = self._hierarchy_classes.get(type_name, (-1, ""))
+        parent = self._hierarchy_classes.get(sc, (-1, ""))
+        # At equal build versions the native lookup (0x01977828) prefers the object name.
+        _, class_name = parent if parent[0] > direct[0] else direct
+        return class_name or sc
+
     def is_house(self, type_name: str) -> bool:
-        return self.superclass(type_name) in {
-            "house_base",
-            "house_set_item_base",
-            "italian_villa_house_base",
-            "residential_building_base",
-        } or type_name in {"log_hut", "bungalow_new"}
+        return (
+            self.resolve_native_class(type_name) in _NATIVE_HOUSE_CLASSES
+            or type_name in {"log_hut", "bungalow_new"}
+        )
+
+    @staticmethod
+    def _is_collectible_leisure_stage(info: dict[str, Any]) -> bool:
+        return (
+            int(info.get("extra_coins") or 0) > 0
+            and int(info.get("abandoned_length") or 0) > 0
+            and not any(info.get(key) for key in ("materials", "consumes", "contracts", "produce"))
+        )
 
     def is_leisure(self, type_name: str) -> bool:
-        return self.superclass(type_name) in {
-            "leisure_base",
-            "leisure_set_item_base",
-            "commercial_building_base",
-        } or self.is_leisure_buildsite(type_name)
+        """Identify collectible commercial stages matching 4.07 `sqc_leisure_base`."""
+        info = self.get_item(type_name)
+        return (
+            self.resolve_native_class(type_name) in _NATIVE_LEISURE_CLASSES
+            and self._is_collectible_leisure_stage(info)
+        )
 
     def is_leisure_buildsite(self, type_name: str) -> bool:
         """Identify stages of the native leisure buildsite class that collect coins."""
         info = self.get_item(type_name)
-        direct = self._hierarchy_classes.get(type_name, (-1, ""))
-        parent = self._hierarchy_classes.get(str(info.get("superclass") or ""), (-1, ""))
-        # At equal build versions the native lookup prefers the object name.
-        _, class_name = parent if parent[0] > direct[0] else direct
         return (
-            class_name == "leisure_buildsite_base"
-            and int(info.get("extra_coins") or 0) > 0
-            and int(info.get("abandoned_length") or 0) > 0
-            and not any(info.get(key) for key in ("materials", "consumes", "contracts", "produce"))
+            self.resolve_native_class(type_name) == "leisure_buildsite_base"
+            and self._is_collectible_leisure_stage(info)
         )
 
     def is_contract_factory(self, type_name: str) -> bool:

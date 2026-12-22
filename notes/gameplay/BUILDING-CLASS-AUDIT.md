@@ -17,7 +17,7 @@
 
 - 原生加载 `hierarchy:` 时按已注册的工厂父类建立映射。映射条目 `对象或类:版本` 的后缀是最低客户端构建号，无后缀取 0。超过当前构建号的条目跳过，同一个键保留满足条件的最大版本，同版本保留首次命中。依据是 4.07 原生函数 `0x019767b0`，版本比较在 `0x019769ea`、`0x019769f6` 和 `0x01976a64`。
 - 原生按对象名与目录父类分别查询类表。两者同时有结果时，父类条目的版本严格更大才替换对象名的结果。游艇服务站完工阶段直接映射到 `leisure_base`，同版本下优先于其目录父类的工地映射。依据是 `0x01977828`、`0x019778a8`、`0x019778e2` 和实机 `clean` 请求。[反汇编查询工具](../../tools/README.md) · [引擎静态红线](../COMPONENT-SPEC.md#class-factory)
-- 当时网关的 `is_house()` 和 `is_leisure()` 主要判断目录 `superclass`，完工和计时都使用该判断。核对时保留每个阶段自己的材料、后继阶段、收入和冷却配置。[网关分类](../../rebuild/local_service/src/megapolis_local_service/catalog.py) · [升级入口](../../rebuild/local_service/src/megapolis_local_service/handlers/buildsite_ops.py)
+- 网关现已通过 `CatalogRegistry.resolve_native_class()` 统一按上述 4.07 规则解析 `city_hierarchy_407.yml`，`is_leisure()` 覆盖整个 4.07 `sqc_leisure_base` 原生类族（`leisure_base`、`leisure_buildsite_base`、`leisure_buildsite_base_give_profit_immediately`、`competition_leisure`、`global_room_object_info`、`new_year_leisure`、`lost_island_leisure`、`shop_department_leisure_base`）并以 `extra_coins > 0`、`abandoned_length > 0` 且无 `materials`/`consumes`/`contracts`/`produce` 门控（自动排除下方 34 条无金币公共设施/项目终态、零金币 `leisure_base` 对象、中间施工阶段以及 5 条带 `materials` 却无 `produce` 的特殊 `leisure_buildsite_base` 阶段：`house_of_fashion`、`marina_stadium_stage1`、`mbl_headquarters_stage1`、`mbl_headquarters_reb_stage1`、`speed_boat_repair_stage1`）；`is_house()` 对称覆盖 `house_base`、`house_base_give_profit_immediately`、`bungalow` 与兼容住宅父类。[网关分类](../../rebuild/local_service/src/megapolis_local_service/catalog.py) · [升级入口](../../rebuild/local_service/src/megapolis_local_service/handlers/buildsite_ops.py) · [时钟自愈](../../rebuild/local_service/src/megapolis_local_service/clock.py)
 
 ## 已核实的代表类
 
@@ -27,8 +27,8 @@
 | `italian_villa_house_base` | 巴洛克风格别墅 `italian_villa_new2_real` | 映射到 `house_base`。实机 `pick` 入账 550 人口和 28 经验，冷启动保留 5 小时冷却。隔离网关推进到到期时刻后恢复 550 人口，可再次收取。 |
 | `leisure_set_item_base` | 布斯弗拉戈公寓 `buche_flago_apts` | 映射到 `leisure_base`。原生 `clean`，5% 税率实测 220 金币和 10 经验，5 小时冷却经冷启动验证。已修复。 |
 | `buildsite_terrain_base` | 游艇服务站一期 `boat_station_stage1` | 映射到 `city_buildsite_base`。实机显示「继续建造」，目录有 8 种材料，后继为 `boat_station_stage2`。 |
-| `buildsite_leisure_base` | 游艇服务站完工 `boat_station_stage2` | 对象名映射到 `leisure_base`，目录父类自身映射到 `city_buildsite_base`。原生 `clean`，5% 税率下任务计数增加 3,255。网关当前漏认此阶段，升级或冷却到期都会回到待机。 |
-| `ny_tree_leisure_base` | 圣诞树 `ny2017_tree1` | 按目录父类映射到 `leisure_base`。预置为可收款后，实机发出 `clean`，5% 税率下任务计数增加 136。网关仅入账 130，并写入 3 小时冷却。该类分流待接。 |
+| `buildsite_leisure_base` | 游艇服务站完工 `boat_station_stage2` | 对象名映射到 `leisure_base`，目录父类自身映射到 `city_buildsite_base`。原生 `clean`，5% 税率实收 3,255 金币与 100 经验，冷启动及到期二收均已通过。已修复。 |
+| `ny_tree_leisure_base` | 圣诞树 `ny2017_tree1` | 按目录父类映射到 `leisure_base`。原生 `clean`，5% 税率实收 136 金币与 6 经验，3 小时冷却及到期二收均已通过。已修复。 |
 | `hospital_leisure_base` | 医院 `hospital` | 映射到 `leisure_base`，目录无金币和冷却配置。实机点击显示人口上限，重复点击未发出 `clean` 或 `pick`。继续按公共设施处理。 |
 
 [别墅及公寓验收](../KNOWN-BUGS.md) · [游艇服务站客户端请求](../../rebuild/local_service/data/scratch-building-class/requests.jsonl) · [游艇服务站网关复现](../../rebuild/local_service/data/scratch-building-class/gateway-probe.json)
@@ -149,7 +149,25 @@
 | 圣诞树活动 | 1 | `christmas_tree_stage3` |
 | 活动装饰 | 1 | `am_steinhof_church_chest_action` |
 
-## 续查实机记录
+## 修复后隔离实机验收（rev 160）
+
+2026-12-22 在独立隔离 API 28 模拟器与独立副本库（税率 5%，rev 160）一趟闭环验证全部代表类：
+
+| 对象 | 所属类族与场景 | 端服核对结果 |
+| --- | --- | --- |
+| 凤凰音乐厅 `8899001` | `leisure_base:5600`（补 1 块陶瓷砖升 `stage4`） | 升级直落 `state=5`（`output_fill=250`）；首收与到期二收均精准入账 `+11,550` 金币，20 小时冷却冷启动保持。 |
+| 游艇服务站 `8899002` | `leisure_base` 对象名胜出（补 1 枚锚升 `stage2`） | 升级直落 `state=5`（`output_fill=32,800`）；首收与到期二收均精准入账 `+3,255` 金币，10 小时冷却冷启动保持。 |
+| 美国银行 `8899003` | `leisure_base` 对象名直挂（旧档 `state=2` 预置） | 启动自愈 `state=2 -> 5`；首收与到期二收均精准入账 `+840` 金币，6 小时冷却冷启动保持。 |
+| 泰姬陵 `8899004` | `leisure_base` 目录父类映射（旧档 `state=2` 预置） | 启动自愈 `state=2 -> 5`；首收与到期二收均精准入账 `+8,400` 金币，冷启动气泡显示剩余 `13小时 53分 / +8 400`。 |
+| 圣诞树 `8899005` | `leisure_base` 目录父类映射（旧档 `state=2` 预置） | 启动自愈 `state=2 -> 5`；首收与到期二收均精准入账 `+136` 金币（修复前仅 130），3 小时冷却。 |
+| 亚历山大·涅夫斯基大教堂 `8899006` | `competition_leisure`（旧档 `state=2` 预置） | 启动自愈 `state=2 -> 5`；首收与到期二收均精准入账 `+441` 金币，8 小时冷却。 |
+| 圣诞邮轮三期 `8899010` | `global_room_object_info`（旧档 `state=2` 预置） | 启动自愈 `state=2 -> 5`；首收与到期二收均精准入账 `+913` 金币，3 小时冷却。 |
+| 医院 `8899007` | 无金币公共设施负例（`state=2` 预置） | 全程保持 `state=2`、无 `process_end`，点击仅弹人口上限提示 `+9 800`，零 `clean` 请求。 |
+| 巴洛克风格别墅 `8899008` / 水城综合住宅区 `8899009` | `house_base` / `house_base:8000` 住宅对照 | 两轮 `pick` 均精准入账 `+550` / `+3,900` 人口，冷却态 `state=3` 经冷启动保持，到期恢复 `state=2` 与满额 `output_fill`。 |
+
+[验收请求](../../rebuild/local_service/data/scratch-commercial-verify/requests.jsonl) · [客户端日志](../../rebuild/local_service/data/scratch-commercial-verify/verify_console.log) · [凤凰完工首收](../../rebuild/local_service/data/scratch-commercial-verify/shots/07_phoenix_upgraded.png) · [泰姬陵冷启动冷却](../../rebuild/local_service/data/scratch-commercial-verify/shots/10_cold_restart_taj_cooldown.png) · [到期可二收](../../rebuild/local_service/data/scratch-commercial-verify/shots/11_expiry_ready_recollect.png) · [二收落账后](../../rebuild/local_service/data/scratch-commercial-verify/shots/12_after_2nd_collect.png)
+
+## 早期续查实机记录（修复前基线）
 
 简体中文 4.07.22480 rev 122，税率 5%。美国银行、泰姬陵和巴洛克风格别墅从预置可收取状态测试；凤凰音乐厅从还缺一件材料的施工阶段开始。
 

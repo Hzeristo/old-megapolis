@@ -166,6 +166,10 @@ def upgrade_buildsite_stage(
     promoted_warehouse = next_type in WAREHOUSE_TYPE_NAMES
     if promoted_warehouse:
         update_kwargs["output_fill"] = repo.effective_shed_capacity(ctx.profile_id)
+    elif new_state == "5" and catalog.is_leisure(next_type):
+        update_kwargs["output_fill"] = next_max_pop or 250
+    elif new_state == "2" and catalog.is_house(next_type):
+        update_kwargs["output_fill"] = max(1, int(next_info.get("population_increase") or 10))
     if row["room_id"] == 1:
         if any(info.get("mining_tags") for info in (cur_info, next_info)):
             clock.bank_mining_station_stock(ctx.profile_id, ctx.now_sec)

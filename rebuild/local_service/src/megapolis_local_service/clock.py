@@ -429,10 +429,7 @@ class ClockAndTimerEngine:
                 and not row["process_end_ms"]
                 and not row["contract_id"]
             ):
-                if (
-                    self.catalog.is_leisure_buildsite(type_name)
-                    or self.catalog.superclass(type_name) == "leisure_set_item_base"
-                ):
+                if self.catalog.is_leisure(type_name):
                     # Older gateways finished these as generic buildings and
                     # already credited their population capacity.
                     info = self.catalog.get_item(type_name)
