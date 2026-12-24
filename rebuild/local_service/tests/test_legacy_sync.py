@@ -2340,12 +2340,22 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         result = self._cmd(pid, 3, 'buy_all_materials', item_id=item_id)
         self.assertEqual(result["applied"][0]["upgrade"]["to_type"], stage)
         self.authority.get_city(pid, room_id=0)
+        # 4h (14,400s) accrues at 2x the original 1x rate (150k * 2 = 300k), well below the 10x cap (1.5M)
         self.clock[0] += 14400
         city = self.authority.get_city(pid, room_id=0)
         upgraded = next(obj for obj in city["objects"] if obj["object_id"] == item_id)
         second = next(obj for obj in city["objects"] if obj["object_id"] == second_id)
-        self.assertEqual(upgraded["extra_attrs"]["coins_left"], "150000")
+        self.assertEqual(upgraded["extra_attrs"]["coins_left"], "300000")
         self.assertEqual(second["extra_attrs"], {"custom_attr": "preserved"})
+        # Remaining 16h (total 20h = 72,000s) reaches and caps at 1,500,000
+        self.clock[0] += 57600
+        city_full = self.authority.get_city(pid, room_id=0)
+        upgraded_full = next(obj for obj in city_full["objects"] if obj["object_id"] == item_id)
+        self.assertEqual(upgraded_full["extra_attrs"]["coins_left"], "1500000")
+        self.clock[0] += 3600
+        city_capped = self.authority.get_city(pid, room_id=0)
+        upgraded_capped = next(obj for obj in city_capped["objects"] if obj["object_id"] == item_id)
+        self.assertEqual(upgraded_capped["extra_attrs"]["coins_left"], "1500000")
 
     def test_room0_endgame_beltway_telecom_multi_pick_tax_shed_collections(self) -> None:
         """Beltway + Uber Telecom accrual, multi_pick_object, change_tax, shed/capacity, collections."""

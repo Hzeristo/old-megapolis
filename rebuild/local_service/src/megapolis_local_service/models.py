@@ -511,6 +511,13 @@ DEFAULT_NEXT_OBJECT_ID = 8645200
 DEFAULT_NEXT_BARN_ID = 9000001
 DEFAULT_NEXT_GIFT_ID = 7000001
 
+# Local-play QOL scaling for Ring Road (`beltway_transportation_base`) hubs:
+# 10x coin accumulation ceiling (`11189`) with 2x original passive accrual speed
+# (20h = 72,000s to fill the 10x cap instead of 4h = 14,400s for the 1x baseline).
+BELTWAY_COINS_LIMIT_SCALE = 10
+BELTWAY_BASE_FILL_SECONDS = 14400
+BELTWAY_PASSIVE_RATE_SCALE = 2
+
 
 class ServiceError(Exception):
     def __init__(self, code: str, message: str, details: dict[str, Any] | None = None):

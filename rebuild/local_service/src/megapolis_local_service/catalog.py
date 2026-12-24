@@ -8,6 +8,9 @@ from typing import Any
 
 from .models import (
     BANK_SKU_REWARDS,
+    BELTWAY_BASE_FILL_SECONDS,
+    BELTWAY_COINS_LIMIT_SCALE,
+    BELTWAY_PASSIVE_RATE_SCALE,
     COMMON_SOLO_GIFT_MATERIALS,
     CURRENCY_BARN_KEYS,
     DEFAULT_BUS_CREW_SLOTS,
@@ -790,7 +793,7 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
         "type_id": 2001038,
         "level": 31,
         "cost_buy_game": 100000,
-        "coins_limit": 150000,
+        "coins_limit": 150000 * BELTWAY_COINS_LIMIT_SCALE,
         "hub_tag": "beltway_ring",
         "transport_type": "beltway",
     },
@@ -1766,10 +1769,15 @@ class CatalogRegistry:
     def beltway_spec(self, type_name: str) -> dict[str, Any]:
         info = self.get_item(type_name)
         limit = max(0, int(info.get("coins_limit") or 0))
+        fill_seconds = (
+            BELTWAY_BASE_FILL_SECONDS
+            * BELTWAY_COINS_LIMIT_SCALE
+            / BELTWAY_PASSIVE_RATE_SCALE
+        )
         return {
             "coins_limit": limit,
             "hub_tag": str(info.get("hub_tag") or type_name),
-            "rate_per_sec": max(1.0, limit / 14400.0) if limit > 0 else 0.0,
+            "rate_per_sec": max(1.0, limit / fill_seconds) if limit > 0 else 0.0,
         }
 
     def telecom_spec(self, type_name: str) -> dict[str, Any]:

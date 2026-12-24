@@ -13,6 +13,9 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from megapolis_local_service.abba_adapter import (
+    BELTWAY_COINS_LIMIT_407_KEY,
+    BELTWAY_COINS_LIMIT_REV83782_KEY,
+    BELTWAY_COINS_LIMIT_SCALE,
     BUILDING_PLACE_REQUIRE_MODE_KEY,
     DISABLED_PLACE_LEVEL,
     DISABLED_PLACE_ROOM_ID,
@@ -225,6 +228,22 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             11141: "transported_resource_capacity",
             11142: {11142: "plastic_res"},
         })
+        b.add_object("demo_beltway_buildsite", "beltway_transportation_base", {
+            10101: "beltway",
+            BELTWAY_COINS_LIMIT_REV83782_KEY: 0,
+            11180: "beltway_ring",
+        })
+        b.add_object("demo_beltway_stage1", "beltway_transportation_base", {
+            10101: "beltway",
+            BELTWAY_COINS_LIMIT_REV83782_KEY: 150000,
+            11180: "beltway_ring",
+        })
+        b.add_object("demo_beltway_smart_stage1", "beltway_transportation_base", {
+            10101: "beltway",
+            BELTWAY_COINS_LIMIT_REV83782_KEY: 160000,
+            11180: "beltway_smart",
+            BELTWAY_COINS_LIMIT_407_KEY: {11190: "traffic_management"},
+        })
 
         src = self.root / "raw_items.bin"
         dst1 = self.root / "items_407_p1.bin"
@@ -314,20 +333,49 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         )
         self.assertEqual(rep1["industrial_station_limits_scaled"], 2)
         self.assertEqual(rep1["industrial_warehouse_rules_scaled"], 4)
+        self.assertEqual(rep1["beltway_coins_limit_scale"], BELTWAY_COINS_LIMIT_SCALE)
+        self.assertEqual(rep1["beltway_coins_limits_scaled"], 2)
+        self.assertEqual(objs["demo_beltway_buildsite"][BELTWAY_COINS_LIMIT_407_KEY], [0])
+        self.assertEqual(
+            objs["demo_beltway_stage1"][BELTWAY_COINS_LIMIT_407_KEY],
+            [150000 * BELTWAY_COINS_LIMIT_SCALE],
+        )
+        self.assertEqual(
+            objs["demo_beltway_smart_stage1"][BELTWAY_COINS_LIMIT_407_KEY],
+            [160000 * BELTWAY_COINS_LIMIT_SCALE],
+        )
+        self.assertEqual(objs["demo_beltway_smart_stage1"][11199], [{11190: ["traffic_management"]}])
+        self.assertEqual(syn_cat["demo_beltway_buildsite"]["coins_limit"], 0)
+        self.assertEqual(
+            syn_cat["demo_beltway_stage1"]["coins_limit"],
+            150000 * BELTWAY_COINS_LIMIT_SCALE,
+        )
+        self.assertEqual(
+            syn_cat["demo_beltway_smart_stage1"]["coins_limit"],
+            160000 * BELTWAY_COINS_LIMIT_SCALE,
+        )
         self.assertEqual(syn_cat["demo_ore_equip"]["mining_tags"], ["ore_mining_equipment"])
         self.assertEqual(syn_cat["graphite_plant_stage3"]["transport_type"], "mining_trains")
         self.assertEqual(syn_cat["graphite_plant_stage3"]["railway_station_tag"], "graphite_plant")
 
-        # Strict 1x baseline override must leave capacities untouched
+        # Strict 1x baseline override must leave capacities & beltway limits untouched
         dst_1x = self.root / "items_407_1x.bin"
-        rep_1x = adapt_city_items_for_407(src, dst_1x, industrial_capacity_scale=1)
+        rep_1x = adapt_city_items_for_407(
+            src, dst_1x, industrial_capacity_scale=1, beltway_coins_limit_scale=1
+        )
         self.assertEqual(rep_1x["industrial_station_limits_scaled"], 0)
         self.assertEqual(rep_1x["industrial_warehouse_rules_scaled"], 0)
+        self.assertEqual(rep_1x["beltway_coins_limits_scaled"], 0)
         cat_1x = extract_catalog_from_abba2(dst_1x, adapted_407=True)
         self.assertEqual(cat_1x["demo_ore_equip"]["mining_limits"]["ore_res"]["limit"], 15.0)
         self.assertEqual(cat_1x["demo_mining_station"]["mining_limits"]["ore_res"]["limit"], 40.0)
         self.assertEqual(cat_1x["mining_warehouse_buildsite"]["action_rules"][0]["create"][0]["qty"], 2000)
         self.assertEqual(cat_1x["central_warehouse_stage1"]["action_rules"][0]["on_replace"][0]["qty"], 1100)
+        self.assertEqual(cat_1x["demo_beltway_buildsite"]["coins_limit"], 0)
+        self.assertEqual(cat_1x["demo_beltway_stage1"]["coins_limit"], 150000)
+        self.assertEqual(cat_1x["demo_beltway_smart_stage1"]["coins_limit"], 160000)
+        with self.assertRaises(ValueError):
+            adapt_city_items_for_407(src, dst_1x, beltway_coins_limit_scale=0)
 
         env = roots[GLOBAL_CONFIG_ROOT_KEY][0][GLOBAL_CONFIG_SOCNET_KEY][0][GLOBAL_CONFIG_ENV_KEY][0]
         self.assertIn(10523, env)
@@ -362,6 +410,7 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(rep2["shipping_resources_config_injected"], 0)
         self.assertEqual(rep2["industrial_station_limits_scaled"], 0)
         self.assertEqual(rep2["industrial_warehouse_rules_scaled"], 0)
+        self.assertEqual(rep2["beltway_coins_limits_scaled"], 0)
         self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
 
     def test_petroleum_abba2_remapping_catalog_and_pass2_idempotency(self) -> None:
@@ -2959,7 +3008,24 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         self.assertTrue(reg.military_enginery_pool())
         self.assertGreater(reg.military_skip_cooldown_price(), 0)
         self.assertGreater(reg.conveyor_spec("conveyor_air_defense_missiles")["queue_length"], 0)
-        self.assertGreater(reg.beltway_spec("beltway_aquamarine_stage1")["coins_limit"], 0)
+        raw_beltway_hubs = [
+            name for name, dm in self.raw_objs.items()
+            if (dm.get(59) or [""])[0] == "beltway_transportation_base"
+        ]
+        self.assertEqual(len(raw_beltway_hubs), 50)
+        nonzero_beltway_hubs = 0
+        for name in raw_beltway_hubs:
+            raw_limit = self.raw_objs[name][BELTWAY_COINS_LIMIT_REV83782_KEY][0]
+            expected_limit = raw_limit * BELTWAY_COINS_LIMIT_SCALE if raw_limit > 0 else 0
+            if raw_limit > 0:
+                nonzero_beltway_hubs += 1
+            self.assertNotIn(BELTWAY_COINS_LIMIT_REV83782_KEY, self.adp_objs[name], name)
+            self.assertEqual(self.adp_objs[name][BELTWAY_COINS_LIMIT_407_KEY], [expected_limit], name)
+            spec = reg.beltway_spec(name)
+            self.assertEqual(spec["coins_limit"], expected_limit, name)
+            expected_rate = max(1.0, (raw_limit / 14400.0) * 2) if raw_limit > 0 else 0.0
+            self.assertAlmostEqual(spec["rate_per_sec"], expected_rate, places=6, msg=name)
+        self.assertEqual(nonzero_beltway_hubs, 30)
         self.assertGreater(reg.telecom_spec("switching_center_stage1")["coins_limit"], 0)
         self.assertEqual(reg.pumping_spec("pumping_station_stage1")["pump_resource"], "petroleum_res")
         self.assertEqual(reg.drilling_spec("drilling_station_stage1")["drill_resource"], "drill_oil_res")

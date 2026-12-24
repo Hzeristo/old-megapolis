@@ -13,8 +13,10 @@ from typing import Any
 
 if __package__:
     from .classic_407 import BUS_STATION_RELOCATIONS, POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
+    from .models import BELTWAY_COINS_LIMIT_SCALE
 else:  # Also support direct invocation of abba_adapter.py.
     from classic_407 import BUS_STATION_RELOCATIONS, POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
+    from models import BELTWAY_COINS_LIMIT_SCALE
 
 # Verified key-ID shift between 2018 4.07.22480 (`libaCity.so`) and 2026
 # live-rev83782-sidechannel `city_items_2.bin` (`abba\x02`).
@@ -1857,6 +1859,9 @@ BELTWAY_ROOM0_ROUTE_EDGES: tuple[tuple[str, str, str], ...] = (
 # before remapping scalar 11179->11189 and 11180->11190.
 BELTWAY_COINS_LIMIT_REV83782_KEY = 11179
 BELTWAY_COINS_LIMIT_407_KEY = 11189
+# Local-play QOL multiplier (`BELTWAY_COINS_LIMIT_SCALE` imported from `models.py`)
+# for Ring Road hub base `coins_limit` (`11189` on `beltway_transportation_base`
+# stage1..3 objects). Pass `--beltway-coins-limit-scale 1` for strict 2018 baseline caps.
 BELTWAY_STATION_TAG_REV83782_KEY = 11180
 BELTWAY_STATION_TAG_407_KEY = 11190
 BELTWAY_COLLIDING_DICT_407_KEY = 11199
@@ -3664,6 +3669,7 @@ def adapt_city_items_for_407(
     dst_path: str | Path,
     *,
     industrial_capacity_scale: int = INDUSTRIAL_CAPACITY_SCALE,
+    beltway_coins_limit_scale: int = BELTWAY_COINS_LIMIT_SCALE,
 ) -> dict[str, Any]:
     """Rewrite shifted rev-83782 object property IDs (top-level & nested) for 4.07.
 
@@ -3673,6 +3679,8 @@ def adapt_city_items_for_407(
     """
     if industrial_capacity_scale < 1:
         raise ValueError(f"industrial_capacity_scale must be >= 1, got {industrial_capacity_scale}")
+    if beltway_coins_limit_scale < 1:
+        raise ValueError(f"beltway_coins_limit_scale must be >= 1, got {beltway_coins_limit_scale}")
     raw = bytearray(Path(src_path).read_bytes())
     if len(raw) < 12 or raw[:4] != b"abba" or struct.unpack_from("<I", raw, 4)[0] != 2:
         raise ValueError(f"{src_path} is not a valid abba v2 city_items_2.bin file")
@@ -4266,6 +4274,7 @@ def adapt_city_items_for_407(
     early_preview_decors_lowered = 0
     industrial_station_limits_scaled = 0
     industrial_warehouse_rules_scaled = 0
+    beltway_coins_limits_scaled = 0
     remapped_by_id: dict[int, int] = {}
     remapped_nested: dict[str, int] = {}
     remapped_transport: dict[str, int] = {}
@@ -5153,6 +5162,13 @@ def adapt_city_items_for_407(
             for bk_off, bk, bvtag in beltway_key_locs:
                 if bk == BELTWAY_COINS_LIMIT_REV83782_KEY and bvtag == 0x04:
                     struct.pack_into("<H", raw, bk_off, BELTWAY_COINS_LIMIT_407_KEY)
+                    if beltway_coins_limit_scale != 1:
+                        old_limit = struct.unpack_from("<i", raw, bk_off + 3)[0]
+                        if old_limit > 0:
+                            struct.pack_into(
+                                "<i", raw, bk_off + 3, old_limit * beltway_coins_limit_scale
+                            )
+                            beltway_coins_limits_scaled += 1
                     keys_remapped += 1
                     remapped_by_id[bk] = remapped_by_id.get(bk, 0) + 1
                     bw_changed = True
@@ -5708,6 +5724,8 @@ def adapt_city_items_for_407(
         "industrial_capacity_scale": industrial_capacity_scale,
         "industrial_station_limits_scaled": industrial_station_limits_scaled,
         "industrial_warehouse_rules_scaled": industrial_warehouse_rules_scaled,
+        "beltway_coins_limit_scale": beltway_coins_limit_scale,
+        "beltway_coins_limits_scaled": beltway_coins_limits_scaled,
         "remapped_counts": {str(k): v for k, v in sorted(remapped_by_id.items())},
         "remapped_nested_counts": dict(sorted(remapped_nested.items())),
         "remapped_transport_config_counts": dict(sorted(remapped_transport.items())),
@@ -10748,9 +10766,18 @@ def main() -> None:
         default=INDUSTRIAL_CAPACITY_SCALE,
         help=f"Multiplier for Room 1 mineral station limits, mining_warehouse, and central_warehouse capacities (default: {INDUSTRIAL_CAPACITY_SCALE}; pass 1 for strict 2018 baseline)",
     )
+    parser.add_argument(
+        "--beltway-coins-limit-scale",
+        type=int,
+        default=BELTWAY_COINS_LIMIT_SCALE,
+        help=f"Multiplier for Ring Road hub coins_limit values on beltway_transportation_base objects (default: {BELTWAY_COINS_LIMIT_SCALE}; pass 1 for strict 2018 baseline)",
+    )
     args = parser.parse_args()
     report = adapt_city_items_for_407(
-        args.src, args.dst, industrial_capacity_scale=args.industrial_capacity_scale
+        args.src,
+        args.dst,
+        industrial_capacity_scale=args.industrial_capacity_scale,
+        beltway_coins_limit_scale=args.beltway_coins_limit_scale,
     )
     print(json.dumps(report, indent=2))
     extracted_catalog: dict[str, dict[str, Any]] | None = None
