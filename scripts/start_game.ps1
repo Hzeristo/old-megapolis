@@ -220,6 +220,7 @@ $produceButtonLayoutApk = Join-Path $repoRoot "rebuild\local_service\data\Megapo
 $room0BoundsApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_room0_bounds_signed.apk"
 $roomInfoBoundsApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_room_info_bounds_signed.apk"
 $imeInputApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_ime_input_signed.apk"
+$planeRoutePreselectApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_plane_route_preselect_signed.apk"
 $defaultApk = $previousApk
 if (Test-Path -LiteralPath $lowLatencyApk) { $defaultApk = $lowLatencyApk }
 if (Test-Path -LiteralPath $catalogLookupApk) { $defaultApk = $catalogLookupApk }
@@ -229,6 +230,7 @@ if (Test-Path -LiteralPath $produceButtonLayoutApk) { $defaultApk = $produceButt
 if (Test-Path -LiteralPath $room0BoundsApk) { $defaultApk = $room0BoundsApk }
 if (Test-Path -LiteralPath $roomInfoBoundsApk) { $defaultApk = $roomInfoBoundsApk }
 if (Test-Path -LiteralPath $imeInputApk) { $defaultApk = $imeInputApk }
+if (Test-Path -LiteralPath $planeRoutePreselectApk) { $defaultApk = $planeRoutePreselectApk }
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 $pmPath = ""
@@ -249,7 +251,7 @@ if (-not $ReinstallApk -and $defaultApk -ne $previousApk) {
             # Local 4.07 release from Dec 13, before the fixed lighthouse build.
             "3ad278cd483cfe1cca2f57715ca2a3139b30d6959657caecf9a1063775993e66" = "54988024"
         }
-        foreach ($olderApk in @($previousApk, $lowLatencyApk, $catalogLookupApk, $roomScopeApk, $lowlandApk, $produceButtonLayoutApk, $room0BoundsApk, $roomInfoBoundsApk)) {
+        foreach ($olderApk in @($previousApk, $lowLatencyApk, $catalogLookupApk, $roomScopeApk, $lowlandApk, $produceButtonLayoutApk, $room0BoundsApk, $roomInfoBoundsApk, $imeInputApk)) {
             if ($olderApk -ne $defaultApk -and (Test-Path -LiteralPath $olderApk)) {
                 $olderPackage = Get-Item -LiteralPath $olderApk
                 $knownUpgrade[(Get-FileHash -LiteralPath $olderApk).Hash] = [string]$olderPackage.Length
