@@ -317,6 +317,25 @@ PATCH_SETS["offline-gameplay-room-info-bounds"] = PATCH_SETS["offline-gameplay-r
         "reason": "Bypass sqc_field_bounds::load_from_country_info's room_information override so exact <field bounds=...> rectangles remain authoritative for Shop -> Expand while country+892 serves all-room navigation.",
     },
 )
+# See patches/0012-plane-route-preselect.S for the assembled Thumb source.
+PATCH_SETS["offline-gameplay-plane-route-preselect"] = PATCH_SETS["offline-gameplay-room-info-bounds"] + (
+    {
+        "name": "hook-plane-route-dialog-on-init",
+        "virtual_address": 0x01142E18,
+        "file_offset": 0x01142E18,
+        "original": bytes.fromhex("f2 f7 ca fc"),
+        "replacement": bytes.fromhex("0e f3 ae d0"),
+        "reason": "Call plane_route_preselect_on_init via relay inside city_plane_transport_station_route_dlg::on_init_dialog (vfunc[52]).",
+    },
+    {
+        "name": "plane-route-preselect-relay",
+        "virtual_address": 0x02050F78,
+        "file_offset": 0x02050F78,
+        "original": bytes(4),
+        "replacement": bytes.fromhex("f3 f2 42 90"),
+        "reason": "Reach plane_route_preselect_on_init at 0x02f44000 with relative Thumb branches.",
+    },
+)
 
 # The build-ID note bytes remain in the first PT_LOAD. Reuse their PT_NOTE
 # header slot, keeping the original program-header table size and layout.
@@ -376,12 +395,21 @@ ACTIVE_ROOM_BOUNDS_CODE = bytes.fromhex(
     "3f 3f cd fd 99 0d b0 fe f3 5f a9 fe 29 11 b0 fe eb 93 29 fe 73 69 7a 65 "
     "00 5f 78 5f"
 )
+# See patches/0012-plane-route-preselect.S for the assembled Thumb source.
+PLANE_ROUTE_PRESELECT_ADDRESS = 0x2F44000
+PLANE_ROUTE_PRESELECT_CODE = bytes.fromhex(
+    "70 b5 04 46 df f8 58 c0 fc 44 e0 47 d4 f8 d4 01 20 b3 45 6b 00 2d 21 dd "
+    "d4 f8 60 62 ae 42 1d da d4 e9 88 12 91 42 19 d2 b4 46 08 68 50 b1 83 68 "
+    "01 2b 07 d1 01 23 80 f8 28 30 00 23 83 60 01 36 ae 42 02 da 08 31 91 42 "
+    "ef d3 66 45 06 d0 c4 f8 60 62 20 68 d0 f8 40 11 20 46 88 47 70 bd 00 bf "
+    "a5 17 1f fe"
+)
 
 
 def append_catalog_lookup_code(
     data: bytearray, *, include_extra_object_gate: bool = False, include_room_scope: bool = False,
     include_lowland_bounds: bool = False, include_room0_bounds: bool = False,
-    include_active_room_bounds: bool = False,
+    include_active_room_bounds: bool = False, include_plane_route_preselect: bool = False,
 ) -> list[dict]:
     offset = CATALOG_LOOKUP_NOTE_HEADER_OFFSET
     end = offset + len(CATALOG_LOOKUP_NOTE_HEADER)
@@ -440,6 +468,15 @@ def append_catalog_lookup_code(
                 LOWLAND_BOUNDS_ADDRESS,
                 LOWLAND_BOUNDS_CODE,
                 "Recognize an existing positive Lowland bound in Room 0.",
+            )
+        )
+    if include_plane_route_preselect:
+        payloads.append(
+            (
+                "auto-preselect-new-airport-plane-route-friends",
+                PLANE_ROUTE_PRESELECT_ADDRESS,
+                PLANE_ROUTE_PRESELECT_CODE,
+                "Auto-preselect up to max_stops eligible neighbors when opening New Airport passenger-plane route dialog.",
             )
         )
     _, last_address, last_code, _ = payloads[-1]
@@ -523,6 +560,7 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
         "offline-gameplay-produce-button-layout",
         "offline-gameplay-room0-bounds",
         "offline-gameplay-room-info-bounds",
+        "offline-gameplay-plane-route-preselect",
     }:
         applied.extend(
             append_catalog_lookup_code(
@@ -534,13 +572,18 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
                     "offline-gameplay-produce-button-layout",
                     "offline-gameplay-room0-bounds",
                     "offline-gameplay-room-info-bounds",
+                    "offline-gameplay-plane-route-preselect",
                 },
                 include_lowland_bounds=patch_set in {
                     "offline-gameplay-lowland-bounds",
                     "offline-gameplay-produce-button-layout",
                 },
                 include_room0_bounds=patch_set == "offline-gameplay-room0-bounds",
-                include_active_room_bounds=patch_set == "offline-gameplay-room-info-bounds",
+                include_active_room_bounds=patch_set in {
+                    "offline-gameplay-room-info-bounds",
+                    "offline-gameplay-plane-route-preselect",
+                },
+                include_plane_route_preselect=patch_set == "offline-gameplay-plane-route-preselect",
             )
         )
     output_path.parent.mkdir(parents=True, exist_ok=True)

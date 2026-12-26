@@ -1,15 +1,28 @@
 from __future__ import annotations
 
+import json
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 
+REPO_ROOT = Path(__file__).resolve().parents[3]
 TOOLS_DIR = Path(__file__).resolve().parents[1] / "tools"
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
+NATIVE_TOOLS_DIR = REPO_ROOT / "rebuild" / "native_layer" / "tools"
+for _d in (TOOLS_DIR, NATIVE_TOOLS_DIR):
+    if str(_d) not in sys.path:
+        sys.path.insert(0, str(_d))
 
+from patch_libaCity import (
+    CATALOG_LOOKUP_ADDRESS,
+    CATALOG_LOOKUP_NOTE_HEADER_OFFSET,
+    PATCH_SETS,
+    PLANE_ROUTE_PRESELECT_ADDRESS,
+    PLANE_ROUTE_PRESELECT_CODE,
+    patch_library,
+)
 from repack_apk import patch_manifest_keyboard_config_changes
 
 
@@ -102,6 +115,72 @@ class RepackApkManifestPatchTests(unittest.TestCase):
         patched, changed = patch_manifest_keyboard_config_changes(raw)
         self.assertFalse(changed)
         self.assertEqual(patched, raw)
+
+
+def _decode_thumb2_branch(pc_addr: int, raw4: bytes) -> tuple[str, int]:
+    hw1, hw2 = struct.unpack("<HH", raw4)
+    if (hw1 & 0xF800) != 0xF000 or (hw2 & 0x9000) != 0x9000:
+        raise AssertionError(f"not a Thumb-2 B.W/BL instruction: {raw4.hex(' ')}")
+    kind = "bl" if (hw2 & 0x4000) else "b.w"
+    s = (hw1 >> 10) & 1
+    j1 = (hw2 >> 13) & 1
+    j2 = (hw2 >> 11) & 1
+    i1 = ~(j1 ^ s) & 1
+    i2 = ~(j2 ^ s) & 1
+    imm = (s << 24) | (i1 << 23) | (i2 << 22) | ((hw1 & 0x3FF) << 12) | ((hw2 & 0x7FF) << 1)
+    if s:
+        imm -= 1 << 25
+    return kind, (pc_addr + 4 + imm) & 0xFFFFFFFF
+
+
+class PlaneRoutePreselectPatchTests(unittest.TestCase):
+    def test_thumb2_hook_relay_and_pic_targets_decode_cleanly(self) -> None:
+        base_set = PATCH_SETS["offline-gameplay-room-info-bounds"]
+        new_set = PATCH_SETS["offline-gameplay-plane-route-preselect"]
+        self.assertEqual(new_set[: len(base_set)], base_set)
+        added = {p["name"]: p for p in new_set[len(base_set) :]}
+        self.assertEqual(set(added), {"hook-plane-route-dialog-on-init", "plane-route-preselect-relay"})
+
+        hook = added["hook-plane-route-dialog-on-init"]
+        relay = added["plane-route-preselect-relay"]
+        self.assertEqual(
+            _decode_thumb2_branch(hook["virtual_address"], hook["original"]),
+            ("bl", 0x011357B0),
+        )
+        self.assertEqual(
+            _decode_thumb2_branch(hook["virtual_address"], hook["replacement"]),
+            ("bl", relay["virtual_address"]),
+        )
+        self.assertEqual(
+            _decode_thumb2_branch(relay["virtual_address"], relay["replacement"]),
+            ("b.w", PLANE_ROUTE_PRESELECT_ADDRESS),
+        )
+
+        # Verify PIC offset at +0x60 resolves to city_train_transport_station_route_dlg::on_init_dialog | 1
+        pic_word = struct.unpack_from("<I", PLANE_ROUTE_PRESELECT_CODE, 0x60)[0]
+        self.assertEqual(((PLANE_ROUTE_PRESELECT_ADDRESS + 0x08 + 4) + pic_word) & 0xFFFFFFFF, 0x011357B1)
+
+    def test_patch_library_builds_valid_segment_on_baseline_so(self) -> None:
+        baseline = REPO_ROOT / "analysis" / "runtime" / "native-baseline" / "libaCity.so"
+        if not baseline.is_file():
+            self.skipTest(f"missing local read-only baseline ELF: {baseline}")
+        with tempfile.TemporaryDirectory() as td:
+            out_so = Path(td) / "libaCity.so"
+            report = Path(td) / "patch.json"
+            patch_library(baseline, out_so, report, "offline-gameplay-plane-route-preselect")
+            meta = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(meta["status"], "feature_patch")
+            patched = out_so.read_bytes()
+            p_type, p_off, p_vaddr, p_paddr, p_filesz, p_memsz, p_flags, p_align = struct.unpack_from(
+                "<8I", patched, CATALOG_LOOKUP_NOTE_HEADER_OFFSET
+            )
+            self.assertEqual((p_type, p_vaddr, p_paddr, p_flags, p_align), (1, CATALOG_LOOKUP_ADDRESS, CATALOG_LOOKUP_ADDRESS, 5, 4096))
+            expected_size = PLANE_ROUTE_PRESELECT_ADDRESS - CATALOG_LOOKUP_ADDRESS + len(PLANE_ROUTE_PRESELECT_CODE)
+            self.assertEqual((p_filesz, p_memsz), (expected_size, expected_size))
+            code_off = p_off + (PLANE_ROUTE_PRESELECT_ADDRESS - CATALOG_LOOKUP_ADDRESS)
+            self.assertEqual(patched[code_off : code_off + len(PLANE_ROUTE_PRESELECT_CODE)], PLANE_ROUTE_PRESELECT_CODE)
+            self.assertEqual(patched[0x01142E18 : 0x01142E1C], bytes.fromhex("0e f3 ae d0"))
+            self.assertEqual(patched[0x02050F78 : 0x02050F7C], bytes.fromhex("f3 f2 42 90"))
 
 
 if __name__ == "__main__":

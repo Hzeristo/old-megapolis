@@ -4,7 +4,7 @@
 
 ## 默认组合
 
-[启动器](../../../scripts/start_game.ps1) 优先选择 `Megapolis_4.07_ime_input_signed.apk`（原生库与 `offline-gameplay-room-info-bounds` 的 `0003` 至 `0011` 逐字节一致，仅在 `--offline-iap` 打包阶段叠加 Java 侧 `EditTextBackEvent` 输入法按键透传与 `ACity` 清单 `configChanges |= keyboard` 修复，无新增 `libaCity.so` 补丁）。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
+[启动器](../../../scripts/start_game.ps1) 优先选择 `Megapolis_4.07_plane_route_preselect_signed.apk`（启用 `offline-gameplay-plane-route-preselect`，包含 `0003` 至 `0012`，并在 `--offline-iap` 打包阶段一并叠加 Java 侧 `EditTextBackEvent` 输入法按键透传与 `ACity` 清单 `configChanges |= keyboard` 修复）。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
 
 `0001`、`0002` 是早期静态资源诊断实验。4.07 以原始库为构建基线。`offline-gameplay` 组合启用灯塔出库补丁 `0003` 和合同席位加成补丁 `0004`。`offline-gameplay-low-latency` 在此基础上启用命令同步补丁 `0005`。
 
@@ -30,25 +30,27 @@
 
 `0011` 配合服务端恢复下发全房间 `<country room_information>` JSON（含 `available` 与全部已解锁 `size_x_*`/`size_y_*`，覆盖全量响应与轻量 `head_only` ACK），在 `sqc_field_bounds::load_from_country_info` 入口 `0x0175820a` 将 `beq.w 0x01758a08` 改为无条件 `b.w 0x01758a08`，跳过 `room_information` 对 `sqc_field_bounds` 的覆盖以继续强制采用 `<field bounds=...>` 精确矩形（保障 `商店→扩建` 与 `act_of_expanding` 不报 `1041`），同时将 `0x02f43000` 实时边界兜底从仅限 Room 0 泛化为任意当前活跃房间（`r5 == [game, #668]`），彻底修复 Room 1（工业园区）及所有房间同房与跨房世界地图导航回退。隔离 API 28 rev 155 正反对照实机验证：Room 1 矿区各岛（`size_x_2/3/4`）与资源导航地图（铀/白金/天然气）直达无回退，Room 1 ↔ Room 0 跨房互跳与世界地图锁标完全准确，Room 1（`1/32`）与 Room 0（`1/63`）`商店→扩建` 及 2 张扩地证书 `city2_expand11_acts` 零 `1041` 报错并冷启动持久化，移除 Room 1 `size_x_2` 与 Room 0 `size_x_10` 的锁定对照档仍准确显示锁标并分别弹出建造库塔恩桥与利维坦桥提示。[补丁记录](0011-room-info-field-bounds.json) · [Thumb 源码](0011-room-info-field-bounds.S)
 
+`0012` 修复新机场两类客机（中程客机 `passenger_airplane1..10` 与远程客机 `long_haul_airplane1..7`）每次发乘客航班都必须手动逐个点选 5–14 位邻居的体验痛点（4.07 原生在派飞时丢弃邻居列表并向 `fill_route_friends` 硬编码传入空 `std::vector`）。补丁仅挂钩 `city_plane_transport_station_route_dlg::on_init_dialog`（`vfunc[52]`，`0x01142e18`），经 `0x02050f78` 中继跳至 `0x02f44000`：先调用原父类初始化填充 `m_friends_list` 与控件，再按 `m_vehicle->max_stops`（`[m_vehicle + 52]`）依次自动预选前 `N` 位可用邻居（`state == 1 → is_selected = 1, state = 0`）、同步 `[dlg + 608]` 已选计数并调用 `vfunc[80]`（`update_ui`）刷新收益与「调运机场」按钮状态，不影响公交、铁路、货机与公务机，同时完整保留手动取消/改选与原生乘客/金币余额校验。隔离 API 28 rev 168 实机确认：6 级中程客机打开 10 站合同即预选 `10/10`（`210000/210000`），手动取消 1 位降为 `9/10`、改选第 3 页另 1 位恢复 `10/10` 并精准上报 10 站路由；6 级远程客机打开 14 站合同即预选 `14/14`（`322000/322000`）并一键直发；乘客精准单次扣减（`9381 → 81`），冷启动两架在飞状态与国际站 `14/14` 列车全部正常，零 HTTP/Lua 报错。[补丁记录](0012-plane-route-preselect.json) · [Thumb 源码](0012-plane-route-preselect.S)
+
 从仓库根目录构建并签名默认 APK。
 
 ```powershell
 $data = 'rebuild/local_service/data'
-$build = Join-Path $data 'build-ime-input'
+$build = Join-Path $data 'build-plane-route-preselect'
 $sdkTools = Join-Path $env:ANDROID_SDK_ROOT 'build-tools/36.0.0'
 python rebuild/native_layer/tools/patch_libaCity.py analysis/runtime/native-baseline/libaCity.so `
-  "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-room-info-bounds
+  "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-plane-route-preselect
 python rebuild/local_service/tools/repack_apk.py apks/Megapolis_4.07_22480.apk "$build/unsigned.apk" `
   --endpoint 127.0.0.1:8765 --native-library "$build/libaCity.so" --offline-iap
 & "$sdkTools/zipalign.exe" -f 4 "$build/unsigned.apk" "$build/aligned.apk"
 & "$sdkTools/apksigner.bat" sign --ks "$data/native-static.keystore" --ks-key-alias local `
-  --out "$build/Megapolis_4.07_ime_input_signed.apk" "$build/aligned.apk"
-& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_ime_input_signed.apk"
+  --out "$build/Megapolis_4.07_plane_route_preselect_signed.apk" "$build/aligned.apk"
+& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_plane_route_preselect_signed.apk"
 ```
 
 签名验证通过后，把构建目录里的签名 APK 放到 `rebuild/local_service/data/`。等级门槛单项组合 `offline-gameplay-extra-object-level-gate` 仍可用于隔离对照。
 
-回退输入法桥接包时，把 `Megapolis_4.07_ime_input_signed.apk` 移出默认路径并保留 `Megapolis_4.07_room_info_bounds_signed.apk`；回退 `0011` 时，再移出 `Megapolis_4.07_room_info_bounds_signed.apk`（若同时回退至不含 `0011` 的旧包，须一并停用 `legacy_xml.py` 的 `room_information` 输出），保留 `Megapolis_4.07_room0_bounds_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
+回退 `0012` 时，把 `Megapolis_4.07_plane_route_preselect_signed.apk` 移出默认路径并保留 `Megapolis_4.07_ime_input_signed.apk`；回退输入法桥接包时，再移出 `Megapolis_4.07_ime_input_signed.apk` 并保留 `Megapolis_4.07_room_info_bounds_signed.apk`；回退 `0011` 时，再移出 `Megapolis_4.07_room_info_bounds_signed.apk`（若同时回退至不含 `0011` 的旧包，须一并停用 `legacy_xml.py` 的 `room_information` 输出），保留 `Megapolis_4.07_room0_bounds_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
 
 ## 登记要求
 

@@ -1,0 +1,50 @@
+{
+  "patch_set": "offline-gameplay-plane-route-preselect",
+  "status": "default_release",
+  "baseline_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "previous_combined_output_sha256": "3faafc452baa54f47f7e66a413a1a9537ab288adcd1eadf964ee0c02a05fed22",
+  "combined_output_sha256": "3892a4a032c920ff1e2e782a1d3ccbdc276d6a0f93d3efdf6e7bc72423d97c79",
+  "signed_apk_sha256": "d9ac950efe561a555ea597d814af96b2979642044c1c9cfd3c0b399fbaf74a53",
+  "writes": [
+    {
+      "name": "hook-plane-route-dialog-on-init",
+      "virtual_address": "0x01142e18",
+      "file_offset": "0x01142e18",
+      "original_bytes": "f2 f7 ca fc",
+      "replacement_bytes": "0e f3 ae d0",
+      "reason": "Redirect city_plane_transport_station_route_dlg::on_init_dialog (vfunc[52])'s base-class init call bl 0x011357b0 to the relay at 0x02050f78 so eligible neighbors are preselected right after m_friends_list and widgets finish initializing."
+    },
+    {
+      "name": "plane-route-preselect-relay",
+      "virtual_address": "0x02050f78",
+      "file_offset": "0x02050f78",
+      "original_bytes": "00 00 00 00",
+      "replacement_bytes": "f3 f2 42 90",
+      "reason": "Reach plane_route_preselect_on_init at 0x02f44000 via relative Thumb-2 branch from an unreachable LLVM .p2align zero cave."
+    },
+    {
+      "name": "map-the-catalog-lookup-code",
+      "virtual_address": "0x000000b4",
+      "file_offset": "0x000000b4",
+      "original_bytes": "04 00 00 00 14 01 00 00 14 01 00 00 14 01 00 00 24 00 00 00 24 00 00 00 04 00 00 00 04 00 00 00",
+      "replacement_bytes": "01 00 00 00 00 d0 d5 02 00 00 f4 02 00 00 f4 02 64 40 00 00 64 40 00 00 05 00 00 00 00 10 00 00",
+      "reason": "Extend the appended read-execute PT_LOAD segment to map the 100-byte auto-preselect payload at 0x02f44000."
+    },
+    {
+      "name": "auto-preselect-new-airport-plane-route-friends",
+      "virtual_address": "0x02f44000",
+      "file_offset": "0x02d61000",
+      "original_bytes": "",
+      "replacement_bytes": "70 b5 04 46 df f8 58 c0 fc 44 e0 47 d4 f8 d4 01 20 b3 45 6b 00 2d 21 dd d4 f8 60 62 ae 42 1d da d4 e9 88 12 91 42 19 d2 b4 46 08 68 50 b1 83 68 01 2b 07 d1 01 23 80 f8 28 30 00 23 83 60 01 36 ae 42 02 da 08 31 91 42 ef d3 66 45 06 d0 c4 f8 60 62 20 68 d0 f8 40 11 20 46 88 47 70 bd 00 bf a5 17 1f fe",
+      "reason": "Invoke base city_train_transport_station_route_dlg::on_init_dialog (0x011357b0), then walk m_friends_list ([dlg+544..548]) up to m_vehicle->max_stops ([m_vehicle+52]), marking eligible items (state==1) with is_selected=1 and state=0, updating m_selected_count ([dlg+608]), and calling vfunc[80] (update_ui) so Send button, stop counter, and revenue reflect the preselected route while preserving manual deselect/reselect."
+    }
+  ],
+  "scope": "Strictly scoped to city_plane_transport_station_route_dlg::vfunc[52] (vtable 0x02c5e4e8), which is used exclusively by New Airport passenger planes (passenger_airplane1..10 and long_haul_airplane1..7). Buses, regional/international trains, cargo planes (city_transit_dlg.lua), and non-transport jets (business_jet*/vip_jet) never execute 0x01142e04. Native server-side put_contract handling and passenger/coin resource gates (0x01137390) remain completely unchanged.",
+  "runtime_evidence": {
+    "environment": "Megapolis_X86_API28, 4.07.22480, rev 168, isolated gateway on port 18765 (adb reverse tcp:8765 -> tcp:18765) with isolated SQLite backup of player save (live DB SHA-256 c590acabe6c31528cec8d763162163b774d7a0c78e2ed5dedc596b84ec15ecb1 unchanged)",
+    "before": "Unlike International Train Station vehicles, stock 4.07 discards neighbor IDs on New Airport passenger-plane dispatch and always passes an empty vector to fill_route_friends (0x01112ba0..0x01112c0a), requiring 5 to 14 manual neighbor taps every single flight.",
+    "after": "Opening 6-level passenger_airplane1_stage5 (8647288) -> capitals_air_tour immediately displays 10 / 10 preselected neighbors, 210000 / 210000 revenue, and an enabled Send button (02_pax_route_preselected.png); cancelling miso_ramen_x drops cleanly to 9 / 10 and 189000 / 210000 (03a_pax_deselect_one.png); selecting nightowl_rx on page 3/25 restores 10 / 10 and 210000 / 210000 (03c_pax_reselected.png); dispatching sends put_contract with exact 10-stop route 900001,900003..900011 and transitions to state=3. Opening 6-level long_haul_airplane1_stage5 (8647294) -> multiday_air_cruise_equator4 immediately displays 14 / 14 preselected neighbors, 322000 / 322000 revenue, and enabled Send (05b_longhaul_preselected.png); one-click Send dispatches exact 14-stop route 900001..900014. Passengers deducted exactly once per flight (9381 - 2400 - 6900 = 81 in DB and UI). Cold restart preserves both flights in state=3 (23h 58m and 22h 58m remaining), International Train Station 8645479 retains all 14/14 trains untouched (09_intl_trains_list.png), and 42 gateway requests completed with 0 HTTP errors, 0 rejected commands, and 0 Lua/dialog errors.",
+    "evidence_directory": "../../local_service/data/scratch-plane-route-preselect"
+  },
+  "rollback": "Move Megapolis_4.07_plane_route_preselect_signed.apk out of rebuild/local_service/data/ while keeping Megapolis_4.07_ime_input_signed.apk present, then run Play_Megapolis_407.bat -ReinstallApk."
+}
