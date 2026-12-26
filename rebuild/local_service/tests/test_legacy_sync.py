@@ -1757,6 +1757,130 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertNotIn("output_fill", fac_done.attrib)
         self.assertNotIn("input_fill", fac_done.attrib)
 
+    def test_general_contract_cancel_refund_rules_and_guards(self) -> None:
+        pid = "general_contract_cancel_test"
+        self.authority.ensure_profile(pid)
+        cat = self.authority.catalog_registry.legacy_objects
+        cat["test_carbon_fiber_contract"] = {
+            "superclass": "contract_base",
+            "type_id": 990011,
+            "stage_length": 600_000,
+            "action_rules": [
+                {
+                    "put": [{"item": "petroleum_res", "qty": -8}],
+                    "cancel": [{"item": "coins", "qty": 1}],
+                    "pick": [{"item": "coins", "qty": 500}],
+                }
+            ],
+        }
+        cat["test_coast_hotel_stage1"] = {
+            "superclass": "coast_hotel_city_factory_base",
+            "type_id": 990012,
+        }
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards(pid, coins_delta=200_000)
+            self.authority.repo.add_resource(pid, "petroleum_res", 20)
+            self.authority.repo.add_unlocked_item(pid, "car_mover_unlock1")
+            fac_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, fac_id, type_name="machine_shop_new", x=52, y=50, object_state="2")
+            plane_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, plane_id, type_name="passenger_airplane1_stage1", x=60, y=50, object_state="2")
+            mono_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, mono_id, type_name="north_station_final", x=64, y=50, object_state="2")
+            sub_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, sub_id, type_name="subway_train_a_stage1", x=68, y=50, object_state="2")
+            design_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, design_id, type_name="bus_design_department_stage2", x=72, y=50, object_state="2")
+            hotel_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, hotel_id, type_name="test_coast_hotel_stage1", x=76, y=50, object_state="3",
+                contract_id="fresh_vegetables", process_end_ms=(self.clock[0] + 180) * 1000,
+            )
+
+        # Start classic factory, old plane, monorail, subway, and tier-1 research contracts
+        start = self._batch(
+            pid,
+            {"cmd_id": 1, "command": "put", "item_id": fac_id, "klass": "fresh_vegetables", "uxtime": self.clock[0]},
+            {"cmd_id": 2, "command": "put_contract", "item_id": plane_id, "klass": "air_walk1", "route": "city_a,city_b", "uxtime": self.clock[0]},
+            {"cmd_id": 3, "command": "put", "item_id": mono_id, "contract_id": "monorail_maintenance", "uxtime": self.clock[0]},
+            {"cmd_id": 4, "command": "put", "item_id": sub_id, "contract_id": "subway_weekend2", "uxtime": self.clock[0]},
+            {"cmd_id": 5, "command": "put", "item_id": design_id, "contract_id": "car_mover", "uxtime": self.clock[0]},
+        )
+        self.assertEqual(start["applied"][4]["tier_index"], 1)
+
+        # Cancel all five: each refunds 50% of its active cost_coins and resets to state='2'
+        coins_before = self.authority.repo.require_profile(pid)["coins"]
+        canceled = self._batch(
+            pid,
+            {"cmd_id": 6, "command": "cancel", "item_id": fac_id, "uxtime": self.clock[0]},
+            {"cmd_id": 7, "command": "cancel", "item_id": plane_id, "uxtime": self.clock[0]},
+            {"cmd_id": 8, "command": "cancel", "item_id": mono_id, "uxtime": self.clock[0]},
+            {"cmd_id": 9, "command": "cancel", "item_id": sub_id, "uxtime": self.clock[0]},
+            {"cmd_id": 10, "command": "cancel", "item_id": design_id, "uxtime": self.clock[0]},
+        )
+        expected_refunds = [
+            ("fresh_vegetables", 600),
+            ("air_walk1", 1500),
+            ("monorail_maintenance", 9150),
+            ("subway_weekend2", 925),
+            ("car_mover", 10_000),
+        ]
+        for idx, (exp_cid, exp_refund) in enumerate(expected_refunds):
+            self.assertEqual(canceled["applied"][idx]["status"], "contract_canceled")
+            self.assertEqual(canceled["applied"][idx]["contract_id"], exp_cid)
+            self.assertEqual(canceled["applied"][idx]["refund_coins"], exp_refund)
+        self.assertFalse(canceled["needs_resync"])
+        self.assertEqual(
+            canceled["city"]["profile"]["coins"],
+            coins_before + sum(r for _, r in expected_refunds),
+        )
+        objs_by_id = {o["object_id"]: o for o in canceled["city"]["objects"]}
+        for oid in (fac_id, plane_id, mono_id, sub_id, design_id):
+            self.assertEqual(objs_by_id[oid]["state"], "2")
+            self.assertIsNone(objs_by_id[oid]["contract_id"])
+            self.assertEqual(objs_by_id[oid]["extra_attrs"], {})
+        xml_after = ET.fromstring(
+            city_to_xml(
+                canceled["city"],
+                type_id_resolver=self.authority.type_id_for,
+                fill_contract_checker=self.authority.uses_fill_contract_attrs,
+            )
+        )
+        fac_elem = xml_after.find(f"./field/machine_shop_new[@id='{fac_id}']")
+        self.assertIsNotNone(fac_elem)
+        self.assertEqual(fac_elem.attrib["state"], "2")
+        self.assertNotIn("input_fill", fac_elem.attrib)
+        self.assertNotIn("contract_input", fac_elem.attrib)
+
+        # Explicit action_rules["cancel"] overrides 50% and does NOT refund consumed resources
+        coins_pre_cf = self.authority.repo.require_profile(pid)["coins"]
+        res_cf = self._batch(
+            pid,
+            {"cmd_id": 11, "command": "put", "item_id": fac_id, "klass": "test_carbon_fiber_contract", "uxtime": self.clock[0]},
+            {"cmd_id": 12, "command": "cancel", "item_id": fac_id, "uxtime": self.clock[0]},
+        )
+        self.assertEqual(res_cf["applied"][1]["status"], "contract_canceled")
+        self.assertEqual(res_cf["applied"][1]["refund_coins"], 1)
+        self.assertEqual(res_cf["city"]["profile"]["coins"], coins_pre_cf + 1)
+        self.assertEqual(self.authority.repo.get_resource(pid, "petroleum_res"), 12)
+
+        # Guards: idle, coast_hotel (non-cancelable), wrong room, and already-settled contracts reject
+        r_guards = self._batch(
+            pid,
+            {"cmd_id": 13, "command": "cancel", "item_id": fac_id, "uxtime": self.clock[0]},
+            {"cmd_id": 14, "command": "cancel", "item_id": hotel_id, "uxtime": self.clock[0]},
+            {"cmd_id": 15, "command": "put", "item_id": fac_id, "klass": "fresh_vegetables", "uxtime": self.clock[0]},
+            {"cmd_id": 16, "command": "cancel", "item_id": fac_id, "room_id": 1, "uxtime": self.clock[0]},
+        )
+        self.assertEqual(r_guards["applied"][0]["status"], "rejected_inactive_contract")
+        self.assertEqual(r_guards["applied"][1]["status"], "rejected_non_cancelable")
+        self.assertEqual(r_guards["applied"][3]["status"], "object_not_found")
+        self.assertTrue(r_guards["needs_resync"])
+        self.clock[0] += 200
+        r_settled = self._cmd(pid, 17, "cancel", item_id=fac_id)
+        self.assertEqual(r_settled["applied"][0]["status"], "rejected_inactive_contract")
+        self.assertTrue(r_settled["needs_resync"])
+
     def test_legacy_unsupported_object_save_migration_and_honeycomb_house_pick(self) -> None:
         profile_id = "apk_legacy_migrate_test"
         self.authority.ensure_profile(profile_id)
@@ -2405,6 +2529,96 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(xml_root.attrib.get("tax"), "18")
         self.assertEqual(xml_root.attrib.get("shed_capacity"), "1005")
 
+    def test_signal_tower_house_accrual_100x_cap_and_pick_persistence(self) -> None:
+        """Signal tower accrues from house picks up to 100x base cap + modifier, persists in XML, and picks cleanly."""
+        pid = "apk_signal_tower_100x"
+        self.authority.ensure_profile(pid)
+        with self.authority.repo.transaction():
+            # Put city at max_population so population_gain == 0 while house output_fill > 0
+            prof = self.authority.repo.require_profile(pid)
+            self.authority.repo.add_profile_rewards(
+                pid, population_value=int(prof["max_population"])
+            )
+            tower_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, tower_id, type_name="population_picker1_stage1", x=29, y=55, object_state="2"
+            )
+            up_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, up_id, type_name="switching_center_stage1", x=39, y=98, object_state="2"
+            )
+            h1_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, h1_id, type_name="log_hut", x=20, y=50, object_state="2", output_fill=200_000
+            )
+            h2_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(
+                pid, h2_id, type_name="log_hut", x=22, y=50, object_state="2", output_fill=300_000
+            )
+
+        # Base cap 35_000 * 100 = 3_500_000, ratio 8; switching_center_stage1 adds +4_500 limit, +1 ratio -> 3_504_500 cap, ratio 9.
+        # Pick 1: 200_000 * 9 = 1_800_000 (> old 35_000+4_500 cap!), even when city population is maxed.
+        r1 = self._batch(
+            pid,
+            {
+                "cmd_id": 1,
+                "command": "pick",
+                "item_id": h1_id,
+                "owner_picker_id": tower_id,
+                "picker_up_ids": up_id,
+                "uxtime": self.clock[0],
+            },
+        )
+        self.assertEqual(r1["applied"][0]["population_gain"], 0)
+        self.assertEqual(r1["applied"][0]["signal_tower_credit"]["coins_left"], 1_800_000)
+        self.assertEqual(r1["applied"][0]["signal_tower_credit"]["population_left"], 200_000)
+
+        # Pick 2: +2_700_000 -> capped cleanly at 3_504_500; XML carries both coins_left and population_left.
+        r2 = self._batch(
+            pid,
+            {
+                "cmd_id": 2,
+                "command": "pick",
+                "item_id": h2_id,
+                "owner_picker_id": tower_id,
+                "picker_up_ids": up_id,
+                "uxtime": self.clock[0],
+            },
+        )
+        self.assertEqual(r2["applied"][0]["signal_tower_credit"]["coins_left"], 3_504_500)
+        self.assertEqual(r2["applied"][0]["signal_tower_credit"]["population_left"], 500_000)
+        wire = ET.fromstring(city_to_xml(r2["city"], type_id_resolver=self.authority.type_id_for))
+        tower_elem = wire.find(f"./field/*[@id='{tower_id}']")
+        self.assertIsNotNone(tower_elem)
+        self.assertEqual(tower_elem.attrib.get("coins_left"), "3504500")
+        self.assertEqual(tower_elem.attrib.get("population_left"), "500000")
+
+        # Collect from signal tower WITHOUT `coins` param (single-tap status icon path):
+        # awards full 3_504_500 coins, credits gsm_resource1 += 500_000, leaves exp unchanged, resets to 0.
+        prof_before = self.authority.repo.require_profile(pid)
+        coins_before, exp_before = int(prof_before["coins"]), int(prof_before["exp"])
+        r3 = self._batch(
+            pid,
+            {
+                "cmd_id": 3,
+                "command": "pick",
+                "item_id": tower_id,
+                "owner_picker_id": tower_id,
+                "picker_up_ids": up_id,
+                "uxtime": self.clock[0],
+            },
+        )
+        self.assertEqual(r3["applied"][0]["status"], "signal_tower_picked")
+        self.assertEqual(r3["applied"][0]["coins_gain"], 3_504_500)
+        self.assertEqual(r3["applied"][0]["gsm_resource"], "gsm_resource1")
+        self.assertEqual(r3["applied"][0]["gsm_resource_gain"], 500_000)
+        self.assertEqual(r3["city"]["profile"]["coins"], coins_before + 3_504_500)
+        self.assertEqual(r3["city"]["profile"]["exp"], exp_before)
+        self.assertEqual(r3["city"]["resources"].get("gsm_resource1"), 500_000)
+        tower_after = next(o for o in r3["city"]["objects"] if o["object_id"] == tower_id)
+        self.assertEqual(tower_after["extra_attrs"].get("coins_left"), "0")
+        self.assertEqual(tower_after["extra_attrs"].get("population_left"), "0")
+
     def test_room0_endgame_spaceport_full_3stage_pipeline_and_persistence(self) -> None:
         """Spaceport 3-stage pipeline: parts factory -> assembly (barn consume) -> launching pad + mission unlock."""
         pid = "apk_room0_spaceport"
@@ -2495,12 +2709,20 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(conv_elem.attrib.get("queue"), "1060416:2,1060416:1,1060416:1")
         self.assertEqual(conv_elem.attrib.get("state"), "3")
 
-        # Cancel slot 2 (refunds 39,000), force slot 0 (2->3, slot 1 becomes 2), advance 5405s -> slot 1 becomes 3
+        # Reject canceling active WORK slot 0; cancel queued NEW slot 2 (refunds 50% = 19,500),
+        # force slot 0 (2->3, slot 1 becomes 2), advance 5405s -> slot 1 becomes 3
+        coins_before_cancel = self.authority.repo.require_profile(pid)["coins"]
+        r_bad_cancel = self._cmd(pid, 5, 'cancel', item_id=conv_id, index='0')
+        self.assertEqual(r_bad_cancel["applied"][0]["status"], "rejected_not_queued")
+        self.assertTrue(r_bad_cancel["needs_resync"])
+        self.assertEqual(r_bad_cancel["city"]["profile"]["coins"], coins_before_cancel)
+
         r_cf = self._batch(pid,
-            {'cmd_id': 5, 'command': 'cancel', 'item_id': conv_id, 'index': '2', 'uxtime': self.clock[0]},
-            {'cmd_id': 6, 'command': 'force_contract', 'item_id': conv_id, 'gold': '2', 'uxtime': self.clock[0]},
+            {'cmd_id': 6, 'command': 'cancel', 'item_id': conv_id, 'index': '2', 'uxtime': self.clock[0]},
+            {'cmd_id': 7, 'command': 'force_contract', 'item_id': conv_id, 'gold': '2', 'uxtime': self.clock[0]},
         )
-        self.assertEqual(r_cf["applied"][0]["refund_coins"], 39_000)
+        self.assertEqual(r_cf["applied"][0]["refund_coins"], 19_500)
+        self.assertEqual(r_cf["city"]["profile"]["coins"], coins_before_cancel + 19_500)
         self.assertEqual(r_cf["applied"][1]["status"], "conveyor_forced")
         conv_mid = next(o for o in r_cf["city"]["objects"] if o["object_id"] == conv_id)
         self.assertEqual(conv_mid["extra_attrs"].get("queue"), "1060416:3,1060416:2")
@@ -2511,11 +2733,16 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(conv_ready["state"], "4")
         self.assertEqual(conv_ready["extra_attrs"].get("queue"), "1060416:3,1060416:3")
 
+        # Reject canceling READY slot 0 without deleting finished unit
+        r_ready_cancel = self._cmd(pid, 8, 'cancel', item_id=conv_id, index='0')
+        self.assertEqual(r_ready_cancel["applied"][0]["status"], "rejected_not_queued")
+        self.assertTrue(r_ready_cancel["needs_resync"])
+
         # Pick slot 0 into barn (`air_defense_missile1`), pick_and_sell remaining slot 0 (`+45000` coins)
         coins_before_sell = self.authority.repo.require_profile(pid)["coins"]
         r_pk = self._batch(pid,
-            {'cmd_id': 7, 'command': 'pick', 'item_id': conv_id, 'index': '0', 'uxtime': self.clock[0]},
-            {'cmd_id': 8, 'command': 'pick_and_sell', 'item_id': conv_id, 'index': '0', 'uxtime': self.clock[0]},
+            {'cmd_id': 9, 'command': 'pick', 'item_id': conv_id, 'index': '0', 'uxtime': self.clock[0]},
+            {'cmd_id': 10, 'command': 'pick_and_sell', 'item_id': conv_id, 'index': '0', 'uxtime': self.clock[0]},
         )
         self.assertEqual(r_pk["applied"][0]["status"], "conveyor_picked")
         self.assertEqual(r_pk["city"]["inventory"].get("air_defense_missile1"), 1)
@@ -2523,7 +2750,7 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(r_pk["city"]["profile"]["coins"], coins_before_sell + 45_000)
 
         # Pentagon Military Board: get_orders -> complete_order -> cancel_order -> skip_cooldown
-        r_mo = self._cmd(pid, 9, 'military_get_orders', only_head='1', military_orders='1')
+        r_mo = self._cmd(pid, 11, 'military_get_orders', only_head='1', military_orders='1')
         self.assertTrue(r_mo["military_orders_sync_required"])
         self.assertEqual(len(r_mo["city"]["military_orders"]), 9)
 
@@ -2535,9 +2762,9 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertGreater(len(parsed_orders[0]["models"]), 0)
 
         r_comp = self._batch(pid,
-            {'cmd_id': 10, 'command': 'military_complete_order', 'order_index': '0', 'head_with_barn': '1', 'military_orders': '1', 'uxtime': self.clock[0]},
-            {'cmd_id': 11, 'command': 'military_cancel_order', 'order_index': '1', 'uxtime': self.clock[0]},
-            {'cmd_id': 12, 'command': 'military_skip_cooldown', 'order_index': '1', 'only_head': '1', 'military_orders': '1', 'uxtime': self.clock[0]},
+            {'cmd_id': 12, 'command': 'military_complete_order', 'order_index': '0', 'head_with_barn': '1', 'military_orders': '1', 'uxtime': self.clock[0]},
+            {'cmd_id': 13, 'command': 'military_cancel_order', 'order_index': '1', 'uxtime': self.clock[0]},
+            {'cmd_id': 14, 'command': 'military_skip_cooldown', 'order_index': '1', 'only_head': '1', 'military_orders': '1', 'uxtime': self.clock[0]},
         )
         self.assertEqual(r_comp["applied"][0]["status"], "military_order_completed")
         self.assertGreater(r_comp["applied"][0]["military_points_gain"], 0)
@@ -2689,6 +2916,176 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         partial = _rail_build_site_for_ack(r_pipe)
         self.assertIsNotNone(partial)
         self.assertEqual(partial["type_name"], "pipe2_buildsite")
+
+    def test_petroleum_downstream_factories_flush_pumped_oil_and_persist(self) -> None:
+        """Downstream oil_refinery/polymer/composite factories flush streamed pumped_oil mid-pump and persist exact oil_count."""
+        from megapolis_local_service.handlers.endgame_ops import compute_pumped_oil
+
+        pid = "apk_petroleum_midpump_flush"
+        self.authority.ensure_profile(pid)
+
+        def _register_petroleum_items() -> None:
+            cat = self.authority.catalog_registry.legacy_objects
+            cat["petroleum_storage_stage4"] = {
+                "superclass": "petroleum_storage_base",
+                "type_id": 10080031,
+                "action_rules": [{"on_replace": [{"item": "petroleum_capacity", "qty": 550}]}],
+            }
+            cat["additional_petroleum_storage"] = {
+                "superclass": "buildsite_terrain_base",
+                "type_id": 10080219,
+                "action_rules": [{"create": [{"item": "petroleum_capacity", "qty": 120}]}],
+            }
+            cat["pumping_station_stage2"] = {
+                "superclass": "pumping_station_object_base",
+                "type_id": 10080007,
+                "pump_resource": "petroleum_res",
+                "throughput": "0.0061187744140625",
+                "materials": {"bracket": 1},
+                "produce": "pumping_station_stage3",
+            }
+            cat["pumping_station_stage3"] = {
+                "superclass": "pumping_station_object_base",
+                "type_id": 10080008,
+                "pump_resource": "petroleum_res",
+                "throughput": "0.010009765625",
+            }
+            cat["oil_refinery_stage4"] = {"superclass": "oil_refinery_factory_base", "type_id": 10080064}
+            cat["polymer_factory_stage4"] = {"superclass": "oil_refinery_factory_base", "type_id": 10080063}
+            cat["composite_factory_stage4"] = {"superclass": "oil_refinery_factory_base", "type_id": 10080065}
+            cat["solar_panels_contract_level3"] = {
+                "superclass": "contract_base",
+                "type_id": 10080217,
+                "stage_length": 72_000_000,
+                "action_rules": [{"put": [{"item": "petroleum_res", "qty": -235}], "pick": [{"item": "solar_panels_res", "qty": 140}, {"item": "exp", "qty": 2700}]}],
+            }
+            cat["plastic_contract_level2"] = {
+                "superclass": "contract_base",
+                "type_id": 10080205,
+                "stage_length": 28_800_000,
+                "action_rules": [{"put": [{"item": "petroleum_res", "qty": -65}], "pick": [{"item": "plastic_res", "qty": 45}, {"item": "exp", "qty": 1000}]}],
+            }
+            cat["motor_oil_contract_level1"] = {
+                "superclass": "contract_base",
+                "type_id": 10080197,
+                "stage_length": 18_000_000,
+                "action_rules": [{"put": [{"item": "petroleum_res", "qty": -25}], "pick": [{"item": "motor_oil_res", "qty": 9}, {"item": "exp", "qty": 500}]}],
+            }
+
+        _register_petroleum_items()
+
+        with self.authority.repo.transaction():
+            self.authority.repo.add_profile_rewards(pid, gold_delta=50)
+            self.authority.repo.set_resource(pid, "petroleum_res", 211)
+            self.authority.repo.set_resource(pid, "drill_oil_res", 45)
+            self.authority.repo.set_resource(pid, "oil_res", 184)
+            stor_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, stor_id, type_name="petroleum_storage_stage4", x=236, y=93, object_state="2")
+            add_stor_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, add_stor_id, type_name="additional_petroleum_storage", x=266, y=100, object_state="2")
+            pump_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, pump_id, type_name="pumping_station_stage3", x=227, y=121, object_state="2")
+            ref_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, ref_id, type_name="oil_refinery_stage4", x=247, y=69, object_state="2")
+            poly_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, poly_id, type_name="polymer_factory_stage4", x=232, y=69, object_state="2")
+            comp_id = self.authority.repo.allocate_object_id(pid)
+            self.authority.repo.upsert_object(pid, comp_id, type_name="composite_factory_stage4", x=266, y=80, object_state="2")
+
+        tp = "0.010009765625"
+        start_t = self.clock[0]
+        r_start = self._cmd(pid, 1, "put", item_id=pump_id, throughput=tp, pump_data="drill_oil_res:45,oil_res:184")
+        self.assertEqual(r_start["applied"][0]["status"], "pump_started")
+        self.assertEqual(r_start["applied"][0]["duration_sec"], 22877)
+        expected_end_ms = (start_t + 22877) * 1000
+
+        # 1. Immediately after start (0 pumped): 211 < 235 must reject without mutating pump or petroleum_res
+        r_early = self._cmd(pid, 2, "put", item_id=comp_id, klass="solar_panels_contract_level3", pump_id=pump_id)
+        self.assertEqual(r_early["applied"][0]["status"], "rejected_not_enough_resource")
+        self.assertEqual(self.authority.repo.get_resource(pid, "petroleum_res"), 211)
+        self.assertEqual(json.loads(self.authority.repo.get_object(pid, pump_id)["extra_attrs_json"])["oil_count"], "229")
+
+        # 2. After 9581s (pumped=95 -> 211+95=306 >= 235): composite_factory flushes 95, starts cleanly without resync
+        self.clock[0] += 9581
+        r_comp = self._cmd(pid, 3, "put", item_id=comp_id, klass="solar_panels_contract_level3", pump_id=pump_id)
+        self.assertEqual(r_comp["applied"][0]["status"], "contract_started")
+        self.assertEqual(r_comp["applied"][0]["pumped_oil_flushed"], 95)
+        self.assertFalse(r_comp["needs_resync"])
+        self.assertFalse(r_comp["field_sync_required"])
+        self.assertEqual(self.authority.repo.get_resource(pid, "petroleum_res"), 71)
+        pump_row = self.authority.repo.get_object(pid, pump_id)
+        self.assertEqual(pump_row["object_state"], "3")
+        self.assertEqual(int(pump_row["process_end_ms"]), expected_end_ms)
+        self.assertEqual(json.loads(pump_row["extra_attrs_json"])["oil_count"], "134")
+        self.assertEqual(compute_pumped_oil(134, float(tp), expected_end_ms - self.clock[0] * 1000), 0)
+
+        # 3. Stored balance already sufficient (71 >= 65): polymer_factory skips flush (matches native 0x0159681a)
+        self.clock[0] += 1800
+        r_poly = self._cmd(pid, 4, "put", item_id=poly_id, klass="plastic_contract_level2", pump_id=pump_id)
+        self.assertEqual(r_poly["applied"][0]["status"], "contract_started")
+        self.assertNotIn("pumped_oil_flushed", r_poly["applied"][0])
+        self.assertEqual(self.authority.repo.get_resource(pid, "petroleum_res"), 6)
+        self.assertEqual(json.loads(self.authority.repo.get_object(pid, pump_id)["extra_attrs_json"])["oil_count"], "134")
+
+        # 4. After another 1800s (3600s since first flush -> pumped=36, 6+36=42 >= 25): oil_refinery flushes even without pump_id
+        self.clock[0] += 1800
+        r_ref = self._cmd(pid, 5, "put", item_id=ref_id, klass="motor_oil_contract_level1")
+        self.assertEqual(r_ref["applied"][0]["status"], "contract_started")
+        self.assertEqual(r_ref["applied"][0]["pumped_oil_flushed"], 36)
+        self.assertEqual(self.authority.repo.get_resource(pid, "petroleum_res"), 17)
+        self.assertEqual(json.loads(self.authority.repo.get_object(pid, pump_id)["extra_attrs_json"])["oil_count"], "98")
+
+        # 5. Cold reload preserves all 3 factories in state=3, petroleum_res=17, and pump oil_count=98
+        self.authority.close()
+        self.authority = self._open_authority()
+        _register_petroleum_items()
+        reloaded_city = self.authority.get_city(pid)
+        self.assertEqual(reloaded_city["resources"]["petroleum_res"], 17)
+        xml_reload = ET.fromstring(city_to_xml(reloaded_city, type_id_resolver=self.authority.type_id_for))
+        self.assertEqual(xml_reload.attrib.get("petroleum_res"), "17")
+        pump_xml = xml_reload.find(f"./field/pumping_station_stage3[@id='{pump_id}']")
+        self.assertIsNotNone(pump_xml)
+        self.assertEqual(pump_xml.attrib.get("state"), "3")
+        self.assertEqual(pump_xml.attrib.get("oil_count"), "98")
+        for tag, oid in (("composite_factory_stage4", comp_id), ("polymer_factory_stage4", poly_id), ("oil_refinery_stage4", ref_id)):
+            el = xml_reload.find(f"./field/{tag}[@id='{oid}']")
+            self.assertIsNotNone(el)
+            self.assertEqual(el.attrib.get("state"), "3")
+
+        # 6. Natural completion credits ONLY remaining 98 (total: 211 + 229 - 235 - 65 - 25 = 115)
+        self.clock[0] = start_t + 22878
+        done_city = self.authority.get_city(pid)
+        self.assertEqual(done_city["resources"]["petroleum_res"], 115)
+        pump_done = next(o for o in done_city["objects"] if o["object_id"] == pump_id)
+        self.assertEqual(pump_done["state"], "2")
+
+        # 7. force_pump after partial flush credits only remaining oil_count; clock-skew grace prevents false reject; upgrade preserves pump
+        with self.authority.repo.transaction():
+            self.authority.repo.set_resource(pid, "petroleum_res", 20)
+            self.authority.repo.set_resource(pid, "oil_res", 20)
+            self.authority.repo.update_object(pid, ref_id, object_state="2", contract_id=None, process_end_ms=0)
+            self.authority.repo.update_object(pid, pump_id, type_name="pumping_station_stage2", object_state="2", process_end_ms=0, extra_attrs_json="{}")
+        r_p2 = self._cmd(pid, 6, "put", item_id=pump_id, throughput=tp, pump_data="oil_res:20")
+        self.assertEqual(r_p2["applied"][0]["status"], "pump_started")
+        # Mid-pump upgrade stage2 -> stage3 keeps pumping active
+        r_upg = self._cmd(pid, 7, "buy_all_materials", item_id=pump_id, gold="1")
+        self.assertEqual(r_upg["applied"][0]["status"], "upgraded")
+        self.assertEqual(self.authority.repo.get_object(pid, pump_id)["object_state"], "3")
+        # 498s elapsed = 2s shy of 5th barrel (5/tp = 499.5s); 5s grace allows 20+5=25 without negative elapsed on reload
+        self.clock[0] += 498
+        r_grace = self._cmd(pid, 8, "put", item_id=ref_id, klass="motor_oil_contract_level1", pump_id=pump_id)
+        self.assertEqual(r_grace["applied"][0]["status"], "contract_started")
+        self.assertEqual(r_grace["applied"][0]["pumped_oil_flushed"], 5)
+        self.assertEqual(self.authority.repo.get_resource(pid, "petroleum_res"), 0)
+        p_after_grace = self.authority.repo.get_object(pid, pump_id)
+        rem_after_grace = int(p_after_grace["process_end_ms"]) - self.clock[0] * 1000
+        self.assertLessEqual(rem_after_grace, int(15 / float(tp)) * 1000)
+        self.assertEqual(compute_pumped_oil(15, float(tp), rem_after_grace), 0)
+        # force_pump credits remaining 15 only
+        r_fp = self._cmd(pid, 9, "force_pump", item_id=pump_id, gold="1")
+        self.assertEqual(r_fp["applied"][0]["status"], "pump_forced")
+        self.assertEqual(r_fp["applied"][0]["oil_count"], 15)
+        self.assertEqual(self.authority.repo.get_resource(pid, "petroleum_res"), 15)
 
     def test_room0_prebuilt_pipeline_stage3_migration_and_idempotency(self) -> None:
         """Lv.47+ Room 0 profiles auto-build/upgrade all 81 pipeline tiles (including prior stage2 saves) to stage3 once while preserving existing stage3 & non-pipe tiles."""
@@ -3446,6 +3843,160 @@ class LegacySyncAndTimerTests(unittest.TestCase):
             # Second session open is an idempotent no-op
             reloaded2 = auth.open_legacy_session(pid)
             self.assertEqual(reloaded2["profile"]["auto_operations"], 5000)
+        finally:
+            auth.close()
+
+    def test_repeatable_collection_quest_roll_reset_and_restart(self) -> None:
+        """Repeatable quests (GSM/Train/Beltway) roll via roll_counter, reset resource to 0, and re-accept."""
+        quests_yml = self.root / "repeatable_quests.yml"
+        quests_yml.write_text(
+            "quest10076264:\n"
+            "  id: 10076264\n"
+            "  reward:\n"
+            "    complete:\n"
+            "    - roll: 0\n"
+            "      items:\n"
+            "      - sim_card: {min_quantity: 1}\n"
+            "      - gsm_resource1: {min_quantity: -1, reset_quantity: true}\n"
+            "quest10076183: &gsm_quests_first\n"
+            "  id: 10076183\n"
+            "  restart_after_complete: true\n"
+            "  auto_restart: true\n"
+            "  reward:\n"
+            "    complete:\n"
+            "    - roll: 1000\n"
+            "      enable_by_quest_tag: \"population_picker1_stage1_quest\"\n"
+            "      items: &gsm_quests_drop1\n"
+            "      - sim_card: {min_value: 1, max_value: 113, min_quantity: 1}\n"
+            "      - usb_modem: {min_value: 314, max_value: 400, min_quantity: 1}\n"
+            "    - roll: 1000\n"
+            "      enable_by_quest_tag: \"population_picker1_stage4_quest\"\n"
+            "      items: &gsm_quests_drop4\n"
+            "      - sim_card: {min_value: 1, max_value: 146, min_quantity: 1}\n"
+            "      - usb_modem: {min_value: 407, max_value: 520, min_quantity: 1}\n"
+            "      - wifi_router: {min_value: 521, max_value: 598, min_quantity: 1}\n"
+            "      - cellular_phone: {min_value: 599, max_value: 650, min_quantity: 1}\n"
+            "    - roll: 0\n"
+            "      items:\n"
+            "      - gsm_resource1: {min_quantity: -5000, reset_quantity: true}\n"
+            "    'complete@72074':\n"
+            "    - roll: 1000\n"
+            "      enable_by_quest_tag: \"population_picker1_stage4_quest\"\n"
+            "      items:\n"
+            "      - wifi_router: {min_value: 599, max_value: 650, min_quantity: 1}\n"
+            "quest10076184: &gsm_quests\n"
+            "  <<: *gsm_quests_first\n"
+            "  id: 10076184\n"
+            "  reward:\n"
+            "    complete:\n"
+            "    - roll: 0\n"
+            "      items:\n"
+            "      - gsm_resource2: {min_quantity: -5000, reset_quantity: true}\n"
+            "    - roll: 1000\n"
+            "      enable_by_quest_tag: \"population_picker1_stage4_quest\"\n"
+            "      items: *gsm_quests_drop4\n"
+            "quest9990001:\n"
+            "  id: 9990001\n"
+            "  reward:\n"
+            "    complete:\n"
+            "    - roll: 0\n"
+            "      enable_by: test_tier2_unlock\n"
+            "      items:\n"
+            "      - brick: {min_quantity: 3, unlocker: test_tier3_unlock}\n",
+            encoding="utf-8",
+        )
+        auth = LocalAuthority(self.root / "repeat_quests.db", city_quests_path=quests_yml)
+        try:
+            pid = "apk_e41557d7-54f8-424a-8b8d-22dd40158a06"
+            auth.open_legacy_session(pid)
+            self.assertTrue(auth.catalog_registry.is_repeatable_quest("10076183"))
+            self.assertTrue(auth.catalog_registry.is_repeatable_quest("10076184"))
+            self.assertFalse(auth.catalog_registry.is_repeatable_quest("10076264"))
+
+            # Stage the exact stuck live-save scenario: stage4 tower on field, roll_counter=589,
+            # gsm_resource1=28375, and 10076183 + 10076184 + non-repeatable 10076264 already completed.
+            with auth.repo.transaction():
+                auth.repo.upsert_object(
+                    pid, "8645780", room_id=0, type_name="population_picker1_stage4", x=46, y=46, object_state="2"
+                )
+                auth.repo.set_roll_counter(pid, 589)
+                auth.repo.set_resource(pid, "gsm_resource1", 28375)
+                auth.repo.complete_quest(pid, "10076183", self.clock[0])
+                auth.repo.complete_quest(pid, "10076184", self.clock[0])
+                auth.repo.complete_quest(pid, "10076264", self.clock[0])
+
+            # 1. quest_list_accept reactivates completed repeatable quests (10076184) without
+            #    reactivating non-repeatable completed quests (10076264).
+            res_acc = auth.apply_legacy_batch(
+                pid,
+                [{"cmd_id": 1, "command": "quest_list_accept", "ids": "10076184,10076264", "uxtime": self.clock[0]}],
+            )
+            q_statuses = {q["quest_id"]: q["status"] for q in res_acc["city"]["quests"]}
+            self.assertEqual(q_statuses["10076184"], "active")
+            self.assertEqual(q_statuses["10076264"], "completed")
+
+            # 2. Completing 10076183 (even from legacy stuck completed state) + auto quest_accept in one batch:
+            #    roll(1..1000, rc=589) == 508 -> usb_modem (407..520), gsm_resource1 resets 28375 -> 0,
+            #    roll_counter advances strictly by +1 (disabled stage1 block does NOT burn a roll).
+            res1 = auth.apply_legacy_batch(
+                pid,
+                [
+                    {"cmd_id": 2, "command": "quest_complete", "quest_id": "10076183", "roll_counter": "589", "expired": "0", "uxtime": self.clock[0]},
+                    {"cmd_id": 3, "command": "quest_accept", "quest_id": "10076183", "uxtime": self.clock[0]},
+                ],
+            )
+            self.assertEqual(res1["applied"][0]["status"], "quest_completed")
+            self.assertEqual(res1["applied"][0]["rewards"], {"usb_modem": 1})
+            self.assertEqual(res1["applied"][0]["reset_resources"], {"gsm_resource1": 28375})
+            self.assertEqual(res1["applied"][0]["roll_counter"], 590)
+            self.assertTrue(res1["barn_sync_required"])
+            self.assertEqual(res1["city"]["inventory"].get("usb_modem"), 1)
+            self.assertEqual(res1["city"]["resources"].get("gsm_resource1"), 0)
+            self.assertEqual(res1["city"]["profile"]["roll_counter"], 590)
+            q_after1 = {q["quest_id"]: q for q in res1["city"]["quests"]}
+            self.assertEqual(q_after1["10076183"]["status"], "active")
+            self.assertEqual(q_after1["10076183"]["completed_at"], 0)
+
+            # Verify command ACK XML exposes roll_counter=590, gsm_resource1=0, and usb_modem in <barn>
+            ack1 = ET.fromstring(
+                command_ack_to_xml(
+                    pid, res1["server_time"], city=res1["city"], include_barn=res1["barn_sync_required"]
+                )
+            )
+            self.assertEqual(ack1.attrib.get("roll_counter"), "590")
+            self.assertEqual(ack1.attrib.get("gsm_resource1"), "0")
+            self.assertIsNotNone(ack1.find("barn/usb_modem"))
+
+            # 3. Second cycle: roll(1..1000, rc=590) == 623 -> cellular_phone (599..650 in 4.07 complete,
+            #    NOT wifi_router from ignored post-4.07 'complete@72074').
+            with auth.repo.transaction():
+                auth.repo.set_resource(pid, "gsm_resource1", 5200)
+            res2 = auth.apply_legacy_batch(
+                pid,
+                [
+                    {"cmd_id": 4, "command": "quest_complete", "quest_id": "10076183", "roll_counter": "590", "expired": "0", "uxtime": self.clock[0]},
+                    {"cmd_id": 5, "command": "quest_accept", "quest_id": "10076183", "uxtime": self.clock[0]},
+                ],
+            )
+            self.assertEqual(res2["applied"][0]["status"], "quest_completed")
+            self.assertEqual(res2["applied"][0]["rewards"], {"cellular_phone": 1})
+            self.assertEqual(res2["city"]["inventory"].get("cellular_phone"), 1)
+            self.assertEqual(res2["city"]["inventory"].get("wifi_router", 0), 0)
+            self.assertEqual(res2["city"]["resources"].get("gsm_resource1"), 0)
+            self.assertEqual(res2["city"]["profile"]["roll_counter"], 591)
+
+            # 4. Non-repeatable quest with enable_by/unlocker gating
+            with auth.repo.transaction():
+                auth.repo.add_unlocked_item(pid, "test_tier2_unlock")
+            res_eb = auth.apply_legacy_batch(
+                pid, [{"cmd_id": 6, "command": "quest_complete", "quest_id": "9990001", "uxtime": self.clock[0]}]
+            )
+            self.assertEqual(res_eb["applied"][0]["rewards"], {"brick": 3})
+            # Re-completing non-repeatable quest still returns quest_already_completed
+            res_dup = auth.apply_legacy_batch(
+                pid, [{"cmd_id": 7, "command": "quest_complete", "quest_id": "9990001", "uxtime": self.clock[0]}]
+            )
+            self.assertEqual(res_dup["applied"][0]["status"], "quest_already_completed")
         finally:
             auth.close()
 

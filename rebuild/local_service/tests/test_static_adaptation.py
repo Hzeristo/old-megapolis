@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from megapolis_local_service.abba_adapter import (
+    AIRPORT_OVERLAY_REBAKE_PREFIX,
     BELTWAY_COINS_LIMIT_407_KEY,
     BELTWAY_COINS_LIMIT_REV83782_KEY,
     BELTWAY_COINS_LIMIT_SCALE,
@@ -28,7 +29,12 @@ from megapolis_local_service.abba_adapter import (
     ROOM1_CLASSIC_OPEN_LEVEL,
     ROOMS_COORDINATES_ROOT_KEY_407,
     ROOMS_COORDINATES_ROOT_KEY_REV83782,
+    SIGNAL_TOWER_COINS_LIMIT_407_KEY,
+    SIGNAL_TOWER_COINS_LIMIT_REV83782_KEY,
+    SIGNAL_TOWER_COINS_LIMIT_SCALE,
     _encode_abba2_dict,
+    _read_png_rgb,
+    _write_png,
     adapt_city_earth_for_407,
     adapt_city_hierarchy_for_407,
     adapt_city_items_for_407,
@@ -244,6 +250,28 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             11180: "beltway_smart",
             BELTWAY_COINS_LIMIT_407_KEY: {11190: "traffic_management"},
         })
+        b.add_object("demo_signal_tower_buildsite", "population_picker_base", {
+            SIGNAL_TOWER_COINS_LIMIT_REV83782_KEY: 0,
+            11380: 0,
+            11381: "",
+            11382: 0,
+        })
+        b.add_object("demo_signal_tower_stage1", "population_picker_base", {
+            SIGNAL_TOWER_COINS_LIMIT_REV83782_KEY: 35000,
+            11380: 8,
+            11381: "gsm_resource1",
+            11382: 1,
+        })
+        b.add_object("demo_signal_tower_stage4", "population_picker_base", {
+            SIGNAL_TOWER_COINS_LIMIT_REV83782_KEY: 150000,
+            11380: 15,
+            11381: "gsm_resource1",
+            11382: 1,
+        })
+        b.add_object("demo_signal_tower_up_stage4", "population_picker_up_base", {
+            11383: 50000,
+            11384: 4,
+        })
 
         src = self.root / "raw_items.bin"
         dst1 = self.root / "items_407_p1.bin"
@@ -354,18 +382,50 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             syn_cat["demo_beltway_smart_stage1"]["coins_limit"],
             160000 * BELTWAY_COINS_LIMIT_SCALE,
         )
+        self.assertEqual(rep1["signal_tower_coins_limit_scale"], SIGNAL_TOWER_COINS_LIMIT_SCALE)
+        self.assertEqual(rep1["signal_tower_coins_limits_scaled"], 2)
+        self.assertEqual(objs["demo_signal_tower_buildsite"][SIGNAL_TOWER_COINS_LIMIT_407_KEY], [0])
+        self.assertEqual(
+            objs["demo_signal_tower_stage1"][SIGNAL_TOWER_COINS_LIMIT_407_KEY],
+            [35000 * SIGNAL_TOWER_COINS_LIMIT_SCALE],
+        )
+        self.assertEqual(
+            objs["demo_signal_tower_stage4"][SIGNAL_TOWER_COINS_LIMIT_407_KEY],
+            [150000 * SIGNAL_TOWER_COINS_LIMIT_SCALE],
+        )
+        self.assertEqual(objs["demo_signal_tower_up_stage4"][11404], [50000])
+        self.assertEqual(objs["demo_signal_tower_up_stage4"][11405], [4])
+        self.assertEqual(syn_cat["demo_signal_tower_buildsite"]["coins_limit"], 0)
+        self.assertEqual(
+            syn_cat["demo_signal_tower_stage1"]["coins_limit"],
+            35000 * SIGNAL_TOWER_COINS_LIMIT_SCALE,
+        )
+        self.assertEqual(syn_cat["demo_signal_tower_stage1"]["population_to_coins_ratio"], 8)
+        self.assertEqual(syn_cat["demo_signal_tower_stage1"]["gsm_resource"], "gsm_resource1")
+        self.assertEqual(syn_cat["demo_signal_tower_stage1"]["gsm_resource_count"], 1)
+        self.assertEqual(
+            syn_cat["demo_signal_tower_stage4"]["coins_limit"],
+            150000 * SIGNAL_TOWER_COINS_LIMIT_SCALE,
+        )
+        self.assertEqual(syn_cat["demo_signal_tower_up_stage4"]["picker_coins_limit"], 50000)
+        self.assertEqual(syn_cat["demo_signal_tower_up_stage4"]["picker_ratio"], 4)
         self.assertEqual(syn_cat["demo_ore_equip"]["mining_tags"], ["ore_mining_equipment"])
         self.assertEqual(syn_cat["graphite_plant_stage3"]["transport_type"], "mining_trains")
         self.assertEqual(syn_cat["graphite_plant_stage3"]["railway_station_tag"], "graphite_plant")
 
-        # Strict 1x baseline override must leave capacities & beltway limits untouched
+        # Strict 1x baseline override must leave capacities, beltway, & signal tower limits untouched
         dst_1x = self.root / "items_407_1x.bin"
         rep_1x = adapt_city_items_for_407(
-            src, dst_1x, industrial_capacity_scale=1, beltway_coins_limit_scale=1
+            src,
+            dst_1x,
+            industrial_capacity_scale=1,
+            beltway_coins_limit_scale=1,
+            signal_tower_coins_limit_scale=1,
         )
         self.assertEqual(rep_1x["industrial_station_limits_scaled"], 0)
         self.assertEqual(rep_1x["industrial_warehouse_rules_scaled"], 0)
         self.assertEqual(rep_1x["beltway_coins_limits_scaled"], 0)
+        self.assertEqual(rep_1x["signal_tower_coins_limits_scaled"], 0)
         cat_1x = extract_catalog_from_abba2(dst_1x, adapted_407=True)
         self.assertEqual(cat_1x["demo_ore_equip"]["mining_limits"]["ore_res"]["limit"], 15.0)
         self.assertEqual(cat_1x["demo_mining_station"]["mining_limits"]["ore_res"]["limit"], 40.0)
@@ -374,8 +434,13 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(cat_1x["demo_beltway_buildsite"]["coins_limit"], 0)
         self.assertEqual(cat_1x["demo_beltway_stage1"]["coins_limit"], 150000)
         self.assertEqual(cat_1x["demo_beltway_smart_stage1"]["coins_limit"], 160000)
+        self.assertEqual(cat_1x["demo_signal_tower_buildsite"]["coins_limit"], 0)
+        self.assertEqual(cat_1x["demo_signal_tower_stage1"]["coins_limit"], 35000)
+        self.assertEqual(cat_1x["demo_signal_tower_stage4"]["coins_limit"], 150000)
         with self.assertRaises(ValueError):
             adapt_city_items_for_407(src, dst_1x, beltway_coins_limit_scale=0)
+        with self.assertRaises(ValueError):
+            adapt_city_items_for_407(src, dst_1x, signal_tower_coins_limit_scale=0)
 
         env = roots[GLOBAL_CONFIG_ROOT_KEY][0][GLOBAL_CONFIG_SOCNET_KEY][0][GLOBAL_CONFIG_ENV_KEY][0]
         self.assertIn(10523, env)
@@ -411,6 +476,7 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(rep2["industrial_station_limits_scaled"], 0)
         self.assertEqual(rep2["industrial_warehouse_rules_scaled"], 0)
         self.assertEqual(rep2["beltway_coins_limits_scaled"], 0)
+        self.assertEqual(rep2["signal_tower_coins_limits_scaled"], 0)
         self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
 
     def test_petroleum_abba2_remapping_catalog_and_pass2_idempotency(self) -> None:
@@ -1010,15 +1076,38 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             '  - &beltway_uw_tunnel1_template\n'
             '    class: "beltway_uw_tunnel1_buildsite"\n'
             '    level: 9\n'
+            '  - &beltway_uw_tunnel3_template\n'
+            '    class: "beltway_uw_tunnel3_buildsite"\n'
+            '    level: 9\n'
+            '  - &beltway_vert_tunnel8_template\n'
+            '    class: "beltway_vert_tunnel8_buildsite"\n'
+            '    level: 9\n'
+            '  - &beltway_vert_tunnel9_template\n'
+            '    class: "beltway_vert_tunnel9_buildsite"\n'
+            '    level: 9\n'
             '  - &template_vert_tunnel4_autobuild\n'
             '    class: "beltway_vert_tunnel4_autobuild"\n'
             '    feature:\n'
             '      - "atoll_release"\n'
+            '  - &undersea_template\n'
+            '    class: "undersea_tunnel_final"\n'
+            '    type: "fake"\n'
             '  - &pipe_template1\n'
             '    class: "pipe_buildsite"\n'
             '    level: 47\n'
             'railroad:\n  "0":\n'
             '    map.train:\n'
+            '#       - <<: *undersea_template\n'
+            '#         pos: [83, -76]\n'
+            '#         next_pos: [83, -78]\n'
+            '#         prev_pos: [83, -75]\n'
+            '#         tags: [undersea_tunnel_quest, beltway_aquamarine_arena]\n'
+            '      - <<: *undersea_template\n'
+            '        pos: [83, -78]\n'
+            '        next_pos: [83, -79]\n'
+            '        type: "start_point"\n'
+            '        require: "beltway_tunnel4_project_stage7"\n'
+            '        tags: [undersea_tunnel_quest, beltway_aquamarine_arena]\n'
             '      - class: "undersea_tunnel_final1"\n'
             '        pos: [83, -95]\n'
             '        type: "fake"\n'
@@ -1031,7 +1120,62 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             '    map:\n'
             '      - type: "building"\n'
             '        pos: [18, 172]\n'
-            '        tags: ["beltway_ring", "beltway_ring_geo_quantum"]\n'
+            '        next_pos: [44, 176]\n'
+            '        prev_pos: [2, 177]\n'
+            '        tags: ["beltway_ring", "beltway_ring_gelicon", "beltway_novum_ring", "beltway_ring_geo_quantum"]\n'
+            '      # - <<: *beltway_road_template84\n'
+            '      #   pos: [10, 177]\n'
+            '      #   next_pos: [9, 177]\n'
+            '      #   prev_pos: [18, 172]\n'
+            '      #   tags: ["railroad_novum_ring","beltway_novum_ring","beltway_road"]\n'
+            '      - class: "beltway_road94_free"\n'
+            '        pos: [2, 177]\n'
+            '        next_pos: [-27, 163]\n'
+            '        prev_pos: [18, 172]\n'
+            '        tags: ["railroad_novum_ring","beltway_novum_ring","beltway_road"]\n'
+            '        require: "beltway_road6_project_stage8"\n'
+            '        type: "start_point"\n'
+            '      # - <<: *beltway_road_template84\n'
+            '      #   pos: [2, 177]\n'
+            '      #   next_pos: [-22, 169]\n'
+            '      #   prev_pos: [3, 177]\n'
+            '      #   require: "beltway_ring6_project_stage8"\n'
+            '      #   tags: ["railroad_novum_ring","beltway_novum_ring","beltway_road"]\n'
+            '      # - type: "building" # HOOVER\n'
+            '      #   pos: [-22, 169]\n'
+            '      #   prev_pos: [2, 177]\n'
+            '      #   next_pos: [-23, 168]\n'
+            '      #   tags: ["railroad_novum_ring","beltway_novum_ring","beltway_road"]\n'
+            '      # - <<: *beltway_road_template84\n'
+            '      #   pos: [-26, 165]\n'
+            '      #   prev_pos: [-25, 165]\n'
+            '      #   next_pos: [-27, 164]\n'
+            '      #   tags: ["railroad_novum_ring","beltway_novum_ring","beltway_road"]\n'
+            '      - class: "beltway_road85_free"\n'
+            '        pos: [-27, 163]\n'
+            '        prev_pos: [2, 177]\n'
+            '        next_pos: [-28, 163]\n'
+            '        tags: ["railroad_novum_ring","beltway_novum_ring","beltway_road"]\n'
+            '#      - <<: *beltway_road_template84\n'
+            '#        pos: [-35, 155]\n'
+            '#        tags: [beltway_novum_ring]\n'
+            '#       - <<: *beltway_uw_tunnel1_template\n'
+            '#         class: "beltway_uw_tunnel1_fake"\n'
+            '#         pos: [106, -44]\n'
+            '#         next_pos: [96, -47]\n'
+            '# #        prev_pos: [107, -44]\n'
+            '#         tags: ["beltway_smart_aquamarine","beltway_road"]\n'
+            '#      - <<: *beltway_uw_tunnel1_template\n'
+            '#        pos: [104, -44]\n'
+            '#        tags: ["beltway_smart_aquamarine","beltway_road"]\n'
+            '#      - <<: *beltway_vert_tunnel8_template\n'
+            '#        pos: [-11, -104]\n'
+            '#        tags: ["beltway_arena_solar"]\n'
+            '      # - <<: *beltway_vert_tunnel9_template\n'
+            '      #   pos: [-10, -105]\n'
+            '      #   next_pos: [-8, -107]\n'
+            '      #   prev_pos: [-15, -100]\n'
+            '      #   tags: ["beltway_arena_solar"]\n'
             '      - <<: *beltway_road_template102\n'
             '        pos: [25, 216]\n'
             '        next_pos: [15, 215]\n'
@@ -1085,27 +1229,54 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             '        require:\n          - "bridge_leviathan_project_stage1"\n          - "bridge_leviathan_project_stage2"\n          - "bridge_leviathan_project_stage3"\n          - "bridge_leviathan_project_stage4"\n'
             '      - from: [-2, 224] # Geoquantum\n        to: [1, 224]\n'
             '        require:\n          - "beltway_geo_quantum_project_stage1"\n          - "beltway_geo_quantum_project_stage4"\n'
+            '      - from: [-37, 157]\n        to: [-37, 157]\n        class: \'road_with_separator3\'\n'
+            '        require:\n          - "beltway_crossing2_free"\n'
             '  "1":\n    segments:\n      - from: [-1, 0]\n        to: [-1, 0]\n',
             encoding="utf-8",
         )
         ro1 = adapt_city_options_for_407(o_src, o_p1)
         self.assertEqual(ro1["road_segments_repaired"], 1)
         self.assertGreater(ro1["zone_road_objects_restored"], 0)
-        self.assertEqual(ro1["room0_prebuilt_beltway_templates"], 4)
-        self.assertEqual(ro1["room0_prebuilt_beltway_tiles"], 8)
+        self.assertEqual(ro1["room0_prebuilt_beltway_templates"], 7)
+        self.assertEqual(ro1["room0_prebuilt_beltway_tiles"], 16)
         o_txt = o_p1.read_text(encoding="utf-8")
         self.assertNotIn("_project_", o_txt)
         # Beltway templates converted to finished classes + type: "fake"; non-beltway pipe untouched
         self.assertIn('  - &beltway_road_template84\n    class: "beltway_road84"\n    type: "fake"\n', o_txt)
         self.assertIn('  - &beltway_road_template102\n    class: "beltway_road_buildsite102"\n    type: "fake"\n', o_txt)
         self.assertIn('  - &beltway_uw_tunnel1_template\n    class: "beltway_uw_tunnel1"\n    type: "fake"\n', o_txt)
+        self.assertIn('  - &beltway_vert_tunnel8_template\n    class: "beltway_vert_tunnel4"\n    type: "fake"\n', o_txt)
+        self.assertIn('  - &beltway_vert_tunnel9_template\n    class: "beltway_vert_tunnel5"\n    type: "fake"\n', o_txt)
         self.assertIn('  - &template_vert_tunnel4_autobuild\n    class: "beltway_vert_tunnel4"\n    type: "fake"\n', o_txt)
+        self.assertIn(
+            '      - from: [-37, 157]\n        to: [-37, 157]\n        class: \'road_with_separator3\'\n'
+            '        require:\n          - "road_spaceport_place"\n',
+            o_txt,
+        )
         self.assertIn('  - &pipe_template1\n    class: "pipe_buildsite"\n    level: 47\n', o_txt)
-        # map.train undersea_tunnel_quest and pipeline stay untouched (inlet gets beltway_aquamarine_arena tag only)
+        # map.train undersea_tunnel_quest: restored tunnel4 tile keeps tunnel_inlet_out gate & links to [83, -78]
+        self.assertIn(
+            '      - <<: *undersea_template\n        pos: [83, -76]\n        next_pos: [83, -78]\n'
+            '        prev_pos: [83, -75]\n        require: "tunnel_inlet_out"\n'
+            '        tags: [undersea_tunnel_quest, beltway_aquamarine_arena]\n',
+            o_txt,
+        )
+        self.assertIn('        pos: [83, -78]\n        next_pos: [83, -79]\n        prev_pos: [83, -76]\n', o_txt)
         self.assertIn('        require: "tunnel_inlet_out"\n        tags: [undersea_tunnel_quest, beltway_aquamarine_arena]\n', o_txt)
         self.assertIn('        pos: [193, 183]\n        require: "pipeline_junction_stage1"\n', o_txt)
-        # Ring Road building landmark and military road_with_separator stay intact
-        self.assertIn('      - type: "building"\n        pos: [18, 172]\n', o_txt)
+        # Restored Ring Road sections: road6/hoover/road5 (synthesizing [9,177] & [-27,164]), tunnel3 shore tile -> uw_tunnel3, tunnel5
+        self.assertIn('      - type: "building"\n        pos: [18, 172]\n        next_pos: [39, 176]\n        prev_pos: [10, 177]\n', o_txt)
+        self.assertIn('      - class: "beltway_road94"\n        pos: [9, 177]\n        next_pos: [8, 177]\n        prev_pos: [10, 177]\n', o_txt)
+        self.assertIn('      - type: "building" # HOOVER\n        pos: [-22, 169]\n        prev_pos: [2, 177]\n        next_pos: [-23, 168]\n', o_txt)
+        self.assertIn('      - <<: *beltway_road_template84\n        pos: [-27, 164]\n        type: "fake"\n        prev_pos: [-26, 165]\n        next_pos: [-27, 163]\n', o_txt)
+        self.assertIn('      - class: "beltway_road85"\n        pos: [-27, 163]\n        type: "fake"\n        prev_pos: [-27, 164]\n', o_txt)
+        self.assertIn('      - <<: *beltway_uw_tunnel3_template\n        class: "beltway_uw_tunnel3"\n        pos: [106, -44]\n        type: "fake"\n        next_pos: [96, -47]\n        prev_pos: [107, -44]\n', o_txt)
+        self.assertIn('      - <<: *beltway_vert_tunnel9_template\n        pos: [-10, -105]\n        type: "fake"\n', o_txt)
+        # Pre-2020 `#      -` overlapping blocks must stay commented out
+        self.assertIn('#      - <<: *beltway_road_template84\n#        pos: [-35, 155]\n', o_txt)
+        self.assertIn('#      - <<: *beltway_uw_tunnel1_template\n#        pos: [104, -44]\n', o_txt)
+        self.assertIn('#      - <<: *beltway_vert_tunnel8_template\n#        pos: [-11, -104]\n', o_txt)
+        # Ring Road military road_with_separator stays intact
         self.assertIn('      - class: "road_with_separator"\n        pos: [-97, 114]\n        type: "fake"\n        require:\n          - "beltway_crossing1_free"\n', o_txt)
         # Ring Road road & tunnel tiles are all pre-built type: "fake" with links intact and requires stripped
         self.assertIn("next_pos: [23, 215]", o_txt)
@@ -1114,7 +1285,7 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertIn('      - class: "beltway_road84"\n        pos: [-100, 93]\n        type: "fake"\n', o_txt)
         self.assertIn('      - class: "beltway_crossing1_free"\n        pos: [-98, 95]\n        type: "fake"\n', o_txt)
         self.assertIn('      - <<: *beltway_uw_tunnel1_template\n        class: "beltway_uw_tunnel1"\n        pos: [-19, -98]\n        type: "fake"\n', o_txt)
-        self.assertNotIn('type: "start_point"', o_txt)
+        self.assertNotIn('type: "start_point"', o_txt.split("\n    map:\n", 1)[1])
         self.assertNotIn('require: "bridge_leviathan_stage1"', o_txt)
         self.assertNotIn('require: "beltway_guron_stage1"', o_txt)
         self.assertNotIn('require: "beltway_exit_harbor_stage1"', o_txt)
@@ -1180,7 +1351,8 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual((rq2["rewired_room1_badges"], rq2["revived_room1_events"]), (0, 0))
         self.assertEqual(q_p1.read_bytes(), q_p2.read_bytes())
 
-        # 4. Earth: overlay variant map unwrapping, forest_tree_01 typo fix, % 8192 != 0 guard
+        # 4. Earth: overlay variant map unwrapping, forest_tree_01 typo fix, % 8192 != 0 guard,
+        #    plus Room 0 airport overlay foreground extraction & +sourcePadding[1] rebaking.
         e_src = self.root / "city_earth.dat"
         e_dst = self.root / "city_earth_407.dat"
         e_src.write_text(json.dumps({
@@ -1193,27 +1365,127 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         }), encoding="utf-8")
         re_rep = adapt_city_earth_for_407(e_src, e_dst)
         self.assertEqual(re_rep["variants_unwrapped"], 1)
+        self.assertFalse(re_rep["airport_overlay_rebaked"])
         self.assertNotEqual(len(e_dst.read_bytes()) % 8192, 0)
         e_doc = json.loads(e_dst.read_bytes().decode("utf-8"))
         self.assertEqual(e_doc["descriptor"]["rooms"][0]["overlays"]["pit"]["variants"]["stage1"], ["0110", "1111"])
         self.assertEqual(e_doc["descriptor"]["rooms"][0]["flora"][0]["texture"], "forest_tree_1")
 
-        # 5. Plist anchor patcher (both overwriting existing key 19 and inserting omitted key 19) + Pass-2 idempotency
+        # 4b. Synthetic Room 0 airport overlay rebaking (zero external data): shifts foreground by +sourcePadding[1]
+        #     onto unshifted base tiles under prefix 'z', builds exact RGBA mipmap, and is Pass-2 idempotent.
+        syn_cache = self.root / "syn_earth_cache"
+        syn_out_icity = self.root / "syn_out_icity"
+        syn_tile = 16
+        grass_px = bytes([115, 186, 77] * (syn_tile * syn_tile))
+        # Coastal base tile at (row=2, col=2) has blue water on left half, grass on right half; (row=3, col=2) is sand.
+        coast_row2 = bytearray(grass_px)
+        for y in range(syn_tile):
+            for x in range(6):
+                k = (y * syn_tile + x) * 3
+                coast_row2[k : k + 3] = bytes([70, 160, 220])
+        sand_row3 = bytes([230, 210, 120] * (syn_tile * syn_tile))
+        _write_png(syn_cache / "earth_0_2_2.png", syn_tile, syn_tile, bytes(coast_row2), color_type=2)
+        _write_png(syn_cache / "earth_0_3_2.png", syn_tile, syn_tile, sand_row3, color_type=2)
+        # Source overlay tiles (2x2 at rect=[1,1,2,2]): (0,0) & (1,0) pure grass; (0,1) has a red marker at y=6..9, x=6..9;
+        # (1,1) matches coast_row2 except a dark concrete patch at y=2..5, x=8..11 (shifted +12 -> lands in row 2, y=0..1).
+        _write_png(syn_cache / "earth_0_a_0_0_0.png", syn_tile, syn_tile, grass_px, color_type=2)
+        _write_png(syn_cache / "earth_0_a_0_1_0.png", syn_tile, syn_tile, grass_px, color_type=2)
+        ov01 = bytearray(grass_px)
+        for y in range(6, 10):
+            for x in range(6, 10):
+                k = (y * syn_tile + x) * 3
+                ov01[k : k + 3] = bytes([220, 40, 40])
+        _write_png(syn_cache / "earth_0_a_0_0_1.png", syn_tile, syn_tile, bytes(ov01), color_type=2)
+        ov11 = bytearray(coast_row2)
+        for y in range(2, 6):
+            for x in range(8, 12):
+                k = (y * syn_tile + x) * 3
+                ov11[k : k + 3] = bytes([205, 210, 215])
+        _write_png(syn_cache / "earth_0_a_0_1_1.png", syn_tile, syn_tile, bytes(ov11), color_type=2)
+
+        e_rb_src = self.root / "city_earth_rb.dat"
+        e_rb_dst1 = self.root / "city_earth_rb_p1.dat"
+        e_rb_dst2 = self.root / "city_earth_rb_p2.dat"
+        e_rb_src.write_text(json.dumps({
+            "descriptor": {
+                "rooms": [{
+                    "common": {"prefix": "earth_0", "tile": syn_tile, "mipSize": 4},
+                    "map": ["00000", "00000", "00100", "00100", "00000"],
+                    "overlays": {
+                        "airport": {
+                            "prefix": "a",
+                            "rect": [1, 1, 2, 2],
+                            "variants": {"data": {"map": ["11", "11"], "source_img": "Earth/overlay/flying_field.png"}},
+                        }
+                    },
+                }]
+            }
+        }), encoding="utf-8")
+        rb1 = adapt_city_earth_for_407(
+            e_rb_src,
+            e_rb_dst1,
+            earth_asset_cache_dir=syn_cache,
+            out_icity_dir=syn_out_icity,
+            airport_shift_x=4,
+            airport_shift_y=12,
+        )
+        self.assertTrue(rb1["airport_overlay_rebaked"])
+        self.assertEqual(rb1["airport_overlay_prefix"], AIRPORT_OVERLAY_REBAKE_PREFIX)
+        self.assertEqual(rb1["airport_overlay_rect"], [1, 1, 2, 3])
+        self.assertEqual(rb1["airport_overlay_tiles_written"], 2)  # only (1,1) and (2,1) receive shifted fg!
+        rb_doc = json.loads(e_rb_dst1.read_text(encoding="utf-8"))
+        rb_ov = rb_doc["descriptor"]["rooms"][0]["overlays"]["airport"]
+        self.assertEqual(rb_ov["prefix"], AIRPORT_OVERLAY_REBAKE_PREFIX)
+        self.assertEqual(rb_ov["rect"], [1, 1, 2, 3])
+        self.assertEqual(rb_ov["variants"]["data"], ["00", "01", "01"])
+        self.assertFalse((syn_out_icity / "earth_0_z_0_0_1.png").exists())
+        # Verify red marker moved from (r=0, y=6..9, x=6..9) by (+4, +12) -> (r=1, y=2..5, x=10..13) while blue water on left half of (1,1) stayed intact!
+        tw, th, t11 = _read_png_rgb(syn_out_icity / "earth_0_z_0_1_1.png")
+        self.assertEqual((tw, th), (syn_tile, syn_tile))
+        self.assertEqual(tuple(t11[(3 * syn_tile + 11) * 3 : (3 * syn_tile + 11) * 3 + 3]), (220, 40, 40))
+        self.assertEqual(tuple(t11[(3 * syn_tile + 2) * 3 : (3 * syn_tile + 2) * 3 + 3]), (70, 160, 220))
+        # Verify concrete patch moved from (r=1, y=2..5, x=8..11) by (+4, +12) -> (r=1, y=14..15) and (r=2, y=0..1, x=12..15) on sand tile (2,1)
+        _, _, t21 = _read_png_rgb(syn_out_icity / "earth_0_z_0_2_1.png")
+        self.assertEqual(tuple(t21[(1 * syn_tile + 13) * 3 : (1 * syn_tile + 13) * 3 + 3]), (205, 210, 215))
+        self.assertEqual(tuple(t21[(10 * syn_tile + 13) * 3 : (10 * syn_tile + 13) * 3 + 3]), (230, 210, 120))
+        # Verify RGBA mipmap size (2*4 x 3*4 = 8x12) and Pass-2 idempotency
+        mip_bytes = (syn_out_icity / "earth_0_z_0_mip.png").read_bytes()
+        mw, mh, mbd, mct = struct.unpack(">IIBB", mip_bytes[16:26])
+        self.assertEqual((mw, mh, mbd, mct), (8, 12, 8, 6))
+        rb2 = adapt_city_earth_for_407(e_rb_dst1, e_rb_dst2, earth_asset_cache_dir=syn_cache, out_icity_dir=syn_out_icity)
+        self.assertFalse(rb2["airport_overlay_rebaked"])
+        self.assertEqual(e_rb_dst1.read_bytes(), e_rb_dst2.read_bytes())
+
+        # 5. Plist anchor patcher (both overwriting existing key 19, inserting omitted key 19, and registering
+        #    rebaked earth_0_z_0_* PNG records in sorted order) + Pass-2 idempotency
         plist_p = self.root / "textures_2_png.plist"
         no_k19_nb = b"back_no_anc\x00"
         no_k19_rec = bytearray([0x40, 2]) + struct.pack("<HB", 12, 0x47) + bytes([len(no_k19_nb)]) + no_k19_nb + struct.pack("<HBBii", 20, 0x49, 8, 80, 50)
         base_pl = bytearray(build_abba3_plist({"demo_tex_v1": ((-10, 20), (64, 64)), "untouched_v1": ((5, 5), (32, 32))}))
         base_pl += struct.pack("<H", len(no_k19_rec)) + no_k19_rec
         plist_p.write_bytes(bytes(base_pl))
-        rp1 = patch_textures_plist_anchors(plist_p, anchor_overrides={"demo_tex_v1": (-110, 120), "back_no_anc": (-95, 51)})
-        self.assertEqual(rp1["patched"], 2)
+        rp1 = patch_textures_plist_anchors(
+            plist_p,
+            anchor_overrides={"demo_tex_v1": (-110, 120), "back_no_anc": (-95, 51)},
+            earth_tiles_dir=syn_out_icity,
+        )
+        self.assertEqual(rp1["patched"], 5)  # 2 anchors + 2 earth tiles + 1 earth mip
+        self.assertEqual(rp1["earth_records_added"], 3)
         p1_pl_bytes = plist_p.read_bytes()
-        rp2 = patch_textures_plist_anchors(plist_p, anchor_overrides={"demo_tex_v1": (-110, 120), "back_no_anc": (-95, 51)})
+        rp2 = patch_textures_plist_anchors(
+            plist_p,
+            anchor_overrides={"demo_tex_v1": (-110, 120), "back_no_anc": (-95, 51)},
+            earth_tiles_dir=syn_out_icity,
+        )
         self.assertEqual(rp2["patched"], 0)
+        self.assertEqual(rp2["earth_records_added"], 0)
         self.assertEqual(plist_p.read_bytes(), p1_pl_bytes)
         parsed_pl, has_k19 = load_textures_plist_with_anchor_presence(plist_p)
         self.assertEqual(parsed_pl["demo_tex_v1"], ((-110, 120), (64, 64)))
         self.assertEqual(parsed_pl["back_no_anc"], ((-95, 51), (80, 50)))
+        self.assertEqual(parsed_pl["earth_0_z_0_1_1"][1], (syn_tile, syn_tile))
+        self.assertEqual(parsed_pl["earth_0_z_0_2_1"][1], (syn_tile, syn_tile))
+        self.assertEqual(parsed_pl["earth_0_z_0_mip"][1], (8, 12))
         self.assertTrue({"demo_tex_v1", "back_no_anc", "untouched_v1"} <= has_k19)
 
         # 6. object_images.city@2x.zip Lua adaptation + repack_apk.patch_init_lua_zoom idempotency
@@ -2526,9 +2798,14 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         )
         (cls.p1_dir / "city_items_2_407_pre.bin").unlink()
         adapt_city_items_for_407(cls.inputs["raw_items"], cls.p1_dir / "city_items_2_407.bin")
-        adapt_city_earth_for_407(cls.inputs["raw_earth"], cls.p1_dir / "city_earth_407.dat")
+        adapt_city_earth_for_407(
+            cls.inputs["raw_earth"],
+            cls.p1_dir / "city_earth_407.dat",
+            earth_asset_cache_dir=cls.inputs["asset_cache_icity"],
+            out_icity_dir=cls.p1_dir / "iCity",
+        )
         shutil.copy2(cls.inputs["textures_plist"], cls.p1_dir / "textures_2_png.plist")
-        patch_textures_plist_anchors(cls.p1_dir / "textures_2_png.plist")
+        patch_textures_plist_anchors(cls.p1_dir / "textures_2_png.plist", earth_tiles_dir=cls.p1_dir / "iCity")
         cat_dict = extract_catalog_from_abba2(cls.p1_dir / "city_items_2_407.bin", adapted_407=True)
         adapt_city_quests_for_407(cls.inputs["raw_quests"], cls.p1_dir / "city_quests_407.yml", catalog=cat_dict)
 
@@ -2555,8 +2832,14 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             quests_updates_path=self.inputs["raw_quests_updates"], city_items_bin_path=self.p2_dir / "city_items_2_407.bin",
         )
         ro2 = adapt_city_options_for_407(self.p1_dir / "city_options_407.yml", self.p2_dir / "city_options_407.yml")
-        adapt_city_earth_for_407(self.p1_dir / "city_earth_407.dat", self.p2_dir / "city_earth_407.dat")
-        rp2 = patch_textures_plist_anchors(self.p2_dir / "textures_2_png.plist")
+        re2 = adapt_city_earth_for_407(
+            self.p1_dir / "city_earth_407.dat",
+            self.p2_dir / "city_earth_407.dat",
+            earth_asset_cache_dir=self.inputs["asset_cache_icity"],
+            out_icity_dir=self.p2_dir / "iCity",
+        )
+        self.assertFalse(re2["airport_overlay_rebaked"])
+        rp2 = patch_textures_plist_anchors(self.p2_dir / "textures_2_png.plist", earth_tiles_dir=self.p1_dir / "iCity")
 
         cat_dict = extract_catalog_from_abba2(self.p1_dir / "city_items_2_407.bin", adapted_407=True)
         adapt_city_quests_for_407(self.p1_dir / "city_quests_407.yml", self.p2_dir / "city_quests_407.yml", catalog=cat_dict)
@@ -2959,6 +3242,85 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         missing_flora = sorted(t for t in flora_textures if not any((cache_icity / f"{t}{ext}").is_file() for ext in (".png", "@2x.png", ".jpg")))
         self.assertEqual(missing_flora, [], f"Missing flora textures in cache: {missing_flora}")
 
+        # Room 0 New Airport ground overlay rebake contract (`prefix='z'`, `rect=[102,92,26,14]`,
+        # shift=(+46,+54), exact tile/mip set, zero blue water leakage on left-bay shifted Pole 0, seamless perimeter)
+        room0 = earth_doc["descriptor"]["rooms"][0]
+        airport_ov = room0["overlays"]["airport"]
+        self.assertEqual(airport_ov["prefix"], AIRPORT_OVERLAY_REBAKE_PREFIX)
+        self.assertEqual(airport_ov["rect"], [102, 92, 26, 14])
+        airport_rows = airport_ov["variants"]["data"]
+        self.assertEqual(len(airport_rows), 14)
+        self.assertTrue(all(len(row) == 26 for row in airport_rows))
+        p1_icity = self.p1_dir / "iCity"
+        expected_z_tiles = {
+            f"earth_0_{AIRPORT_OVERLAY_REBAKE_PREFIX}_0_{r}_{c}.png"
+            for r in range(14)
+            for c in range(26)
+            if airport_rows[r][c] == "1"
+        }
+        actual_z_tiles = {p.name for p in p1_icity.glob(f"earth_0_{AIRPORT_OVERLAY_REBAKE_PREFIX}_0_*.png") if not p.name.endswith("_mip.png")}
+        self.assertEqual(actual_z_tiles, expected_z_tiles)
+        self.assertGreater(len(actual_z_tiles), 200)
+        for fn in sorted(actual_z_tiles):
+            hdr = (p1_icity / fn).read_bytes()
+            w_, h_, bd_, ct_ = struct.unpack(">IIBB", hdr[16:26])
+            self.assertEqual((w_, h_, bd_, ct_), (128, 128, 8, 2), fn)
+        mip_path = p1_icity / f"earth_0_{AIRPORT_OVERLAY_REBAKE_PREFIX}_0_mip.png"
+        self.assertTrue(mip_path.is_file())
+        mip_hdr = mip_path.read_bytes()
+        self.assertEqual(struct.unpack(">IIBB", mip_hdr[16:26]), (208, 112, 8, 6))
+        # Every rebaked earth_0_z_0_* tile + mipmap must be registered in textures_2_png.plist so 4.07 fetches .png (not .sqi)
+        p1_plist, _ = load_textures_plist_with_anchor_presence(self.p1_dir / "textures_2_png.plist")
+        for fn in sorted(actual_z_tiles):
+            stem = fn[:-4]
+            self.assertIn(stem, p1_plist, f"Missing {stem} in textures_2_png.plist")
+            self.assertEqual(p1_plist[stem][1], (128, 128), stem)
+        mip_stem = f"earth_0_{AIRPORT_OVERLAY_REBAKE_PREFIX}_0_mip"
+        self.assertIn(mip_stem, p1_plist)
+        self.assertEqual(p1_plist[mip_stem][1], (208, 112))
+        # Shifted left-bay Pole 0 & fence (+46,+54) now live in tiles (7,1)-(8,1) while (7,0)-(8,0) stay native '0':
+        # verify zero bay-water leakage on shifted Pole 0 tiles (8,1) and grass portion of (7,1)!
+        self.assertEqual(airport_rows[7][0], "0")
+        self.assertEqual(airport_rows[8][0], "0")
+        _, _, t81_rgb = _read_png_rgb(p1_icity / f"earth_0_{AIRPORT_OVERLAY_REBAKE_PREFIX}_0_8_1.png")
+        blue_water_leak_81 = sum(
+            1 for i in range(0, len(t81_rgb), 3) if t81_rgb[i] < 160 and t81_rgb[i + 2] > t81_rgb[i + 1] + 15
+        )
+        self.assertEqual(blue_water_leak_81, 0, "Blue bay water leaked into shifted left-bay airport tile (8,1)")
+        # Verify unshifted coastal perimeter continuity against neighboring native `earth_0` tiles
+        bmap0 = room0["map"]
+        rx0, ry0, rw0, rh0 = airport_ov["rect"]
+        _, _, grass_ref = _read_png_rgb(cache_icity / "earth_0_a_0_0_1.png")
+        seam_errs: list[float] = []
+        for r in range(rh0):
+            for c in range(rw0):
+                if airport_rows[r][c] != "1":
+                    continue
+                _, _, cur_rgb = _read_png_rgb(p1_icity / f"earth_0_{AIRPORT_OVERLAY_REBAKE_PREFIX}_0_{r}_{c}.png")
+                for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    nr, nc = r + dr, c + dc
+                    if 0 <= nr < rh0 and 0 <= nc < rw0 and airport_rows[nr][nc] == "1":
+                        continue
+                    nb_rgb = (
+                        _read_png_rgb(cache_icity / f"earth_0_{ry0 + nr}_{rx0 + nc}.png")[2]
+                        if bmap0[ry0 + nr][rx0 + nc] == "1"
+                        else grass_ref
+                    )
+                    err = 0
+                    for k in range(128):
+                        if dr == -1:
+                            i1, i2 = k * 3, (127 * 128 + k) * 3
+                        elif dr == 1:
+                            i1, i2 = (127 * 128 + k) * 3, k * 3
+                        elif dc == -1:
+                            i1, i2 = (k * 128) * 3, (k * 128 + 127) * 3
+                        else:
+                            i1, i2 = (k * 128 + 127) * 3, (k * 128) * 3
+                        err += abs(cur_rgb[i1] - nb_rgb[i2]) + abs(cur_rgb[i1 + 1] - nb_rgb[i2 + 1]) + abs(cur_rgb[i1 + 2] - nb_rgb[i2 + 2])
+                    seam_errs.append(err / 128.0)
+        self.assertGreater(len(seam_errs), 50)
+        self.assertLess(sum(seam_errs) / len(seam_errs), 35.0)
+
         with zipfile.ZipFile(self.inputs["object_images_zip"]) as zf:
             lua_staged, _lua_static = parse_overlays_lua(zf.read("scripts2/overlays.lua").decode("utf-8", errors="replace"))
 
@@ -3026,6 +3388,47 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             expected_rate = max(1.0, (raw_limit / 14400.0) * 2) if raw_limit > 0 else 0.0
             self.assertAlmostEqual(spec["rate_per_sec"], expected_rate, places=6, msg=name)
         self.assertEqual(nonzero_beltway_hubs, 30)
+        raw_signal_towers = [
+            name for name, dm in self.raw_objs.items()
+            if (dm.get(59) or [""])[0] == "population_picker_base"
+        ]
+        self.assertEqual(len(raw_signal_towers), 61)
+        zero_signal_towers = 0
+        nonzero_signal_towers = 0
+        for name in raw_signal_towers:
+            raw_dm, adp_dm = self.raw_objs[name], self.adp_objs[name]
+            if SIGNAL_TOWER_COINS_LIMIT_REV83782_KEY not in raw_dm:
+                continue
+            raw_limit = raw_dm[SIGNAL_TOWER_COINS_LIMIT_REV83782_KEY][0]
+            expected_limit = raw_limit * SIGNAL_TOWER_COINS_LIMIT_SCALE if raw_limit > 0 else 0
+            if raw_limit > 0:
+                nonzero_signal_towers += 1
+            else:
+                zero_signal_towers += 1
+            self.assertNotIn(SIGNAL_TOWER_COINS_LIMIT_REV83782_KEY, adp_dm, name)
+            self.assertEqual(adp_dm[SIGNAL_TOWER_COINS_LIMIT_407_KEY], [expected_limit], name)
+            st_spec = reg.signal_tower_spec(name)
+            self.assertEqual(st_spec["coins_limit"], expected_limit, name)
+            if raw_limit > 0:
+                self.assertEqual(st_spec["ratio"], raw_dm[11380][0], name)
+                self.assertEqual(st_spec["gsm_resource"], raw_dm[11381][0], name)
+                self.assertEqual(st_spec["gsm_resource_count"], raw_dm[11382][0], name)
+        self.assertEqual(zero_signal_towers, 20)
+        self.assertEqual(nonzero_signal_towers, 40)
+        raw_signal_ups = [
+            name for name, dm in self.raw_objs.items()
+            if (dm.get(59) or [""])[0] == "population_picker_up_base"
+        ]
+        self.assertEqual(len(raw_signal_ups), 30)
+        for name in raw_signal_ups:
+            raw_dm, adp_dm = self.raw_objs[name], self.adp_objs[name]
+            up_spec = reg.signal_tower_up_spec(name)
+            if 11383 in raw_dm:
+                self.assertEqual(adp_dm[11404], raw_dm[11383], name)
+                self.assertEqual(up_spec["increase_limit"], raw_dm[11383][0], name)
+            if 11384 in raw_dm:
+                self.assertEqual(adp_dm[11405], raw_dm[11384], name)
+                self.assertEqual(up_spec["increase_ratio"], raw_dm[11384][0], name)
         self.assertGreater(reg.telecom_spec("switching_center_stage1")["coins_limit"], 0)
         self.assertEqual(reg.pumping_spec("pumping_station_stage1")["pump_resource"], "petroleum_res")
         self.assertEqual(reg.drilling_spec("drilling_station_stage1")["drill_resource"], "drill_oil_res")
@@ -3765,7 +4168,9 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         if cur_blk:
             active_r0_blocks.append("\n".join(cur_blk))
 
-        # Independently derive expected Room-0 Ring Road non-building tile positions from read-only snapshot + 30 restored junction tiles
+        # Independently derive expected Room-0 Ring Road non-building tile positions from
+        # read-only snapshot + all 20 restored 2018 Ring Road ground/tunnel sections (excluding
+        # the 5 map.train Inlet tunnel4 tiles, verified separately below).
         raw_opts_txt = self.inputs["raw_opts"].read_text(encoding="utf-8", errors="replace")
         raw_r0_map = raw_opts_txt.split("railroad:\n", 1)[1].split('\n  "1":', 1)[0].split("\n    map:\n", 1)[1]
         raw_tpl_sec = raw_opts_txt.split("\nrailroad:\n", 1)[0]
@@ -3776,10 +4181,26 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             if mc_rt:
                 raw_tpl_cls[m_rt.group(1)] = mc_rt.group(1)
         expected_bw_positions: set[tuple[int, int]] = (
+            # road1..3, road7..8 (original 5 restored sections)
             {(-105, y) for y in (*range(18, 26), *range(55, 60))}
             | {(-87, 2), *((x, 2) for x in range(-69, -64))}
             | {(x, 176) for x in range(39, 44)}
             | {(x, 215) for x in range(16, 24)}
+            # road4..6, road9..14, tunnel1..3, tunnel5..6 (14 map sections + synthesized (9,177) & (-27,164))
+            | {(-74, 119), (-73, 120), (-72, 120), (-72, 121), (-71, 122), (-70, 122), (-70, 123)}
+            | {(x, 177) for x in range(2, 11)}
+            | {(-23, 168), (-23, 167), (-24, 167), (-25, 166), (-25, 165), (-26, 165), (-27, 164)}
+            | {(134, 116), (135, 115), (136, 114), (137, 113), (138, 112)}
+            | {(x, 90) for x in range(160, 168)}
+            | {(210, 68), (210, 67), (210, 66)}
+            | {(210, y) for y in range(31, 39)}
+            | {(206, 2), (205, 2), (204, 1), (204, 0), (203, 0), (202, -1), (202, -2)}
+            | {(-55, y) for y in range(-34, -26)}
+            | {(188 - k, -17 - k) for k in range(9)}
+            | {(148, -44), (146, -44), (145, -44), (144, -44)}
+            | {(110, -44), (108, -44), (107, -44), (106, -44)}
+            | {(-10, -105), (-8, -107), (-7, -108), (-6, -109), (-4, -111), (-3, -112)}
+            | {(-41, -74), (-40, -75), (-38, -77), (-37, -78), (-36, -79), (-34, -81)}
         )
         raw_cur: list[str] = []
         raw_blocks: list[str] = []
@@ -3846,9 +4267,56 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             elif (objs[e_cls].get(10405) or [False])[0] is not True:
                 prebuilt_bw_issues.append(f"{xy}: class {e_cls!r} lacks railroad_complete (10405=True)")
 
-        self.assertGreaterEqual(prebuilt_bw_buildings, 35)
+        self.assertGreaterEqual(prebuilt_bw_buildings, 36)
+        self.assertEqual(len(prebuilt_bw_tiles), len(expected_bw_positions), "Duplicate Room-0 Ring Road tile coordinates")
         self.assertEqual({xy for xy, _ in prebuilt_bw_tiles}, expected_bw_positions)
         self.assertEqual(prebuilt_bw_issues, [], f"Pre-built Room-0 Ring Road issues: {prebuilt_bw_issues[:10]}")
+        self.assertEqual(tpl_info.get("beltway_vert_tunnel8_template"), ("beltway_vert_tunnel4", "fake"))
+        self.assertEqual(tpl_info.get("beltway_vert_tunnel9_template"), ("beltway_vert_tunnel5", "fake"))
+
+        # Verify bidirectional continuity across all 15 newly restored Ring Road ground & tunnel chains
+        # (including Hoover Bridge at (-22, 169) and the shared map.train Inlet tunnel4 tiles).
+        r0_train_sec = rr_sec.split("\n    map:\n", 1)[0]
+        bw_graph: dict[tuple[int, int], set[tuple[int, int]]] = {}
+        for sec in (r0_map_sec, r0_train_sec):
+            for m_nb in re.finditer(r'(?ms)^      - [^\n]+\n.*?(?=^      - |^ {0,4}[\w\x22\x27]|\Z)', sec):
+                nb_blk = m_nb.group(0)
+                nb_pm = re.search(r"(?m)^        pos:\s*\[(-?\d+),\s*(-?\d+)\]", nb_blk)
+                if not nb_pm:
+                    continue
+                nb_xy = (int(nb_pm.group(1)), int(nb_pm.group(2)))
+                nbrs = bw_graph.setdefault(nb_xy, set())
+                for fld in ("prev_pos", "next_pos", "third_pos"):
+                    m_lk = re.search(rf"(?m)^        {fld}:\s*\[(-?\d+),\s*(-?\d+)\]", nb_blk)
+                    if m_lk:
+                        nbrs.add((int(m_lk.group(1)), int(m_lk.group(2))))
+                for m_lk in re.finditer(r"(?m)^          - \[(-?\d+),\s*(-?\d+)\]", nb_blk):
+                    nbrs.add((int(m_lk.group(1)), int(m_lk.group(2))))
+        restored_chains = [
+            [(-74, 118), (-74, 119), (-73, 120), (-72, 120), (-72, 121), (-71, 122), (-70, 122), (-70, 123), (-60, 130)],
+            [(18, 172), *((x, 177) for x in range(10, 1, -1)), (-22, 169), (-23, 168), (-23, 167), (-24, 167), (-25, 166), (-25, 165), (-26, 165), (-27, 164), (-27, 163)],
+            [(127, 121), (134, 116), (135, 115), (136, 114), (137, 113), (138, 112), (139, 111)],
+            [(151, 98), *((x, 90) for x in range(160, 169))],
+            [(209, 73), (210, 68), (210, 67), (210, 66), (206, 47), *((210, y) for y in range(38, 29, -1))],
+            [(206, 3), (206, 2), (205, 2), (204, 1), (204, 0), (203, 0), (202, -1), (202, -2), (201, -2)],
+            [(-57, -18), *((-55, y) for y in range(-27, -36, -1))],
+            [(192, -13), *((188 - k, -17 - k) for k in range(9)), (172, -31)],
+            [(149, -44), (148, -44), (146, -44), (145, -44), (144, -44), (135, -47)],
+            [(111, -44), (110, -44), (108, -44), (107, -44), (106, -44), (96, -47)],
+            [(83, -70), (83, -71), (83, -72), (83, -74), (83, -75), (83, -76), (83, -78)],
+            [(-15, -100), (-10, -105), (-8, -107), (-7, -108), (-6, -109), (-4, -111), (-3, -112), (-2, -113)],
+            [(-47, -71), (-41, -74), (-40, -75), (-38, -77), (-37, -78), (-36, -79), (-34, -81), (-33, -82), (-30, -88)],
+        ]
+        for chain in restored_chains:
+            for a, b in zip(chain, chain[1:]):
+                self.assertIn(b, bw_graph.get(a, set()), f"Missing Ring Road link {a} -> {b}")
+                self.assertIn(a, bw_graph.get(b, set()), f"Missing Ring Road link {b} -> {a}")
+        for y_inlet in (-71, -72, -74, -75, -76):
+            self.assertRegex(
+                r0_train_sec,
+                rf"pos: \[83, {y_inlet}\][\s\S]{{0,180}}require: \"tunnel_inlet_out\"",
+                f"Missing tunnel_inlet_out gate on restored Inlet tunnel tile (83, {y_inlet})",
+            )
 
         expected_chain = [(23, 191), (25, 216), *((x, 215) for x in range(23, -6, -1)), (-20, 206)]
         for i, xy in enumerate(expected_chain):
@@ -3862,15 +4330,19 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
                 self.assertIsNone(gq_nodes[xy]["req"], f"Unexpected require at {xy}")
 
         # Shared Business Island Inlet tunnel in map.train keeps its tunnel_inlet_out gate
-        r0_train_sec = rr_sec.split("\n    map:\n", 1)[0]
         self.assertIn('require: "tunnel_inlet_out"\n        tags: [undersea_tunnel_quest, beltway_aquamarine_arena]', r0_train_sec)
 
-        roads_r0 = o_txt.split("roads:\n", 1)[1].split("\nrailroad:", 1)[0]
+        roads_r0 = o_txt.split("roads:\n", 1)[1].split('\n  "1":', 1)[0]
         leftover_beltway_proj = [
             ln.strip() for ln in roads_r0.splitlines()
             if "_project_" in ln and not ln.lstrip().startswith("#") and any(k in ln for k in ("beltway_", "leviathan"))
         ]
         self.assertEqual(leftover_beltway_proj, [], f"Active _project_ requires left in Room-0 roads: {leftover_beltway_proj[:10]}")
+        # Spaceport spur (`(-37, 157..163)` & `(-37, 167..170)`) must require auto-placed `road_spaceport_place`,
+        # never pre-built railroad fake `beltway_crossing2_free`.
+        self.assertNotIn('"beltway_crossing2_free"', roads_r0)
+        self.assertEqual(roads_r0.count('- "road_spaceport_place"'), 7)
+        self.assertIn("road_spaceport_place", objs)
 
     def test_room0_prebuilt_pipeline_stage3_matches_readonly_options_and_assets(self) -> None:
         from megapolis_local_service.repository import CityRepository
@@ -3924,6 +4396,88 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             tex = f"{s3_cls}_v1"
             self.assertIn(tex, plist, f"Missing {tex} in textures_2_png.plist")
             self.assertTrue((cache_dir / f"{tex}.png").is_file(), f"Missing {tex}.png in asset cache")
+
+    def test_room0_prebuilt_new_airport_planes_match_readonly_snapshot_and_assets(self) -> None:
+        from megapolis_local_service.repository import CityRepository
+
+        # Independently derive all Room-0 New Airport plane slots from adapted ABBA2.
+        expected_slots: list[tuple[str, int, int, str, int]] = []
+        for name, d in self.adp_objs.items():
+            if (d.get(59) or [None])[0] != "airport_transport_place_base" or name.endswith("_template"):
+                continue
+            self.assertTrue(name.endswith("_place"), f"Unexpected place name: {name}")
+            base = name[:-6]
+            px = int((d.get(65) or [None])[0])
+            py = int((d.get(66) or [None])[0])
+            req_groups = (d.get(626) or [{}])[0].get(627, [])
+            self.assertEqual(len(req_groups), 1, f"{name} unexpected key 626 groups: {req_groups}")
+            req_names = list(req_groups[0].get(629, []))
+            self.assertTrue(req_names, f"{name} missing key 626 terminal requirements")
+            parsed_terms = []
+            for rn in req_names:
+                mt = re.fullmatch(r"(big_airport|cargo_terminal(?:_second|_third)?)_stage([1-4])", rn)
+                self.assertIsNotNone(mt, f"{name} unexpected terminal req {rn!r}")
+                parsed_terms.append((mt.group(1), int(mt.group(2))))
+            term_prefixes = {t for t, _ in parsed_terms}
+            self.assertEqual(len(term_prefixes), 1, f"{name} spans multiple terminals: {parsed_terms}")
+            term_prefix = next(iter(term_prefixes))
+            min_stage = min(st for _, st in parsed_terms)
+            expected_slots.append((base, px, py, term_prefix, min_stage))
+
+            # Buildsite must require runway + family's minimum terminal stage (2 for business_jet, 1 otherwise).
+            bs = self.adp_objs[f"{base}_buildsite"]
+            bs_reqs = {
+                item
+                for grp in (bs.get(626) or [{}])[0].get(627, [])
+                for item in grp.get(629, [])
+            }
+            min_bs_stage = 2 if base.startswith("business_jet") else 1
+            self.assertIn("big_airport_runway_stage1", bs_reqs, f"{base}_buildsite missing runway req")
+            self.assertIn(f"{term_prefix}_stage{min_bs_stage}", bs_reqs, f"{base}_buildsite missing terminal req")
+            if min_bs_stage > 1:
+                self.assertNotIn(f"{term_prefix}_stage{min_bs_stage - 1}", bs_reqs)
+
+        self.assertEqual(len(expected_slots), 34)
+        self.assertEqual(len({(x, y) for _, x, y, _, _ in expected_slots}), 34)
+        self.assertEqual(
+            set(CityRepository._ROOM0_NEW_AIRPORT_PLANE_SLOTS),
+            set(expected_slots),
+        )
+        self.assertEqual(len(CityRepository._ROOM0_NEW_AIRPORT_PLANE_SLOTS), 34)
+
+        # Every stage5 plane must match coords, have zero build/pop/exp side effects,
+        # carry cumulative qtags, and have a complex_objects entry + cached SQA\x01 3D model.
+        hier_text = (self.p1_dir / "city_hierarchy_407.yml").read_text(encoding="utf-8", errors="replace")
+        co_text = hier_text.split("complex_objects:", 1)[1]
+        cache_dir = self.inputs["asset_cache_icity"]
+        models_checked: set[str] = set()
+        for base, px, py, _, _ in expected_slots:
+            s5_name = f"{base}_stage5"
+            dm = self.adp_objs.get(s5_name)
+            self.assertIsNotNone(dm, f"Missing {s5_name} in adapted city_items_2_407.bin")
+            self.assertEqual((dm.get(59) or [None])[0], "airport_transport_factory_base")
+            self.assertEqual((int(dm[65][0]), int(dm[66][0])), (px, py))
+            self.assertEqual(int((dm.get(70) or [0])[0]), 0)
+            self.assertIsNone((dm.get(69) or [None])[0], f"{s5_name} must be terminal stage")
+            self.assertFalse((dm.get(53) or [{}])[0], f"{s5_name} must have no upgrade materials")
+            for k_side in (5, 31, 54, 64):
+                self.assertEqual(int((dm.get(k_side) or [0])[0]), 0, f"{s5_name} key {k_side} non-zero")
+            fam = re.sub(r"\d+$", "", base)
+            qtags = set((dm.get(72) or [{}])[0].get(73, []))
+            expected_qtags = {f"{fam}_buildsite", *(f"{fam}_stage{s}" for s in range(1, 6))}
+            self.assertTrue(expected_qtags <= qtags, f"{s5_name} missing cumulative qtags: {expected_qtags - qtags}")
+
+            m_co = re.search(rf"^    {re.escape(s5_name)}:\s*\r?\n((?:      .*(?:\r?\n|$))*)", co_text, re.M)
+            self.assertIsNotNone(m_co, f"{s5_name} missing from city_hierarchy_407.yml complex_objects")
+            m_3d = re.search(r'3d_model:\s*"([^"#]+)', m_co.group(1))
+            self.assertIsNotNone(m_3d, f"{s5_name} missing 3d_model in complex_objects")
+            model_name = m_3d.group(1)
+            if model_name not in models_checked:
+                model_path = cache_dir / "etc" / f"{model_name}.nqm"
+                self.assertTrue(model_path.is_file(), f"Missing etc/{model_name}.nqm in asset cache")
+                self.assertEqual(model_path.read_bytes()[:4], b"SQA\x01", f"{model_name}.nqm not SQA\\x01")
+                models_checked.add(model_name)
+        self.assertEqual(len(models_checked), 5)
 
     def test_new_airport_transportation_contracts_remapped_and_exported_from_snapshot(self) -> None:
         raw_tc = {
@@ -4213,6 +4767,69 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         for nm, expected_count in sorted(raw_automate.items()):
             self.assertGreater(expected_count, 0, nm)
             self.assertEqual(cat[nm].get("automate_count"), expected_count, nm)
+
+    def test_snapshot_repeatable_quests_and_quest_tags(self) -> None:
+        cat_path = self.p1_dir / "quest_tags_catalog.json"
+        extracted = extract_catalog_from_abba2(self.p1_dir / "city_items_2_407.bin", adapted_407=True)
+        cat_path.write_text(json.dumps({"objects": extracted}), encoding="utf-8")
+
+        reg = CatalogRegistry(
+            Path(__file__).resolve().parents[1] / "content" / "catalog.json",
+            legacy_catalog_path=cat_path,
+            city_quests_path=self.p1_dir / "city_quests_407.yml",
+        )
+        # Independently verify key-72 *_quest tags from adapted city_items_2_407.bin match catalog export
+        expected_qtags: dict[str, list[str]] = {}
+        for nm, props in self.adp_objs.items():
+            tags = [
+                s
+                for d72 in props.get(72, ())
+                if isinstance(d72, dict)
+                for vals in d72.values()
+                for s in vals
+                if isinstance(s, str) and s.endswith("_quest")
+            ]
+            if tags:
+                expected_qtags[nm] = tags
+        self.assertGreater(len(expected_qtags), 200)
+        for nm, tags in expected_qtags.items():
+            self.assertEqual(list(reg.object_quest_tags(nm)), tags, nm)
+
+        # Every enable_by_quest_tag referenced in 4.07 quest reward blocks must exist on at least one object
+        all_exported_qtags = {t for tags in expected_qtags.values() for t in tags}
+        referenced_qtags = {
+            b["enable_by_quest_tag"]
+            for secs in reg._quest_reward_blocks.values()
+            for blks in secs.values()
+            for b in blks
+            if b.get("enable_by_quest_tag")
+        }
+        self.assertGreaterEqual(len(referenced_qtags), 80)
+        self.assertEqual(referenced_qtags - all_exported_qtags, set())
+
+        # Verify GSM, Train, and Beltway collection quests (direct & anchor-inherited)
+        for qid in ("10076183", "10076184", "10076204", "10076205", "10076206", "1076214", "100925001", "100925010"):
+            self.assertTrue(reg.is_repeatable_quest(qid), qid)
+            blks = reg.quest_reward_blocks(qid)
+            roll_blocks = [b for b in blks if b["roll"] > 0]
+            reset_items = [
+                it["item"]
+                for b in blks
+                for it in b["items"]
+                if it.get("reset_quantity")
+            ]
+            self.assertGreaterEqual(len(roll_blocks), 1, qid)
+            self.assertTrue(all(len(b["items"]) == 6 for b in roll_blocks), qid)
+            self.assertEqual(len(reset_items), 1, qid)
+            self.assertTrue(reg.is_room_resource(reset_items[0]), f"{qid}: {reset_items[0]}")
+        # Post-4.07 'complete@72074' (where 599..650 was wifi_router) must NOT override 4.07 complete (cellular_phone)
+        q183_stage4 = next(
+            b for b in reg.quest_reward_blocks("10076183")
+            if b.get("enable_by_quest_tag") == "population_picker1_stage4_quest"
+        )
+        top_bucket = next(it for it in q183_stage4["items"] if it.get("min_value") == 599 and it.get("max_value") == 650)
+        self.assertEqual(top_bucket["item"], "cellular_phone")
+        self.assertFalse(reg.is_repeatable_quest("10076264"))
 
 
 if __name__ == "__main__":

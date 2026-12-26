@@ -1256,6 +1256,254 @@ class CityRepository:
           for st in ("buildsite", "stage1", "stage2")),
     })
 
+    # Canonical 34 upgradeable Room 0 New Airport aircraft slots
+    # (`city_items_2_407.bin`: `airport_transport_place_base` key 65/66 coords and
+    # key 626 terminal stage unlock gates; every slot also requires
+    # `big_airport_runway_stage1..4`). Excludes single-stage `vip_jet`.
+    _ROOM0_NEW_AIRPORT_PLANE_MIGRATION_PREFIX: str = "room0_prebuilt_new_airport_plane_stage5_v1:"
+    _ROOM0_NEW_AIRPORT_PLANE_SLOTS: tuple[tuple[str, int, int, str, int], ...] = (
+        ("passenger_airplane1", -1, -44, "big_airport", 3),
+        ("passenger_airplane2", -1, -42, "big_airport", 3),
+        ("passenger_airplane3", -1, -40, "big_airport", 1),
+        ("passenger_airplane4", -1, -36, "big_airport", 1),
+        ("passenger_airplane5", 1, -37, "big_airport", 3),
+        ("passenger_airplane6", 3, -39, "big_airport", 4),
+        ("passenger_airplane7", 6, -35, "big_airport", 4),
+        ("passenger_airplane8", 5, -33, "big_airport", 2),
+        ("passenger_airplane9", 5, -31, "big_airport", 2),
+        ("passenger_airplane10", 6, -30, "big_airport", 4),
+        ("business_jet1", -1, -27, "big_airport", 2),
+        ("business_jet2", -1, -24, "big_airport", 3),
+        ("business_jet3", -1, -22, "big_airport", 3),
+        ("business_jet4", 2, -25, "big_airport", 4),
+        ("business_jet5", 5, -26, "big_airport", 4),
+        ("long_haul_airplane1", 11, -47, "cargo_terminal_third", 4),
+        ("long_haul_airplane2", 14, -47, "cargo_terminal_third", 1),
+        ("long_haul_airplane3", 17, -47, "cargo_terminal_third", 2),
+        ("long_haul_airplane4", 20, -47, "cargo_terminal_third", 3),
+        ("long_haul_airplane5", 21, -42, "cargo_terminal_third", 3),
+        ("long_haul_airplane6", 19, -40, "cargo_terminal_third", 2),
+        ("long_haul_airplane7", 19, -37, "cargo_terminal_third", 4),
+        ("cargo_airplane1", 8, -23, "cargo_terminal", 2),
+        ("cargo_airplane2", 12, -25, "cargo_terminal", 2),
+        ("cargo_airplane3", 12, -28, "cargo_terminal", 3),
+        ("cargo_airplane4", 12, -31, "cargo_terminal", 4),
+        ("cargo_airplane5", 18, -31, "cargo_terminal", 4),
+        ("cargo_airplane6", 18, -28, "cargo_terminal", 3),
+        ("cargo_airplane7", 19, -25, "cargo_terminal", 1),
+        ("heavy_cargo_airplane1", 30, -43, "cargo_terminal_second", 4),
+        ("heavy_cargo_airplane2", 28, -38, "cargo_terminal_second", 3),
+        ("heavy_cargo_airplane3", 27, -33, "cargo_terminal_second", 1),
+        ("heavy_cargo_airplane4", 28, -30, "cargo_terminal_second", 2),
+        ("heavy_cargo_airplane5", 29, -25, "cargo_terminal_second", 4),
+    )
+    _ROOM0_NEW_AIRPORT_PLANE_SLOT_BY_BASE: dict[str, tuple[int, int, str, int]] = {
+        base: (sx, sy, term, min_st)
+        for base, sx, sy, term, min_st in _ROOM0_NEW_AIRPORT_PLANE_SLOTS
+    }
+    _ROOM0_NEW_AIRPORT_PLANE_UPGRADEABLE_TO_BASE: dict[str, str] = {
+        f"{base}_{st}": base
+        for base, *_ in _ROOM0_NEW_AIRPORT_PLANE_SLOTS
+        for st in ("buildsite", "buildsite_real", "stage1", "stage2", "stage3", "stage4")
+    }
+    _ROOM0_NEW_AIRPORT_PLANE_ALL_TYPES_TO_BASE: dict[str, str] = {
+        **_ROOM0_NEW_AIRPORT_PLANE_UPGRADEABLE_TO_BASE,
+        **{f"{base}_stage5": base for base, *_ in _ROOM0_NEW_AIRPORT_PLANE_SLOTS},
+    }
+    _ROOM0_NEW_AIRPORT_RUNWAY_STAGE_TYPES: frozenset[str] = frozenset(
+        f"big_airport_runway_stage{s}" for s in range(1, 5)
+    )
+    _ROOM0_NEW_AIRPORT_TERMINAL_STAGE_MAP: dict[str, tuple[str, int]] = {
+        f"{term}_stage{s}": (term, s)
+        for term in ("big_airport", "cargo_terminal", "cargo_terminal_second", "cargo_terminal_third")
+        for s in range(1, 5)
+    }
+    _ROOM0_NEW_AIRPORT_UNLOCK_TRIGGER_TYPES: frozenset[str] = (
+        _ROOM0_NEW_AIRPORT_RUNWAY_STAGE_TYPES | frozenset(_ROOM0_NEW_AIRPORT_TERMINAL_STAGE_MAP)
+    )
+
+    @classmethod
+    def new_airport_plane_base(cls, type_name: str) -> str | None:
+        """Return canonical slot base for an upgradeable Room-0 New Airport plane."""
+        return cls._ROOM0_NEW_AIRPORT_PLANE_UPGRADEABLE_TO_BASE.get(type_name)
+
+    @classmethod
+    def new_airport_plane_max_type(cls, type_name: str) -> str | None:
+        """Return the stage-5 type name for an upgradeable Room-0 New Airport plane."""
+        base = cls._ROOM0_NEW_AIRPORT_PLANE_UPGRADEABLE_TO_BASE.get(type_name)
+        return f"{base}_stage5" if base else None
+
+    @classmethod
+    def is_new_airport_plane_unlock_trigger(cls, type_name: str) -> bool:
+        """Return True if completing this Room-0 object can unlock New Airport aircraft slots."""
+        return type_name in cls._ROOM0_NEW_AIRPORT_UNLOCK_TRIGGER_TYPES
+
+    def _room0_new_airport_unlock_state(
+        self, profile_id: str, r0_rows: list[sqlite3.Row] | None = None
+    ) -> tuple[bool, dict[str, int]]:
+        """Inspect completed Room-0 runway and New Airport terminal stages (`object_state != '1'`)."""
+        if r0_rows is None:
+            r0_rows = self._conn.execute(
+                "SELECT type_name, object_state FROM objects WHERE profile_id = ? AND room_id = 0",
+                (profile_id,),
+            ).fetchall()
+        has_runway = False
+        terminal_stages: dict[str, int] = {}
+        for row in r0_rows:
+            if str(row["object_state"]) == "1":
+                continue
+            tname = str(row["type_name"])
+            if tname in self._ROOM0_NEW_AIRPORT_RUNWAY_STAGE_TYPES:
+                has_runway = True
+            term_info = self._ROOM0_NEW_AIRPORT_TERMINAL_STAGE_MAP.get(tname)
+            if term_info is not None:
+                term_prefix, stage_num = term_info
+                if stage_num > terminal_stages.get(term_prefix, 0):
+                    terminal_stages[term_prefix] = stage_num
+        return has_runway, terminal_stages
+
+    def is_room0_new_airport_plane_unlocked(
+        self,
+        profile_id: str,
+        type_name: str,
+        *,
+        require_place_stage: bool = False,
+    ) -> bool:
+        """Return whether Room-0 New Airport runway + terminal unlock this aircraft slot."""
+        base = self._ROOM0_NEW_AIRPORT_PLANE_ALL_TYPES_TO_BASE.get(type_name)
+        if not base:
+            return False
+        _, _, term_prefix, min_stage = self._ROOM0_NEW_AIRPORT_PLANE_SLOT_BY_BASE[base]
+        has_runway, terminal_stages = self._room0_new_airport_unlock_state(profile_id)
+        min_buildsite_stage = 2 if base.startswith("business_jet") else 1
+        needed = min_stage if require_place_stage else min_buildsite_stage
+        return has_runway and terminal_stages.get(term_prefix, 0) >= needed
+
+    def ensure_room0_new_airport_planes_maxed(self, profile_id: str) -> dict[str, list[str]]:
+        """Idempotently pre-build unlocked New Airport aircraft slots and max idle planes to stage5.
+
+        - Preserves all existing `*_stage5` planes untouched (including in-flight contracts).
+        - Preserves any currently busy/in-flight non-maxed planes untouched until they land.
+        - Upgrades idle non-maxed planes in-place to `*_stage5` (`level=6`).
+        - Materializes empty slots whose runway + terminal stage prerequisite is satisfied,
+          recording per-slot migration keys so deliberately sold planes do not resurrect.
+        """
+        r0_rows = self._conn.execute(
+            "SELECT object_id, type_name, x, y, object_state, contract_id, process_end_ms "
+            "FROM objects WHERE profile_id = ? AND room_id = 0",
+            (profile_id,),
+        ).fetchall()
+        has_runway, terminal_stages = self._room0_new_airport_unlock_state(profile_id, r0_rows)
+        if not has_runway:
+            return {"spawned": [], "upgraded": []}
+
+        existing_by_base: dict[str, list[sqlite3.Row]] = {}
+        occupied_coords: set[tuple[int, int]] = set()
+        for row in r0_rows:
+            occupied_coords.add((int(row["x"]), int(row["y"])))
+            base = self._ROOM0_NEW_AIRPORT_PLANE_ALL_TYPES_TO_BASE.get(str(row["type_name"]))
+            if base:
+                existing_by_base.setdefault(base, []).append(row)
+
+        applied_keys = {
+            str(r["migration_key"])
+            for r in self._conn.execute(
+                "SELECT migration_key FROM applied_migrations "
+                "WHERE profile_id = ? AND migration_key LIKE ?",
+                (profile_id, f"{self._ROOM0_NEW_AIRPORT_PLANE_MIGRATION_PREFIX}%"),
+            ).fetchall()
+        }
+
+        spawned: list[str] = []
+        upgraded: list[str] = []
+        for base, sx, sy, term_prefix, min_stage in self._ROOM0_NEW_AIRPORT_PLANE_SLOTS:
+            term_stage = terminal_stages.get(term_prefix, 0)
+            stage5_type = f"{base}_stage5"
+            mig_key = f"{self._ROOM0_NEW_AIRPORT_PLANE_MIGRATION_PREFIX}{base}"
+            existing = existing_by_base.get(base, [])
+
+            if existing:
+                has_busy_upgradeable = False
+                for row in existing:
+                    tname = str(row["type_name"])
+                    if tname == stage5_type:
+                        continue
+                    min_buildsite_stage = 2 if base.startswith("business_jet") else 1
+                    if term_stage < min_buildsite_stage:
+                        has_busy_upgradeable = True
+                        continue
+                    is_busy = (
+                        str(row["object_state"]) != "2"
+                        or bool(str(row["contract_id"] or "").strip())
+                        or int(row["process_end_ms"] or 0) > 0
+                    )
+                    if is_busy:
+                        has_busy_upgradeable = True
+                        continue
+                    self._conn.execute(
+                        "UPDATE objects SET type_name = ?, level = 6, rotation = 0, object_state = '2', "
+                        "input_fill = NULL, output_fill = NULL, contract_id = NULL, process_end_ms = 0 "
+                        "WHERE profile_id = ? AND object_id = ?",
+                        (stage5_type, profile_id, str(row["object_id"])),
+                    )
+                    upgraded.append(stage5_type)
+                if not has_busy_upgradeable and mig_key not in applied_keys:
+                    self.mark_migration_applied(profile_id, mig_key)
+                    applied_keys.add(mig_key)
+                continue
+
+            if term_stage < min_stage or mig_key in applied_keys or (sx, sy) in occupied_coords:
+                continue
+            if self.mark_migration_applied(profile_id, mig_key):
+                applied_keys.add(mig_key)
+                new_oid = self.allocate_object_id(profile_id)
+                self.upsert_object(
+                    profile_id,
+                    new_oid,
+                    type_name=stage5_type,
+                    x=sx,
+                    y=sy,
+                    room_id=0,
+                    rotation=0,
+                    level=6,
+                    object_state="2",
+                )
+                occupied_coords.add((sx, sy))
+                spawned.append(stage5_type)
+
+        return {"spawned": spawned, "upgraded": upgraded}
+
+    def promote_idle_room0_new_airport_plane(
+        self, profile_id: str, object_id: str
+    ) -> str | None:
+        """Promote a newly idle Room-0 non-maxed New Airport plane to stage5 if unlocked."""
+        row = self.get_object(profile_id, object_id)
+        if row is None or int(row["room_id"]) != 0:
+            return None
+        if (
+            str(row["object_state"]) != "2"
+            or bool(str(row["contract_id"] or "").strip())
+            or int(row["process_end_ms"] or 0) > 0
+        ):
+            return None
+        tname = str(row["type_name"])
+        base = self.new_airport_plane_base(tname)
+        if not base or not self.is_room0_new_airport_plane_unlocked(
+            profile_id, tname, require_place_stage=False
+        ):
+            return None
+        stage5_type = f"{base}_stage5"
+        self._conn.execute(
+            "UPDATE objects SET type_name = ?, level = 6, rotation = 0, object_state = '2', "
+            "input_fill = NULL, output_fill = NULL, contract_id = NULL, process_end_ms = 0 "
+            "WHERE profile_id = ? AND object_id = ?",
+            (stage5_type, profile_id, object_id),
+        )
+        self.mark_migration_applied(
+            profile_id, f"{self._ROOM0_NEW_AIRPORT_PLANE_MIGRATION_PREFIX}{base}"
+        )
+        return stage5_type
+
     def migrate_legacy_unsupported_objects(
         self, profile_id: str, *, catalog: Any | None = None
     ) -> dict[str, int]:
@@ -1422,6 +1670,8 @@ class CityRepository:
                             (stage3_type, profile_id, oid),
                         )
                         migrated += 1
+        plane_mig = self.ensure_room0_new_airport_planes_maxed(profile_id)
+        migrated += len(plane_mig["spawned"]) + len(plane_mig["upgraded"])
         phantom_removed, _ = self.cleanup_phantom_automate_objects(profile_id, catalog=catalog)
         removed += phantom_removed
         if migrated or removed:
@@ -2025,7 +2275,29 @@ class CityRepository:
     # Quests, NPCs & Command Logs
     # ------------------------------------------------------------------
 
-    def accept_quest(self, profile_id: str, quest_id: str, now_sec: int) -> bool:
+    def accept_quest(
+        self,
+        profile_id: str,
+        quest_id: str,
+        now_sec: int,
+        *,
+        allow_restart: bool = False,
+    ) -> bool:
+        if allow_restart:
+            row = self._conn.execute(
+                "SELECT status FROM quests WHERE profile_id = ? AND quest_id = ?",
+                (profile_id, quest_id),
+            ).fetchone()
+            if row is not None:
+                if str(row["status"]) != "completed":
+                    return False
+                self._conn.execute(
+                    "UPDATE quests SET status = 'active', counters_json = '{}', "
+                    "updated_at = ?, started_at = ?, completed_at = 0 "
+                    "WHERE profile_id = ? AND quest_id = ?",
+                    (now_sec, now_sec, profile_id, quest_id),
+                )
+                return True
         result = self._conn.execute(
             "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at, started_at, completed_at, quest_order) "
             "VALUES (?, ?, 'active', '{}', ?, ?, 0, -1) "
@@ -2052,20 +2324,47 @@ class CityRepository:
         )
         return counters[counter]
 
-    def complete_quest(self, profile_id: str, quest_id: str, now_sec: int) -> bool:
-        """Mark `quest_id` completed, returning `True` only on first completion."""
+    def complete_quest(
+        self,
+        profile_id: str,
+        quest_id: str,
+        now_sec: int,
+        *,
+        repeatable: bool = False,
+    ) -> bool:
+        """Mark `quest_id` completed, returning `True` on first completion (or any completion when `repeatable=True`)."""
         row = self._conn.execute(
             "SELECT status, completed_at, updated_at FROM quests WHERE profile_id = ? AND quest_id = ?",
             (profile_id, quest_id),
         ).fetchone()
         if row is not None and str(row["status"]) == "completed":
-            if int(row["completed_at"] or 0) <= 0:
-                backfill_ts = int(row["updated_at"] or 0) or now_sec
-                self._conn.execute(
-                    "UPDATE quests SET completed_at = ? WHERE profile_id = ? AND quest_id = ?",
-                    (backfill_ts, profile_id, quest_id),
-                )
-            return False
+            if not repeatable:
+                if int(row["completed_at"] or 0) <= 0:
+                    backfill_ts = int(row["updated_at"] or 0) or now_sec
+                    self._conn.execute(
+                        "UPDATE quests SET completed_at = ? WHERE profile_id = ? AND quest_id = ?",
+                        (backfill_ts, profile_id, quest_id),
+                    )
+                return False
+            self._conn.execute(
+                "UPDATE quests SET status = 'completed', counters_json = '{}', "
+                "updated_at = ?, completed_at = ? WHERE profile_id = ? AND quest_id = ?",
+                (now_sec, now_sec, profile_id, quest_id),
+            )
+            return True
+        if repeatable:
+            self._conn.execute(
+                "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at, started_at, completed_at, quest_order) "
+                "VALUES (?, ?, 'completed', '{}', ?, ?, ?, -1) "
+                "ON CONFLICT(profile_id, quest_id) DO UPDATE SET "
+                "status = 'completed', "
+                "counters_json = '{}', "
+                "updated_at = excluded.updated_at, "
+                "started_at = CASE WHEN quests.started_at > 0 THEN quests.started_at ELSE excluded.started_at END, "
+                "completed_at = excluded.completed_at",
+                (profile_id, quest_id, now_sec, now_sec, now_sec),
+            )
+            return True
         self._conn.execute(
             "INSERT INTO quests(profile_id, quest_id, status, counters_json, updated_at, started_at, completed_at, quest_order) "
             "VALUES (?, ?, 'completed', '{}', ?, ?, ?, -1) "

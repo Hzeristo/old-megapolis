@@ -18,6 +18,7 @@ from .models import (
     MILITARY_ORDER_SKIP_GOLD,
     ROOM_ZONE_COORDINATES,
     ROOM_ZONE_UNLOCK_RULES,
+    SIGNAL_TOWER_COINS_LIMIT_SCALE,
     TRANSPORT_XML_NODES,
     compute_zone_rect,
 )
@@ -797,6 +798,28 @@ BUILTIN_LEGACY_CATALOG: dict[str, dict[str, Any]] = {
         "hub_tag": "beltway_ring",
         "transport_type": "beltway",
     },
+    "population_picker1_stage1": {
+        "superclass": "population_picker_base",
+        "type_id": 1906100103,
+        "level": 39,
+        "cost_buy_game": 5000,
+        "coins_limit": 35000 * SIGNAL_TOWER_COINS_LIMIT_SCALE,
+        "population_to_coins_ratio": 8,
+        "gsm_resource": "gsm_resource1",
+        "gsm_resource_count": 1,
+        "quest_tags": ["population_picker1_stage1_quest"],
+    },
+    "population_picker1_stage4": {
+        "superclass": "population_picker_base",
+        "type_id": 1906100106,
+        "level": 39,
+        "cost_buy_game": 5000,
+        "coins_limit": 150000 * SIGNAL_TOWER_COINS_LIMIT_SCALE,
+        "population_to_coins_ratio": 11,
+        "gsm_resource": "gsm_resource1",
+        "gsm_resource_count": 1,
+        "quest_tags": ["population_picker1_stage4_quest"],
+    },
     "switching_center_stage1": {
         "superclass": "population_picker_up_base",
         "type_id": 1906100202,
@@ -1228,6 +1251,18 @@ BELTWAY_SUPERCLASSES = frozenset(
     }
 )
 
+SIGNAL_TOWER_SUPERCLASSES = frozenset(
+    {
+        "population_picker_base",
+    }
+)
+
+SIGNAL_TOWER_UP_SUPERCLASSES = frozenset(
+    {
+        "population_picker_up_base",
+    }
+)
+
 UBER_TELECOM_SUPERCLASSES = frozenset(
     {
         "population_picker_up_base",
@@ -1239,6 +1274,12 @@ UBER_TELECOM_SUPERCLASSES = frozenset(
 PUMPING_STATION_SUPERCLASSES = frozenset(
     {
         "pumping_station_object_base",
+    }
+)
+
+PETROLEUM_FACTORY_SUPERCLASSES = frozenset(
+    {
+        "oil_refinery_factory_base",
     }
 )
 
@@ -1491,8 +1532,11 @@ class CatalogRegistry:
                 if cand_path.is_file():
                     resolved_quests_path = cand_path
                     break
+        self._quest_reward_blocks, self._quest_repeatable_ids = (
+            self._load_quest_metadata(resolved_quests_path)
+        )
         self._quest_reward_specs: dict[str, dict[str, dict[str, int]]] = (
-            self._load_quest_reward_specs(resolved_quests_path)
+            self._deterministic_reward_specs(self._quest_reward_blocks)
         )
         self._quest_rewards: dict[str, dict[str, int]] = {
             qid: {k: v for k, v in sections.get("complete", {}).items() if v > 0}
@@ -1644,6 +1688,12 @@ class CatalogRegistry:
     def is_beltway(self, type_name: str) -> bool:
         return self.superclass(type_name) in BELTWAY_SUPERCLASSES
 
+    def is_signal_tower(self, type_name: str) -> bool:
+        return self.superclass(type_name) in SIGNAL_TOWER_SUPERCLASSES
+
+    def is_signal_tower_up(self, type_name: str) -> bool:
+        return self.superclass(type_name) in SIGNAL_TOWER_UP_SUPERCLASSES
+
     def is_uber_telecom(self, type_name: str) -> bool:
         return self.superclass(type_name) in UBER_TELECOM_SUPERCLASSES
 
@@ -1689,6 +1739,9 @@ class CatalogRegistry:
     def is_pumping_station(self, type_name: str) -> bool:
         return self.superclass(type_name) in PUMPING_STATION_SUPERCLASSES
 
+    def is_petroleum_factory(self, type_name: str) -> bool:
+        return self.superclass(type_name) in PETROLEUM_FACTORY_SUPERCLASSES
+
     def is_drilling_station(self, type_name: str) -> bool:
         return self.superclass(type_name) in DRILLING_STATION_SUPERCLASSES
 
@@ -1708,7 +1761,18 @@ class CatalogRegistry:
         clean = str(name or "").strip()
         if not clean:
             return False
-        return clean in self._room_resource_names or clean.endswith("_resource") or clean.endswith("_res")
+        return (
+            clean in self._room_resource_names
+            or clean.endswith("_resource")
+            or clean.endswith("_res")
+            or clean.startswith(("gsm_resource", "train_resource_"))
+        )
+
+    def object_quest_tags(self, type_name: str) -> tuple[str, ...]:
+        raw = self.get_item(type_name).get("quest_tags")
+        if isinstance(raw, (list, tuple)):
+            return tuple(str(t) for t in raw if str(t).strip())
+        return ()
 
     def is_industrial_port(self, type_name: str) -> bool:
         return self.superclass(type_name) == "industrial_complex_port_base" or type_name.startswith(
@@ -1778,6 +1842,22 @@ class CatalogRegistry:
             "coins_limit": limit,
             "hub_tag": str(info.get("hub_tag") or type_name),
             "rate_per_sec": max(1.0, limit / fill_seconds) if limit > 0 else 0.0,
+        }
+
+    def signal_tower_spec(self, type_name: str) -> dict[str, Any]:
+        info = self.get_item(type_name)
+        return {
+            "coins_limit": max(0, int(info.get("coins_limit") or 0)),
+            "ratio": max(0, int(info.get("population_to_coins_ratio") or 0)),
+            "gsm_resource": str(info.get("gsm_resource") or ""),
+            "gsm_resource_count": max(0, int(info.get("gsm_resource_count") or 0)),
+        }
+
+    def signal_tower_up_spec(self, type_name: str) -> dict[str, Any]:
+        info = self.get_item(type_name)
+        return {
+            "increase_limit": max(0, int(info.get("picker_coins_limit") or 0)),
+            "increase_ratio": max(0, int(info.get("picker_ratio") or 0)),
         }
 
     def telecom_spec(self, type_name: str) -> dict[str, Any]:
@@ -2561,14 +2641,46 @@ class CatalogRegistry:
             out.setdefault(cur_room, []).append(cur_item)
         return out
 
+    def is_repeatable_quest(self, quest_id: str | int) -> bool:
+        """Return True when `quest_id` defines `restart_after_complete` or `auto_restart`."""
+        return str(quest_id).strip() in self._quest_repeatable_ids
+
+    def quest_reward_blocks(
+        self, quest_id: str | int, *, expired: bool = False
+    ) -> list[dict[str, Any]]:
+        """Return ordered native drop/reward blocks for `quest_id`.
+
+        Combines `complete`, `complete_with_expired` (or `complete_on_time`),
+        and `complete_goal_*` in section order, preserving `roll`, `enable_by`,
+        `unlocker`, `enable_by_quest_tag`, `min_value`/`max_value`, and
+        `reset_quantity` metadata per 4.07 `sqc_drop_roll_info` (`0x01981a0c`,
+        `0x019851f4`, `0x01985296`).
+        """
+        sections = self._quest_reward_blocks.get(str(quest_id).strip())
+        if not sections:
+            return []
+        active_sections = ["complete"]
+        if expired:
+            active_sections.append("complete_with_expired")
+        else:
+            active_sections.append("complete_on_time")
+        for sec_name in sections:
+            if sec_name.startswith("complete_goal_"):
+                active_sections.append(sec_name)
+        out: list[dict[str, Any]] = []
+        for sec_name in active_sections:
+            for block in sections.get(sec_name) or ():
+                out.append(block)
+        return out
+
     def quest_rewards(self, quest_id: str | int) -> dict[str, int]:
-        """Return `{item_name: positive_qty}` rewards for completing `quest_id`."""
+        """Return `{item_name: positive_qty}` deterministic rewards for completing `quest_id`."""
         return dict(self._quest_rewards.get(str(quest_id).strip(), {}))
 
     def quest_reward_spec(
         self, quest_id: str | int, *, expired: bool = False
     ) -> tuple[dict[str, int], dict[str, int]]:
-        """Return `(positive_rewards, barn_consumptions)` for completing `quest_id`.
+        """Return `(positive_rewards, barn_consumptions)` for unconditional deterministic rewards.
 
         Combines:
         - `reward.complete` (always)
@@ -2598,85 +2710,265 @@ class CatalogRegistry:
         return positives, consumptions
 
     @staticmethod
-    def _load_quest_reward_specs(
-        city_quests_path: str | Path | None,
+    def _deterministic_reward_specs(
+        reward_blocks: dict[str, dict[str, list[dict[str, Any]]]],
     ) -> dict[str, dict[str, dict[str, int]]]:
-        """Lightweight stdlib parser for `reward` subsections in `city_quests_407.yml`.
+        """Project unconditional `roll == 0` blocks into flat `{section: {item: qty}}` maps."""
+        specs_by_id: dict[str, dict[str, dict[str, int]]] = {}
+        for qid, sections in reward_blocks.items():
+            flat_sections: dict[str, dict[str, int]] = {}
+            for sec_name, blocks in sections.items():
+                sec_map: dict[str, int] = {}
+                for block in blocks:
+                    if int(block.get("roll") or 0) > 0:
+                        continue
+                    if block.get("enable_by") or block.get("unlocker") or block.get("enable_by_quest_tag"):
+                        continue
+                    for item_spec in block.get("items") or ():
+                        if item_spec.get("enable_by") or item_spec.get("unlocker"):
+                            continue
+                        qty = int(item_spec.get("min_quantity") or 0)
+                        if qty != 0:
+                            iname = str(item_spec["item"])
+                            sec_map[iname] = sec_map.get(iname, 0) + qty
+                if sec_map:
+                    flat_sections[sec_name] = sec_map
+            if flat_sections:
+                specs_by_id[qid] = flat_sections
+        return specs_by_id
 
-        Captures `complete`, `complete_on_time`, `complete_with_expired`, and
-        `complete_goal_*` (including negative `min_quantity` deltas).
+    @staticmethod
+    def _parse_quest_reward_item_props(raw_props: str) -> dict[str, Any]:
+        props: dict[str, Any] = {}
+        for part in raw_props.split(","):
+            if ":" not in part:
+                continue
+            raw_k, _, raw_v = part.partition(":")
+            key = raw_k.strip().strip("'\"")
+            val = raw_v.strip().strip("'\"")
+            if not key:
+                continue
+            if key in {
+                "min_quantity",
+                "max_quantity",
+                "quantity",
+                "count",
+                "min_value",
+                "max_value",
+                "min_level",
+                "max_level",
+                "min_respect",
+                "max_respect",
+            }:
+                try:
+                    num = int(val)
+                except ValueError:
+                    continue
+                if key in {"quantity", "count"}:
+                    props.setdefault("min_quantity", num)
+                else:
+                    props[key] = num
+            elif key == "reset_quantity":
+                props["reset_quantity"] = val.lower() in {"true", "1"}
+            elif key in {"enable_by", "unlocker"} and val:
+                props[key] = val
+        return props
+
+    @staticmethod
+    def _load_quest_metadata(
+        city_quests_path: str | Path | None,
+    ) -> tuple[dict[str, dict[str, list[dict[str, Any]]]], frozenset[str]]:
+        """Lightweight stdlib parser for `city_quests_407.yml` reward blocks & repeatability.
+
+        Resolves YAML anchors/aliases (`&anchor`, `*anchor`, `<<: *anchor`) used by
+        repeatable GSM / Railway / Beltway collection quests, and ignores post-4.07
+        versioned reward sections (e.g. `'complete@72074'` > build `22480`).
         """
         if city_quests_path is None:
-            return {}
+            return {}, frozenset()
         path = Path(city_quests_path)
         if not path.is_file():
-            return {}
+            return {}, frozenset()
         text = path.read_text(encoding="utf-8", errors="replace")
-        specs_by_id: dict[str, dict[str, dict[str, int]]] = {}
-        id_re = re.compile(r"^\s+id:\s*(\d+)", re.MULTILINE)
+
+        blocks_by_id: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        repeatable_ids: set[str] = set()
+        anchor_repeatable: dict[str, bool] = {}
+        anchor_rewards: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        item_anchors: dict[str, list[dict[str, Any]]] = {}
+
+        header_re = re.compile(r"^([A-Za-z0-9_]+):(?:\s*&([A-Za-z0-9_]+))?")
+        merge_re = re.compile(r"^  <<:\s*\*([A-Za-z0-9_]+)", re.MULTILINE)
+        id_re = re.compile(r"^  id:\s*(\d+)", re.MULTILINE)
+        restart_re = re.compile(r"^  (?:restart_after_complete|auto_restart):\s*(true|false)\b", re.MULTILINE)
         reward_re = re.compile(r"^  reward:\s*\r?\n((?:    .*(?:\r?\n|$))*)", re.MULTILINE)
         item_dict_re = re.compile(r"-\s*([A-Za-z0-9_]+):\s*\{([^}]*)\}")
         item_num_re = re.compile(r"-\s*([A-Za-z0-9_]+):\s*(-?\d+)")
-        qty_re = re.compile(r"(?:min_quantity|quantity|count)\s*:\s*(-?\d+)")
 
         for block in re.split(r"\n(?=[A-Za-z0-9_]+:(?:\s*&[^\s]+)?\r?\n)", text):
+            m_hdr = header_re.match(block)
+            if not m_hdr:
+                continue
+            anchor_name = m_hdr.group(2)
+
+            # Resolve inherited repeatability and reward templates through `<<: *parent`.
+            inherited_repeatable = False
+            inherited_sections: dict[str, list[dict[str, Any]]] | None = None
+            for m_merge in merge_re.finditer(block):
+                parent = m_merge.group(1)
+                if anchor_repeatable.get(parent):
+                    inherited_repeatable = True
+                if parent in anchor_rewards:
+                    inherited_sections = anchor_rewards[parent]
+
+            is_repeatable = inherited_repeatable
+            explicit_flags = [m.group(1).lower() == "true" for m in restart_re.finditer(block)]
+            if explicit_flags:
+                is_repeatable = any(explicit_flags)
+
+            sections: dict[str, list[dict[str, Any]]] = {}
+            section_builds: dict[str, int] = {}
+            m_rew = reward_re.search(block)
+            if m_rew:
+                cur_sec: str | None = None
+                cur_block: dict[str, Any] | None = None
+                in_items = False
+                for line in m_rew.group(1).splitlines():
+                    if not line.strip() or line.lstrip().startswith("#"):
+                        continue
+                    indent = len(line) - len(line.lstrip(" "))
+                    stripped = line.strip()
+                    if indent == 4 and stripped.endswith(":") and not stripped.startswith("-"):
+                        raw_sec = stripped[:-1].strip().strip("'\"")
+                        base_sec = raw_sec
+                        sec_build = 0
+                        if "@" in raw_sec:
+                            base_part, _, build_part = raw_sec.partition("@")
+                            if build_part.isdigit():
+                                sec_build = int(build_part)
+                                base_sec = base_part
+                            else:
+                                cur_sec = None
+                                cur_block = None
+                                in_items = False
+                                continue
+                        if sec_build > _LEGACY_CLIENT_BUILD:
+                            cur_sec = None
+                            cur_block = None
+                            in_items = False
+                            continue
+                        valid_sec = (
+                            base_sec in {"complete", "complete_on_time", "complete_with_expired"}
+                            or base_sec.startswith("complete_goal_")
+                        )
+                        if not valid_sec or section_builds.get(base_sec, -1) > sec_build:
+                            cur_sec = None
+                            cur_block = None
+                            in_items = False
+                            continue
+                        section_builds[base_sec] = sec_build
+                        sections[base_sec] = []
+                        cur_sec = base_sec
+                        cur_block = None
+                        in_items = False
+                        continue
+                    if cur_sec is None:
+                        continue
+                    if stripped.startswith("- roll:"):
+                        raw_roll = stripped.split(":", 1)[1].strip().split("#", 1)[0].strip()
+                        try:
+                            roll_val = int(raw_roll)
+                        except ValueError:
+                            roll_val = 0
+                        cur_block = {"roll": roll_val, "items": []}
+                        sections[cur_sec].append(cur_block)
+                        in_items = False
+                        continue
+                    if stripped.startswith("enable_by_quest_tag:"):
+                        if cur_block is not None:
+                            val = stripped.split(":", 1)[1].strip().strip("'\"")
+                            if val:
+                                cur_block["enable_by_quest_tag"] = val
+                        in_items = False
+                        continue
+                    if stripped.startswith("enable_by:"):
+                        if cur_block is not None:
+                            val = stripped.split(":", 1)[1].strip().strip("'\"")
+                            if val:
+                                cur_block["enable_by"] = val
+                        in_items = False
+                        continue
+                    if stripped.startswith("unlocker:"):
+                        if cur_block is not None:
+                            val = stripped.split(":", 1)[1].strip().strip("'\"")
+                            if val:
+                                cur_block["unlocker"] = val
+                        in_items = False
+                        continue
+                    if stripped.startswith("items:"):
+                        if cur_block is None:
+                            cur_block = {"roll": 0, "items": []}
+                            sections[cur_sec].append(cur_block)
+                        rhs = stripped.split(":", 1)[1].strip().split("#", 1)[0].strip()
+                        if rhs == "[]":
+                            cur_block["items"] = []
+                            in_items = False
+                        elif rhs.startswith("*"):
+                            ref_name = rhs[1:].strip()
+                            cur_block["items"] = [dict(it) for it in item_anchors.get(ref_name, ())]
+                            in_items = False
+                        elif rhs.startswith("&"):
+                            anc_name = rhs[1:].strip()
+                            items_list: list[dict[str, Any]] = []
+                            cur_block["items"] = items_list
+                            item_anchors[anc_name] = items_list
+                            in_items = True
+                        else:
+                            cur_block["items"] = []
+                            in_items = True
+                        continue
+                    if not in_items or cur_block is None:
+                        continue
+                    if not stripped.startswith("- "):
+                        in_items = False
+                        continue
+                    m_dict = item_dict_re.match(stripped)
+                    if m_dict:
+                        props = CatalogRegistry._parse_quest_reward_item_props(m_dict.group(2))
+                        if props:
+                            cur_block["items"].append({"item": m_dict.group(1), **props})
+                        continue
+                    m_num = item_num_re.match(stripped)
+                    if m_num:
+                        qty = int(m_num.group(2))
+                        if qty != 0:
+                            cur_block["items"].append({"item": m_num.group(1), "min_quantity": qty})
+            elif inherited_sections is not None:
+                sections = inherited_sections
+
+            if anchor_name:
+                anchor_repeatable[anchor_name] = is_repeatable
+                if sections:
+                    anchor_rewards[anchor_name] = sections
+
             m_id = id_re.search(block)
             if not m_id:
                 continue
-            m_rew = reward_re.search(block)
-            if not m_rew:
-                continue
-            sections: dict[str, dict[str, int]] = {}
-            cur_sec: str | None = None
-            in_items = False
-            for line in m_rew.group(1).splitlines():
-                if not line.strip() or line.lstrip().startswith("#"):
-                    continue
-                indent = len(line) - len(line.lstrip(" "))
-                stripped = line.strip()
-                if indent == 4 and stripped.endswith(":") and not stripped.startswith("-"):
-                    sec_name = stripped[:-1].strip().strip("'\"")
-                    cur_sec = (
-                        sec_name
-                        if sec_name in {"complete", "complete_on_time", "complete_with_expired"}
-                        or sec_name.startswith("complete_goal_")
-                        else None
-                    )
-                    in_items = False
-                    continue
-                if cur_sec is None:
-                    continue
-                if stripped == "items:":
-                    in_items = True
-                    continue
-                if stripped.startswith("- roll:"):
-                    in_items = False
-                    continue
-                if not in_items:
-                    continue
-                if not stripped.startswith("- "):
-                    in_items = False
-                    continue
-                m_dict = item_dict_re.match(stripped)
-                if m_dict:
-                    m_qty = qty_re.search(m_dict.group(2))
-                    if m_qty:
-                        qty = int(m_qty.group(1))
-                        if qty != 0:
-                            iname = m_dict.group(1)
-                            sec_map = sections.setdefault(cur_sec, {})
-                            sec_map[iname] = sec_map.get(iname, 0) + qty
-                    continue
-                m_num = item_num_re.match(stripped)
-                if m_num:
-                    qty = int(m_num.group(2))
-                    if qty != 0:
-                        iname = m_num.group(1)
-                        sec_map = sections.setdefault(cur_sec, {})
-                        sec_map[iname] = sec_map.get(iname, 0) + qty
+            qid = m_id.group(1)
+            if is_repeatable:
+                repeatable_ids.add(qid)
             if sections:
-                specs_by_id[m_id.group(1)] = sections
-        return specs_by_id
+                blocks_by_id[qid] = sections
+
+        return blocks_by_id, frozenset(repeatable_ids)
+
+    @staticmethod
+    def _load_quest_reward_specs(
+        city_quests_path: str | Path | None,
+    ) -> dict[str, dict[str, dict[str, int]]]:
+        """Parse unconditional deterministic `reward` subsections in `city_quests_407.yml`."""
+        blocks_by_id, _ = CatalogRegistry._load_quest_metadata(city_quests_path)
+        return CatalogRegistry._deterministic_reward_specs(blocks_by_id)
 
     @staticmethod
     def _load_quest_rewards(city_quests_path: str | Path | None) -> dict[str, dict[str, int]]:

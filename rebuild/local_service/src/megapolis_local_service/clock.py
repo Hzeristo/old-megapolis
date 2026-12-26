@@ -177,6 +177,8 @@ class ClockAndTimerEngine:
             from .handlers.expand_room_ops import unlock_zones_for_object
 
             obj_room = int(row["room_id"] if "room_id" in row.keys() and row["room_id"] is not None else 0)
+            if obj_room == 0 and self.repo.is_new_airport_plane_unlock_trigger(type_name):
+                self.repo.ensure_room0_new_airport_planes_maxed(profile_id)
             return unlock_zones_for_object(self.repo, self.catalog, profile_id, obj_room, type_name)
 
         if self.catalog.is_house(type_name) and state == "3":

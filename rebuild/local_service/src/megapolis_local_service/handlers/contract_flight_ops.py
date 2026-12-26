@@ -14,6 +14,7 @@ from ..models import (
 )
 from ..repository import CityRepository
 from .endgame_ops import (
+    flush_pumped_oil_for_contract,
     handle_conveyor_cancel,
     handle_conveyor_force,
     handle_conveyor_put,
@@ -111,30 +112,54 @@ def handle_contract_assistance_request(
     }
 
 
+_NON_CANCELABLE_CONTRACT_CLASSES = frozenset(
+    {
+        "coast_hotel",
+        "coast_hotel_city_factory_base",
+        "coast_hotels_base",
+        "invest_fund",
+    }
+)
+
+
 def handle_cancel_contract(
-    repo: CityRepository, catalog: CatalogRegistry, clock: ClockAndTimerEngine,
-    ctx: CommandContext, cmd: dict[str, Any],
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
 ) -> dict[str, Any]:
+    """`cancel` (`sqc_cancel_command`) — cancel an active contract, flight, or conveyor slot."""
     item_id = str(cmd.get("item_id") or "").strip()
+    if not item_id:
+        return {"status": "ignored_no_item_id"}
     row = repo.get_object(ctx.profile_id, item_id)
-    if row is None:
-        return handle_conveyor_cancel(repo, catalog, clock, ctx, cmd)
-    cid = str(row["contract_id"] or "").strip()
-    is_assistance = cid in catalog.contract_assistance
-    transport_spec = catalog.contract_spec(cid) if cid and not is_assistance else None
-    is_airport_transport = bool(transport_spec and transport_spec.get("transport_contract_type"))
-    if not is_assistance and not is_airport_transport:
-        return handle_conveyor_cancel(repo, catalog, clock, ctx, cmd)
-    if int(row["room_id"]) != ctx.room_id:
+    if row is None or int(row["room_id"]) != ctx.room_id:
         return {"status": "object_not_found", "item_id": item_id}
     row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
-    if row["object_state"] != "3":
+
+    obj_type = str(row["type_name"])
+    if catalog.is_conveyor_factory(obj_type):
+        return handle_conveyor_cancel(repo, catalog, clock, ctx, cmd, row=row)
+    if (
+        catalog.superclass(obj_type) in _NON_CANCELABLE_CONTRACT_CLASSES
+        or catalog.resolve_native_class(obj_type) in _NON_CANCELABLE_CONTRACT_CLASSES
+    ):
+        return {"status": "rejected_non_cancelable", "item_id": item_id, "needs_resync": True}
+
+    cid = str(row["contract_id"] or "").strip()
+    if not cid or str(row["object_state"]) != "3":
         return {"status": "rejected_inactive_contract", "item_id": item_id, "needs_resync": True}
+
     extra = json.loads(row["extra_attrs_json"] or "{}")
-    if is_assistance:
-        refund = catalog.contract_spec(cid)["cost_coins"] // 2
-    else:
-        refund = max(0, int((transport_spec or {}).get("cancel_coins") or 0))
+    tier_idx = safe_int(extra.get("contract_tier"), -1) if "contract_tier" in extra else None
+    spec = catalog.contract_spec(
+        cid,
+        unlocked_items=repo.list_unlocked_items(ctx.profile_id),
+        tier_index=tier_idx if (tier_idx is not None and tier_idx >= 0) else None,
+    )
+    cancel_coins = max(0, int(spec.get("cancel_coins") or 0))
+    refund = cancel_coins if cancel_coins > 0 else max(0, int(spec.get("cost_coins") or 0)) // 2
     if refund > 0:
         repo.add_profile_rewards(ctx.profile_id, coins_delta=refund)
     for key in (
@@ -148,10 +173,24 @@ def handle_cancel_contract(
     ):
         extra.pop(key, None)
     repo.update_object(
-        ctx.profile_id, item_id, object_state="2", output_fill=None, process_end_ms=0,
-        contract_id=None, extra_attrs_json=json.dumps(extra, ensure_ascii=False),
+        ctx.profile_id,
+        item_id,
+        object_state="2",
+        output_fill=None,
+        process_end_ms=0,
+        contract_id=None,
+        extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
     )
-    return {"status": "contract_canceled", "item_id": item_id, "refund_coins": refund}
+    out: dict[str, Any] = {
+        "status": "contract_canceled",
+        "item_id": item_id,
+        "contract_id": cid,
+        "refund_coins": refund,
+    }
+    if promoted := repo.promote_idle_room0_new_airport_plane(ctx.profile_id, item_id):
+        out["upgraded_to"] = promoted
+        out["field_sync_required"] = True
+    return out
 
 
 def handle_put_contract_or_flight(
@@ -290,6 +329,9 @@ def handle_put_contract_or_flight(
     for r_name, r_qty in cargo_items.items():
         if r_qty > 0:
             total_consume_resources[r_name] = total_consume_resources.get(r_name, 0) + r_qty
+    pump_flush = flush_pumped_oil_for_contract(
+        repo, catalog, clock, ctx, obj_type, cmd, total_consume_resources
+    )
     for r_name, r_qty in total_consume_resources.items():
         if r_qty > 0 and repo.get_resource(ctx.profile_id, r_name) < r_qty:
             return {
@@ -367,6 +409,9 @@ def handle_put_contract_or_flight(
     }
     if cargo_items:
         out["loaded_resources"] = cargo_items
+    if pump_flush:
+        out["pumped_oil_flushed"] = pump_flush["flushed"]
+        out["pump_id"] = pump_flush["pump_id"]
     if consume_barn:
         out["consumed_barn_items"] = consume_barn
         out["barn_sync_required"] = True
@@ -491,6 +536,9 @@ def handle_pick_contract_or_flight(
         out["unlocked_items"] = unlocked_now
     if assistance:
         out["assistance_coins"] = assistance_coins
+    if promoted := repo.promote_idle_room0_new_airport_plane(ctx.profile_id, item_id):
+        out["upgraded_to"] = promoted
+        out["field_sync_required"] = True
     return out
 
 

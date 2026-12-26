@@ -8,6 +8,7 @@ from ..classic_407 import HIDDEN_407_OBJECTS, SHIP_RESCUE_DEPARTED, SHIP_RESCUE_
 from ..clock import ClockAndTimerEngine
 from ..models import CONTRACT_VISITORS_ATTR, WAREHOUSE_TYPE_NAMES, CommandContext, parse_bool_flag, safe_int
 from ..repository import CityRepository
+from .endgame_ops import accrue_signal_tower_from_house_pick
 from .expand_room_ops import apply_expand, apply_room_unlocker, unlock_zones_for_object
 
 
@@ -154,6 +155,14 @@ def handle_pick_house(
         output_fill=0,
         process_end_ms=ctx.cmd_now_ms + stage_ms,
     )
+    tower_credit = accrue_signal_tower_from_house_pick(
+        repo,
+        catalog,
+        ctx.profile_id,
+        int(row["room_id"]),
+        output_fill,
+        cmd or {},
+    )
     out: dict[str, Any] = {
         "status": "picked",
         "item_id": item_id,
@@ -163,6 +172,8 @@ def handle_pick_house(
     }
     if auto_cost > 0:
         out["auto_spent"] = auto_cost
+    if tower_credit is not None:
+        out["signal_tower_credit"] = tower_credit
     return out
 
 
@@ -210,10 +221,14 @@ def handle_clean(
             process_end_ms=0,
             extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
         )
-        return {
+        out_clean: dict[str, Any] = {
             "status": "cleaned_abandoned_contract",
             "item_id": item_id,
         }
+        if promoted := repo.promote_idle_room0_new_airport_plane(ctx.profile_id, item_id):
+            out_clean["upgraded_to"] = promoted
+            out_clean["field_sync_required"] = True
+        return out_clean
     cooldown_ms = max(1000, int(info.get("abandoned_length") or 300000))
     coins_gain = max(0, int(info.get("extra_coins") or 5))
     if catalog.is_leisure(type_name):
@@ -358,6 +373,24 @@ def handle_create(
                 "status": "already_placed", "type_name": type_name, "field_sync_required": True,
                 **placement_result(ctx, str(existing["object_id"]), x, y, requested_id),
             }
+    auto_max_plane_base: str | None = None
+    if (
+        ctx.room_id == 0
+        and (plane_base := repo.new_airport_plane_base(type_name)) is not None
+        and repo.is_room0_new_airport_plane_unlocked(ctx.profile_id, type_name, require_place_stage=False)
+    ):
+        max_plane_type = f"{plane_base}_stage5"
+        existing_plane = repo.find_object_at(
+            ctx.profile_id, x, y, type_name=max_plane_type, room_id=0
+        )
+        if existing_plane is not None:
+            return {
+                "status": "already_placed",
+                "type_name": max_plane_type,
+                "field_sync_required": True,
+                **placement_result(ctx, str(existing_plane["object_id"]), x, y, requested_id),
+            }
+        auto_max_plane_base = plane_base
     if ctx.room_id == 1:
         info = catalog.get_item(type_name)
         if info.get("mining_tags") or info.get("railway_station_tag") == "mining_logistics_center":
@@ -372,16 +405,40 @@ def handle_create(
         rotation,
         requested_id=requested_id or None,
     )
+    stored_type = type_name
+    if auto_max_plane_base is not None:
+        stored_type = f"{auto_max_plane_base}_stage5"
+        repo.update_object(
+            ctx.profile_id,
+            obj_id,
+            type_name=stored_type,
+            level=6,
+            rotation=0,
+            object_state="2",
+            input_fill=None,
+            output_fill=None,
+            process_end_ms=0,
+        )
+        repo.mark_migration_applied(
+            ctx.profile_id,
+            f"{repo._ROOM0_NEW_AIRPORT_PLANE_MIGRATION_PREFIX}{auto_max_plane_base}",
+        )
     created_row = repo.get_object(ctx.profile_id, obj_id)
     unlocked_zones: list[dict[str, Any]] = []
+    prebuilt_planes: list[str] = []
     if created_row is not None and str(created_row["object_state"]) != "1":
-        unlocked_zones = unlock_zones_for_object(repo, catalog, ctx.profile_id, ctx.room_id, type_name)
+        if ctx.room_id == 0 and repo.is_new_airport_plane_unlock_trigger(stored_type):
+            plane_res = repo.ensure_room0_new_airport_planes_maxed(ctx.profile_id)
+            prebuilt_planes = plane_res["spawned"] + plane_res["upgraded"]
+        unlocked_zones = unlock_zones_for_object(repo, catalog, ctx.profile_id, ctx.room_id, stored_type)
     out: dict[str, Any] = {
         "status": "created",
         **placement_result(ctx, obj_id, x, y, requested_id),
-        "type_name": type_name,
+        "type_name": stored_type,
         "field_sync_required": True,
     }
+    if prebuilt_planes:
+        out["prebuilt_new_airport_planes"] = prebuilt_planes
     if unlocked_zones:
         out["unlocked_zones"] = unlocked_zones
     return out

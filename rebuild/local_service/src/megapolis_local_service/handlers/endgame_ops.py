@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from typing import Any, Callable
 
 from .. import mining_railway
@@ -239,50 +240,50 @@ def handle_conveyor_cancel(
     clock: ClockAndTimerEngine,
     ctx: CommandContext,
     cmd: dict[str, Any],
+    *,
+    row: Any | None = None,
 ) -> dict[str, Any]:
-    """`cancel` (`sqc_cancel_command`) — cancel a queued or working conveyor contract."""
+    """`cancel` (`sqc_cancel_command`) — cancel a queued (`NEW=1`) conveyor contract for 50% refund."""
     item_id = str(cmd.get("item_id") or "").strip()
     if not item_id:
         return {"status": "ignored_no_item_id"}
-    row = repo.get_object(ctx.profile_id, item_id)
     if row is None:
-        return {"status": "object_not_found", "item_id": item_id}
-    row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
+        row = repo.get_object(ctx.profile_id, item_id)
+        if row is None:
+            return {"status": "object_not_found", "item_id": item_id}
+        row = clock.settle_if_due(ctx.profile_id, row, ctx.cmd_now_ms)
 
     extra = json.loads(row["extra_attrs_json"] or "{}")
     queue = parse_conveyor_queue(extra.get("queue"))
     if not queue:
         return {"status": "rejected_empty_queue", "item_id": item_id, "needs_resync": True}
 
-    idx = _resolve_conveyor_index(queue, cmd.get("index"))
-    if idx < 0:
-        return {"status": "rejected_bad_index", "item_id": item_id, "needs_resync": True}
+    raw_index = cmd.get("index")
+    if raw_index is not None and str(raw_index).strip() != "":
+        idx = safe_int(raw_index, -1)
+        if not (0 <= idx < len(queue)):
+            return {"status": "rejected_bad_index", "item_id": item_id, "needs_resync": True}
+        if queue[idx][1] != CONVEYOR_STATE_NEW:
+            return {"status": "rejected_not_queued", "item_id": item_id, "needs_resync": True}
+    else:
+        idx = _resolve_conveyor_index(queue, None, require_state=CONVEYOR_STATE_NEW)
+        if idx < 0:
+            return {"status": "rejected_not_queued", "item_id": item_id, "needs_resync": True}
 
-    tid, removed_state = queue.pop(idx)
+    tid, _removed_state = queue.pop(idx)
     cname = catalog.resolve_type_name(tid)
     spec = catalog.contract_spec(cname)
-    refund_coins = int(spec.get("cost_coins") or 0) if removed_state != CONVEYOR_STATE_READY else 0
+    cancel_coins = max(0, int(spec.get("cancel_coins") or 0))
+    refund_coins = cancel_coins if cancel_coins > 0 else max(0, int(spec.get("cost_coins") or 0)) // 2
     if refund_coins > 0:
         repo.add_profile_rewards(ctx.profile_id, coins_delta=refund_coins)
-
-    new_end_ms = int(row["process_end_ms"] or 0)
-    if removed_state == CONVEYOR_STATE_WORK:
-        new_end_ms = 0
-        for i, (qtid, qst) in enumerate(queue):
-            if qst == CONVEYOR_STATE_NEW:
-                next_name = catalog.resolve_type_name(qtid)
-                next_dur = max(1000, int(catalog.contract_spec(next_name)["duration_ms"]))
-                queue[i] = (qtid, CONVEYOR_STATE_WORK)
-                new_end_ms = ctx.cmd_now_ms + next_dur
-                break
 
     if queue:
         extra["queue"] = format_conveyor_queue(queue)
     else:
         extra.pop("queue", None)
     new_state = _conveyor_state_from_queue(queue)
-    if new_state != "3":
-        new_end_ms = 0
+    new_end_ms = int(row["process_end_ms"] or 0) if new_state == "3" else 0
     repo.update_object(
         ctx.profile_id,
         item_id,
@@ -833,6 +834,144 @@ def handle_pick_beltway(
     }
 
 
+def _signal_tower_bonuses(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    profile_id: str,
+    room_id: int,
+    cmd: dict[str, Any],
+) -> tuple[int, int]:
+    """Sum `population_picker_up_base` limit & ratio bonuses from `picker_up_ids` or room objects."""
+    raw_up = str(cmd.get("picker_up_ids") or "").strip()
+    seen: set[str] = set()
+    rows: list[Any] = []
+    if raw_up:
+        for tok in raw_up.replace(";", ",").split(","):
+            oid = tok.strip()
+            if not oid or oid in seen:
+                continue
+            seen.add(oid)
+            up_row = repo.get_object(profile_id, oid)
+            if up_row is not None and int(up_row["room_id"]) == room_id:
+                rows.append(up_row)
+    else:
+        rows = repo.list_objects_newest_first(profile_id, room_id=room_id)
+    bonus_limit = 0
+    bonus_ratio = 0
+    for up_row in rows:
+        up_type = str(up_row["type_name"])
+        if not catalog.is_signal_tower_up(up_type):
+            continue
+        up_spec = catalog.signal_tower_up_spec(up_type)
+        bonus_limit += up_spec["increase_limit"]
+        bonus_ratio += up_spec["increase_ratio"]
+    return bonus_limit, bonus_ratio
+
+
+def accrue_signal_tower_from_house_pick(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    profile_id: str,
+    room_id: int,
+    picked_population: int,
+    cmd: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Credit a `population_picker_base` signal tower when picking a house (`0x014b18d8`)."""
+    owner_picker_id = str(cmd.get("owner_picker_id") or "").strip()
+    if not owner_picker_id or picked_population <= 0:
+        return None
+    tower_row = repo.get_object(profile_id, owner_picker_id)
+    if tower_row is None or int(tower_row["room_id"]) != room_id:
+        return None
+    tower_type = str(tower_row["type_name"])
+    if not catalog.is_signal_tower(tower_type):
+        return None
+    spec = catalog.signal_tower_spec(tower_type)
+    if spec["coins_limit"] <= 0:
+        return None
+    bonus_limit, bonus_ratio = _signal_tower_bonuses(repo, catalog, profile_id, room_id, cmd)
+    effective_limit = spec["coins_limit"] + bonus_limit
+    effective_ratio = spec["ratio"] + bonus_ratio
+    extra = json.loads(tower_row["extra_attrs_json"] or "{}")
+    cur_coins = max(0, safe_int(extra.get("coins_left"), 0))
+    cur_pop = max(0, safe_int(extra.get("population_left"), 0))
+    if cur_coins >= effective_limit:
+        return None
+    delta_coins = int(picked_population * effective_ratio)
+    new_coins = min(effective_limit, cur_coins + max(0, delta_coins))
+    new_pop = cur_pop + picked_population
+    extra["coins_left"] = str(new_coins)
+    extra["population_left"] = str(new_pop)
+    repo.update_object(
+        profile_id,
+        owner_picker_id,
+        extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+    )
+    return {
+        "owner_picker_id": owner_picker_id,
+        "coins_added": new_coins - cur_coins,
+        "coins_left": new_coins,
+        "population_left": new_pop,
+    }
+
+
+def handle_pick_signal_tower(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    _clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    row: Any,
+    cmd: dict[str, Any],
+) -> dict[str, Any]:
+    """`pick` on a GSM Signal Tower (`population_picker_base`, `0x015925e8`)."""
+    item_id = str(row["object_id"])
+    spec = catalog.signal_tower_spec(str(row["type_name"]))
+    if spec["coins_limit"] <= 0:
+        return {
+            "status": "signal_tower_no_income",
+            "item_id": item_id,
+            "coins_gain": 0,
+            "needs_resync": True,
+        }
+    bonus_limit, _bonus_ratio = _signal_tower_bonuses(
+        repo, catalog, ctx.profile_id, int(row["room_id"]), cmd
+    )
+    effective_limit = spec["coins_limit"] + bonus_limit
+    extra = json.loads(row["extra_attrs_json"] or "{}")
+    stored_coins = max(0, safe_int(extra.get("coins_left"), 0))
+    claimed_coins = max(
+        0,
+        min(
+            effective_limit,
+            safe_int(cmd.get("coins") or cmd.get("coins_to_pick"), 0),
+        ),
+    )
+    coins_gain = min(effective_limit, max(stored_coins, claimed_coins))
+    pop_left = max(0, safe_int(extra.get("population_left"), 0))
+    if coins_gain > 0:
+        repo.add_profile_rewards(ctx.profile_id, coins_delta=coins_gain)
+    gsm_res = spec["gsm_resource"]
+    gsm_res_delta = pop_left * spec["gsm_resource_count"] if gsm_res and pop_left > 0 else 0
+    if gsm_res and gsm_res_delta > 0:
+        repo.add_resource(ctx.profile_id, gsm_res, gsm_res_delta)
+    extra["coins_left"] = "0"
+    extra["population_left"] = "0"
+    repo.update_object(
+        ctx.profile_id,
+        item_id,
+        extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+    )
+    out: dict[str, Any] = {
+        "status": "signal_tower_picked",
+        "item_id": item_id,
+        "coins_gain": coins_gain,
+    }
+    if gsm_res and gsm_res_delta > 0:
+        out["gsm_resource"] = gsm_res
+        out["gsm_resource_gain"] = gsm_res_delta
+    return out
+
+
 def handle_pick_uber_telecom(
     repo: CityRepository,
     catalog: CatalogRegistry,
@@ -974,6 +1113,152 @@ def handle_pick_railway_route_station(
 # ----------------------------------------------------------------------
 # 5. Petroleum Pumping Stations (`pumping_station_object_base`)
 # ----------------------------------------------------------------------
+
+_PUMP_CLOCK_SKEW_GRACE_MS = 5000
+
+
+def compute_pumped_oil(oil_count: int, throughput: float, remaining_ms: int) -> int:
+    """Compute streamed oil already pumped (`sqc_city_pumping_station::get_pumped_oil`, 0x01597a20)."""
+    if oil_count < 1 or remaining_ms < 1 or throughput <= 0:
+        return 0
+    total_ms = int(math.floor(float(oil_count) / float(throughput))) * 1000
+    elapsed_ms = total_ms - remaining_ms
+    if elapsed_ms <= 0:
+        return 0
+    pumped = int(math.floor(float(throughput) * float(elapsed_ms) / 1000.0))
+    return max(0, min(oil_count, pumped))
+
+
+def _resolve_pumping_station(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    profile_id: str,
+    room_id: int,
+    pump_id: str,
+    needed_resources: set[str],
+) -> Any | None:
+    if pump_id:
+        row = repo.get_object(profile_id, pump_id)
+        if row is not None and catalog.is_pumping_station(str(row["type_name"])):
+            return row
+        return None
+    for row in repo.list_objects_newest_first(profile_id, room_id=room_id):
+        tname = str(row["type_name"])
+        if not catalog.is_pumping_station(tname):
+            continue
+        if catalog.pumping_spec(tname)["pump_resource"] in needed_resources:
+            return row
+    return None
+
+
+def flush_pumped_oil_for_contract(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    obj_type: str,
+    cmd: dict[str, Any],
+    consume_resources: dict[str, int],
+) -> dict[str, Any] | None:
+    """Flush streamed `pumped_oil` into `petroleum_res` when a downstream factory needs it.
+
+    Matches 4.07 native `sqc_city_petroleum_factory::vfunc[120]` (`0x01596674`) +
+    `flush_pumped_oil` (`0x01596e94`) + `city_petroleum_put_command` (`0x00ce1e9c`, `pump_id`):
+    - Only flushes when stored resource `< required` (skips when stored balance already covers cost).
+    - Credits `pumped_oil` (clamped to `petroleum_capacity`) and decrements `oil_count` in place
+      without modifying `process_end_ms` or `object_state` (except clamping `process_end_ms` if the
+      small clock-skew grace window is used so `get_pumped_oil()` never goes negative on reload).
+    - Leaves pump and resource balances untouched if even with pumped oil the contract cannot start.
+    """
+    deficits = {
+        r_name: int(r_qty)
+        for r_name, r_qty in consume_resources.items()
+        if int(r_qty) > 0 and repo.get_resource(ctx.profile_id, r_name) < int(r_qty)
+    }
+    if not deficits:
+        return None
+    raw_pump_id = str(cmd.get("pump_id") or "").strip()
+    if not raw_pump_id and not catalog.is_petroleum_factory(obj_type):
+        return None
+    pump_row = _resolve_pumping_station(
+        repo, catalog, ctx.profile_id, ctx.room_id, raw_pump_id, set(deficits)
+    )
+    if pump_row is None:
+        return None
+
+    pump_row = clock.settle_if_due(ctx.profile_id, pump_row, ctx.cmd_now_ms)
+    deficits = {
+        r_name: r_qty
+        for r_name, r_qty in deficits.items()
+        if repo.get_resource(ctx.profile_id, r_name) < r_qty
+    }
+    if not deficits or str(pump_row["object_state"]) != "3":
+        return None
+
+    pump_type = str(pump_row["type_name"])
+    pump_spec = catalog.pumping_spec(pump_type)
+    pump_res = pump_spec["pump_resource"]
+    if pump_res not in deficits or any(r_name != pump_res for r_name in deficits):
+        return None
+
+    extra = json.loads(pump_row["extra_attrs_json"] or "{}")
+    oil_count = max(0, safe_int(extra.get("oil_count"), 0))
+    try:
+        tp = float(extra.get("throughput") or pump_spec["throughput"])
+    except (TypeError, ValueError):
+        tp = pump_spec["throughput"]
+    if tp <= 0:
+        tp = pump_spec["throughput"]
+    process_end_ms = int(pump_row["process_end_ms"] or 0)
+    remaining_ms = max(0, process_end_ms - ctx.cmd_now_ms)
+    if oil_count < 1 or remaining_ms < 1:
+        return None
+
+    pet_cap = mining_railway.storage_capacity(
+        repo, catalog, ctx.profile_id, mining_railway.PETROLEUM_STORAGE
+    )
+    cur_pet = repo.get_resource(ctx.profile_id, pump_res)
+    room_left = max(0, pet_cap - cur_pet) if pet_cap > 0 else 0
+    req_qty = deficits[pump_res]
+
+    pumped = compute_pumped_oil(oil_count, tp, remaining_ms)
+    flush_qty = min(pumped, room_left)
+    new_process_end_ms = process_end_ms
+
+    if cur_pet + flush_qty < req_qty:
+        if remaining_ms <= _PUMP_CLOCK_SKEW_GRACE_MS:
+            pumped_grace = oil_count
+        else:
+            pumped_grace = compute_pumped_oil(
+                oil_count, tp, remaining_ms - _PUMP_CLOCK_SKEW_GRACE_MS
+            )
+        grace_flush = min(pumped_grace, room_left)
+        if cur_pet + grace_flush >= req_qty:
+            flush_qty = grace_flush
+            rem_oil = max(0, oil_count - flush_qty)
+            if rem_oil > 0:
+                max_rem_ms = int(math.floor(float(rem_oil) / float(tp))) * 1000
+                new_process_end_ms = min(process_end_ms, ctx.cmd_now_ms + max_rem_ms)
+
+    if flush_qty <= 0 or cur_pet + flush_qty < req_qty:
+        return None
+
+    repo.add_resource(ctx.profile_id, pump_res, flush_qty)
+    new_oil_count = max(0, oil_count - flush_qty)
+    extra["oil_count"] = str(new_oil_count)
+    pump_object_id = str(pump_row["object_id"])
+    repo.update_object(
+        ctx.profile_id,
+        pump_object_id,
+        process_end_ms=new_process_end_ms,
+        extra_attrs_json=json.dumps(extra, ensure_ascii=False, sort_keys=True),
+    )
+    return {
+        "pump_id": pump_object_id,
+        "resource": pump_res,
+        "flushed": flush_qty,
+        "remaining_oil_count": new_oil_count,
+    }
 
 
 def _parse_pump_data(raw: Any) -> dict[str, int]:

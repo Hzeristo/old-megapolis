@@ -28,6 +28,8 @@ _BUILD_TARGETS = {
 
 
 def _fields(name: str, cmd: dict[str, Any]) -> tuple[str, ...]:
+    if name in {"put", "put_contract"} and cmd.get("pump_id"):
+        return ("item_id", "pump_id")
     if name in _FIELD_ITEMS:
         return ("item_id",)
     if name == "put_object":

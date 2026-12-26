@@ -97,7 +97,17 @@ def upgrade_buildsite_stage(
     """Promote a multi-stage buildsite (or plane) to its `produce` next stage."""
     item_id = str(row["object_id"])
     cur_type = str(row["type_name"])
-    next_type = explicit_next_type or catalog.next_stage(cur_type)
+    auto_maxed_plane_base: str | None = None
+    if (
+        explicit_next_type is None
+        and int(row["room_id"]) == 0
+        and (plane_base := repo.new_airport_plane_base(cur_type)) is not None
+        and repo.is_room0_new_airport_plane_unlocked(ctx.profile_id, cur_type, require_place_stage=False)
+    ):
+        next_type = f"{plane_base}_stage5"
+        auto_maxed_plane_base = plane_base
+    else:
+        next_type = explicit_next_type or catalog.next_stage(cur_type)
     if not next_type:
         return {"status": "no_next_stage", "item_id": item_id, "type_name": cur_type}
     if rejection := reject_hidden_object(next_type):
@@ -143,6 +153,16 @@ def upgrade_buildsite_stage(
         new_state = "3"
         process_end_ms = ctx.cmd_now_ms + catalog.drilling_spec(next_type)["stage_length_sec"] * 1000
         max_pop_immediate = max_pop_delta
+    elif (
+        catalog.is_pumping_station(cur_type)
+        and catalog.is_pumping_station(next_type)
+        and str(row["object_state"]) == "3"
+        and int(row["process_end_ms"] or 0) > ctx.cmd_now_ms
+    ):
+        # Preserve active pumping state across station upgrade (`0x01597c0c`).
+        new_state = "3"
+        process_end_ms = int(row["process_end_ms"])
+        max_pop_immediate = max_pop_delta
     else:
         new_state = "2"
         process_end_ms = 0
@@ -155,7 +175,7 @@ def upgrade_buildsite_stage(
             max_population_delta=max_pop_immediate,
         )
 
-    new_level = int(row["level"] or 1) + 1
+    new_level = 6 if auto_maxed_plane_base is not None else int(row["level"] or 1) + 1
     update_kwargs: dict[str, Any] = {
         "type_name": next_type,
         "level": new_level,
@@ -214,6 +234,12 @@ def upgrade_buildsite_stage(
         "exp_gain": exp_gain,
         "max_population_delta": max_pop_immediate,
     }
+    if auto_maxed_plane_base is not None:
+        repo.mark_migration_applied(
+            ctx.profile_id,
+            f"{repo._ROOM0_NEW_AIRPORT_PLANE_MIGRATION_PREFIX}{auto_maxed_plane_base}",
+        )
+        out["field_sync_required"] = True
     if promoted_warehouse:
         out["shed_capacity"] = update_kwargs["output_fill"]
         out["field_sync_required"] = True
@@ -226,6 +252,12 @@ def upgrade_buildsite_stage(
             out["field_sync_required"] = True
     if new_state != "1":
         obj_room_id = int(row["room_id"] if "room_id" in row.keys() and row["room_id"] is not None else ctx.room_id)
+        if obj_room_id == 0 and repo.is_new_airport_plane_unlock_trigger(next_type):
+            plane_res = repo.ensure_room0_new_airport_planes_maxed(ctx.profile_id)
+            materialized_planes = plane_res["spawned"] + plane_res["upgraded"]
+            if materialized_planes:
+                out["prebuilt_new_airport_planes"] = materialized_planes
+                out["field_sync_required"] = True
         unlocked_zones = unlock_zones_for_object(repo, catalog, ctx.profile_id, obj_room_id, next_type)
         if unlocked_zones:
             out["unlocked_zones"] = unlocked_zones

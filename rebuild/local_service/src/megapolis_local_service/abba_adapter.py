@@ -2,21 +2,23 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import json
 import re
 import struct
 import sys
 import zipfile
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 if __package__:
     from .classic_407 import BUS_STATION_RELOCATIONS, POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
-    from .models import BELTWAY_COINS_LIMIT_SCALE
+    from .models import BELTWAY_COINS_LIMIT_SCALE, SIGNAL_TOWER_COINS_LIMIT_SCALE
 else:  # Also support direct invocation of abba_adapter.py.
     from classic_407 import BUS_STATION_RELOCATIONS, POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
-    from models import BELTWAY_COINS_LIMIT_SCALE
+    from models import BELTWAY_COINS_LIMIT_SCALE, SIGNAL_TOWER_COINS_LIMIT_SCALE
 
 # Verified key-ID shift between 2018 4.07.22480 (`libaCity.so`) and 2026
 # live-rev83782-sidechannel `city_items_2.bin` (`abba\x02`).
@@ -1177,6 +1179,12 @@ CLASSIC_407_ROAD_SEGMENT_REQUIRE_REWIRE: dict[str, str] = {
     "bridge_leviathan_project_stage2": "bridge_leviathan_buildsite_real",
     "bridge_leviathan_project_stage3": "bridge_leviathan_stage1",
     "bridge_leviathan_project_stage4": "bridge_leviathan_stage1",
+    # `beltway_crossing2_free` is converted to a pre-built `railroad` `type: "fake"`
+    # tile, which `roads -> "0" -> fake_segments` `require:` does not match. Rewire
+    # the Spaceport spur (`(-37, 157..163)` & `(-37, 167..170)`) to its paired
+    # auto-placed `road_spaceport_place` (`626: beltway_crossing2_free`, `spaceport`
+    # feature), matching the `missile_base_road` spur pattern right below it.
+    "beltway_crossing2_free": "road_spaceport_place",
     **{
         f"beltway_{hub}_{src}": f"beltway_{hub}_{dst}"
         for hub in ("geo_quantum", "gelicon", "novum", "solar", "costalis", "smart")
@@ -1866,6 +1874,14 @@ BELTWAY_STATION_TAG_REV83782_KEY = 11180
 BELTWAY_STATION_TAG_407_KEY = 11190
 BELTWAY_COLLIDING_DICT_407_KEY = 11199
 BELTWAY_PROFIT_COEF_407_KEY = 108
+
+# `sqc::info::city_uber_telecom_info::read_from` (`0x015947fc`) reads `coins_limit`
+# from key 11388 (`i32`, shifted +21 from rev-83782's 11367 on `population_picker_base`).
+# Local-play QOL multiplier (`SIGNAL_TOWER_COINS_LIMIT_SCALE` from `models.py`) scales
+# positive `stage1..4` base ceilings (`35k/50k/85k/150k` -> `3.5M/5M/8.5M/15M`) while
+# leaving `0` buildsite foundations and `population_picker_up_base` modifiers untouched.
+SIGNAL_TOWER_COINS_LIMIT_REV83782_KEY = 11367
+SIGNAL_TOWER_COINS_LIMIT_407_KEY = 11388
 
 REV83782_TO_407_TRANSPORT_CONFIG_KEY_MAP: dict[int, int] = {
     10505: 10523,
@@ -3670,6 +3686,7 @@ def adapt_city_items_for_407(
     *,
     industrial_capacity_scale: int = INDUSTRIAL_CAPACITY_SCALE,
     beltway_coins_limit_scale: int = BELTWAY_COINS_LIMIT_SCALE,
+    signal_tower_coins_limit_scale: int = SIGNAL_TOWER_COINS_LIMIT_SCALE,
 ) -> dict[str, Any]:
     """Rewrite shifted rev-83782 object property IDs (top-level & nested) for 4.07.
 
@@ -3681,6 +3698,10 @@ def adapt_city_items_for_407(
         raise ValueError(f"industrial_capacity_scale must be >= 1, got {industrial_capacity_scale}")
     if beltway_coins_limit_scale < 1:
         raise ValueError(f"beltway_coins_limit_scale must be >= 1, got {beltway_coins_limit_scale}")
+    if signal_tower_coins_limit_scale < 1:
+        raise ValueError(
+            f"signal_tower_coins_limit_scale must be >= 1, got {signal_tower_coins_limit_scale}"
+        )
     raw = bytearray(Path(src_path).read_bytes())
     if len(raw) < 12 or raw[:4] != b"abba" or struct.unpack_from("<I", raw, 4)[0] != 2:
         raise ValueError(f"{src_path} is not a valid abba v2 city_items_2.bin file")
@@ -4275,6 +4296,7 @@ def adapt_city_items_for_407(
     industrial_station_limits_scaled = 0
     industrial_warehouse_rules_scaled = 0
     beltway_coins_limits_scaled = 0
+    signal_tower_coins_limits_scaled = 0
     remapped_by_id: dict[int, int] = {}
     remapped_nested: dict[str, int] = {}
     remapped_transport: dict[str, int] = {}
@@ -4416,6 +4438,7 @@ def adapt_city_items_for_407(
         mat53_pairs: list[tuple[str, int]] = []
         room_id_offs: list[int] = []
         beltway_key_locs: list[tuple[int, int, int]] = []
+        signal_tower_limit_val_off: int | None = None
         qtags_val_span: tuple[int, int] | None = None
         qtags_str_offs: list[tuple[int, str]] = []
         qtags_strs: list[str] = []
@@ -4450,6 +4473,8 @@ def adapt_city_items_for_407(
                 BELTWAY_COINS_LIMIT_407_KEY,
             ):
                 beltway_key_locs.append((k_off, k, vtag))
+            if k == SIGNAL_TOWER_COINS_LIMIT_REV83782_KEY and vtag == 0x04:
+                signal_tower_limit_val_off = pos + 1
 
             if k == 58 and vtag == 0x08:
                 type_name = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
@@ -5180,6 +5205,21 @@ def adapt_city_items_for_407(
             if bw_changed:
                 beltway_hubs_remapped += 1
 
+        if (
+            superclass == "population_picker_base"
+            and signal_tower_limit_val_off is not None
+            and signal_tower_coins_limit_scale != 1
+        ):
+            old_limit = struct.unpack_from("<i", raw, signal_tower_limit_val_off)[0]
+            if old_limit > 0:
+                struct.pack_into(
+                    "<i",
+                    raw,
+                    signal_tower_limit_val_off,
+                    old_limit * signal_tower_coins_limit_scale,
+                )
+                signal_tower_coins_limits_scaled += 1
+
         bw_station_for_place = BELTWAY_PLACE_TO_STATION.get(type_name)
         if (
             bw_station_for_place is not None
@@ -5726,6 +5766,8 @@ def adapt_city_items_for_407(
         "industrial_warehouse_rules_scaled": industrial_warehouse_rules_scaled,
         "beltway_coins_limit_scale": beltway_coins_limit_scale,
         "beltway_coins_limits_scaled": beltway_coins_limits_scaled,
+        "signal_tower_coins_limit_scale": signal_tower_coins_limit_scale,
+        "signal_tower_coins_limits_scaled": signal_tower_coins_limits_scaled,
         "remapped_counts": {str(k): v for k, v in sorted(remapped_by_id.items())},
         "remapped_nested_counts": dict(sorted(remapped_nested.items())),
         "remapped_transport_config_counts": dict(sorted(remapped_transport.items())),
@@ -7101,6 +7143,9 @@ def _adapt_room0_prebuilt_beltway_roads(text: str) -> tuple[str, dict[str, int]]
     bw_road_free_re = re.compile(
         r'(class:\s*["\']?)beltway_road(84|85|86|94)_free(["\']?)'
     )
+    bw_vert_tunnel89_re = re.compile(
+        r'(class:\s*["\']?)beltway_vert_tunnel([89])(?:_buildsite)?(["\']?)'
+    )
     bw_tunnel_re = re.compile(
         r'(class:\s*["\']?)(beltway_(?:uw|vert|hor)_tunnel\d+)(?:_buildsite|_autobuild|_fake)(["\']?)'
     )
@@ -7118,6 +7163,12 @@ def _adapt_room0_prebuilt_beltway_roads(text: str) -> tuple[str, dict[str, int]]
     def _rewrite_bw_class(body: str) -> str:
         body = bw_road_bs_re.sub(r"\1beltway_road\2\3", body)
         body = bw_road_free_re.sub(r"\1beltway_road\2\3", body)
+        # `beltway_vert_tunnel8/9_buildsite` complete into `beltway_vert_tunnel4/5` (key 69);
+        # `beltway_vert_tunnel8`/`9` finished classes do not exist in city_items_2_407.bin.
+        body = bw_vert_tunnel89_re.sub(
+            lambda m: f"{m.group(1)}beltway_vert_tunnel{'4' if m.group(2) == '8' else '5'}{m.group(3)}",
+            body,
+        )
         body = bw_tunnel_re.sub(r"\1\2\3", body)
         return body
 
@@ -7324,54 +7375,177 @@ def _adapt_room0_prebuilt_beltway_roads(text: str) -> tuple[str, dict[str, int]]
 
 
 def _restore_beltway_route_links(text: str) -> str:
-    """Restore the classic junctions and the route tags on the shared Inlet tunnel."""
-    # These records survive in rev-83782 as commented-out Ring Road tiles.
-    restored_positions = {(-105, y) for y in (*range(18, 26), *range(55, 60))}
+    """Restore all 20 classic 2018 Ring Road ground & underwater-tunnel sections
+    (`beltway_road1..14` + `beltway_tunnel1..6`) that rev-83782 commented out when
+    replacing them with post-2020 multi-stage projects, plus Hoover Bridge's route node
+    and the shared Inlet underwater tunnel tags."""
+    # All 20 replaced sections verified 0px against `beltway_road1..14_project_stage*`
+    # and `beltway_tunnel1..6_project_stage*` (pre-2020 `#      -` overlaps stay commented).
+    restored_positions: set[tuple[int, int]] = set()
+    # road1..3, road7..8 (original 5 sections)
+    restored_positions.update((-105, y) for y in (*range(18, 26), *range(55, 60)))
     restored_positions.update({(-87, 2), (-86, 1), *((x, 2) for x in range(-69, -64))})
     restored_positions.update((x, 176) for x in range(39, 44))
     restored_positions.update((x, 215) for x in range(16, 24))
+    # road4 (Ying-Yang -> Guron/Novum)
+    restored_positions.update({
+        (-74, 119), (-73, 120), (-72, 120), (-72, 121), (-71, 122), (-70, 122), (-70, 123),
+    })
+    # road6 (Ring -> Hoover Bridge), Hoover Bridge building node, road5 (Hoover -> Novum)
+    restored_positions.update((x, 177) for x in (*range(2, 9), 10))
+    restored_positions.update({
+        (-22, 169), (-23, 168), (-23, 167), (-24, 167), (-25, 166), (-25, 165), (-26, 165),
+    })
+    # road9..11 (Stone Tunnel Entry -> Rinofis -> Boomslang -> Suspension Bridge Exit -> Smart)
+    restored_positions.update({(134, 116), (135, 115), (136, 114), (137, 113), (138, 112)})
+    restored_positions.update((x, 90) for x in range(160, 168))
+    restored_positions.update({(210, 68), (210, 67), (210, 66)})
+    # road12..13 (Smart -> Greip Bridge -> Tunnel Exit 4)
+    restored_positions.update((210, y) for y in range(31, 39))
+    restored_positions.update({
+        (206, 2), (205, 2), (204, 1), (204, 0), (203, 0), (202, -1), (202, -2),
+    })
+    # road14 (Poloz/Solar -> Tunnel Exit 1)
+    restored_positions.update((-55, y) for y in range(-34, -26))
+    # tunnel1..3 (Tunnel Exit 4 -> Coral Island -> Aquapolis -> Tunnel Exit 5)
+    restored_positions.update((188 - k, -17 - k) for k in range(9))
+    restored_positions.update({(148, -44), (146, -44), (145, -44), (144, -44)})
+    restored_positions.update({(110, -44), (108, -44), (107, -44), (106, -44)})
+    # tunnel4 (map.train shared Business Island / Aquamarine -> Arena Inlet tunnel)
+    restored_positions.update({(83, -71), (83, -72), (83, -74), (83, -75), (83, -76)})
+    # tunnel5..6 (Tunnel Exit 1 -> Entry/Exit Harbor -> Arena vertical underwater tunnels)
+    restored_positions.update({
+        (-10, -105), (-8, -107), (-7, -108), (-6, -109), (-4, -111), (-3, -112),
+    })
+    restored_positions.update({
+        (-41, -74), (-40, -75), (-38, -77), (-37, -78), (-36, -79), (-34, -81),
+    })
+
     commented_node = re.compile(
         r"(?m)^      # - [^\n]+\n(?:^      #   [^\n]*\n)*"
-        r"|^#       - [^\n]+\n(?:^#         [^\n]*\n)*"
+        r"|^#       - [^\n]+\n(?:^# (?:        |#        )[^\n]*\n)*"
     )
     coord = re.compile(r"(?m)^        pos: \[(-?\d+), (-?\d+)\]")
+    has_synthesized_hoover_west = bool(re.search(r"(?m)^        pos: \[-27, 164\]", text))
+
+    route_requires = {
+        "beltway_ring_gelicon": "beltway_ring_stage1",
+        "beltway_ring_geo_quantum": "bridge_leviathan_stage1",
+        "beltway_costalis_ying_yang": "beltway_ying_yang_stage1",
+        "beltway_ying_yang_novum": "beltway_guron_stage1",
+        "beltway_novum_ring": "beltway_hoover_bridge_stage1",
+        "beltway_gelicon_smart": "beltway_stone_tunnel_entry_stage1",
+        "beltway_smart_aquamarine": "beltway_smart_stage3",
+        "beltway_arena_solar": "beltway_poloz_stage1",
+        "beltway_aquamarine_arena": "tunnel_inlet_out",
+    }
 
     def restore_node(match: re.Match[str]) -> str:
         block = re.sub(r"(?m)^      # ", "      ", match[0])
         block = re.sub(r"(?m)^# ", "", block)
         pos = coord.search(block)
-        if pos is None or tuple(map(int, pos.groups())) not in restored_positions:
+        if pos is None:
             return match[0]
-        tags = {
-            "beltway_ring_gelicon": "beltway_ring_stage1",
-            "beltway_ring_geo_quantum": "bridge_leviathan_stage1",
-            "beltway_costalis_ying_yang": "beltway_ying_yang_stage1",
-            "beltway_solar_costalis": (
-                "beltway_cobra_stage1" if -69 <= int(pos[1]) <= -65 else "beltway_costalis_stage3"
-            ),
-        }
-        route = next((key for key in tags if key in block), None)
-        if route is None:
+        xy = (int(pos[1]), int(pos[2]))
+        if xy not in restored_positions:
             return match[0]
-        if block.startswith("      - <<:"):
-            block += f'        require: "{tags[route]}"\n'
+        if xy == (-22, 169) and 'type: "building"' in block:
+            return block
+        if xy in {(83, -71), (83, -72), (83, -74), (83, -75), (83, -76)} and "undersea_tunnel_quest" in block:
+            if "require:" not in block:
+                block = block.replace(
+                    "        tags: [undersea_tunnel_quest, beltway_aquamarine_arena]\n",
+                    '        require: "tunnel_inlet_out"\n'
+                    "        tags: [undersea_tunnel_quest, beltway_aquamarine_arena]\n",
+                    1,
+                )
+            return block
+        if "beltway_solar_costalis" in block:
+            req = "beltway_cobra_stage1" if -69 <= xy[0] <= -65 else "beltway_costalis_stage3"
+        else:
+            route = next((key for key in route_requires if key in block), None)
+            if route is None:
+                return match[0]
+            req = route_requires[route]
+        # Restore doubly-commented `prev_pos:` links inside tunnel1/2/3 blocks.
+        block = re.sub(r"(?m)^#        prev_pos:", "        prev_pos:", block)
+        # Shore-end tile `(106, -44)` of tunnel3 matches `(144, -44)` (`uw_tunnel3`, 2-tile span)
+        # and `beltway_tunnel3_project_stage4` to 0px, closing the 1-tile open-water gap.
+        if xy == (106, -44):
+            block = block.replace("*beltway_uw_tunnel1_template", "*beltway_uw_tunnel3_template", 1)
+            block = block.replace('class: "beltway_uw_tunnel1_fake"', 'class: "beltway_uw_tunnel3"', 1)
+        # Normalize flipped prev/next orientation on road12 `(210, 33..31)` for a monotonic chain.
+        if xy == (210, 33):
+            block = block.replace("next_pos: [210, 34]\n        prev_pos: [210, 32]", "next_pos: [210, 32]\n        prev_pos: [210, 34]", 1)
+        elif xy == (210, 32):
+            block = block.replace("next_pos: [210, 33]\n        prev_pos: [210, 31]", "next_pos: [210, 31]\n        prev_pos: [210, 33]", 1)
+        elif xy == (210, 31):
+            block = block.replace("next_pos: [210, 32]\n        prev_pos: [210, 30]", "next_pos: [210, 30]\n        prev_pos: [210, 32]", 1)
+        if block.startswith("      - <<:") and "require:" not in block:
+            block += f'        require: "{req}"\n'
+        # Rev-83782 deleted tile `(-27, 164)` (the 7th tile of road5 between `(-26, 165)` and `(-27, 163)`).
+        if xy == (-26, 165) and not has_synthesized_hoover_west:
+            block += (
+                "\n      - <<: *beltway_road_template84\n"
+                "        pos: [-27, 164]\n"
+                "        prev_pos: [-26, 165]\n"
+                "        next_pos: [-27, 163]\n"
+                '        tags: ["railroad_novum_ring","beltway_novum_ring","beltway_road"]\n'
+            )
         return block
 
     text = commented_node.sub(restore_node, text)
     node = re.compile(r'(?ms)^      - [^\n]+\n.*?(?=^      - |^ {0,4}[\w\x22\x27]|\Z)')
-    # Match the entry with its route tag as coordinates are also used by railways.
-    edits = {
-        (-114, 35): ("beltway_costalis", "[-114, 64]", "[-105, 55]"),
-        (-114, 64): ("beltway_ying_yang", "prev_pos: [-114, 35]", "prev_pos: [-105, 59]"),
-        (-105, 17): ("beltway_solar_costalis", "# next_pos: [-105, 18]", "next_pos: [-105, 18]"),
-        (-88, 2): ("beltway_solar_costalis", "\n#        prev_pos: [-86, 1]", "\n        prev_pos: [-87, 2]"),
-        (-86, 1): ("beltway_solar_costalis", "prev_pos: [-88, 2]", "prev_pos: [-87, 2]"),
-        (-64, 2): ("beltway_solar_costalis", "# prev_pos: [-65, 2]", "prev_pos: [-65, 2]"),
-        (113, -44): ("beltway_smart_aquamarine", "\n#        prev_pos: [116, -47]", "\n        prev_pos: [116, -47]"),
-        (18, 172): ("beltway_ring_gelicon", "\n        next_pos: [44, 176]", "\n        next_pos: [39, 176]"),
-        (44, 176): ("beltway_ring_gelicon", "prev_pos: [18, 172]", "prev_pos: [43, 176]"),
-        (25, 216): ("beltway_ring_geo_quantum", "next_pos: [15, 215]", "next_pos: [23, 215]"),
-        (15, 215): ("beltway_ring_geo_quantum", "prev_pos: [25, 216]", "prev_pos: [16, 215]"),
+    # Match each entry with its route tag as coordinates are also used by railways.
+    edits: dict[tuple[int, int], tuple[str, list[tuple[str, str]]]] = {
+        (-114, 35): ("beltway_costalis", [("[-114, 64]", "[-105, 55]")]),
+        (-114, 64): ("beltway_ying_yang", [("prev_pos: [-114, 35]", "prev_pos: [-105, 59]")]),
+        (-105, 17): ("beltway_solar_costalis", [("# next_pos: [-105, 18]", "next_pos: [-105, 18]")]),
+        (-88, 2): ("beltway_solar_costalis", [("\n#        prev_pos: [-86, 1]", "\n        prev_pos: [-87, 2]")]),
+        (-86, 1): ("beltway_solar_costalis", [("prev_pos: [-88, 2]", "prev_pos: [-87, 2]")]),
+        (-64, 2): ("beltway_solar_costalis", [("# prev_pos: [-65, 2]", "prev_pos: [-65, 2]")]),
+        (-74, 118): ("beltway_ying_yang_novum", [("next_pos: [-60, 130]", "next_pos: [-74, 119]")]),
+        (-60, 130): ("beltway_ying_yang_novum", [("prev_pos: [-74, 118]", "prev_pos: [-70, 123]")]),
+        (-27, 163): ("beltway_novum_ring", [("prev_pos: [2, 177]", "prev_pos: [-27, 164]")]),
+        (18, 172): (
+            "beltway_ring_gelicon",
+            [
+                ("\n        next_pos: [44, 176]", "\n        next_pos: [39, 176]"),
+                ("\n        prev_pos: [2, 177]", "\n        prev_pos: [10, 177]"),
+            ],
+        ),
+        (44, 176): ("beltway_ring_gelicon", [("prev_pos: [18, 172]", "prev_pos: [43, 176]")]),
+        (25, 216): ("beltway_ring_geo_quantum", [("next_pos: [15, 215]", "next_pos: [23, 215]")]),
+        (15, 215): ("beltway_ring_geo_quantum", [("prev_pos: [25, 216]", "prev_pos: [16, 215]")]),
+        (127, 121): ("beltway_gelicon_smart", [("next_pos: [139, 111]", "next_pos: [134, 116]")]),
+        (139, 111): ("beltway_gelicon_smart", [("prev_pos: [127, 121]", "prev_pos: [138, 112]")]),
+        (151, 98): ("beltway_gelicon_smart", [("next_pos: [168, 90]", "next_pos: [160, 90]")]),
+        (168, 90): ("beltway_gelicon_smart", [("prev_pos: [151, 98]", "prev_pos: [167, 90]")]),
+        (209, 73): ("beltway_gelicon_smart", [("next_pos: [206, 47]", "next_pos: [210, 68]")]),
+        (206, 47): (
+            "beltway_smart",
+            [
+                ("- [209, 73]", "- [210, 66]"),
+                ("- [210, 30]", "- [210, 38]"),
+            ],
+        ),
+        (210, 30): ("beltway_smart_aquamarine", [("# prev_pos: [210, 31]", "prev_pos: [210, 31]")]),
+        (206, 3): ("beltway_smart_aquamarine", [("next_pos: [201, -2]", "next_pos: [206, 2]")]),
+        (201, -2): ("beltway_smart_aquamarine", [("prev_pos: [206, 3]", "prev_pos: [202, -2]")]),
+        (192, -13): ("beltway_smart_aquamarine", [("next_pos: [172, -31]", "next_pos: [188, -17]")]),
+        (172, -31): ("beltway_smart_aquamarine", [("prev_pos: [192, -13]", "prev_pos: [180, -25]")]),
+        (149, -44): ("beltway_smart_aquamarine", [("next_pos: [135, -47]", "next_pos: [148, -44]")]),
+        (135, -47): ("beltway_smart_aquamarine", [("prev_pos: [149, -44]", "prev_pos: [144, -44]")]),
+        (113, -44): ("beltway_smart_aquamarine", [("\n#        prev_pos: [116, -47]", "\n        prev_pos: [116, -47]")]),
+        (111, -44): ("beltway_smart_aquamarine", [("next_pos: [96, -47]", "next_pos: [110, -44]")]),
+        (96, -47): ("beltway_smart_aquamarine", [("prev_pos: [111, -44]", "prev_pos: [106, -44]")]),
+        (-57, -18): ("beltway_arena_solar", [("next_pos: [-55, -35]", "next_pos: [-55, -27]")]),
+        (-55, -35): ("beltway_arena_solar", [("# prev_pos: [-55, -34]", "prev_pos: [-55, -34]")]),
+        (-47, -71): ("beltway_arena_solar", [("next_pos: [-33, -82]", "next_pos: [-41, -74]")]),
+        (-33, -82): ("beltway_arena_solar", [("next_pos: [-47, -71]", "next_pos: [-34, -81]")]),
+        (-30, -88): ("beltway_arena_solar", [("\n#        next_pos: [-33, -82]", "\n        next_pos: [-33, -82]")]),
+        (-15, -100): ("beltway_arena_solar", [("next_pos: [-2, -113]", "next_pos: [-10, -105]")]),
+        (-2, -113): ("beltway_arena_solar", [("prev_pos: [-15, -100]", "prev_pos: [-3, -112]")]),
     }
 
     def restore_links(match: re.Match[str]) -> str:
@@ -7380,13 +7554,29 @@ def _restore_beltway_route_links(text: str) -> str:
         if pos is None:
             return block
         xy = tuple(map(int, pos.groups()))
+        # Rev-83782 overwrote `(9, 177)` in-place with a shortcut `[2, 177]` node linking
+        # `[18, 172]` straight to `[-27, 163]`. Restore that slot to `(9, 177)` now that
+        # the real `(2, 177)` -> Hoover Bridge `(-22, 169)` chain is uncommented.
+        if (
+            xy == (2, 177)
+            and "beltway_novum_ring" in block
+            and "next_pos: [-27, 163]" in block
+            and "prev_pos: [18, 172]" in block
+        ):
+            block = block.replace("pos: [2, 177]", "pos: [9, 177]", 1)
+            block = block.replace("next_pos: [-27, 163]", "next_pos: [8, 177]", 1)
+            block = block.replace("prev_pos: [18, 172]", "prev_pos: [10, 177]", 1)
+            return block
         edit = edits.get(xy)
         if edit and edit[0] in block:
-            block = block.replace(edit[1], edit[2], 1)
+            for old, new in edit[1]:
+                block = block.replace(old, new, 1)
             if xy == (-114, 35) and "          - [-105, 25]\n" not in block:
                 block = block.replace("          - [-105, 55]\n", "          - [-105, 55]\n          - [-105, 25]\n", 1)
         if xy == (116, -47) and "beltway_smart_aquamarine" in block and "next_pos:" not in block:
             block = block.replace("        pos: [116, -47]\n", "        pos: [116, -47]\n        next_pos: [113, -44]\n", 1)
+        if xy == (83, -78) and "undersea_tunnel_quest" in block and "prev_pos:" not in block:
+            block = block.replace("        next_pos: [83, -79]\n", "        next_pos: [83, -79]\n        prev_pos: [83, -76]\n", 1)
         if xy in {(83, -95), (83, -96), (83, -98)} and "tunnel_inlet_out" in block and "beltway_aquamarine_arena" not in block:
             block = block.replace("        tags: [undersea_tunnel_quest]\n", "")
             block = block.replace('        require: "tunnel_inlet_out"\n', '        require: "tunnel_inlet_out"\n        tags: [undersea_tunnel_quest, beltway_aquamarine_arena]\n', 1)
@@ -8080,6 +8270,9 @@ def extract_catalog_from_abba2(
         11189: "coins_limit",
         11208: "military_capacity",
         11215: "queue_length",
+        11388 if adapted_407 else 11367: "coins_limit",
+        11401 if adapted_407 else 11380: "population_to_coins_ratio",
+        11403 if adapted_407 else 11382: "gsm_resource_count",
         11404: "picker_coins_limit",
         11405: "picker_ratio",
     }
@@ -8102,6 +8295,7 @@ def extract_catalog_from_abba2(
         11280 if adapted_407 else 11270: "pump_resource",
         11281 if adapted_407 else 11271: "throughput",
         11285 if adapted_407 else 11275: "drill_resource",
+        11402 if adapted_407 else 11381: "gsm_resource",
         11415: "produce_item",
         11472: "launch_rocket",
         11779: "conveyor_branch",
@@ -8690,7 +8884,7 @@ def extract_catalog_from_abba2(
             if k in wanted_int_keys and vtag == 0x04:
                 val_int = struct.unpack_from("<i", buf, pos + 1)[0]
                 # Omit zero values on sparse expand/endgame-only fields to keep catalog compact.
-                if val_int != 0 or k not in (22, 49, 621, 10095, 11028, 11208, 11215, 11404, 11405):
+                if val_int != 0 or k not in (22, 49, 621, 10095, 11028, 11208, 11215, 11380, 11382, 11401, 11403, 11404, 11405):
                     entry[wanted_int_keys[k]] = val_int
                 pos += 5
             elif k in wanted_bool_keys and vtag == 0x01:
@@ -8784,6 +8978,14 @@ def extract_catalog_from_abba2(
                 entry["mining_tags"] = [
                     text_at(value) for _, value in fields(tag_pos) if buf[value] == 0x08
                 ]
+        if (qtag_pos := mining_fields.get(72)) is not None:
+            quest_tags = [
+                tag_s
+                for _, value in fields(qtag_pos)
+                if buf[value] == 0x08 and (tag_s := text_at(value)).endswith("_quest")
+            ]
+            if quest_tags:
+                entry["quest_tags"] = quest_tags
         if type_name.endswith("_res") and superclass == "city_object_base":
             for key, name in (
                 (11129, "mining_send_cost"),
@@ -9845,8 +10047,482 @@ CLASSIC_407_FLORA_TEXTURE_ALIASES: dict[str, str] = {
     "forest_tree_01": "forest_tree_1",
 }
 
+# Rev-83782 Room 0 `overlays.airport` (`prefix="a"`, `rect=[102, 92, 26, 14]`,
+# `source_img="Earth/overlay/flying_field.png"`) is offset by `(-46, -54)` `@2x` px
+# relative to 4.07's native `sqc_city_earth` + building projection (`O_407 = (15653, 11439)`
+# from `anchorPoint=[44,44]`, `offsetMap=[20053,15057]`, `sizeInPix=[39936,26496]`).
+# Rebaking the extracted foreground by `(+46, +54)` onto unshifted `earth_0` coastal
+# tiles under unused single-char prefix `"z"` (`rect=[102, 92, 26, 14]`) aligns all
+# runway fences/windsocks, taxiway centerlines, bus stalls, jet bridges, and beaches
+# simultaneously to 0 px while cache-busting old `earth_0_a_0_*` tiles automatically.
+AIRPORT_OVERLAY_REBAKE_PREFIX = "z"
+AIRPORT_OVERLAY_REBAKE_SHIFT_X = 46
+AIRPORT_OVERLAY_REBAKE_SHIFT_Y = 54
 
-def adapt_city_earth_for_407(src_dat: str | Path, dst_dat: str | Path) -> dict[str, Any]:
+
+def _png_chunk(tag: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+
+def _read_png_rgb(path: Path) -> tuple[int, int, bytes]:
+    """Decode an 8-bit PNG (RGB, RGBA, or indexed palette) into raw RGB bytes."""
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"Not a valid PNG file: {path}")
+    pos = 8
+    width = height = bit_depth = color_type = 0
+    palette: bytes = b""
+    idat_parts: list[bytes] = []
+    while pos < len(data):
+        chunk_len, chunk_type = struct.unpack(">I4s", data[pos : pos + 8])
+        chunk_data = data[pos + 8 : pos + 8 + chunk_len]
+        pos += 12 + chunk_len
+        if chunk_type == b"IHDR":
+            width, height, bit_depth, color_type, comp, filt, interlace = struct.unpack(">IIBBBBB", chunk_data)
+            if bit_depth != 8 or comp != 0 or filt != 0 or interlace != 0:
+                raise ValueError(
+                    f"Unsupported PNG format in {path}: bit_depth={bit_depth}, interlace={interlace}"
+                )
+        elif chunk_type == b"PLTE":
+            palette = chunk_data
+        elif chunk_type == b"IDAT":
+            idat_parts.append(chunk_data)
+        elif chunk_type == b"IEND":
+            break
+    bpp_map = {2: 3, 3: 1, 6: 4}
+    if color_type not in bpp_map:
+        raise ValueError(f"Unsupported PNG color_type {color_type} in {path}")
+    bpp = bpp_map[color_type]
+    stride = width * bpp
+    raw = zlib.decompress(b"".join(idat_parts))
+    recon = bytearray(height * stride)
+    src_off = 0
+    for y in range(height):
+        ftype = raw[src_off]
+        src_off += 1
+        row_start = y * stride
+        prev_start = row_start - stride
+        if ftype == 0:
+            recon[row_start : row_start + stride] = raw[src_off : src_off + stride]
+        elif ftype == 1:
+            for i in range(stride):
+                left = recon[row_start + i - bpp] if i >= bpp else 0
+                recon[row_start + i] = (raw[src_off + i] + left) & 0xFF
+        elif ftype == 2:
+            for i in range(stride):
+                up = recon[prev_start + i] if y > 0 else 0
+                recon[row_start + i] = (raw[src_off + i] + up) & 0xFF
+        elif ftype == 3:
+            for i in range(stride):
+                left = recon[row_start + i - bpp] if i >= bpp else 0
+                up = recon[prev_start + i] if y > 0 else 0
+                recon[row_start + i] = (raw[src_off + i] + ((left + up) >> 1)) & 0xFF
+        elif ftype == 4:
+            for i in range(stride):
+                a = recon[row_start + i - bpp] if i >= bpp else 0
+                b = recon[prev_start + i] if y > 0 else 0
+                c = recon[prev_start + i - bpp] if (y > 0 and i >= bpp) else 0
+                p = a + b - c
+                pa = abs(p - a)
+                pb = abs(p - b)
+                pc = abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                recon[row_start + i] = (raw[src_off + i] + pr) & 0xFF
+        else:
+            raise ValueError(f"Unsupported PNG filter {ftype} in {path}")
+        src_off += stride
+    if color_type == 2:
+        return width, height, bytes(recon)
+    if color_type == 6:
+        rgb = bytearray(width * height * 3)
+        rgb[0::3] = recon[0::4]
+        rgb[1::3] = recon[1::4]
+        rgb[2::3] = recon[2::4]
+        return width, height, bytes(rgb)
+    # color_type == 3 (indexed RGB palette)
+    rgb = bytearray(width * height * 3)
+    for i, pal_idx in enumerate(recon):
+        p3 = pal_idx * 3
+        d3 = i * 3
+        rgb[d3 : d3 + 3] = palette[p3 : p3 + 3]
+    return width, height, bytes(rgb)
+
+
+def _write_png(path: Path, width: int, height: int, pixels: bytes, *, color_type: int) -> None:
+    """Write a deterministic 8-bit PNG (color_type=2 RGB or color_type=6 RGBA)."""
+    bpp = 3 if color_type == 2 else 4
+    stride = width * bpp
+    if len(pixels) != height * stride:
+        raise ValueError(f"Pixel buffer length {len(pixels)} != {height * stride}")
+    raw = bytearray(height * (stride + 1))
+    for y in range(height):
+        dst_off = y * (stride + 1)
+        raw[dst_off] = 0
+        raw[dst_off + 1 : dst_off + 1 + stride] = pixels[y * stride : (y + 1) * stride]
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
+    idat = zlib.compress(bytes(raw), level=6)
+    payload = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_bytes(payload)
+    tmp.replace(path)
+
+
+def _is_coastal_water_or_sand(r: int, g: int, b: int) -> bool:
+    """Distinguish Room 0 coastal water/foam or yellow/tan sand from green grass."""
+    return (b > g - 20) or (r > 168 and (g - r) < 38)
+
+
+def _rebake_room0_airport_overlay(
+    room0: dict[str, Any],
+    airport: dict[str, Any],
+    cache_icity: Path,
+    out_icity: Path,
+    *,
+    shift_x: int = AIRPORT_OVERLAY_REBAKE_SHIFT_X,
+    shift_y: int = AIRPORT_OVERLAY_REBAKE_SHIFT_Y,
+    dst_prefix: str = AIRPORT_OVERLAY_REBAKE_PREFIX,
+) -> dict[str, Any]:
+    """Rebake Room 0 `overlays.airport` shifted by `(shift_x, shift_y)` onto unshifted `earth_0` tiles."""
+    common = room0.get("common") or {}
+    earth_prefix = str(common.get("prefix") or "earth_0")
+    tile = int(common.get("tile") or 128)
+    mip_size = int(common.get("mipSize") or 8)
+    bmap = room0.get("map")
+    rect = airport.get("rect")
+    src_prefix = str(airport.get("prefix") or "")
+    variants = airport.get("variants") or {}
+    amap = variants.get("data")
+    if not (isinstance(bmap, list) and isinstance(rect, list) and len(rect) == 4 and isinstance(amap, list)):
+        raise ValueError("Invalid Room 0 airport overlay schema for rebaking")
+
+    rx, ry, rw, rh = (int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3]))
+    max_extra_cols = (shift_x + tile - 1) // tile if shift_x > 0 else 0
+    max_extra_rows = (shift_y + tile - 1) // tile if shift_y > 0 else 0
+    if ry + rh > len(bmap) or (bmap and rx + rw > len(bmap[0])):
+        raise ValueError(f"Source airport rect [{rx}, {ry}, {rw}, {rh}] exceeds base earth map bounds")
+
+    # 1. Load source airport tiles (amap == '1' only; ignores unused snow-background leftovers)
+    src_tiles: dict[tuple[int, int], bytes] = {}
+    grass_candidates: dict[str, list[bytes]] = {}
+    first_grass_candidate: bytes | None = None
+    for r in range(rh):
+        row_str = str(amap[r])
+        for c in range(rw):
+            if c >= len(row_str) or row_str[c] != "1":
+                continue
+            tile_path = cache_icity / f"{earth_prefix}_{src_prefix}_0_{r}_{c}.png"
+            tw, th, trgb = _read_png_rgb(tile_path)
+            if tw != tile or th != tile:
+                raise ValueError(f"Unexpected tile size {tw}x{th} in {tile_path}")
+            src_tiles[(r, c)] = trgb
+            if bmap[ry + r][rx + c] == "0":
+                if first_grass_candidate is None:
+                    first_grass_candidate = trgb
+                digest = hashlib.md5(trgb).hexdigest()
+                grass_candidates.setdefault(digest, []).append(trgb)
+
+    if first_grass_candidate is None:
+        raise ValueError("No pure-grass reference tile found inside Room 0 airport overlay")
+    grass_rgb = max(grass_candidates.values(), key=len)[0]
+
+    # 2. Load unshifted base earth tiles across potential destination span (+1 lookahead for (+1,+1) bg match)
+    base_rgb: dict[tuple[int, int], bytes] = {}
+    max_r = min(rh + max_extra_rows + 1, len(bmap) - ry)
+    max_c = min(rw + max_extra_cols + 1, len(bmap[0]) - rx)
+    for r in range(max_r):
+        brow = bmap[ry + r]
+        for c in range(max_c):
+            if brow[rx + c] == "1":
+                bpath = cache_icity / f"{earth_prefix}_{ry + r}_{rx + c}.png"
+                bw, bh, brgb = _read_png_rgb(bpath)
+                if bw != tile or bh != tile:
+                    raise ValueError(f"Unexpected base tile size {bw}x{bh} in {bpath}")
+                base_rgb[(r, c)] = brgb
+
+    # 3. Auto-detect coastal background phase: rev-83782 `earth_0_a_0(gx, gy)` matches `earth_0(gx+1, gy+1)`
+    #    bit-for-bit on coastal tiles, whereas synthetic fixtures may be baked at (0, 0) or (+1, +1).
+    row_bytes = tile * 3
+    eq_00 = 0
+    eq_11 = 0
+    for (r, c), at in src_tiles.items():
+        bt = base_rgb.get((r, c))
+        if bt is None:
+            continue
+        for y in range(0, tile - 1, 4):
+            a_off = y * row_bytes
+            b0_off = y * row_bytes
+            b1_off = (y + 1) * row_bytes + 3
+            for x in range(0, tile - 1, 4):
+                k = x * 3
+                p = at[a_off + k : a_off + k + 3]
+                if p == bt[b0_off + k : b0_off + k + 3]:
+                    eq_00 += 1
+                if p == bt[b1_off + k : b1_off + k + 3]:
+                    eq_11 += 1
+    coastal_bg_shift = 1 if eq_11 > eq_00 else 0
+
+    # 4. Extract bit-exact foreground mask + source background canvas
+    width_px = rw * tile
+    height_px = rh * tile
+    orig_rgb = bytearray(width_px * height_px * 3)
+    src_bg_rgb = bytearray(width_px * height_px * 3)
+    mask = bytearray(width_px * height_px)
+    unknown_seam: list[tuple[int, int]] = []
+
+    for (r, c), at in src_tiles.items():
+        in_base = (r, c) in base_rgb
+        if not in_base and at == grass_rgb:
+            continue
+        for y in range(tile):
+            gy = r * tile + y
+            row_off = (gy * width_px + c * tile) * 3
+            at_row = at[y * row_bytes : (y + 1) * row_bytes]
+            orig_rgb[row_off : row_off + row_bytes] = at_row
+            m_base = gy * width_px + c * tile
+            if not in_base:
+                g_row = grass_rgb[y * row_bytes : (y + 1) * row_bytes]
+                src_bg_rgb[row_off : row_off + row_bytes] = g_row
+                if at_row != g_row:
+                    for x in range(tile):
+                        k = x * 3
+                        if at_row[k] != g_row[k] or at_row[k + 1] != g_row[k + 1] or at_row[k + 2] != g_row[k + 2]:
+                            mask[m_base + x] = 1
+            elif coastal_bg_shift == 0:
+                b_row = base_rgb[(r, c)][y * row_bytes : (y + 1) * row_bytes]
+                src_bg_rgb[row_off : row_off + row_bytes] = b_row
+                if at_row != b_row:
+                    for x in range(tile):
+                        k = x * 3
+                        if at_row[k] != b_row[k] or at_row[k + 1] != b_row[k + 1] or at_row[k + 2] != b_row[k + 2]:
+                            mask[m_base + x] = 1
+            else:
+                r2, y2 = divmod(gy + 1, tile)
+                bt_same = base_rgb.get((r2, c))
+                bt_next = base_rgb.get((r2, c + 1))
+                inner_bytes = (tile - 1) * 3
+                if bt_same is not None:
+                    b_slice = bt_same[y2 * row_bytes + 3 : (y2 + 1) * row_bytes]
+                    src_bg_rgb[row_off : row_off + inner_bytes] = b_slice
+                    if at_row[:inner_bytes] != b_slice:
+                        for x in range(tile - 1):
+                            k = x * 3
+                            if at_row[k] != b_slice[k] or at_row[k + 1] != b_slice[k + 1] or at_row[k + 2] != b_slice[k + 2]:
+                                mask[m_base + x] = 1
+                else:
+                    for x in range(tile - 1):
+                        unknown_seam.append((c * tile + x, gy))
+                if bt_next is not None:
+                    k2 = y2 * row_bytes
+                    br, bg_, bb = bt_next[k2], bt_next[k2 + 1], bt_next[k2 + 2]
+                    src_bg_rgb[row_off + inner_bytes : row_off + row_bytes] = bytes((br, bg_, bb))
+                    if at_row[inner_bytes] != br or at_row[inner_bytes + 1] != bg_ or at_row[inner_bytes + 2] != bb:
+                        mask[m_base + tile - 1] = 1
+                else:
+                    unknown_seam.append((c * tile + tile - 1, gy))
+
+    for gx, gy in unknown_seam:
+        if (
+            (gx > 0 and mask[gy * width_px + gx - 1])
+            or (gx + 1 < width_px and mask[gy * width_px + gx + 1])
+            or (gy > 0 and mask[(gy - 1) * width_px + gx])
+            or (gy + 1 < height_px and mask[(gy + 1) * width_px + gx])
+        ):
+            mask[gy * width_px + gx] = 1
+
+    # 5. Decontaminate left-bay water/sand overlap on real Room 0 airport (`rect=[102,92,26,14]`, `tile=128`),
+    #    where SQ's unshifted leftmost fence stub & Pole 0 overlapped the bay water/sand in tiles (7,0)-(7,1).
+    clean_rgb = bytearray(orig_rgb)
+    decontaminated_px = 0
+    if rx == 102 and ry == 92 and rw == 26 and rh == 14 and tile == 128:
+        for gy in range(900, 990):
+            for gx in range(105, 178):
+                idx = gy * width_px + gx
+                if not mask[idx]:
+                    continue
+                near_ws = False
+                for dy in range(-3, 4):
+                    for dx in range(-3, 4):
+                        n3 = ((gy + dy) * width_px + (gx + dx)) * 3
+                        if _is_coastal_water_or_sand(src_bg_rgb[n3], src_bg_rgb[n3 + 1], src_bg_rgb[n3 + 2]):
+                            near_ws = True
+                            break
+                    if near_ws:
+                        break
+                if near_ws:
+                    if 141 <= gx <= 157 and 900 <= gy <= 966:
+                        sx, sy = gx + 54, gy - 27
+                    else:
+                        sx, sy = gx + 50, gy - 25
+                        s3_chk = (sy * width_px + sx) * 3
+                        if _is_coastal_water_or_sand(
+                            src_bg_rgb[s3_chk], src_bg_rgb[s3_chk + 1], src_bg_rgb[s3_chk + 2]
+                        ) or (195 <= sx <= 211 and 875 <= sy <= 940):
+                            sx, sy = gx + 100, gy - 50
+                    s3 = (sy * width_px + sx) * 3
+                    o3 = idx * 3
+                    clean_rgb[o3 : o3 + 3] = orig_rgb[s3 : s3 + 3]
+                    decontaminated_px += 1
+
+    # 6. Size destination grid to exact shifted foreground span (at least rw x rh) and build unshifted base canvas
+    max_dx = -1
+    max_dy = -1
+    for gy in range(height_px):
+        dy = gy + shift_y
+        if dy < 0:
+            continue
+        m_row = gy * width_px
+        for gx in range(width_px):
+            if mask[m_row + gx]:
+                dx = gx + shift_x
+                if dx >= 0:
+                    if dx > max_dx:
+                        max_dx = dx
+                    if dy > max_dy:
+                        max_dy = dy
+    rw_new = max(rw, (max_dx // tile) + 1) if max_dx >= 0 else rw
+    rh_new = max(rh, (max_dy // tile) + 1) if max_dy >= 0 else rh
+    if ry + rh_new > len(bmap) or (bmap and rx + rw_new > len(bmap[0])):
+        raise ValueError(f"Rebaked airport rect [{rx}, {ry}, {rw_new}, {rh_new}] exceeds base earth map bounds")
+
+    width_new_px = rw_new * tile
+    height_new_px = rh_new * tile
+    dst_rgb = bytearray(width_new_px * height_new_px * 3)
+    dst_base_rgb = bytearray(width_new_px * height_new_px * 3)
+    for r in range(rh_new):
+        for c in range(rw_new):
+            bt = base_rgb.get((r, c), grass_rgb)
+            for y in range(tile):
+                di = ((r * tile + y) * width_new_px + c * tile) * 3
+                row_slice = bt[y * row_bytes : (y + 1) * row_bytes]
+                dst_rgb[di : di + row_bytes] = row_slice
+                dst_base_rgb[di : di + row_bytes] = row_slice
+
+    # 7. Composite shifted foreground onto destination canvas, unmixing grass-backed
+    #    chain-link fence wires & shadows cleanly wherever they kiss the south sandy beach.
+    new_tile_mask = [[0] * rw_new for _ in range(rh_new)]
+    unmixed_beach_px = 0
+    for gy in range(height_px):
+        dy = gy + shift_y
+        if dy < 0 or dy >= height_new_px:
+            continue
+        r_dst = dy // tile
+        m_row = gy * width_px
+        for gx in range(width_px):
+            if not mask[m_row + gx]:
+                continue
+            dx = gx + shift_x
+            if not (0 <= dx < width_new_px):
+                continue
+            c_dst = dx // tile
+            s3 = (m_row + gx) * 3
+            d3 = (dy * width_new_px + dx) * 3
+            fr, fg_, fb = clean_rgb[s3], clean_rgb[s3 + 1], clean_rgb[s3 + 2]
+            if (r_dst, c_dst) in base_rgb:
+                dr, dg, db = dst_base_rgb[d3], dst_base_rgb[d3 + 1], dst_base_rgb[d3 + 2]
+                if _is_coastal_water_or_sand(dr, dg, db):
+                    br, bg_, bb = src_bg_rgb[s3], src_bg_rgb[s3 + 1], src_bg_rgb[s3 + 2]
+                    if not _is_coastal_water_or_sand(br, bg_, bb):
+                        if fr <= br + 10 and fg_ <= bg_ + 10 and fb <= bb + 10:
+                            ratio = min(1.0, max(0.35, (fr + fg_ + fb) / max(1.0, br + bg_ + bb)))
+                            if ratio < 0.96:
+                                dst_rgb[d3] = int(dr * ratio)
+                                dst_rgb[d3 + 1] = int(dg * ratio)
+                                dst_rgb[d3 + 2] = int(db * ratio)
+                                new_tile_mask[r_dst][c_dst] = 1
+                                unmixed_beach_px += 1
+                            continue
+                        if fg_ > fr + 4 and fg_ > fb + 8 and (fg_ - fr) < 60 and (fg_ - fb) < 85:
+                            a_r = max(0.0, min(1.0, (fr - br) / max(1.0, 238.0 - br)))
+                            a_b = max(0.0, min(1.0, (fb - bb) / max(1.0, 240.0 - bb)))
+                            alpha = max(a_r, a_b)
+                            if alpha > 0.05:
+                                dst_rgb[d3] = min(255, int(alpha * 238 + (1.0 - alpha) * dr))
+                                dst_rgb[d3 + 1] = min(255, int(alpha * 242 + (1.0 - alpha) * dg))
+                                dst_rgb[d3 + 2] = min(255, int(alpha * 240 + (1.0 - alpha) * db))
+                                new_tile_mask[r_dst][c_dst] = 1
+                                unmixed_beach_px += 1
+                            continue
+                        if (fg_ - fr) >= 45 and (fg_ - fb) >= 75:
+                            continue
+            dst_rgb[d3] = fr
+            dst_rgb[d3 + 1] = fg_
+            dst_rgb[d3 + 2] = fb
+            new_tile_mask[r_dst][c_dst] = 1
+
+    # 8. Write clean 128x128 RGB tiles (only active cells) and RGBA mipmap (alpha 255 on '1', 0 on '0')
+    out_icity.mkdir(parents=True, exist_ok=True)
+    tile_glob = f"{earth_prefix}_{dst_prefix}_0_*.png"
+    for stale in out_icity.glob(tile_glob):
+        stale.unlink()
+
+    tiles_written = 0
+    tile_buf = bytearray(tile * row_bytes)
+    for r in range(rh_new):
+        for c in range(rw_new):
+            if not new_tile_mask[r][c]:
+                continue
+            for y in range(tile):
+                src_off = ((r * tile + y) * width_new_px + c * tile) * 3
+                tile_buf[y * row_bytes : (y + 1) * row_bytes] = dst_rgb[src_off : src_off + row_bytes]
+            out_tile = out_icity / f"{earth_prefix}_{dst_prefix}_0_{r}_{c}.png"
+            _write_png(out_tile, tile, tile, bytes(tile_buf), color_type=2)
+            tiles_written += 1
+
+    mip_w = rw_new * mip_size
+    mip_h = rh_new * mip_size
+    step = tile // mip_size
+    block_area = step * step
+    mip_rgba = bytearray(mip_w * mip_h * 4)
+    for r in range(rh_new):
+        for c in range(rw_new):
+            if not new_tile_mask[r][c]:
+                continue
+            for my in range(mip_size):
+                y0_ = r * tile + my * step
+                for mx in range(mip_size):
+                    x0_ = c * tile + mx * step
+                    sr = sg = sb = 0
+                    for dy in range(step):
+                        r3 = ((y0_ + dy) * width_new_px + x0_) * 3
+                        for dx in range(step):
+                            k = r3 + dx * 3
+                            sr += dst_rgb[k]
+                            sg += dst_rgb[k + 1]
+                            sb += dst_rgb[k + 2]
+                    di = ((r * mip_size + my) * mip_w + (c * mip_size + mx)) * 4
+                    mip_rgba[di] = sr // block_area
+                    mip_rgba[di + 1] = sg // block_area
+                    mip_rgba[di + 2] = sb // block_area
+                    mip_rgba[di + 3] = 255
+    _write_png(out_icity / f"{earth_prefix}_{dst_prefix}_0_mip.png", mip_w, mip_h, bytes(mip_rgba), color_type=6)
+
+    # 9. Update descriptor in-place
+    airport["prefix"] = dst_prefix
+    airport["rect"] = [rx, ry, rw_new, rh_new]
+    variants["data"] = ["".join("1" if v else "0" for v in row) for row in new_tile_mask]
+    return {
+        "rebaked": True,
+        "prefix": dst_prefix,
+        "rect": [rx, ry, rw_new, rh_new],
+        "tiles_written": tiles_written,
+        "mip_size": [mip_w, mip_h],
+        "coastal_bg_shift": coastal_bg_shift,
+        "decontaminated_px": decontaminated_px,
+        "unmixed_beach_px": unmixed_beach_px,
+    }
+
+
+def adapt_city_earth_for_407(
+    src_dat: str | Path,
+    dst_dat: str | Path,
+    *,
+    earth_asset_cache_dir: str | Path | None = None,
+    out_icity_dir: str | Path | None = None,
+    airport_shift_x: int = AIRPORT_OVERLAY_REBAKE_SHIFT_X,
+    airport_shift_y: int = AIRPORT_OVERLAY_REBAKE_SHIFT_Y,
+) -> dict[str, Any]:
     """Adapt rev-83782 city_earth.dat overlays and flora for Megapolis 4.07.
 
     1. 4.07's `earth_descriptor_room` JSON loader (libaCity.so `0xd277c0..0xd27814`)
@@ -9858,6 +10534,11 @@ def adapt_city_earth_for_407(src_dat: str | Path, dst_dat: str | Path) -> dict[s
        other earth overlays).
     2. Normalizes typoed flora texture names (`forest_tree_01` -> `forest_tree_1`)
        so 4.07 `sqc_flora_provider` (`0x00d2b38c`) loads every flora cluster cleanly.
+    3. When `earth_asset_cache_dir` is provided, rebakes Room 0 `overlays.airport`
+       (`flying_field.png`) by `(+46, +54)` `@2x` px onto unshifted `earth_0` tiles
+       under prefix `"z"` (`rect=[102, 92, 26, 14]`) into `out_icity_dir` (defaulting
+       to `<dst_dat_dir>/iCity`), aligning the airport apron, chain-link fences,
+       taxiways, bus stalls, and jet bridges to 0 px with 4.07's native building layer.
     """
     src = Path(src_dat)
     dst = Path(dst_dat)
@@ -9889,6 +10570,36 @@ def adapt_city_earth_for_407(src_dat: str | Path, dst_dat: str | Path) -> dict[s
                 if isinstance(vval, dict) and isinstance(vval.get("map"), list):
                     variants[vname] = vval["map"]
                     variants_unwrapped += 1
+
+    airport_rebake: dict[str, Any] = {
+        "rebaked": False,
+        "prefix": None,
+        "rect": None,
+        "tiles_written": 0,
+        "decontaminated_px": 0,
+        "unmixed_beach_px": 0,
+    }
+    if earth_asset_cache_dir is not None and rooms:
+        room0 = rooms[0]
+        if isinstance(room0, dict):
+            airport = (room0.get("overlays") or {}).get("airport")
+            if isinstance(airport, dict):
+                cur_prefix = airport.get("prefix")
+                if cur_prefix == "a":
+                    target_icity = Path(out_icity_dir) if out_icity_dir is not None else dst.parent / "iCity"
+                    airport_rebake = _rebake_room0_airport_overlay(
+                        room0,
+                        airport,
+                        Path(earth_asset_cache_dir),
+                        target_icity,
+                        shift_x=airport_shift_x,
+                        shift_y=airport_shift_y,
+                        dst_prefix=AIRPORT_OVERLAY_REBAKE_PREFIX,
+                    )
+                else:
+                    airport_rebake["prefix"] = cur_prefix
+                    airport_rebake["rect"] = airport.get("rect")
+
     dst.parent.mkdir(parents=True, exist_ok=True)
     encoded = (json.dumps(doc, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     # 4.07's read_stream_to_string() (libaCity.so 0x1f6a324) reads 8192-byte chunks and
@@ -9906,6 +10617,12 @@ def adapt_city_earth_for_407(src_dat: str | Path, dst_dat: str | Path) -> dict[s
         "overlays_scanned": overlays_scanned,
         "variants_unwrapped": variants_unwrapped,
         "flora_textures_fixed": flora_textures_fixed,
+        "airport_overlay_rebaked": airport_rebake["rebaked"],
+        "airport_overlay_prefix": airport_rebake["prefix"],
+        "airport_overlay_rect": airport_rebake["rect"],
+        "airport_overlay_tiles_written": airport_rebake["tiles_written"],
+        "airport_overlay_decontaminated_px": airport_rebake["decontaminated_px"],
+        "airport_overlay_unmixed_beach_px": airport_rebake["unmixed_beach_px"],
         "size": dst.stat().st_size,
     }
 
@@ -10583,31 +11300,133 @@ CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES: dict[str, tuple[int, int]] = {
 }
 
 
+def _build_abba3_earth_texture_record(
+    name: str,
+    md5_hex: str,
+    width: int,
+    height: int,
+    *,
+    rev: int = 168,
+    tile_size: int | None = None,
+) -> bytes:
+    """Build an `abba\\x03` textures_2.plist record for an `earth_0_*` PNG tile or mipmap."""
+    name_b = name.encode("utf-8")
+    fmt_b = b"png8888\x00"
+    md5_b = (md5_hex + "\x00").encode("ascii")
+    fields = [
+        struct.pack("<HBB", 12, 0x47, len(name_b)) + name_b,
+        struct.pack("<HBB", 17, 0x47, len(fmt_b)) + fmt_b,
+        struct.pack("<HBB", 37, 0x47, len(md5_b)) + md5_b,
+        struct.pack("<HBI", 14, 0x04, int(rev)),
+        struct.pack("<HBBii", 20, 0x49, 8, int(width), int(height)),
+    ]
+    if tile_size is not None:
+        ts_b = f"{{{int(tile_size)}, {int(tile_size)}}}\x00".encode("ascii")
+        fields.append(struct.pack("<HBB", 21, 0x47, len(ts_b)) + ts_b)
+    return bytes([0x40, len(fields)]) + b"".join(fields)
+
+
+def _collect_rebaked_earth_plist_records(
+    earth_tiles_dir: Path,
+    *,
+    prefix: str = AIRPORT_OVERLAY_REBAKE_PREFIX,
+) -> dict[str, bytes]:
+    """Scan `earth_tiles_dir` for `earth_0_<prefix>_0_*.png` and build exact `abba\\x03` records."""
+    records: dict[str, bytes] = {}
+    if not earth_tiles_dir.is_dir():
+        return records
+    pattern = f"earth_0_{prefix}_0_*.png"
+    tile_dim = 128
+    png_paths = sorted(earth_tiles_dir.glob(pattern), key=lambda p: p.stem)
+    for p in png_paths:
+        if not p.name.endswith("_mip.png"):
+            hdr = p.read_bytes()
+            if hdr[:8] == b"\x89PNG\r\n\x1a\n" and len(hdr) >= 24:
+                tile_dim = struct.unpack(">I", hdr[16:20])[0]
+                break
+    for p in png_paths:
+        raw = p.read_bytes()
+        if raw[:8] != b"\x89PNG\r\n\x1a\n" or len(raw) < 26:
+            raise ValueError(f"Invalid PNG in earth_tiles_dir: {p}")
+        w, h = struct.unpack(">II", raw[16:24])
+        md5_hex = hashlib.md5(raw).hexdigest()
+        is_mip = p.name.endswith("_mip.png")
+        records[p.stem] = _build_abba3_earth_texture_record(
+            p.stem,
+            md5_hex,
+            w,
+            h,
+            rev=1088 if is_mip else 168,
+            tile_size=tile_dim if is_mip else None,
+        )
+    return records
+
+
 def patch_textures_plist_anchors(
     plist_path: str | Path,
     anchor_overrides: dict[str, tuple[int, int]] | None = None,
+    *,
+    earth_tiles_dir: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Idempotently patch or insert `key 19` (`<ii` anchor) entries in an `abba\\x03` textures plist."""
+    """Idempotently patch `key 19` anchors and register rebaked `earth_0_z_0_*` PNGs in `abba\\x03` plist."""
     overrides = CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES if anchor_overrides is None else anchor_overrides
     path = Path(plist_path)
     raw = bytearray(path.read_bytes())
     if raw[:8] != b"abba\x03\x00\x00\x00":
         raise ValueError(f"Expected abba\\x03 header in {path}")
+
+    earth_prefix_tag = f"earth_0_{AIRPORT_OVERLAY_REBAKE_PREFIX}_0_"
+    scan_dir = Path(earth_tiles_dir) if earth_tiles_dir is not None else path.parent
+    desired_earth: dict[str, bytes] = {}
+    if earth_tiles_dir is not None or any(scan_dir.glob(f"{earth_prefix_tag}*.png")):
+        desired_earth = _collect_rebaked_earth_plist_records(scan_dir)
+    manage_earth = bool(desired_earth) or (earth_tiles_dir is not None)
+    pending_earth_names = sorted(desired_earth.keys())
+    pending_idx = 0
+
     out = bytearray(b"abba\x03\x00\x00\x00")
     pos = 8
     n = len(raw)
     patched = 0
     matched = 0
+    earth_added = 0
+    earth_updated = 0
+    earth_removed = 0
+    seen_earth: set[str] = set()
+
+    def _emit_pending_before(limit_name: str | None) -> None:
+        nonlocal pending_idx, patched, earth_added
+        while pending_idx < len(pending_earth_names):
+            ename = pending_earth_names[pending_idx]
+            if limit_name is not None and ename >= limit_name:
+                break
+            pending_idx += 1
+            if ename in seen_earth:
+                continue
+            erec = desired_earth[ename]
+            out.extend(struct.pack("<H", len(erec)))
+            out.extend(erec)
+            seen_earth.add(ename)
+            earth_added += 1
+            patched += 1
+
     while pos + 2 <= n:
         rlen = struct.unpack_from("<H", raw, pos)[0]
         rec_start = pos + 2
         rec_end = rec_start + rlen
         if rec_end > n:
+            if manage_earth:
+                _emit_pending_before(None)
             out.extend(raw[pos:])
+            pos = n
             break
         rec_bytes = bytearray(raw[rec_start:rec_end])
         p = 0
         tag = rec_bytes[0] if rec_bytes else 0
+        name_str = ""
+        anc_val_off: int | None = None
+        cnt = 0
+        hdr_len = 0
         if tag in (0x40, 0x80):
             p += 1
             if tag == 0x40:
@@ -10618,8 +11437,6 @@ def patch_textures_plist_anchors(
                 cnt = struct.unpack_from("<H", rec_bytes, p)[0]
                 p += 2
                 hdr_len = 3
-            name_str = ""
-            anc_val_off: int | None = None
             for _ in range(cnt):
                 if p + 3 > len(rec_bytes):
                     break
@@ -10660,6 +11477,21 @@ def patch_textures_plist_anchors(
                     pass
                 else:
                     break
+            if manage_earth and name_str:
+                _emit_pending_before(name_str)
+            if manage_earth and name_str.startswith(earth_prefix_tag):
+                if name_str in desired_earth:
+                    want_rec = desired_earth[name_str]
+                    if bytes(rec_bytes) != want_rec:
+                        rec_bytes = bytearray(want_rec)
+                        earth_updated += 1
+                        patched += 1
+                    seen_earth.add(name_str)
+                else:
+                    earth_removed += 1
+                    patched += 1
+                    pos = rec_end
+                    continue
             if name_str in overrides:
                 matched += 1
                 desired = overrides[name_str]
@@ -10681,7 +11513,9 @@ def patch_textures_plist_anchors(
         out.extend(rec_bytes)
         pos = rec_end
     else:
-        if pos < n:
+        if manage_earth:
+            _emit_pending_before(None)
+        if pos < n and not (n - pos == 1 and raw[pos] == 0):
             out.extend(raw[pos:])
     if patched:
         if len(out) % 8192 == 0:
@@ -10689,7 +11523,16 @@ def patch_textures_plist_anchors(
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_bytes(bytes(out))
         tmp.replace(path)
-    return {"path": str(path), "matched": matched, "patched": patched, "size": len(out) if patched else len(raw)}
+    return {
+        "path": str(path),
+        "matched": matched,
+        "patched": patched,
+        "earth_records_added": earth_added,
+        "earth_records_updated": earth_updated,
+        "earth_records_removed": earth_removed,
+        "earth_records_total": len(desired_earth),
+        "size": len(out) if patched else len(raw),
+    }
 
 
 def main() -> None:
@@ -10746,6 +11589,18 @@ def main() -> None:
         help="Optional: unwrap rev-83782 city_earth.dat overlay variant objects into 4.07 row arrays",
     )
     parser.add_argument(
+        "--earth-asset-cache-dir",
+        type=Path,
+        default=None,
+        help="Optional: read-only iCity/ asset cache directory used by --adapt-city-earth to rebake Room 0 airport overlay tiles",
+    )
+    parser.add_argument(
+        "--earth-out-icity-dir",
+        type=Path,
+        default=None,
+        help="Optional: output iCity/ directory for rebaked earth overlay tiles (defaults to <DST_DAT_DIR>/iCity when --earth-asset-cache-dir is set)",
+    )
+    parser.add_argument(
         "--adapt-city-quests",
         nargs=2,
         metavar=("SRC_QUESTS_YML", "DST_QUESTS_YML"),
@@ -10772,12 +11627,19 @@ def main() -> None:
         default=BELTWAY_COINS_LIMIT_SCALE,
         help=f"Multiplier for Ring Road hub coins_limit values on beltway_transportation_base objects (default: {BELTWAY_COINS_LIMIT_SCALE}; pass 1 for strict 2018 baseline)",
     )
+    parser.add_argument(
+        "--signal-tower-coins-limit-scale",
+        type=int,
+        default=SIGNAL_TOWER_COINS_LIMIT_SCALE,
+        help=f"Multiplier for GSM Signal Tower base coins_limit values on population_picker_base objects (default: {SIGNAL_TOWER_COINS_LIMIT_SCALE}; pass 1 for strict 2018 baseline)",
+    )
     args = parser.parse_args()
     report = adapt_city_items_for_407(
         args.src,
         args.dst,
         industrial_capacity_scale=args.industrial_capacity_scale,
         beltway_coins_limit_scale=args.beltway_coins_limit_scale,
+        signal_tower_coins_limit_scale=args.signal_tower_coins_limit_scale,
     )
     print(json.dumps(report, indent=2))
     extracted_catalog: dict[str, dict[str, Any]] | None = None
@@ -10812,7 +11674,11 @@ def main() -> None:
         z_report = adapt_object_images_zip_for_407(ui_zip_path, baseline_apk=args.baseline_apk)
         print(json.dumps(z_report, indent=2))
     if args.adapt_city_earth:
-        e_report = adapt_city_earth_for_407(*args.adapt_city_earth)
+        e_report = adapt_city_earth_for_407(
+            *args.adapt_city_earth,
+            earth_asset_cache_dir=args.earth_asset_cache_dir,
+            out_icity_dir=args.earth_out_icity_dir,
+        )
         print(json.dumps(e_report, indent=2))
     if args.adapt_city_quests:
         q_report = adapt_city_quests_for_407(
@@ -10821,7 +11687,10 @@ def main() -> None:
         )
         print(json.dumps(q_report, indent=2))
     for plist_path in args.patch_textures_plist:
-        p_report = patch_textures_plist_anchors(plist_path)
+        earth_dir = args.earth_out_icity_dir
+        if earth_dir is None and args.adapt_city_earth and args.earth_asset_cache_dir is not None:
+            earth_dir = args.adapt_city_earth[1].parent / "iCity"
+        p_report = patch_textures_plist_anchors(plist_path, earth_tiles_dir=earth_dir)
         print(json.dumps(p_report, indent=2))
     hierarchy_path = args.merge_hierarchy[2] if args.merge_hierarchy else args.dst.with_name("city_hierarchy_407.yml")
     requests_path = args.dst.with_name("city_requests.yml")

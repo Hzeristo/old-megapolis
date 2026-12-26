@@ -518,6 +518,12 @@ BELTWAY_COINS_LIMIT_SCALE = 10
 BELTWAY_BASE_FILL_SECONDS = 14400
 BELTWAY_PASSIVE_RATE_SCALE = 2
 
+# Local-play QOL scaling for Room-0 GSM Signal Towers (`population_picker_base`):
+# 100x base coin storage ceiling (`11388`, remapped from rev-83782 `11367`) on
+# stage1..4 (`3.5M / 5M / 8.5M / 15M`, buildsite remains `0`); modifier buildings
+# (`population_picker_up_base`, `11404`/`11405`) remain unscaled.
+SIGNAL_TOWER_COINS_LIMIT_SCALE = 100
+
 
 class ServiceError(Exception):
     def __init__(self, code: str, message: str, details: dict[str, Any] | None = None):
