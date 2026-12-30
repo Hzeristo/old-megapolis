@@ -104,7 +104,8 @@ static void testGraphics(Machine& m) {
     GLES(glBindAttribLocation)(program, 2, "col");
     GLES(glLinkProgram)(program);
     GLES(glGetProgramiv)(program, GL_LINK_STATUS, &linked);
-    check(linked && !SpriteBatch::match(gl, program), "unknown shader falsely matched");
+    bool terrain = false;
+    check(linked && !SpriteBatch::match(gl, program, terrain) && !terrain, "unknown shader falsely matched");
     GLES(glUseProgram)(program);
     batch.original = batch.current = program;
     batch.fromMatrix = GLES(glGetUniformLocation)(program, "mat");
@@ -129,9 +130,7 @@ static void testGraphics(Machine& m) {
     GLES(glGenBuffers)(1, &gl.ibo);
     GLES(glBindBuffer)(GL_ELEMENT_ARRAY_BUFFER, gl.ibo);
     GLES(glBufferData)(GL_ELEMENT_ARRAY_BUFFER, sizeof elements, elements, GL_STATIC_DRAW);
-    auto& ib = gl.indices[gl.ibo];
-    ib.resize(sizeof elements);
-    memcpy(ib.data(), elements, ib.size());
+    gl.indices[gl.ibo].replace(sizeof elements, elements);
     for (u32 i = 0; i < 3; i++) {
         gl.attribs[i] = {true,
                          i == 2 ? 4u : 2u,
@@ -144,7 +143,7 @@ static void testGraphics(Machine& m) {
     }
     GLES(glEnable)(GL_BLEND);
     GLES(glBlendFunc)(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    auto draw = [&](bool merge) {
+    auto draw = [&](bool merge, bool partial = false) {
         m.opt.sprites = merge;
         GLES(glClearColor)(0.25f, 0.5f, 0.75f, 0.5f);
         GLES(glClear)(GL_COLOR_BUFFER_BIT);
@@ -166,7 +165,7 @@ static void testGraphics(Machine& m) {
                 p[19] = 190;
             }
             r[0] = GL_TRIANGLES;
-            r[1] = 6;
+            r[1] = partial && (i == 5 || i == 16) ? 3 : 6;
             r[2] = GL_UNSIGNED_SHORT;
             r[3] = 0;
             m.glCall("glDrawElements");
@@ -288,6 +287,12 @@ static void testGraphics(Machine& m) {
     GLES(glGetIntegerv)(GL_ELEMENT_ARRAY_BUFFER_BINDING, &element);
     GLES(glGetIntegerv)(GL_ACTIVE_TEXTURE, &unit);
     check(u32(current) == program && u32(element) == gl.ibo && unit == GL_TEXTURE0, "sprite state restore");
+    auto mixed = draw(false, true);
+    const auto prior = batch.stream.allocations;
+    batch.stream.cursor = SpriteIndices::capacity - 4;
+    check(draw(true, true) == mixed && batch.stream.regular && batch.stream.irregular &&
+              batch.stream.allocations > prior && batch.stream.allocations < batch.stream.writes,
+          "stream wrap, mixed indices or dynamic VBO reuse");
     batch.close(gl, m.textures);
     GLES(glUseProgram)(0);
     GLES(glDeleteProgram)(program);

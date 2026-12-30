@@ -52,8 +52,15 @@ void Machine::pngTrap(u32 n, bool foregroundWork) {
                 bool native =
                     (opt.fastPng || opt.verifyPng) && png.prepare(bus, c, src, r[1], opt.verifyPng, job);
                 if (native) {
-                    // Small images and idle intervals seldom cover a full round trip.
-                    if (foregroundWork && c.pitch * c.height >= 131072 && dispatchWorker(job)) {
+                    if (decodePool && threadId != MAIN_THREAD &&
+                        images.submit(*decodePool, bus, threadId, c, r[1], job, r[0])) {
+                        threads.at(threadId).wait = Wait::Decode;
+                        yielding = true;
+                        return;
+                    }
+                    // Preserve the original second-core experiment when the pool is off.
+                    if (!decodePool && foregroundWork && c.pitch * c.height >= 131072 &&
+                        dispatchWorker(job)) {
                         // The caller owns both buffers until read_image returns.
                         // Keep the metadata until native completion or ARM fallback.
                         png.active[threadId] = move(c);

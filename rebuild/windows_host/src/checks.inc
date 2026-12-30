@@ -161,6 +161,47 @@ static void testTextures() {
           "PNG data or stream position");
     check(!decodePng(image, 47, 2, 1, 8, rgba, &used) && !decodePng(image, sizeof image, 3, 1, 12, rgba, &used),
           "truncated or mismatched PNG");
+    {
+        decoding::Pool pool(2, 2 * (sizeof image + 8));
+        decoding::Request request{decoding::Kind::Png, 8, 2, 1, 8};
+        vector<u8> source(begin(image), end(image));
+        auto a = pool.submit(request, source);
+        auto bad = pool.submit(request, {source.data(), 47});
+        source.assign(source.size(), 0);
+        check(a && bad && !pool.submit(request, image), "decode budget");
+        pool.stop();
+        check(a->ready() && a->success && a->used == used &&
+                  equal(a->output.begin(), a->output.end(), begin(plain)) && bad->ready() && !bad->success &&
+                  pool.finished == 2 && pool.failed == 1 && !pool.submit(request, image),
+              "decode lifetime, truncation or shutdown");
+        Bus b;
+        const auto rows = b.allocate(4), stream = b.allocate(16, true), src = b.copy(image, sizeof image);
+        const auto dst = b.allocate(8, true);
+        b.store(stream + 4, src);
+        b.store(stream + 8, u32(sizeof image));
+        b.store(stream + 12, 32u);
+        b.store(rows, dst);
+        PngQueue::Read item{{123, 2, 1, 8, dst, stream}, a, rows, 0, 32, src, 0, 0};
+        check(PngQueue::unchanged(b, item), "PNG snapshot");
+        b.store(rows, dst + 1);
+        check(!PngQueue::unchanged(b, item), "stale PNG rows");
+        b.store(rows, dst);
+        b.store<u8>(src + 10, 0xff);
+        check(!PngQueue::unchanged(b, item), "stale PNG bytes");
+        PngQueue pending;
+        PngBridge bridge;
+        TextureStats stats;
+        array<u32, 16> regs{};
+        regs[1] = rows;
+        regs[8] = 8;
+        regs[14] = 123;
+        regs[15] = PngBridge::GATES + 6;
+        pending.finish(b, item, bridge, stats, 5, regs, 0x10000000, false);
+        check(regs[15] == 0x11fa0ff8 && regs[14] == PngBridge::GATES + 9 && bridge.fallback == 1 &&
+                  b.load<u64>(dst) == 0 && b.load<u32>(stream + 12) == 32,
+              "stale PNG published");
+        puts("PASS decode workers, bounded input snapshots, invalidation and shutdown");
+    }
     memcpy(rgba, plain, sizeof rgba);
     PixelLoops::transform(PixelLoops::Premultiply, rgba, rgba, 2);
     const u8 premult[] = {128, 32, 8, 128, 0, 0, 0, 0};
@@ -1143,6 +1184,10 @@ static void testServices(Machine& m) {
     testMotion();
     testWheel();
     testCameraBinding();
+    testJitSampler(m);
+    testIndexRanges();
+    testResourceAhead();
+    testSpriteRuns();
     testTextures();
     testQuestQueries();
     testIncremental();

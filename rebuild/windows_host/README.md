@@ -115,6 +115,57 @@ python -B rebuild/windows_host --help
 
 `-Metrics` 下用 `spatial.csv` 的 `frame` 关联命令帧。`elapsed_us` 从首个主对象到主链表遍历完毕，包含保留的 ARM 操作。`objects` 和 `direct` 是主对象总数与可直接处理数。`parts` 为随主对象处理的部件数，`reused` 为复用归组的矩形数。`hits` 为可直接处理的入格次数，`writes` 只统计实际改写的对象指针。`growth` 记录因容量回退的组数。对拍时 `boxes` 统计 ARM 实际产生的边界，`checked` 包括每格原有的公共对象。对拍开销不用于性能比较。
 
+### SVC 计时和 JIT 热点
+
+`-Metrics`（`--metrics`）从构造函数开始精确计数，每 251 次调度出口取一次计时样本。`-FullTiming`（`--full-timing`）开启逐次计时，同时启用指标。该模式会增加开销，比较帧时间要在相同的采样设置下进行。
+
+| 文件 | 口径 |
+|---|---|
+| `svc.csv` | 按阶段、执行角色和 SVC 编号归类。0 表示时间片结束，3 是返回陷阱。主线程、协作线程和第二核心交回的请求分别记为 `main`、`guest`、`handoff`。 |
+| `costs.csv` | 同一批出口按导入名、JNI 和其余出口（兼容旧列名 `yield`）汇总。两张表的 `calls`、`samples`、`jit_ns`、`shim_ns` 分别对账，不能相加。后两列只累计计时样本，分别覆盖出口前的执行和宿主处理。 |
+| `worker.csv` | 第二核心每次任务的实际 ticks、JIT 时间和解码时间。对应 `handoff` 的主执行器 JIT 时间为零，避免重复归因。 |
+| `jit.csv` | [采样器](src/jit_profile.h)按抖动的访客 tick 预算采集块边界 PC，原地继续执行。镜像外的门记录调用者或标记为 `external`。采样份额估计访客指令分布，不等于 x64 墙钟时间。 |
+| `slices.csv` | 原协作调度时间片的退出位置，不含单纯的采样停顿。 |
+
+`-JitPeriod`（`--jit-period`）的默认平均周期为 65536，设为 0 只关闭 PC 采样。[汇总工具](profile_run.py)可以按帧范围和访客线程筛选 PC，407 为主线程。帧 0 含启动阶段。存在本机只读反汇编索引时按函数区间归并，否则保留原始地址。SVC 表始终覆盖整个会话。
+
+```powershell
+.\Preview_Megapolis_407_Win64.cmd -Metrics
+# 退出后把会话目录名填入 $run
+$run = 'desktop-xxxxxxxx'
+python -B rebuild/windows_host/profile_run.py $run --worker 407 --first 1 --limit 15 --out "rebuild/local_service/data/scratch-winhost/$run/profile.json"
+```
+
+### Dynarmic 寄存器实验
+
+固定的 x64 A32 后端只有在关闭逐访存中止检查时才执行 `GetSetElimination`。[寄存器策略](src/jit_policy.h)保留所有其他安全优化，不启用 unsafe 标志。只允许在隔离预览中选择后两项，读写排练和正式存档都保留精确检查。
+
+| `-Registers` / `--registers` | 逐访存中止检查 | 消除冗余寄存器读写 |
+|---|---|---|
+| `guarded`（默认） | 开 | 后端跳过 |
+| `control` | 关 | 关 |
+| `eliminate` | 关 | 开 |
+
+固定同一份独立快照、纹理缓存、画面、路线和帧率设置，交错运行三组。用 `control` 与 `eliminate` 分离寄存器优化收益。`guarded` 与 `control` 的差值反映中止检查成本。前两种检查语义不等价，不能用性能结果证明异常时的中止位置相同。
+
+### 精灵提交和资源解码
+
+`-SpriteRuns native`（桌面默认，Python 加 `--sprite-runs --sprites native --upstream`）沿用 4.07 原版绘制顺序。[地表遍历](src/sprite_runs.h)只接管驻留的普通地表块，保留原版专用着色器和逐次绘制。[道路遍历](src/road_sprites.h)从成功的单块绘制继续检查后续对象，保留筛选、图集方向和资源状态。需要加载、存在观察者、状态不匹配或进入特殊材质时，从首个未消费对象继续执行原循环。`-SpriteRuns off` 只关闭成段接管。`-SpriteRuns compare` 用 ARM 对拍数据、游标和资源写入，再检查四边形和像素，限隔离预览或排练。
+
+[索引缓存](src/index_buffer.h)随缓冲区数据替换、局部更新和删除失效，不保留可被客体覆盖的数组地址。[顶点上传](src/sprite_stream.h)按以下模式独立切换。
+
+| `-SpriteBuffers` / `--sprite-buffers` | 索引与顶点 |
+|---|---|
+| `direct` | 逐次扫描、重排并上传索引，每批重新提交顶点存储 |
+| `indexed`（Python 默认） | 复用验证过的索引范围和原始四边形绕序，混合批次恢复完整索引 |
+| `stream` | 在 `indexed` 上复用动态 VBO，追加到空余区间，回绕时重新申请存储 |
+| `shared` | 在 `indexed` 上允许多个纹理批次共用一次顶点上传 |
+| `packed`（桌面默认） | 同时启用动态 VBO 和多批次共享上传 |
+
+`-DecodeThreads`（`--decode-threads`）取 0 至 4，0 同步解码。桌面默认 2，Python 默认 0。[解码池](src/decode_pool.h)只持有输入副本和私有输出，任务缓冲合计最多 64 MiB。[PNG 适配器](src/png_queue.h)只暂停对应的后台访客线程，主执行器核验原流、输入、偏移和行表后才发布。队列满时同步处理。
+
+`-DecodePrefetch`（`--decode-prefetch`）在池开启时选择[预解码](src/resource_ahead.h)。默认 `frames` 只预测同一 SQF 动画的后两帧。`textures` 只试验 SQI 纹理，`all` 两者都开，`off` 只保留后台 PNG。预取结果必须与当前压缩输入逐字节一致，迟到时直接按原同步路径处理。日志中的 `issued` 统计派发任务，`hits` 统计可重复使用的成功读取，`late` 统计尚未完成的请求。
+
 ### 并行实验
 
 验证冷加载或并行时，可以单次加 `-NoTextureCache` 跳过桌面纹理缓存的读取和写回。原缓存文件保留。若当前视野已全部命中热缓存，第二个核心可能没有拿到任何任务，验收工具不会把空跑算成并行成功。
@@ -123,7 +174,7 @@ python -B rebuild/windows_host --help
 .\Preview_Megapolis_407_Win64.cmd -Parallel -NoTextureCache -Fps 0 -Metrics
 ```
 
-预览或隔离读写排练可以加 `-Parallel`（Python 入口用 `--parallel --fast-memory --inline-atomics`）。[第二个 ARM 核心](src/parallel.h)在另一条 Windows 线程上处理后台线程的长时间片、大图解码及后续 ARM 代码。两个核心共享独占监视器和已映射的客体内存。主线程接回 SVC，处理堆分配、图形、JNI 和存档。无法启用直接内存时会回到协作调度，此时并行验收会明确失败。此开关仅供隔离实验，不能与 `-Reference` 合用。
+预览或隔离读写排练可以加 `-Parallel`（Python 入口用 `--parallel --fast-memory --inline-atomics`）。[第二个 ARM 核心](src/parallel.h)在另一条 Windows 线程上处理访客后台线程的长时间片。关闭独立解码池时，第二核心还可以承接大图 PNG 和后续 ARM 代码。两个核心共享独占监视器和已映射的客体内存。主线程接回 SVC，处理堆分配、图形、JNI 和存档。无法启用直接内存时会回到协作调度，此时并行验收会明确失败。此开关仅供隔离实验，不能与 `-Reference` 合用。
 
 退出后 `parallel` 日志的 `jobs`、`ticks`、`svc` 和 `png` 分别统计派发数、第二核心的客体计时单位、交回宿主的调用数和分发的图片数。`overlap` 是主执行器退出 JIT 时观察到第二个 JIT 仍在运行的次数。`waited_us` 统计调度器等待回收任务的时间。评估时同时对照镜头切换后的帧间隔、贴图完成时间及画面。
 
@@ -143,7 +194,7 @@ python -B rebuild/windows_host --original --bias 0x50000000 --until frame --fram
 - `--until` 支持 `create`、`paths`、`device`、`init`、`resume`、`surface`、`frame`。无窗口时使用 EGL pbuffer。`--original` 使用只读原始 APK，`--no-leaves` 让短字符串、除法、清零和复制等小函数回到宿主。环境变量 `A32_CHECKED=1` 关闭 JIT 直接映射、页表及内联独占访问。
 - 在隔离副本里使用 `--quests compare`、`--city-scans compare`、`--strings compare` 或 `--deflate compare` 逐次核对原 ARM 查询、分支、写入、字符串生命周期和资源块内容。`--sprites compare --upstream` 逐次比较符合条件的四边形、图形调用顺序和批处理状态，并抽样真实顶点及纹理，在独立帧缓冲上逐字节比较合批结果。对照模式会增加读回及计算开销，不能用于计时或正式存档。
 - `-HiddenTest` 使用隐藏的 Win32 交换链，定期截帧，减少不可见窗口的提交。只在隔离环境使用。缺输入导致的测试跳过不能算验收通过。
-- `-Metrics` 记录 `frames.csv`、`costs.csv` 和 `slices.csv`，分别用于查帧耗时与显存、本地调用开销及 ARM 时间片结束位置。帧耗时在 Present 之前采集，完整帧间隔用相邻的 `unix_us` 计算。合批时 `batches.csv` 的 `original` 与 `frames.csv` 的 `draws` 都是逻辑绘制数。`upstream` 是提前收走的绘制数，`gles` 是其余经过 GLES 垫片的绘制数。`submitted` 统计合批后的场景提交，排除比较模式的离屏检查。`check_run.py` 逐帧对账并报告进程本地显存峰值。渲染日志在 `events.log`，定位结果在 `camera.json`，退出后生成 `report.json`。读写模式另有 `private-*/backup.json` 与 `save.json`。
+- `-Metrics` 用 `frames.csv` 记录帧耗时与显存。帧耗时在 Present 之前采集，完整帧间隔用相邻的 `unix_us` 计算。合批时 `batches.csv` 的 `original` 与 `frames.csv` 的 `draws` 都是逻辑绘制数。`upstream` 是合批前提前收走的绘制数，`terrain` 是保持原着色器的直接地表绘制数，`gles` 是其余经过 GLES 垫片的绘制数。`submitted` 统计合批后的场景提交，排除比较模式的离屏检查。`check_run.py` 逐帧对账并报告进程本地显存峰值。渲染日志在 `events.log`，定位结果在 `camera.json`，退出后生成 `report.json`。读写模式另有 `private-*/backup.json` 与 `save.json`。
 - 同一选项下，`wheel.csv` 只记录收到滚轮消息或仍在缩放的帧。`delta` 以 120 为一格，`available=0` 表示当前不能操作城市镜头，`requested=0` 表示未调用镜头。用 `frame` 对齐帧间隔，`input_us` 只计本帧滚轮处理。可分别取两轴的 `(scroll + anchor) / zoom` 检查裁剪前后的锚点，滚动坐标和锚点均为原版逻辑单位，左下为原点。
 - 复测默认河岸视角时，在另一个终端把下例的 `$run` 换成会话目录末段。等定位和首批贴图加载完成再开始。对照组用预览入口加 `-Reference`，它关闭任务、场景扫描、空间索引与短字符串加速、稀疏映射、内联独占访问、单层分配、精灵合批、桌面纹理加速和磁盘缓存，保留常用小函数的访客实现。固定路线使用客户端 TA，记录相机响应后 0、2、6、11 秒的截图请求。统计中央宽高各 80% 区域内每三像素采样、任一 RGB 通道与末帧相差大于 24 的比例。车辆与动画也会产生差异，不能把比例当成未加载建筑的数量。
 
@@ -184,10 +235,6 @@ python -B rebuild/windows_host/play.py city-check
 - **适用范围**。只短路已核对的房间排除、空活动列表和确定失败的首项条件。涉及任务 ID 和联赛时，只处理 ID 已经失败的分支。时间相关查询、自定义逻辑、后续条件、任务激活、奖励和通知按原顺序留给客户端。主线程在使用前核对帧号、房间、处理器、列表、操作数和实际依赖。中间执行过客体回调后重新验证，不跨回调借用内存指针。
 - **失效**。至多一份后台作业在途。主线程不等结果，迟到、切换上下文或条件已变时运行原路径。关窗时先撤销预测并回收工作线程，命令队列仍由原客户端排空。
 - **测量**。启用预计算和 `-Metrics` 后会产生 `prerequisites.csv`。`publish` 行记录发布帧、编号、输入条数、去重目标数、是否重建计划和主线程用时。`scan` 行记录主遍历用时、使用的短路数、核对的通过数、复核拒绝数和实际对拍数。`dispatch_us`、`compute_us`、`lead_us` 分别表示开始计算前的延迟、求值时间、结果完成到主遍历开始的间隔。编号为零表示该轮没有消费预测。串行模式的发布耗时已包含求值。观测时同时比较操作或回包帧、下一帧和两帧合计，不能把工作线程用时再加到帧耗时上。对拍含额外检查，不用于计时。
-
-### 后续并行实验的边界
-
-贴图解码可以单独试验有界队列。由宿主持有输入和输出，在主线程确认原请求、目标句柄、偏移和尺寸后再提交。场景矩形归组优先核对对象顺序、可见性与几何变化，避免反复读取和写回，不能跨帧缓存失效的客体指针。任务预计算的线程只处理查询，不能接管这两类工作或执行游戏命令。
 
 ## 实现范围
 

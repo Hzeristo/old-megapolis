@@ -47,6 +47,9 @@ bool Machine::fileCall(const string& name) {
         const auto path = v.normalize(bus.cstr(r[0]));
         auto it = v.content.find(path);
         const bool exists = it != v.content.end(), dir = v.directories.contains(path);
+        if (ahead && exists && (name == "stat" || name == "fopen" || name == "open") &&
+            (path.ends_with(".sqi") || path.ends_with(".sqi2")))
+            ahead->image(*it->second, lz4.decoder());
         auto changed = [&](const string& item) {
             if (opt.assetCache && !v.assetsDirty && item.starts_with(opt.cache + "/") &&
                 AssetStore::asset(item.substr(opt.cache.size() + 1)))

@@ -9,7 +9,8 @@ struct QuadBridge : GuestFields {
     static constexpr u32 call = 0x1f31336, resume = call + 4, submit = 0x1f36158;
     static constexpr u32 batchSize = 1052, matrixSize = 192, attrSize = 72;
     using Quad = array<u8, 80>;
-    u32 batch{}, attributes{}, program{};
+    u32 batch{}, attributes{}, program{}, material{};
+    u64 terrainDraws{};
     array<u8, matrixSize> matrices{};
     array<u8, attrSize> layout{};
     bool compare{};
@@ -39,11 +40,12 @@ struct QuadBridge : GuestFields {
         b.thumbTrap(base + call, 44);
         if (verify) b.thumbTrap(base + resume, 45);
     }
-    void prime(Bus& b, u32 addr) {
+    void prime(Bus& b, u32 addr, bool terrain = false) {
         batch = 0;
         auto p = at(b, addr, 0, batchSize);
-        if (!p || word(p + 1024) != addr + 608 || word(p + 1028) || word(p + 1048) - word(p + 1044) != attrSize)
-            return;
+        if (!p || word(p + 1048) - word(p + 1044) != attrSize) return;
+        material = word(p + 1028);
+        if (word(p + 1024) != (terrain ? 0 : addr + 608) || bool(material) != terrain) return;
         auto desc = at(b, word(p + 1044), 0, attrSize);
         auto shader = at(b, word(p + 656), 376, 3);
         if (!desc || !shader || !shader[0] || !shader[1] || !shader[2]) return;
@@ -56,8 +58,9 @@ struct QuadBridge : GuestFields {
         batch = addr;
     }
     bool stable(Bus& b, const u8* p) const {
-        if (word(p + 1024) != batch + 608 || word(p + 1028) || word(p + 656) != program || p[1036] != 1 ||
-            p[1038] || word(p + 1044) != attributes || word(p + 1048) != attributes + attrSize)
+        if (word(p + 1024) != (material ? 0 : batch + 608) || word(p + 1028) != material ||
+            word(p + 656) != program || p[1036] != 1 || p[1038] || word(p + 1044) != attributes ||
+            word(p + 1048) != attributes + attrSize)
             return false;
         auto desc = at(b, attributes, 0, attrSize);
         auto shader = at(b, program, 376, 3);
@@ -88,20 +91,32 @@ struct QuadBridge : GuestFields {
         set(p + 224, texture);
         set(p + 404, bytes);
     }
-    bool draw(Bus& b, u32 base, const array<u32, 16>& r, Angle& gl, TextureStats& ts, SpriteBatch& sprites) {
+    bool draw(Bus& b, u32 base, const array<u32, 16>& r, Angle& gl, TextureStats& ts, SpriteBatch& sprites,
+              bool terrain = false) {
+        auto stack = at(b, r[13], 0, 92);
+        if (!stack || r[1] != r[13] + 28 || r[2] != r[13] + 60 || word(stack)) {
+            ++attempted;
+            ++declined[1];
+            return false;
+        }
+        return submitQuad(b, base, r[0], r[3], stack + 28, stack + 60, r[13], gl, ts, sprites, terrain);
+    }
+    bool submitQuad(Bus& b, u32 base, u32 id, u32 flags, const u8* uv, const u8* xy, u32 sp, Angle& gl,
+                    TextureStats& ts, SpriteBatch& sprites, bool terrain = false) {
         ++attempted;
         auto reject = [&](u32 i) {
             ++declined[i];
             return false;
         };
-        if (!batch || !sprites.commands || !sprites.original || sprites.current != sprites.original ||
-            sprites.blocked || ts.unit || !SpriteBatch::layout(gl))
+        if (!batch || ts.unit || !SpriteBatch::layout(gl) || bool(material) != terrain) return reject(0);
+        if (terrain) {
+            if (!sprites.ground || sprites.current != sprites.ground || sprites.commands || sprites.active)
+                return reject(0);
+        } else if (!sprites.commands || !sprites.original || sprites.current != sprites.original ||
+                   sprites.blocked)
             return reject(0);
-        auto image = at(b, r[0], 0, 44);
-        auto stack = at(b, r[13], 0, 92);
-        if (!image || !stack || r[1] != r[13] + 28 || r[2] != r[13] + 60 || word(stack) ||
-            word(image + 16) != batch || (r[3] & 3) != word(image + 40))
-            return reject(1);
+        auto image = at(b, id, 0, 44);
+        if (!image || word(image + 16) != batch || (flags & 3) != word(image + 40)) return reject(1);
         auto handle = word(image + 8);
         auto tex = at(b, handle, 0, 28);
         if (!tex || !word(tex + 4) || word(tex + 4) >= INT32_MAX || !word(tex + 24)) return reject(2);
@@ -123,21 +138,13 @@ struct QuadBridge : GuestFields {
             return reject(5);
         auto vb = b.locate(word(p + 144), size_t(max(vertices, count + 4)) * 20, 2);
         Quad quad;
-        if (!vb || !build(quad, p, stack + 28, stack + 60)) return reject(6);
+        if (!vb || !build(quad, p, uv, xy)) return reject(6);
         auto bytes = word(p + 404);
         bool hint = false;
         const u32 n = change ? vertices / 2 * 3 : 0;
         if (change) {
-            auto it = gl.indices.find(gl.ibo);
-            if (it == gl.indices.end() || it->second.size() < 2 * n) return reject(7);
-            auto src = it->second.data();
-            u16 largest = 0;
-            for (u32 i = 0; i < n; ++i) {
-                u16 index;
-                memcpy(&index, src + 2 * i, 2);
-                largest = max(largest, index);
-            }
-            if (u32(largest) + 1 != vertices) return reject(7);
+            auto range = gl.indexRange(0, n, 2);
+            if (!range.bytes || range.largest + 1 != vertices) return reject(7);
             bytes += vertices * 20;
             if (bytes > word(p + 108)) {
                 hint = p[104] != 0;
@@ -145,10 +152,18 @@ struct QuadBridge : GuestFields {
             }
             if (!compare) {
                 // Consume the *previous* group before reusing its client array.
-                if (!sprites.append(b, gl, ts, GL_TRIANGLES, n, GL_UNSIGNED_SHORT, 0, src, largest))
-                    return reject(7);
+                if (terrain) {
+                    // Same live client array and IBO as the preceding full GLES
+                    // draw. Preserve the terrain shader, its extra units and uniforms.
+                    GLES(glDrawElements)(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, nullptr);
+                    GLES(glBindTexture)(GL_TEXTURE_2D, texture);
+                    ++terrainDraws;
+                } else {
+                    if (!sprites.append(b, gl, ts, GL_TRIANGLES, n, GL_UNSIGNED_SHORT, 0, range))
+                        return reject(7);
+                    ++dispatched;
+                }
                 ++gl.draws;
-                ++dispatched;
                 if (hint) {
                     sprites.needsFlush = true;
                     ++sprites.hints;
@@ -161,7 +176,7 @@ struct QuadBridge : GuestFields {
         if (hint) ++hints;
         if (compare) {
             check(!test.owner, "nested image call");
-            test = {MAIN_THREAD,   r[13],  batch, word(p + 144) + 20 * count, previous, texture, n,
+            test = {MAIN_THREAD,   sp,     batch, word(p + 144) + 20 * count, previous, texture, n,
                     word(tex + 4), handle, hint};
             memcpy(test.after.data(), p, batchSize);
             commit(test.after.data(), texture, count, bytes);
@@ -209,11 +224,12 @@ struct QuadBridge : GuestFields {
         test.owner = 0;
     }
     void report() const {
-        check(!test.owner && (compare ? checked == eligible : eligible == same + dispatched),
+        check(!test.owner && (compare ? checked == eligible : eligible == same + dispatched + terrainDraws),
               "incomplete quad handoff");
-        printf("quads calls=%llu eligible=%llu same=%llu early=%llu checked=%llu draws=%llu hints=%llu "
+        printf("quads calls=%llu eligible=%llu same=%llu early=%llu terrain=%llu checked=%llu draws=%llu "
+               "hints=%llu "
                "rejected=%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
-               attempted, eligible, same, dispatched, checked, drawChecks, hints, declined[0], declined[1],
-               declined[2], declined[3], declined[4], declined[5], declined[6], declined[7]);
+               attempted, eligible, same, dispatched, terrainDraws, checked, drawChecks, hints, declined[0],
+               declined[1], declined[2], declined[3], declined[4], declined[5], declined[6], declined[7]);
     }
 };

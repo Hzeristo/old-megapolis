@@ -388,6 +388,11 @@ class LocalIntegration(TestCase):
                 self.assertIn(b"PASS incremental", done.stdout)
                 self.assertIn(b"PASS quest prerequisites", done.stdout)
                 self.assertIn(b"PASS scene index", done.stdout)
+                self.assertIn(b"PASS JIT PC sampling", done.stdout)
+                self.assertIn(b"PASS index range lifetime", done.stdout)
+                self.assertIn(b"PASS sprite prefix", done.stdout)
+                self.assertIn(b"PASS decode workers", done.stdout)
+                self.assertIn(b"PASS SQF and SQI prediction", done.stdout)
                 if mode == "inline":
                     self.assertIn(b"PASS two ARM cores", done.stdout)
                 self.assertIn(

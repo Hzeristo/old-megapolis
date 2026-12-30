@@ -12,6 +12,7 @@ from pathlib import Path
 from elf407 import DATA, PATCH, check, load_json, sha
 from emu_ui import load_rgba
 from play import target
+from pipeline_metrics import PipelineMetrics
 from host import command_queue
 
 WORK = DATA / "scratch-winhost"
@@ -245,7 +246,7 @@ def check_frames(folder, expected, batched):
     Pause-time rendering can happen after the last measured frame. It belongs
     in the native shutdown counters, not in the interactive frame totals.
     """
-    frames = original = submitted = peak = early = 0
+    frames = original = submitted = peak = early = terrain = 0
     with ExitStack() as files:
 
         def table(name):
@@ -266,10 +267,15 @@ def check_frames(folder, expected, batched):
             grouped, count, actual = (int(item[k]) for k in ("grouped", "batches", "submitted"))
             if has_early:
                 fast = int(item["upstream"])
+                layer = int(item.get("terrain", 0))
                 check(
-                    0 <= fast <= grouped and int(item["gles"]) == draws - fast, "early sprite count mismatch"
+                    0 <= fast <= grouped
+                    and 0 <= layer <= draws - grouped
+                    and int(item["gles"]) == draws - fast - layer,
+                    "early sprite count mismatch",
                 )
                 early += fast
+                terrain += layer
             check(
                 int(item["original"]) == draws
                 and 0 <= count <= grouped <= draws
@@ -282,7 +288,9 @@ def check_frames(folder, expected, batched):
         check(batches is None or next(batches, None) is None, "extra sprite frame")
     result = dict(frames=frames, guest_draws=original, scene_submissions=submitted, peak_local_bytes=peak)
     if has_early:
-        result.update(upstream_draws=early, gles_draws=original - early)
+        result.update(upstream_draws=early, gles_draws=original - early - terrain)
+        if terrain:
+            result["terrain_draws"] = terrain
     return result
 
 
@@ -410,6 +418,7 @@ def verify(folder):
     requirement_paths = {}
     guard = {}
     residency = {}
+    pipeline = PipelineMetrics()
     batch = {}
     parallel = {}
     city_scans = {}
@@ -427,6 +436,7 @@ def verify(folder):
     failures = Counter()
     with (folder / "events.log").open(encoding="utf8", errors="replace") as f:
         for line in f:
+            pipeline.observe(line)
             for needle in (
                 "GL_ERROR",
                 "HALT marked",
@@ -541,7 +551,10 @@ def verify(folder):
                 "unverified quad predictions",
             )
         else:
-            check(0 < quads["early"] == quads["eligible"] - quads["same"], "no early sprite draws")
+            check(
+                0 < quads["early"] == quads["eligible"] - quads["same"] - quads.get("terrain", 0),
+                "no early sprite draws",
+            )
     if args.get("parallel"):
         check(
             parallel
@@ -631,8 +644,12 @@ def verify(folder):
         measured["refresh"] = check_refresh_trace(folder, refresh)
     if measured and args.get("upstream") and args["sprites"] == "native":
         check(0 < measured.get("upstream_draws", 0) <= quads["early"], "bad per-frame quad counts")
+        check(
+            0 <= measured.get("terrain_draws", 0) <= quads.get("terrain", 0), "bad per-frame terrain counts"
+        )
     return dict(
         name=folder.name,
+        pipeline=pipeline.validate(folder, args, batch, parallel),
         size=ping["screen_size"],
         mode=mode,
         sockets=sockets,

@@ -1,6 +1,7 @@
 #pragma once
 #include "bus.h"
 #include "decode.h"
+#include "resource_ahead.h"
 
 // The game's one-shot raw DEFLATE wrapper takes (out, capacity, in, size).
 // Streaming zlib, ZIP files, partial frames and unusual sizes stay on ARM.
@@ -22,7 +23,7 @@ struct ResourceBlocks : GuestFields {
         b.thumbTrap(base + entry, 49);
         if (compare) b.thumbTrap(base + done, 50);
     }
-    void trap(Bus& b, array<u32, 16>& r, u32 base, u32 tid, u32 svc) {
+    void trap(Bus& b, array<u32, 16>& r, u32 base, u32 tid, u32 svc, ResourceAhead* ahead = nullptr) {
         if (svc == 50) {
             check(compare && r[15] == base + done + 2, "bad DEFLATE return");
             if (auto it = work.find(tid); it != work.end() && it->second.sp) {
@@ -62,7 +63,10 @@ struct ResourceBlocks : GuestFields {
         check(!q.sp, "nested DEFLATE check");
         auto begin = chrono::steady_clock::now();
         q.scratch.resize(capacity);
-        bool ok = decodeDeflateBlock(input + prefix, size, q.scratch.data(), capacity);
+        if (!prefix && ahead) ahead->nextFrames(b, src, size, capacity);
+        const bool ready = ahead && ahead->copyReady(decoding::Kind::Deflate, input + prefix, size,
+                                                     q.scratch.data(), capacity);
+        bool ok = ready || decodeDeflateBlock(input + prefix, size, q.scratch.data(), capacity);
         if (ok && !compare) memcpy(output, q.scratch.data(), capacity);
         hostUs += chrono::duration_cast<chrono::microseconds>(chrono::steady_clock::now() - begin).count();
         if (!ok) {

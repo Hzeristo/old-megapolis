@@ -16,7 +16,20 @@ param(
     [string]$Prerequisites = "native",
     [ValidateSet("native", "off", "compare")]
     [string]$SpatialIndex = "native",
+    [ValidateSet("native", "off", "compare")]
+    [string]$SpriteRuns = "native",
+    [ValidateSet("direct", "indexed", "stream", "shared", "packed")]
+    [string]$SpriteBuffers = "packed",
+    [ValidateRange(0,4)]
+    [int]$DecodeThreads = 2,
+    [ValidateSet("off", "frames", "textures", "all")]
+    [string]$DecodePrefetch = "frames",
     [switch]$Metrics,
+    [switch]$FullTiming,
+    [ValidateRange(0,10000000)]
+    [int]$JitPeriod = 65536,
+    [ValidateSet("guarded", "control", "eliminate")]
+    [string]$Registers = "guarded",
     [switch]$Parallel,
     [switch]$NoTextureCache,
     [ValidateRange(0,240)]
@@ -34,7 +47,12 @@ if ($Reference -and $PSBoundParameters.ContainsKey('Prerequisites') -and $Prereq
 if ($Reference -and $PSBoundParameters.ContainsKey('SpatialIndex') -and $SpatialIndex -ne 'off') {
     throw '完整参考模式不启用场景索引加速。'
 }
-if (($Incremental -eq 'compare' -or $Prerequisites -eq 'compare' -or $SpatialIndex -eq 'compare') -and $Play -and !$Rehearsal) {
+if ($Reference -and (($PSBoundParameters.ContainsKey('SpriteRuns') -and $SpriteRuns -ne 'off') -or
+    ($PSBoundParameters.ContainsKey('DecodeThreads') -and $DecodeThreads))) {
+    throw '完整参考模式不接管精灵遍历或异步解码。'
+}
+if (($Incremental -eq 'compare' -or $Prerequisites -eq 'compare' -or $SpatialIndex -eq 'compare' -or
+     $SpriteRuns -eq 'compare') -and $Play -and !$Rehearsal) {
     throw '对拍仅用于隔离预览或读写排练。'
 }
 $work = [IO.Path]::GetFullPath("$PSScriptRoot\..\local_service\data\scratch-winhost")
@@ -70,11 +88,14 @@ if ($Rehearsal) {
     $mode = '隔离预览'
 }
 if (!$Reference) {
+    $spriteMode = if ($SpriteRuns -eq 'compare') { 'compare' } else { 'native' }
     $helperMode = if ($Incremental -eq 'compare') { 'guest' } else { 'native' }
     $launch += @(
         '--quests', $helperMode, '--fast-memory', '--inline-atomics',
         '--city-scans', 'native', '--strings', $helperMode,
-        '--single-level', '--sprites', 'native', '--upstream',
+        '--single-level', '--sprites', $spriteMode, '--upstream',
+        '--sprite-buffers', $SpriteBuffers.ToLowerInvariant(),
+        '--decode-threads', "$DecodeThreads", '--decode-prefetch', $DecodePrefetch.ToLowerInvariant(),
         '--png', 'native', '--gpu-cache',
         '--fast-pixels', '--fast-lz4', '--deflate', 'native', '--download-window', '48'
     )
@@ -86,6 +107,7 @@ if (!$Reference) {
     }
     if ($Prerequisites -ne 'off') { $launch += @('--prerequisites', $Prerequisites.ToLowerInvariant()) }
     if ($SpatialIndex -ne 'off') { $launch += @('--spatial-index', $SpatialIndex.ToLowerInvariant()) }
+    if ($SpriteRuns -ne 'off') { $launch += '--sprite-runs' }
     if (!$NoTextureCache) { $launch += '--texture-cache' }
 }
 if ($Parallel) {
@@ -93,6 +115,9 @@ if ($Parallel) {
     $launch += '--parallel'
 }
 if ($Metrics) { $launch += '--metrics' }
+if ($FullTiming) { $launch += '--full-timing' }
+if ($Registers -ne 'guarded' -and ($Play -or $Rehearsal)) { throw '寄存器实验只支持隔离预览。' }
+$launch += @('--registers', $Registers.ToLowerInvariant(), '--jit-period', "$JitPeriod")
 if ($FourK) {
     $launch += @('--width','3840','--height','2160','--dpi','720','--ui-scale','0.667')
 } else {

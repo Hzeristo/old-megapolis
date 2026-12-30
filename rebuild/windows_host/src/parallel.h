@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include "jit_profile.h"
 
 // One extra A32 core. Only the owner interprets SVCs and manages guest objects.
 // A guest pthread on this core is unavailable to the cooperative scheduler
@@ -13,6 +14,7 @@ class WorkerCore {
     atomic<State> state{State::Idle};
     exception_ptr failure;
     thread worker;
+    bool measure{};
     static constexpr u64 quantum = 350000;
     static A32::UserConfig configure(A32::UserConfig c, Bus& view) {
         check(c.fastmem_pointer && c.fastmem_exclusive_access && c.global_monitor &&
@@ -43,7 +45,14 @@ class WorkerCore {
         cpu.SetCpsr(saved.cpsr);
         cpu.SetFpscr(saved.fpscr);
         executing.store(true, memory_order_relaxed);
-        const auto reason = cpu.Run();
+        const auto begin = measure ? Clock::now() : Clock::time_point{};
+        const auto reason = sampler.enabled()
+                                ? sampler.run(cpu, callbacks, result.frame, 407 + (id - MAIN_THREAD) / 4096)
+                                : cpu.Run();
+        if (measure) {
+            result.jitNs = chrono::duration_cast<chrono::nanoseconds>(Clock::now() - begin).count();
+            result.ticks = quantum - callbacks.ticks;
+        }
         executing.store(false, memory_order_relaxed);
         monitor.ClearProcessor(1);
         if (callbacks.fault)
@@ -79,13 +88,15 @@ public:
         PngBridge::Job png{};
         bool decoded{};
         u32 offset{};
-        u64 decodeUs{};
+        u64 decodeUs{}, jitNs{}, ticks{}, frame{};
     } result;
+    JitSampler sampler;
     atomic<bool> executing{false};
     u32 id{};
     u64 jobs{}, handoffs{}, ticks{}, pngJobs{}, overlap{}, waitedUs{};
-    explicit WorkerCore(A32::UserConfig c, const Bus& owner)
-        : monitor(*c.global_monitor), cpu(configure(c, callbacks)) {
+    explicit WorkerCore(A32::UserConfig c, const Bus& owner, bool metrics = false, u32 period = 0)
+        : monitor(*c.global_monitor), cpu(configure(c, callbacks)), measure(metrics) {
+        sampler.start(period);
         callbacks.cpu = &cpu;
         callbacks.fetchOverrides = owner.fetchOverrides;
         callbacks.envBase = owner.envBase;
@@ -97,7 +108,8 @@ public:
         state.notify_one();
         worker.join();
     }
-    void submit(const Bus& owner, u32 tid, const Pending& saved, const PngBridge::Job& png = {}) {
+    void submit(const Bus& owner, u32 tid, const Pending& saved, const PngBridge::Job& png = {},
+                u64 frame = 0) {
         check(!id && tid != MAIN_THREAD && state.load(memory_order_acquire) == State::Idle,
               "duplicate worker dispatch");
         // Non-heap mappings only ever grow. Keep our own spans for code,
@@ -109,6 +121,7 @@ public:
         }
         id = tid;
         result = {saved, png};
+        result.frame = frame;
         state.store(State::Issued, memory_order_release);
         state.notify_one();
     }

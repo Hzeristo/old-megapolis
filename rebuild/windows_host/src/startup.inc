@@ -178,7 +178,10 @@ void Machine::until(const string& goal) {
     if (opt.sprites) {
         check(guestBytesMatch(bus.require(imageBase + 0x1f27710, 106, RX), 106, 0xfc35b297),
               "unexpected SQ sprite submit");
-        sprites.open(gl, opt.verifySprites, opt.metrics);
+        const auto buffers = hostSetting(L"CITY_SPRITE_BUFFERS");
+        gl.cacheIndices = buffers != L"direct";
+        sprites.open(gl, opt.verifySprites, opt.metrics, buffers == L"stream" || buffers == L"packed",
+                     buffers == L"packed" || buffers == L"shared");
     }
     if (opt.singleLevel) {
         check(guestBytesMatch(bus.require(imageBase + 0x1f960fe, 80, RX), 80, 0x1938a8b6) &&
@@ -205,6 +208,7 @@ void Machine::until(const string& goal) {
     const auto ms = [](auto dur) { return chrono::duration<double, milli>(dur).count(); };
     for (u32 k = 0; k < opt.frames || opt.frames == 0; k++) {
         if (desktop.quit) throw UserClose{};
+        costs.frameTag = k + 1;
         const auto start = chrono::steady_clock::now();
         if (opt.window) dispatchInput();
         auto request = opt.ta ? checkControl() : string{};
@@ -213,6 +217,7 @@ void Machine::until(const string& goal) {
             throw UserClose{};
         }
         const u64 n = gl.draws, earlier = quads.dispatched, samples = splines.samples;
+        const u64 terrain = quads.terrainDraws;
         const u64 decoded = resources.decoded, output = resources.bytes, micros = resources.hostUs;
         const bool redraw = (invoke("nativeGLRender") & 255) != 0;
         if (opt.metrics && resources.bytes - output >= 4u * 1024 * 1024)
@@ -225,7 +230,8 @@ void Machine::until(const string& goal) {
                 printf("spline frame=%llu samples=%llu\n", costs.frames + 1, work);
         }
         if (opt.sprites)
-            sprites.finishFrame(gl, textures, costs.frames + 1, gl.draws - n, quads.dispatched - earlier);
+            sprites.finishFrame(gl, textures, costs.frames + 1, gl.draws - n, quads.dispatched - earlier,
+                                quads.terrainDraws - terrain);
         if (gl.draws - n > 64) inScene = true;
         renderTime += ms(chrono::steady_clock::now() - start);
         ++costs.frames;
@@ -318,14 +324,36 @@ void Machine::finishSession() {
     pending("destroyed", true);
 }
 void Machine::boot() {
-    threadId = 0x68000000;
+    threadId = MAIN_THREAD;
+    const auto timing = hostSetting(L"CITY_TIMING");
+    const bool early = timing == L"sample" || timing == L"full";
+    if (early) {
+        opt.metrics = true;
+        costs.start();
+    }
     initArray();
+    costs.base = imageBase;
+    if (early) costs.flush("constructors", names);
     jniOnLoad();
+    if (early) costs.flush("JNI_OnLoad", names);
     onload = false;
     loadOptions();
+    check(!opt.persistent || registers.mode == RegisterPolicy::Guarded, "register experiment on a save");
+    check(!early || opt.metrics, "inconsistent timing mode");
+    printf("registers mode=%s precise=%u elimination=%u\n", registers.name(),
+           registers.mode == RegisterPolicy::Guarded, registers.mode == RegisterPolicy::Eliminate);
     if (opt.metrics) {
-        costs.start();
+        if (!early) costs.start();
         textures.open();
+    }
+    const auto threadSetting = hostSetting(L"CITY_DECODE_THREADS");
+    const auto workerCount = threadSetting.empty() ? 0u : u32(stoul(threadSetting));
+    if (workerCount) {
+        decodePool = make_unique<decoding::Pool>(workerCount);
+        const auto mode = hostSetting(L"CITY_PREFETCH");
+        if (mode != L"off")
+            ahead = make_unique<ResourceAhead>(*decodePool, opt.fastDeflate && mode != L"textures",
+                                               opt.fastLz4 && mode != L"frames");
     }
     if (opt.metrics || opt.fastPng || opt.verifyPng) png.install(bus, imageBase);
     if (opt.downloadWindow > 16) setDownloadWindow(bus, imageBase, opt.downloadWindow);
@@ -343,11 +371,14 @@ void Machine::boot() {
         splines.install(bus, imageBase, opt.verifyCity);
     }
     if (opt.fastStrings) shortStrings.install(bus, imageBase, opt.verifyStrings);
-    if (opt.upstream) quads.install(bus, imageBase, opt.verifySprites);
+    if (opt.upstream) {
+        quads.install(bus, imageBase, opt.verifySprites);
+        if (hostSetting(L"CITY_SPRITE_RUNS") == L"1") spriteRuns.install(bus, imageBase, opt.verifySprites);
+    }
     if (opt.persistent) commands.install(bus, imageBase);
     setupEnv();
     if (opt.parallel && inlineExclusive && monitor.GetProcessorCount() == 2)
-        workerCore = make_unique<WorkerCore>(config(), bus);
+        workerCore = make_unique<WorkerCore>(config(), bus, opt.metrics, costs.period);
     if (opt.parallel && !workerCore) puts("parallel unavailable, using cooperative scheduling");
     bool closed = false;
     try {
@@ -363,6 +394,23 @@ void Machine::boot() {
                w.handoffs, w.pngJobs, w.overlap, w.waitedUs);
         workerCore.reset();
     }
+    if (decodePool) {
+        decodePool->stop();
+        collectImages(false);
+        const auto& pool = *decodePool;
+        check(images.reads.empty() && images.committed + images.fallback == images.queued &&
+                  pool.accepted == pool.finished,
+              "unfinished resource decode");
+        printf("decode pool threads=%u jobs=%llu refused=%llu failed=%llu peak=%u bytes=%zu work_us=%llu "
+               "png=%llu published=%llu fallback=%llu wait_us=%llu\n",
+               workerCount, pool.finished, pool.refused, pool.failed, pool.peak, pool.highWater, pool.elapsed,
+               images.queued, images.committed, images.fallback, images.waitedUs);
+        if (ahead) {
+            ahead->report();
+            ahead.reset();
+        }
+        decodePool.reset();
+    }
     if (opt.prerequisites != PrerequisiteMode::Guest) prerequisites.retire();
     if (opt.persistent && canFinish) finishSession();
     if (opt.sprites) sprites.close(gl, textures);
@@ -376,6 +424,7 @@ void Machine::boot() {
     }
     if (opt.fastStrings) shortStrings.report();
     if (opt.upstream) quads.report();
+    if (spriteRuns.enabled) spriteRuns.report(!closed || opt.persistent);
     if (opt.singleLevel) {
         const auto& s = textures.images;
         printf("residency single=%llu packed=%llu regular=%llu extra_levels_avoided=%llu\n", s.allocated,
@@ -397,6 +446,11 @@ void Machine::boot() {
     if (opt.assetCache && inScene) AssetStore::save(files, opt.cache, opt.metrics);
     if (opt.metrics) {
         costs.flush("finish", names);
+        // A close can interrupt stop() before an exit reaches the dispatcher.
+        const u32 interrupted = runs - u32(costs.total);
+        check(!early || interrupted <= u32(closed), "lost dispatch accounting");
+        printf("profile exits=%llu timed=%llu rate=%u period=%u hits=%llu runs32=%u interrupted=%u\n",
+               costs.total, costs.timed, costs.rate, costs.period, costs.sampler.total, runs, interrupted);
         printf("textures decoded=%llu decode_us=%llu uploaded=%llu upload_us=%llu deleted=%llu peak=%llu\n",
                textures.decoded, textures.decodeUs, textures.uploaded, textures.uploadUs, textures.retired,
                textures.peakBytes);

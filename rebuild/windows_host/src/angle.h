@@ -4,6 +4,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include "bus.h"
+#include "index_buffer.h"
 
 #define EGLFN(fn) get<decltype(&::fn)>(egl, #fn)
 #define GLFN(fn) get<decltype(&::fn)>(gles, #fn)
@@ -42,7 +43,14 @@ public:
     DeleteArrays deleteArrays{};
     BindArray bindArray{};
     map<u32, u32> strings;
-    map<u32, vector<u8>> indices;
+    map<u32, IndexBuffer> indices;
+    IndexBuffer::Stats indexStats;
+    bool cacheIndices = true;
+    IndexRange indexRange(u32 offset, u32 count, u32 stride) {
+        auto it = indices.find(ibo);
+        if (it == indices.end()) return {};
+        return it->second.range(offset, count, stride, indexStats, cacheIndices);
+    }
 
     template <typename Fn> Fn get(HMODULE lib, const char* name) {
         check(lib != nullptr, "no EGL context");

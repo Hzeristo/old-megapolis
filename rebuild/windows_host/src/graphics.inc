@@ -232,11 +232,15 @@ void Machine::glCall(const string& name) {
         check(b <= 0x10000000, "buffer capacity");
         auto p = (c && b) ? bus.require(c, b, 4) : nullptr;
         GLES(glBufferData)(a, b, p, d);
-        if (a == GL_ELEMENT_ARRAY_BUFFER && gl.ibo) {
-            auto& bytes = gl.indices[gl.ibo];
-            bytes.resize(b);
-            if (p) memcpy(bytes.data(), p, b);
-        }
+        const auto id = a == GL_ELEMENT_ARRAY_BUFFER ? gl.ibo : gl.vbo;
+        if (id && (a == GL_ELEMENT_ARRAY_BUFFER || gl.indices.contains(id))) gl.indices[id].replace(b, p);
+    } else if (name == "glBufferSubData") {
+        if (!c) return;
+        check(a == GL_ARRAY_BUFFER || a == GL_ELEMENT_ARRAY_BUFFER, "buffer update target");
+        auto p = bus.require(d, c, 4);
+        auto it = gl.indices.find(a == GL_ELEMENT_ARRAY_BUFFER ? gl.ibo : gl.vbo);
+        if (it != gl.indices.end()) it->second.update(b, c, p);
+        GLES(glBufferSubData)(a, b, c, p);
     } else if (name == "glVertexAttribPointer") {
         auto& v = gl.attribs.at(a);
         v.size = b;
@@ -272,31 +276,29 @@ void Machine::glCall(const string& name) {
         const u32 n = scalarBytes(c);
         check(b <= 1u << 24, "element count");
         const size_t len = b * n;
-        const u8* indices = nullptr;
-        if (gl.ibo) {
-            auto& source = gl.indices.at(gl.ibo);
-            check(u64(d) + len <= source.size(), "index buffer bounds");
-            indices = source.data() + d;
-        } else
-            indices = bus.require(d, len, 4);
+        const u8* indices = gl.ibo ? nullptr : bus.require(d, len, 4);
+        if (gl.ibo) check(gl.indices.at(gl.ibo).contains(d, len), "index buffer bounds");
         bool combined = false;
         if (any_of(gl.attribs.begin(), gl.attribs.end(), [](const auto& v) { return v.enabled && !v.vbo; })) {
-            u32 largest = 0;
-            for (size_t i = 0; i < len; i += n) {
-                u32 val = 0;
-                memcpy(&val, indices + i, n);
-                largest = max(largest, val);
-            }
+            auto range = gl.ibo ? gl.indexRange(d, b, n)
+                                : IndexRange{indices, IndexRange::maximum(indices, b, n), false};
+            check(range.bytes != nullptr, "uninitialized index buffer");
             if (opt.sprites && (r[14] - imageBase) == 0x1f27727)
-                combined = sprites.append(bus, gl, textures, a, b, c, d, indices, largest);
+                combined = sprites.append(bus, gl, textures, a, b, c, d, range);
             if (!combined) {
                 if (opt.sprites) sprites.flush(gl, textures);
-                validateVertices(bus, gl, largest);
+                validateVertices(bus, gl, range.largest);
             }
         } else if (opt.sprites) {
             sprites.flush(gl, textures);
         }
-        if (opt.upstream && combined && !quads.test.owner) quads.prime(bus, r[4]);
+        if (opt.upstream && !quads.test.owner && r[14] - imageBase == 0x1f27727) {
+            if (combined)
+                quads.prime(bus, r[4]);
+            else if (spriteRuns.enabled && sprites.ground && sprites.current == sprites.ground &&
+                     !textures.unit && SpriteBatch::layout(gl))
+                quads.prime(bus, r[4], true);
+        }
         if (!combined) {
             GLES(glDrawElements)(a, b, c, gl.ibo ? reinterpret_cast<const void*>(uintptr_t(d)) : indices);
         }

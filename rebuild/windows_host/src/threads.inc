@@ -1,7 +1,8 @@
 // Context transfers happen at dispatch boundaries, never inside a JIT callback.
 bool Machine::dispatchWorker(const PngBridge::Job& job) {
     if (!workerCore || workerCore->id || refresh.occupied() || prerequisites.occupied() ||
-        spatial.occupied() || threadId == MAIN_THREAD || threads.at(MAIN_THREAD).wait != Wait::Ready)
+        spatial.occupied() || spriteRuns.occupied() || threadId == MAIN_THREAD ||
+        threads.at(MAIN_THREAD).wait != Wait::Ready)
         return false;
     auto& t = threads.at(threadId);
     check(t.wait == Wait::Ready && !t.pendingSvc && !pendingSvc, "invalid dispatch state");
@@ -10,7 +11,7 @@ bool Machine::dispatchWorker(const PngBridge::Job& job) {
         saved.gpr[14] = PngBridge::GATES + 9;
         saved.gpr[15] = imageBase + 0x1fa0ff8;
     }
-    workerCore->submit(bus, threadId, saved, job);
+    workerCore->submit(bus, threadId, saved, job, costs.frameTag);
     t.wait = Wait::Running;
     yielding = true;
     return true;
@@ -25,6 +26,11 @@ bool Machine::collectWorker(bool block) {
     const auto& job = workerCore->result;
     t.cpu = job.context;
     t.pendingSvc = workerCore->svc();
+    if (opt.metrics) {
+        costs.auxiliary << job.frame << ',' << 407 + (id - MAIN_THREAD) / 4096 << ',' << t.pendingSvc << ','
+                        << job.ticks << ',' << job.jitNs << ',' << job.decodeUs << '\n';
+        workerCore->sampler.drain(costs.hotspots, imageBase, "secondary");
+    }
     if (job.png.input) {
         auto& c = png.active.at(id);
         png.hostUs += job.decodeUs;
@@ -63,15 +69,43 @@ void Machine::switchTo(GuestThread& t) {
     threadId = t.id;
     ++switches;
 }
+bool Machine::collectImages(bool block) {
+    if (images.reads.empty() || (workerCore && workerCore->id)) return false;
+    bool collected = false;
+    for (auto it = images.reads.begin(); it != images.reads.end();) {
+        auto& [id, item] = *it;
+        if (!item.job->ready()) {
+            if (!block) {
+                ++it;
+                continue;
+            }
+            const auto begin = chrono::steady_clock::now();
+            item.job->wait();
+            images.waitedUs +=
+                chrono::duration_cast<chrono::microseconds>(chrono::steady_clock::now() - begin).count();
+        }
+        auto& t = threads.at(id);
+        check(t.wait == Wait::Decode, "PNG reader resumed twice");
+        images.finish(bus, item, png, textures, id, t.cpu.gpr, imageBase, opt.verifyPng);
+        t.wait = Wait::Ready;
+        it = images.reads.erase(it);
+        collected = true;
+        if (block) break;
+    }
+    return collected;
+}
+
 void Machine::schedule() {
     yielding = false;
     lastSlice = runs;
     if (threads.empty()) return;
-    const bool handedOff = threads.at(threadId).wait == Wait::Running;
+    const auto wait = threads.at(threadId).wait;
+    const bool handedOff = wait == Wait::Running || wait == Wait::Decode;
     save(threads.at(threadId));
     const auto limit = utcMicros() + 2000000;
     for (;;) {
         if (workerCore) collectWorker(false);
+        if (!images.reads.empty()) collectImages(false);
         const auto now = utcMicros();
         bool timer = false;
         auto it = threads.upper_bound(threadId);
@@ -108,7 +142,7 @@ void Machine::schedule() {
                 return;
             }
         }
-        if (collectWorker(true)) continue;
+        if (collectWorker(true) || collectImages(true)) continue;
         if (!timer || now > limit) {
             for (auto& [id, t] : threads)
                 printf("blocked thread=%08x wait=%d target=%08x mutex=%08x lr=%08x\n", id, int(t.wait),

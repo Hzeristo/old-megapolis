@@ -10,10 +10,12 @@
 #include "network.inc"
 #include "bionic.inc"
 #include "graphics.inc"
+#include "sprite_dispatch.inc"
 #include "texture.inc"
 #include "input.inc"
 #include "startup.inc"
 #include "spatial_checks.inc"
+#include "pipeline_checks.inc"
 #include "checks.inc"
 #include "graphics_checks.inc"
 

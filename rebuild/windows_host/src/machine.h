@@ -15,6 +15,7 @@ struct Pending {
 #include "stats.h"
 #include "texture.h"
 #include "parallel.h"
+#include "png_queue.h"
 #include "pixels.h"
 #include "pack.h"
 #include "resources.h"
@@ -27,6 +28,7 @@ struct Pending {
 #include "short_strings.h"
 #include "sprites.h"
 #include "quads.h"
+#include "sprite_runs.h"
 struct Machine {
     Bus bus;
     u64 lcg = 0x1234abcd330eULL;
@@ -42,11 +44,16 @@ struct Machine {
     TextureStats textures;
     SpriteBatch sprites;
     QuadBridge quads;
+    SpriteRuns spriteRuns;
     TextureBudget vram;
     PngBridge png;
     PixelLoops pixelLoops;
     Lz4Bridge lz4;
     ResourceBlocks resources;
+    unique_ptr<decoding::Pool> decodePool;
+    PngQueue images;
+    unique_ptr<ResourceAhead> ahead;
+    bool collectImages(bool block);
     QuestQueries quests;
     IncrementalRefresh refresh;
     QuestPrerequisites prerequisites;
@@ -102,6 +109,7 @@ struct Machine {
     Dynarmic::ExclusiveMonitor monitor;
     const bool inlineExclusive = bus.direct && GetEnvironmentVariableW(L"CITY_INLINE_ATOMICS", nullptr, 0);
     enum class Retry { None, Change, Switch } retry{};
+    const RegisterPolicy registers{hostSetting(L"CITY_REGISTER_MODE")};
     A32::Jit cpu;
     unique_ptr<WorkerCore> workerCore;
     u32 pendingSvc = 0;
@@ -114,7 +122,7 @@ struct Machine {
         c.callbacks = &bus;
         c.global_monitor = &monitor;
         c.arch_version = A32::ArchVersion::v7;
-        c.check_halt_on_memory_access = true;
+        registers.configure(c);
         if (!GetEnvironmentVariableW(L"A32_CHECKED", nullptr, 0)) {
             c.page_table = bus.pages.get();
             if (bus.direct) {
@@ -172,7 +180,8 @@ struct Machine {
         bus.svc = 0;
         ++runs;
         peak = max(peak, ++depth);
-        auto reason = cpu.Run();
+        auto reason =
+            costs.sampler.enabled() ? costs.sampler.run(cpu, bus, costs.frameTag, tid()) : cpu.Run();
         --depth;
         if (workerCore && workerCore->id && workerCore->executing.load(memory_order_relaxed))
             ++workerCore->overlap;
@@ -254,6 +263,7 @@ struct Machine {
     void signalCall(const string&);
     bool onloadCall(const string&);
     void imports();
+    void spriteTrap(u32 n);
     u32 drive(bool trace = false, bool workerOnly = false) {
         auto& r = cpu.Regs();
         for (size_t i = 0; i < (envReady ? 300000000u : 1000000u); ++i) {
@@ -261,12 +271,10 @@ struct Machine {
                 printf("progress stage=%s exits=%zu tid=%u pc=%08x caller=%08x heap=%u\n", stage.c_str(), i,
                        tid(), r[15], r[14], bus.used);
             if (workerOnly && threadId == MAIN_THREAD) return 0;
-            const bool sample = opt.metrics && (runs % 251 == 0);
-            Samples::Clock::time_point t0{}, t1{};
-            if (sample) t0 = Samples::Clock::now();
+            Samples::Record rec;
+            if (opt.metrics) rec = costs.begin(bus.ticks, threadId == MAIN_THREAD, pendingSvc != 0);
             const auto n = stop();
-            if (sample) t1 = Samples::Clock::now();
-            if (opt.metrics && n != 5 && n != 6) ++costs.rows[1025].calls;
+            if (opt.metrics) Samples::entered(rec, n, r[15], bus.ticks);
             if (trace)
                 printf("  svc=%u resume_pc=%08x sp=%08x r4=%u s4=%u pending=%zu once=%u data=%u\n", n, r[15],
                        r[13], r[4], cpu.ExtRegs()[4], suspended.size(), bus.load<u32>(DATA),
@@ -277,6 +285,7 @@ struct Machine {
                     costs.slices << costs.frames << ',' << tid() << ',' << r[15] - imageBase << ','
                                  << r[14] - imageBase << '\n';
                 schedule();
+                if (opt.metrics) costs.end(rec);
                 continue;
             }
             if (onload && n >= 0x43 && n <= 0x47)
@@ -289,6 +298,7 @@ struct Machine {
                           (opt.fastCity && envReady && ((n >= 28 && n <= 33) || (n >= 40 && n <= 43))) ||
                           (opt.fastStrings && envReady && n >= 34 && n <= 39) ||
                           (opt.upstream && envReady && (n == 44 || n == 45)) ||
+                          (spriteRuns.enabled && envReady && n >= 82 && n <= 85) ||
                           (opt.persistent && envReady && n == 46) ||
                           (opt.fastCity && envReady && (n == 47 || n == 48)) ||
                           (opt.fastDeflate && envReady && (n == 49 || n == 50)) ||
@@ -332,31 +342,18 @@ struct Machine {
                     if (envReady && threadId != MAIN_THREAD) {
                         threadExit(r[0]);
                         schedule();
+                        if (opt.metrics) costs.end(rec);
                         continue;
                     }
                     if (!envReady) check(r[13] == TOP, "unbalanced guest stack");
+                    if (opt.metrics) costs.end(rec);
                     return r[0];
                 }
                 resume();
                 break;
-            case 5: {
-                const u32 idx = (r[15] - 0x60000002u) / 4;
-                imports();
-                if (opt.metrics) {
-                    auto& row = costs.rows.at(idx);
-                    ++row.calls;
-                    if (sample) {
-                        const auto now = Samples::Clock::now();
-                        ++row.samples;
-                        row.nativeNs += chrono::duration_cast<chrono::nanoseconds>(t1 - t0).count();
-                        row.shimNs += chrono::duration_cast<chrono::nanoseconds>(now - t1).count();
-                    }
-                }
-                break;
-            }
+            case 5: imports(); break;
             case 6:
                 check(envReady, "unexpected JNI gate");
-                if (opt.metrics) ++costs.rows[1024].calls;
                 jniTrap();
                 break;
             case 17:
@@ -392,29 +389,17 @@ struct Machine {
                 city.timeScan(bus, r, imageBase, threadId, n, workerCore && workerCore->id);
                 break;
             case 44:
-                check(r[15] == imageBase + QuadBridge::call + 2 && (cpu.Cpsr() & 32), "unexpected quad call");
-                if (threadId == MAIN_THREAD && stage == "nativeGLRender" && !(workerCore && workerCore->id) &&
-                    !(cpu.Fpscr() & 0x01c00000) && quads.draw(bus, imageBase, r, gl, textures, sprites)) {
-                    r[15] = imageBase + QuadBridge::resume;
-                } else {
-                    r[14] = imageBase + QuadBridge::resume + 1;
-                    r[15] = imageBase + QuadBridge::submit;
-                }
-                break;
             case 45:
-                check(opt.verifySprites && r[15] == imageBase + QuadBridge::resume + 2,
-                      "unexpected quad return");
-                if (threadId == MAIN_THREAD) quads.verify(bus, r, textures);
-                r[0] = bus.load<u32>(imageBase + 0x1f31358);
-                break;
+            case 82:
+            case 83:
+            case 84:
+            case 85: spriteTrap(n); break;
             case 47:
             case 48:
                 splines.trap(bus, r, imageBase, threadId, n, cpu.Fpscr(), workerCore && workerCore->id);
                 break;
             case 49:
-            case 50:
-                resources.trap(bus, r, imageBase, threadId, n);
-                break;
+            case 50: resources.trap(bus, r, imageBase, threadId, n, ahead.get()); break;
             case 76:
             case 77:
             case 78:
@@ -463,9 +448,7 @@ struct Machine {
                 break;
             case 14:
             case 15:
-            case 16:
-                lz4.trap(bus, r, imageBase, threadId, n, opt.verifyPng);
-                break;
+            case 16: lz4.trap(bus, r, imageBase, threadId, n, opt.verifyPng, ahead.get()); break;
             case 12:
                 pixelLoops.enter(bus, r, imageBase, threadId, opt.verifyPng);
                 break;
@@ -495,6 +478,7 @@ struct Machine {
             default:
                 throw runtime_error("unknown svc");
             }
+            if (opt.metrics) costs.end(rec);
             check(!bus.fault, "host data fault");
             if (!threads.empty() && (yielding || runs - lastSlice >= 2048 ||
                                      (workerCore && workerCore->id && !(runs & 127) && workerCore->ready())))

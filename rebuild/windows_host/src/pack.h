@@ -1,10 +1,11 @@
 #pragma once
 #include "bus.h"
+#include "resource_ahead.h"
 
 // Desktop cache blocks must remain readable by the bundled 4.07 decoder.
 // Use the bounded LZ4 API only. No guest library or host path comes from the app.
 class Lz4Bridge {
-    using Codec = int (*)(const char*, char*, int, int);
+    using Codec = decoding::Lz4;
     HMODULE library{};
     Codec encode{}, decode{};
     static constexpr u32 GATE = 0x60004000;
@@ -18,6 +19,7 @@ class Lz4Bridge {
 
 public:
     u64 packed{}, unpacked{}, verified{}, fallback{};
+    Codec decoder() const { return decode; }
     ~Lz4Bridge() {
         if (library) FreeLibrary(library);
     }
@@ -43,7 +45,8 @@ public:
         bus.store(base + 0x2d59158, GATE + 1);
         bus.store(base + 0x2d58e48, GATE + 5);
     }
-    void trap(Bus& bus, array<u32, 16>& r, u32 base, u32 thread, u32 svc, bool compare) {
+    void trap(Bus& bus, array<u32, 16>& r, u32 base, u32 thread, u32 svc, bool compare,
+              ResourceAhead* ahead = nullptr) {
         check(r[15] == GATE + 4 * (svc - 14) + 2, "LZ4 exit");
         if (svc == 16) {
             auto job = checks.at(thread);
@@ -69,8 +72,10 @@ public:
         auto* src = bus.locate(from, n, 4);
         auto* out = bus.locate(to, cap, 2);
         if (!src || !out) return slow();
-        const int got = (compress ? encode : decode)(reinterpret_cast<const char*>(src),
-                                                     reinterpret_cast<char*>(out), int(n), int(cap));
+        const bool ready = !compress && ahead && ahead->copyReady(decoding::Kind::Lz4, src, n, out, cap);
+        const int got = ready ? int(cap)
+                              : (compress ? encode : decode)(reinterpret_cast<const char*>(src),
+                                                             reinterpret_cast<char*>(out), int(n), int(cap));
         if (got <= 0 || u32(got) > cap) return slow();
         if (compress)
             ++packed;

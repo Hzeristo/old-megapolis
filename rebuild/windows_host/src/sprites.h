@@ -1,6 +1,7 @@
 #pragma once
 #include "angle.h"
 #include "texture.h"
+#include "sprite_stream.h"
 
 // Only the measured ordinary SQ 2D pipeline (not water, masks, alpha-test,
 // fonts or models). Preserve triangle order even when a texture repeats.
@@ -19,10 +20,18 @@ struct SpriteBatch {
         vector<u8> raw;
     };
     vector<Vertex> vertices;
-    vector<u16> indices;
+    SpriteIndices indices;
+    SpriteStream stream;
+    struct Range {
+        array<GLuint, slots> sheets;
+        u32 units, end;
+    };
+    vector<Range> ranges;
+    bool combineUploads{};
+    u64 uploads{};
     vector<Reference> reference;
     array<u32, slots> names{}, deviceBindings{};
-    u32 units{}, commands{}, original{}, current{}, program{}, vao{}, vbo{}, ibo{};
+    u32 units{}, commands{}, original{}, ground{}, current{}, program{}, vao{};
     u32 fbo{}, surface{};
     GLint transform = -1, fromMatrix = -1, fromTexture = -1;
     bool compare{}, blocked{}, matrixDirty = true, needsFlush{}, active{};
@@ -58,7 +67,7 @@ void main() {
         }
         return s + "}\n";
     }
-    static bool match(Angle& gl, GLuint id) {
+    static bool match(Angle& gl, GLuint id, bool& terrain) {
         GLint ok{};
         GLES(glGetProgramiv)(id, GL_LINK_STATUS, &ok);
         if (!ok) return false;
@@ -66,23 +75,33 @@ void main() {
         GLsizei count{};
         GLES(glGetAttachedShaders)(id, 3, &count, shaders);
         if (count != 2) return false;
-        bool vert = false, frag = false;
+        bool vert = false, frag = false, layerVertex = false, layerFragment = false;
         // Match the loaded sources rather than hard-coding GL object names.
         for (GLsizei i = 0; i < count; ++i) {
-            char source[512]{};
+            char source[2048]{};
             GLsizei n = 0;
             GLES(glGetShaderSource)(shaders[i], sizeof source, &n, source);
             auto text = reinterpret_cast<const u8*>(source);
             vert |= n == 290 && guestBytesMatch(text, n, 0x38715a32);
             frag |= n == 177 && guestBytesMatch(text, n, 0x1d73c5b7);
+            layerVertex |= n == 902 && guestBytesMatch(text, n, 0x496c7cd6);
+            layerFragment |= n == 1661 && guestBytesMatch(text, n, 0xc5bda2b1);
         }
-        return vert && frag && GLES(glGetAttribLocation)(id, "vPosition") == 0 &&
-               GLES(glGetAttribLocation)(id, "tPosition") == 1 && GLES(glGetAttribLocation)(id, "vColor") == 2;
+        terrain = layerVertex && layerFragment;
+        return ((vert && frag) || terrain) && GLES(glGetAttribLocation)(id, "vPosition") == 0 &&
+               GLES(glGetAttribLocation)(id, "tPosition") == 1 &&
+               GLES(glGetAttribLocation)(id, "vColor") == 2;
     }
     void linked(Angle& gl, GLuint id) {
         if (!program) return;
         if (id == original) original = 0;
-        if (!match(gl, id)) return;
+        if (id == ground) ground = 0;
+        bool terrain = false;
+        if (!match(gl, id, terrain)) return;
+        if (terrain) {
+            ground = id; // never substitute the sprite program for the original terrain material
+            return;
+        }
         fromMatrix = GLES(glGetUniformLocation)(id, "vpMatrix");
         fromTexture = GLES(glGetUniformLocation)(id, "tex0");
         if (fromMatrix >= 0 && fromTexture >= 0) {
@@ -92,12 +111,13 @@ void main() {
             printf("sprite source matched program=%u\n", id);
         }
     }
-    void open(Angle& gl, bool verify, bool metrics) {
+    void open(Angle& gl, bool verify, bool metrics, bool streaming = true, bool combine = true) {
+        combineUploads = combine;
         compare = verify;
         if (metrics) {
             stats.open("batches.csv");
             check(stats.good(), "batch log");
-            stats << "frame,original,grouped,batches,submitted,upstream,gles\n";
+            stats << "frame,original,grouped,batches,submitted,upstream,gles,terrain\n";
         }
         GLint maxUnits{};
         GLES(glGetIntegerv)(GL_MAX_TEXTURE_IMAGE_UNITS, &maxUnits);
@@ -147,12 +167,10 @@ void main() {
         }
         GLES(glUseProgram)(0);
         gl.genArrays(1, &vao);
-        GLES(glGenBuffers)(1, &vbo);
-        GLES(glGenBuffers)(1, &ibo);
-        check(vao && vbo && ibo, "sprite buffers");
+        check(vao != 0, "sprite VAO");
         gl.bindArray(vao);
-        GLES(glBindBuffer)(GL_ARRAY_BUFFER, vbo);
-        GLES(glBindBuffer)(GL_ELEMENT_ARRAY_BUFFER, ibo);
+        stream.open(gl, streaming, compare);
+        vertices.reserve(limit);
         pointers(gl, sizeof(Vertex), true);
         gl.bindArray(0);
         GLES(glBindBuffer)(GL_ARRAY_BUFFER, 0);
@@ -199,12 +217,14 @@ void main() {
         if (name == "glReadPixels" || name == "glFlush" || name == "glCopyTexSubImage2D") sendFlush(gl);
         if (name == "glUseProgram") current = a;
         if (name == "glDeleteProgram" && a == original) original = 0;
+        if (name == "glDeleteProgram" && a == ground) ground = 0;
         if (name == "glUniform1i" && current == original && GLint(a) == fromTexture) blocked = b != 0;
         if (name == "glUniformMatrix4fv" && current == original) matrixDirty = true;
         return false;
     }
-    bool append(Bus& bus, Angle& gl, TextureStats& ts, u32 mode, u32 n, u32 type, u32 offset, const u8* source,
-                u32 largest) {
+    bool append(Bus& bus, Angle& gl, TextureStats& ts, u32 mode, u32 n, u32 type, u32 offset,
+                IndexRange source) {
+        const u32 largest = source.largest;
         if (!original || current != original || blocked || ts.unit || !ts.bindings[0] || mode != GL_TRIANGLES ||
             type != GL_UNSIGNED_SHORT || n % 3 || offset % 2 || largest >= limit || n > limit * 6 ||
             !layout(gl))
@@ -212,9 +232,14 @@ void main() {
         auto texture = ts.bindings[0];
         auto slot = u32(find(names.begin(), names.begin() + units, texture) - names.begin());
         const auto count = largest + 1;
-        if (slot == slots || vertices.size() + count > limit || indices.size() + n > limit * 6) {
+        if (vertices.size() + count > limit || indices.count + n > limit * 6 ||
+            (slot == slots && !combineUploads)) {
             flush(gl, ts, true);
             slot = 0;
+        } else if (slot == slots) {
+            // A slot rollover ends a draw but need not end the vertex upload.
+            ranges.push_back({names, units, indices.count});
+            slot = units = 0;
         }
         if (slot == units) names[units++] = texture;
         // Client pointers are scratch storage. The very next guest draw can
@@ -227,13 +252,7 @@ void main() {
             memcpy(vertex.raw, input + i * 20, 20);
             vertex.slot = float(slot);
         }
-        auto idx = indices.size();
-        indices.resize(idx + n);
-        for (u32 i = 0; i < n; i++) {
-            u16 value;
-            memcpy(&value, source + 2 * i, 2);
-            indices[idx + i] = u16(start + value);
-        }
+        indices.append(u32(start), n, source);
         if (checking()) reference.push_back({texture, n, offset, vector<u8>(input, input + 20 * count)});
         ++commands;
         return true;
@@ -251,6 +270,22 @@ void main() {
         GLES(glVertexAttribPointer)(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, offset(16));
         if (multi) GLES(glVertexAttribPointer)(3, 1, GL_FLOAT, GL_FALSE, stride, offset(20));
     }
+    void drawRanges(Angle& gl) {
+        u32 first = 0;
+        for (const auto& range : ranges) {
+            for (u32 i = 0; i < range.units; ++i) {
+                const auto name = range.sheets[i];
+                if (name == deviceBindings[i]) continue;
+                GLES(glActiveTexture)(GL_TEXTURE0 + i);
+                GLES(glBindTexture)(GL_TEXTURE_2D, name);
+                deviceBindings[i] = name;
+            }
+            const auto pos = reinterpret_cast<uintptr_t>(stream.offset) + first * sizeof(u16);
+            GLES(glDrawElements)
+            (GL_TRIANGLES, GLsizei(range.end - first), GL_UNSIGNED_SHORT, reinterpret_cast<const void*>(pos));
+            first = range.end;
+        }
+    }
     void flush(Angle& gl, TextureStats& ts, bool more = false) {
         if (!commands) return;
         check(!ts.unit && current == original && gl.ibo && !gl.vbo, "sprite state changed before flush");
@@ -260,32 +295,26 @@ void main() {
             copy_n(ts.bindings.begin(), slots, deviceBindings.begin());
             deviceBindings[0] = UINT32_MAX; // a bind to unit zero may have been deferred
             gl.bindArray(vao);
-            GLES(glBindBuffer)(GL_ARRAY_BUFFER, vbo);
+            GLES(glBindBuffer)(GL_ARRAY_BUFFER, stream.vbo);
             if (matrixDirty) GLES(glGetUniformfv)(original, fromMatrix, matrix);
         }
         if (checking()) {
             GLES(glActiveTexture)(GL_TEXTURE0);
             GLES(glUseProgram)(original);
+            GLES(glBindBuffer)(GL_ARRAY_BUFFER, stream.reference);
             beginCompare(gl);
             deviceBindings[0] = UINT32_MAX;
-            GLES(glBindBuffer)(GL_ELEMENT_ARRAY_BUFFER, ibo);
+            GLES(glBindBuffer)(GL_ARRAY_BUFFER, stream.vbo);
+            stream.bound = 0;
         }
-        GLES(glBufferData)
-        (GL_ARRAY_BUFFER, GLsizeiptr(vertices.size() * sizeof(Vertex)), vertices.data(), GL_STREAM_DRAW);
-        GLES(glBufferData)
-        (GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(indices.size() * sizeof(u16)), indices.data(), GL_STREAM_DRAW);
+        stream.upload(gl, vertices.data(), u32(vertices.size()), sizeof(Vertex), indices);
         if (checking()) pointers(gl, sizeof(Vertex), true);
         if (!active || checking()) GLES(glUseProgram)(program);
         if (matrixDirty) GLES(glUniformMatrix4fv)(transform, 1, GL_FALSE, matrix);
         matrixDirty = false;
-        for (u32 i = 0; i < units; i++) {
-            if (names[i] == deviceBindings[i]) continue;
-            GLES(glActiveTexture)(GL_TEXTURE0 + i);
-            GLES(glBindTexture)(GL_TEXTURE_2D, names[i]);
-            deviceBindings[i] = names[i];
-        }
+        ranges.push_back({names, units, indices.count});
         if (compare) endCompare(gl);
-        GLES(glDrawElements)(GL_TRIANGLES, GLsizei(indices.size()), GL_UNSIGNED_SHORT, nullptr);
+        drawRanges(gl);
         active = more;
         if (!more) {
             for (u32 i = slots; i-- > 0;) {
@@ -299,20 +328,25 @@ void main() {
             GLES(glUseProgram)(current);
         }
         grouped += commands;
-        ++submitted;
+        submitted += ranges.size();
+        ++uploads;
+        ranges.clear();
         commands = units = 0;
         vertices.clear();
         indices.clear();
         reference.clear();
     }
-    void finishFrame(Angle& gl, TextureStats& ts, u64 frame, u64 originalDraws, u64 early = 0) {
+    void finishFrame(Angle& gl, TextureStats& ts, u64 frame, u64 originalDraws, u64 early = 0,
+                     u64 terrain = 0) {
         flush(gl, ts);
         sendFlush(gl);
         if (stats.is_open()) {
             const auto count = grouped - lastGrouped, batches = submitted - lastSubmitted;
-            check(early <= count && count <= originalDraws && batches <= count, "sprite accounting");
+            check(early <= count && count + terrain <= originalDraws && batches <= count,
+                  "sprite accounting");
             stats << frame << ',' << originalDraws << ',' << count << ',' << batches << ','
-                  << originalDraws - count + batches << ',' << early << ',' << originalDraws - early << '\n';
+                  << originalDraws - count + batches << ',' << early << ',' << originalDraws - early - terrain
+                  << ',' << terrain << '\n';
             if (frame % 60 == 0) stats.flush();
             lastGrouped = grouped;
             lastSubmitted = submitted;
@@ -324,8 +358,7 @@ void main() {
         if (fbo) GLES(glDeleteFramebuffers)(1, &fbo);
         if (surface) GLES(glDeleteTextures)(1, &surface);
         if (vao) gl.deleteArrays(1, &vao);
-        if (vbo) GLES(glDeleteBuffers)(1, &vbo);
-        if (ibo) GLES(glDeleteBuffers)(1, &ibo);
+        stream.close(gl);
         if (program) GLES(glDeleteProgram)(program);
         printf("draw batch grouped=%llu submitted=%llu verified=%llu nonempty=%llu hints=%llu flushes=%llu\n",
                grouped, submitted, verified, nonempty, hints, flushes);
@@ -339,7 +372,7 @@ void main() {
     GLfloat clear[4]{};
     GLboolean mask[4]{}, scissor{};
     vector<u8> expected, actual;
-    bool checking() const { return compare && (submitted < 8 || submitted % 257 == 0); }
+    bool checking() const { return compare && (uploads < 8 || uploads % 257 == 0); }
     void openTarget(Angle& gl) {
         GLES(glGenTextures)(1, &surface);
         GLES(glBindTexture)(GL_TEXTURE_2D, surface);
@@ -382,7 +415,7 @@ void main() {
     }
     void endCompare(Angle& gl) {
         if (!checking()) return;
-        GLES(glDrawElements)(GL_TRIANGLES, GLsizei(indices.size()), GL_UNSIGNED_SHORT, nullptr);
+        drawRanges(gl);
         GLES(glReadPixels)(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
         GLES(glBindFramebuffer)(GL_FRAMEBUFFER, previousFbo);
         GLES(glViewport)(viewport[0], viewport[1], viewport[2], viewport[3]);

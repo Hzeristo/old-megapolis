@@ -342,7 +342,40 @@ def parse():
         default="guest",
         help="Decode via ARM, x64 or compare both paths",
     )
-    p.add_argument("--metrics", action="store_true", help="collect sampled import timings to costs.csv")
+    p.add_argument(
+        "--decode-threads",
+        type=int,
+        choices=range(5),
+        default=0,
+        help="bounded x64 resource decode workers, independent of the optional A32 core",
+    )
+    p.add_argument(
+        "--decode-prefetch",
+        choices=("off", "frames", "textures", "all"),
+        default="frames",
+        help="predict SQF frames and/or SQI blocks when decode workers are enabled",
+    )
+    p.add_argument("--sprite-runs", action="store_true", help="consume runs of resident ordinary SQI objects")
+    p.add_argument(
+        "--sprite-buffers",
+        choices=("direct", "indexed", "stream", "shared", "packed"),
+        default="indexed",
+        help="per-draw copy, verified quad indices, or stream vertices into a reusable VBO",
+    )
+    p.add_argument("--metrics", action="store_true", help="record frames, SVC costs and sampled guest PCs")
+    p.add_argument("--full-timing", action="store_true", help="time every SVC in a diagnostic run")
+    p.add_argument(
+        "--jit-period",
+        type=int,
+        default=65536,
+        help="mean guest ticks between PC samples with --metrics, 0 disables PC sampling",
+    )
+    p.add_argument(
+        "--registers",
+        choices=("guarded", "control", "eliminate"),
+        default="guarded",
+        help="isolated A32 register elimination experiment, with a matched unguarded control",
+    )
     p.add_argument(
         "--ta", action="store_true", help="enable the guest TA endpoint for this run, loopback only"
     )
@@ -356,6 +389,12 @@ def parse():
         "--name", default="probe-" + token_hex(4), help="new run directory name (default: generated)"
     )
     args = p.parse_args()
+    if args.full_timing:
+        args.metrics = True
+    if args.jit_period != 0 and not 1024 <= args.jit_period <= 10000000:
+        p.error("--jit-period must be zero or between 1024 and 10000000")
+    if args.registers != "guarded" and (not args.snapshot or args.play or args.rehearsal):
+        p.error("register experiments require an isolated --snapshot")
     if not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", args.name):
         p.error("invalid run name")
     if args.original and args.download_window != 16:
@@ -366,6 +405,8 @@ def parse():
         p.error("--parallel requires --fast-memory --inline-atomics")
     if args.parallel and args.play:
         p.error("experimental --parallel requires an isolated city")
+    if args.sprite_runs and not args.upstream:
+        p.error("--sprite-runs requires --upstream")
     if args.upstream and args.sprites == "off":
         p.error("--upstream requires --sprites native or compare")
     if args.timeout <= 0:
@@ -508,6 +549,13 @@ def execute(args, folder, executable, bridge, port, session, device=""):
     env.pop("CITY_FAST_MEMORY", None)
     env.pop("CITY_INLINE_ATOMICS", None)
     env.pop("CITY_SECOND_CORE", None)
+    env["CITY_REGISTER_MODE"] = args.registers
+    env["CITY_SPRITE_BUFFERS"] = args.sprite_buffers
+    env["CITY_DECODE_THREADS"] = str(args.decode_threads)
+    env["CITY_PREFETCH"] = args.decode_prefetch
+    env["CITY_SPRITE_RUNS"] = str(int(args.sprite_runs))
+    env["CITY_TIMING"] = ("full" if args.full_timing else "sample") if args.metrics else "off"
+    env["CITY_JIT_PERIOD"] = str(args.jit_period if args.metrics else 0)
     if args.fast_memory:
         env["CITY_FAST_MEMORY"] = "1"
     if args.inline_atomics:
