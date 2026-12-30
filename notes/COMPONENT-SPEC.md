@@ -24,6 +24,8 @@ JSON 客户端 ── server.py ──────────────┤
 
 ### 2.1 静态适配与目录导出
 
+**静态发布版本**由 [static_revision.txt](../rebuild/local_service/content/static_revision.txt) 提供。[static_config.py](../rebuild/local_service/src/static_config.py) 在启动时解析正整数版本号和本地资源路径。Win64 将同一次读取的版本号传给私有网关和纹理缓存，版本变化时使用新的缓存目录。资源来源修订号、设备预置后缀和缓存格式版本各自独立。
+
 [abba_adapter.py](../rebuild/local_service/src/megapolis_local_service/abba_adapter.py) · [内容过滤名单](../rebuild/local_service/src/megapolis_local_service/classic_407.py) · [主城地标配置](../rebuild/local_service/src/megapolis_local_service/content/classic_407_room0_overlay.json) · [Room 1 工业园区解锁规格](gameplay/ROOM1-INDUSTRIAL-PROGRESSION.md) · [二进制格式](assets/NAMED-STORAGE-RECOVERY.md)
 
 | 产物 | 处理内容 |
@@ -42,7 +44,7 @@ JSON 客户端 ── server.py ──────────────┤
   - 容器 tag 高 2 位定义计数字宽：`0x40` = `u8`、`0x80` = `u16`、`0xC0` = `u32`；低 6 位为类型（`0x00` dict、标量 `0x01/0x02/0x09` 1B、`0x04/0x05/0x08` 4B、`0x06/0x10` 8B）；
   - 字符串池位于根节 `key = 500`（`subkey 1` = UTF-8 strings blob，`subkey 2` = `u32 LE` offset 数组，均为相对池起始偏移，无绝对文件偏移）。
 - **关键键位重映射表 (`REV83782_TO_407_TOP_KEY_MAP` + `REV83782_TO_407_NESTED_KEY_SPEC` + 交通键映射)**：
-  - **建筑材料证书**（[运行版本](../rebuild/local_service/content/static_revision.txt)由模拟器网关、Win64 网关和纹理缓存共用）。证书面额 `11266 → 11276` 为 i32，导出 `certificate_limit`（`0x013c047e`），与售价无关。材料的 `11354 → 11374` 为布尔值，导出 `is_replaceable_by_buildmaterials_certificate`（`0x013befc6`，构造默认 true 见 `0x013becce`）。证书和普通材料一样清除 `120 → 119` 的仓库动作覆盖，否则 `0x013a39d6` 写入动作 4，`0x0127df9c` 不进入工地选择。
+  - **建筑材料证书**的面额 `11266 → 11276` 为 i32，导出 `certificate_limit`（`0x013c047e`），与售价无关。材料的 `11354 → 11374` 为布尔值，导出 `is_replaceable_by_buildmaterials_certificate`（`0x013befc6`，构造默认 true 见 `0x013becce`）。证书和普通材料一样清除 `120 → 119` 的仓库动作覆盖，否则 `0x013a39d6` 写入动作 4，`0x0127df9c` 不进入工地选择。
   - `1..70` 保持不变；`72..148` 范围内按映射表调整，常见偏移为 `-1`（其中 `134 → 131` 避免与 `135 → 134` 碰撞），同步重映射 5 组嵌套子键（`73→{74}`、`76→{77}`、`94→{93:{91,92}}`、`111→{112}`、`146→{147}`），不触碰 `12350` 等无关子树；
   - 全局交通配置段 `rk=10200`（经 `0x015c3fa8`/`0x015c2470`/`0x015c3810` 实证，幂等执行）：`10505..10508 → 10523..10526`（`+18`）、`10264..10279 → 10254..10269`（`-10`）、`10295 → 10285`、`10311 → 10301`、`11082 → 11084`（`+2`）、`11106..11111`/`11148`/`11152..11155`/`11286..11289`（`+10`）、`11346..11353`（`+20`）；
   - 交通车辆、矿站、采矿设备与生产/研究合同对象键（经 `0x0154cd4c`/`0x0154de7c`/`0x014010b4`/`0x0154ed04`/`0x017bf6cc` 实证）：`10509..10512 → 10527..10530`（`+18`）、`10538 → 10556`（`produce_barn_item`，支撑购车弹窗 `fill_buses`）、`10539..10542 → 10557..10560`（研究档位时长）、`10543..10546 → 10561..10564`、`10550 → 10568`、`11072 → 11074`（`+2`）、`11076..11079 → 11078..11081`（`+2`）；区域车站 `train_station_x_buildsite_base`（`train`/`mining_trains`）另映射 `11118..11119 → 11128..11129`、`11124/11125..11128 → 11134/11135..11138`、`11160/11161..11163 → 11170/11171..11173` 与收藏引用 `11541..11542 → 11559..11560`（`+18`）；采矿设备/矿坑 `productivity_station_base` 映射 `11124/11125..11128 → 11134/11135..11138` 与目标矿站列表 `11149/11150 → 11159/11160`（`+10`）；工业园区加工厂及资源合同映射 `11133/11134 → 11143/11144`（`capacity_link`，关联货运车库容量计数）、`11278/{11279:{11280,11281}} → 11288/{11289:{11290,11291}}`（`require_resources`，驱动双料合同 `require_material_plate` 与缺料灰置）与 `11318/{11319:{11320,11321}} → 11338/{11339:{11340,11341}}`（`produce_resources`），恢复为 `shipping_resources_factory_base` 的工厂（如 `graphite_plant_stage1..3`）须同步保留 `10101='mining_trains'`、`10104=''`、`11019=<厂名>` 以供 `sqc_city_resource_factory`（`0x01490db0 → 0x014542ae`）绑定资源仓库容量；刻意不映射 `10576 → 10594`（`sqc_processing_plant_page` `0x010788ba` 单槽位会用第二种原料覆盖第一种导致左侧残余重复图标）且不重映射 `11342`；

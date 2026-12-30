@@ -14,10 +14,6 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $serviceRoot = Join-Path $repoRoot "rebuild\local_service"
 $dataDir = Join-Path $serviceRoot "data"
-$staticRoot = Join-Path $dataDir "rev83782-test-static-root"
-$serverConfig = Join-Path $staticRoot "def_apps_ios.yml"
-$legacyCatalog = Join-Path $dataDir "city_items_407_catalog.json"
-$cdnCacheDir = Join-Path $dataDir "cdn_rev83782_asset_cache"
 
 if (-not $DbPath) { $DbPath = Join-Path $dataDir "megapolis-live-verify.db" }
 if (-not $LogPath) { $LogPath = Join-Path $dataDir "gateway-requests.jsonl" }
@@ -25,11 +21,6 @@ if (-not $LogPath) { $LogPath = Join-Path $dataDir "gateway-requests.jsonl" }
 if (-not (Test-Path $PythonExe)) {
     $cmd = Get-Command python -ErrorAction SilentlyContinue
     if ($cmd) { $PythonExe = $cmd.Source } else { throw "Python executable not found: $PythonExe" }
-}
-foreach ($reqPath in @($staticRoot, $serverConfig, $legacyCatalog, $cdnCacheDir)) {
-    if (-not (Test-Path $reqPath)) {
-        throw "Required local asset path missing: $reqPath"
-    }
 }
 
 # Check if port is already listening
@@ -57,12 +48,8 @@ $argList = @(
     "--host", $HostAddr,
     "--port", "$Port",
     "--db", $DbPath,
-    "--static-root", $staticRoot,
-    "--server-config", $serverConfig,
+    "--local-assets",
     "--config-endpoint", "${HostAddr}:${Port}/city_server_local",
-    "--revision", (Get-Content -LiteralPath (Join-Path $serviceRoot "content\static_revision.txt") -Raw).Trim(),
-    "--legacy-catalog", $legacyCatalog,
-    "--cdn-cache-dir", $cdnCacheDir,
     "--log", $LogPath
 )
 

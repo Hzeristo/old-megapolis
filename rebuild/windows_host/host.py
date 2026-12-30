@@ -9,6 +9,7 @@ import re
 from secrets import token_hex
 from struct import pack
 import subprocess
+import sys
 from tempfile import mkdtemp
 from time import monotonic, time
 from xml.etree import ElementTree as ET
@@ -16,9 +17,12 @@ from xml.etree import ElementTree as ET
 from asset_cache import mounted
 from camera import InitialView, VIEWS
 from dex_contract import contract
-from elf407 import DATA, check, text, sha, image, relocate
-from private_gateway import STATIC, endpoint
+from elf407 import DATA, SERVICE, check, text, sha, image, relocate
+from private_gateway import endpoint
 from re_query import NDK_LLVM_BIN
+
+sys.path.insert(0, str(SERVICE / "src"))
+from static_config import StaticConfig, load_static_config
 
 WORK = DATA / "scratch-winhost"
 BIN = WORK / "out"
@@ -72,7 +76,7 @@ def jni_names():
     return [name for off, name in slots]
 
 
-def make_input(args, port, device):
+def make_input(args, port, device, *, static_root: Path):
     apk, b = image(not args.original)
     payload, profile = relocate(b, args.bias, args.leaves)
     slots = jni_names()
@@ -108,10 +112,10 @@ def make_input(args, port, device):
                 "tutorial.city",
             ]:
                 path = f"iCity/localization/{prefix}.{lang}.strings"
-                if (STATIC / path).is_file():
+                if (static_root / path).is_file():
                     roots[Path(path).name + ".108"] = path
         for name, src in roots.items():
-            files[f"{DOC}/{name}"] = (STATIC / src).read_bytes()
+            files[f"{DOC}/{name}"] = (static_root / src).read_bytes()
         profile["static_sha256"] = {k: sha(v) for k, v in files.items() if k != APK}
     locale = {"zh": 6, "en": 2, "ru": 1}[args.lang]
     prefs = {
@@ -505,6 +509,7 @@ def runtime_copy(source):
 
 
 def launch(args, folder):
+    config = load_static_config()
     executable = runtime_copy(BIN / "win64/city_host.exe")
     bridge = runtime_copy(BIN / "guest.bin")
     if args.snapshot:
@@ -521,7 +526,7 @@ def launch(args, folder):
             device = seed(session, args.snapshot)
             print("Isolated city:", args.snapshot, flush=True)
         mode = "play" if args.play else "trial-" + args.rehearsal if args.rehearsal else "preview"
-        with endpoint(session, mode) as gw:
+        with endpoint(session, mode, config=config) as gw:
             if mode != "preview":
                 device = gw["player"].removeprefix("apk_")
                 print(
@@ -529,8 +534,8 @@ def launch(args, folder):
                     json.loads((session / "backup.json").read_text("utf8"))["path"],
                     flush=True,
                 )
-            return execute(args, folder, executable, bridge, gw["port"], session.name, device)
-    return execute(args, folder, executable, bridge, 0, None)
+            return execute(args, folder, executable, bridge, gw["port"], session.name, device, config=config)
+    return execute(args, folder, executable, bridge, 0, None, config=config)
 
 
 def command_queue(folder):
@@ -546,10 +551,11 @@ def command_queue(folder):
     return "empty"
 
 
-def execute(args, folder, executable, bridge, port, session, device=""):
-    payload, info = make_input(args, port, device)
+def execute(args, folder, executable, bridge, port, session, device="", *, config: StaticConfig):
+    payload, info = make_input(args, port, device, static_root=config.root)
     info.update(
         gateway_port=port,
+        static_revision=config.revision,
         session=session,
         host_hash=sha(executable.read_bytes()),
         guest_hash=sha(bridge.read_bytes()),
@@ -576,7 +582,7 @@ def execute(args, folder, executable, bridge, port, session, device=""):
     if args.parallel:
         env["CITY_SECOND_CORE"] = "1"
     with (
-        mounted(folder, info, args.texture_cache),
+        mounted(folder, info, args.texture_cache, revision=config.revision),
         log.open("wb") as f,
         subprocess.Popen(
             [executable, bridge, "--run"], stdin=subprocess.PIPE, cwd=folder, stdout=f, stderr=f, env=env

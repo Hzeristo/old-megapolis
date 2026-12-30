@@ -7,13 +7,11 @@ import os
 from pathlib import Path
 import sys
 
-STATIC_REVISION = int((Path(__file__).resolve().parents[1] / "local_service/content/static_revision.txt").read_text())
 
-
-def namespace(info):
+def namespace(info, *, revision: int):
     # A changed APK, texture table, locale, earth layout or serving revision
     # needs its own cache. SQ also checks per-resource revisions in each entry.
-    parts = (2, STATIC_REVISION, info["apk_sha256"], info.get("static_sha256", {}))
+    parts = (2, revision, info["apk_sha256"], info.get("static_sha256", {}))
     return sha256(json.dumps(parts, sort_keys=True).encode("utf8")).hexdigest()
 
 
@@ -23,11 +21,11 @@ def checksum(path):
 
 
 @contextmanager
-def mounted(folder: Path, info, enabled):
+def mounted(folder: Path, info, enabled, *, revision: int):
     if not enabled:
         yield
         return
-    store = folder.parent / "texture-store" / namespace(info)
+    store = folder.parent / "texture-store" / namespace(info, revision=revision)
     pack = store / "cache.pack"
     manifest = store / "sha256"
     source = folder / "textures.in"

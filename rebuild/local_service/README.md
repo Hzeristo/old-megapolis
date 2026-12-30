@@ -15,6 +15,7 @@ python tools test -p test_legacy_sync.py -v
 | --- | --- |
 | [test_authority.py](tests/test_authority.py) | 档案、时钟、命令幂等与持久化 |
 | [test_legacy_sync.py](tests/test_legacy_sync.py) | 4.07 XML 协议、HTTP 网关、玩法状态机与旧档迁移 |
+| [test_static_config.py](tests/test_static_config.py) | 网关发布版本、显式覆盖和错误配置 |
 | [test_static_adaptation.py](tests/test_static_adaptation.py) | 静态适配合成回归、Room 1 故障注入与只读快照跨层不变量门禁 |
 | [test_mining_railway.py](tests/test_mining_railway.py) | 矿业铁路产率、改线结转与跨区货运 |
 | [test_industrial_port.py](tests/test_industrial_port.py) | 工业园区贸易港口散货船生成、订单装船、许可证入库与超时结算 |
@@ -26,6 +27,8 @@ python tools test -p test_legacy_sync.py -v
 在本目录也可直接运行 `$env:PYTHONPATH = 'src'` 后执行 `python -m unittest discover -s tests -v`。部分集成用例依赖本地只读快照，检查测试输出中的 `skipped`。测试与实机验收门禁见[协作契约](../../AGENTS.md)。
 
 ## 4.07 运行数据
+
+网关 CLI 的 `--local-assets` 使用下表的适配资源、目录和离线缓存，独立启动时省略该参数可保留原有 APK 资源默认路径。两种方式均读取[静态发布版本](../../notes/COMPONENT-SPEC.md#21-静态适配与目录导出)。隔离实验可用 `--revision <正整数>` 仅覆盖本次进程的版本。
 
 下表的路径相对 `rebuild/local_service/`。`data/` 下的输入和运行状态均由 Git 忽略。
 

@@ -14,6 +14,12 @@
 - **CLI 与运维入口**（命令只留所属 README）：[根目录导航](README.md) · [启动与设备隔离](scripts/README.md) · [反汇编/TA/合图工具](tools/README.md) · [本地服务与适配器](rebuild/local_service/README.md) · [原生补丁登记簿](rebuild/native_layer/patches/README.md)
 - 不建按日期或会话滚动的交接文件，不在文档中维护测试总数、代码行数或完成率。
 
+### 共享配置与依赖方向
+
+- 共享配置由独立模块定义。同级组件不得为获取配置、常量或路径相互导入。配置模块只依赖标准库，静态发布配置见 [static_config.py](rebuild/local_service/src/static_config.py)。
+- 启动入口负责加载和校验配置。一次启动只读取一次，同一会话的子进程沿用父进程选定的值。按需传参，例如缓存只接收发布版本号。
+- 新增或调整模块时，避免在导入时读取配置文件、创建目录或打开数据库。用临时配置验证显式覆盖、跨进程一致性及缓存失效。
+
 ## 2. 输入与存档隔离红线
 
 - **只读基线**：原始 APK、`libaCity.so` 与 `cdn_rev83782_snapshot/` 严格只读（`live-rev83782-sidechannel` 为后期来源，`.108` 为设备预置后缀，不代表 2018 年冻结快照）。派生 APK 原生补丁须校验哈希与原始字节，候选包与默认包分离。

@@ -1,11 +1,14 @@
 """Offline cache and command-queue regressions. No workspace assets or player state."""
 
+from contextlib import closing
 from hashlib import sha256
+from http.client import HTTPConnection
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
+from xml.etree import ElementTree as ET
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
@@ -13,6 +16,8 @@ import asset_cache
 import bench_view
 import ui_device
 import host
+from private_gateway import endpoint
+from static_config import load_static_config
 
 
 class AssetStorageTests(TestCase):
@@ -36,35 +41,57 @@ class AssetStorageTests(TestCase):
     def test_pack_recovers_only_matching_inputs_and_failed_run_does_not_replace_it(self):
         # Exercise publication here. The VM checks the asset paths and file format separately.
         one = self.run_folder("one")
-        with asset_cache.mounted(one, self.info, True):
+        with asset_cache.mounted(one, self.info, True, revision=7):
             self.assertFalse((one / "textures.in").exists())
             (one / "textures.out").write_bytes(b"complete")
         two = self.run_folder("two")
         with self.assertRaisesRegex(RuntimeError, "aborted"):
-            with asset_cache.mounted(two, self.info, True):
+            with asset_cache.mounted(two, self.info, True, revision=7):
                 self.assertEqual((two / "textures.in").read_bytes(), b"complete")
                 (two / "textures.out").write_bytes(b"abandoned")
                 raise RuntimeError("aborted")
         self.assertFalse((two / "textures.in").exists())
         three = self.run_folder("three")
-        with asset_cache.mounted(three, self.info, True):
+        with asset_cache.mounted(three, self.info, True, revision=7):
             self.assertEqual((three / "textures.in").read_bytes(), b"complete")
         other = self.run_folder("other")
         for change in ({"apk_sha256": "apk2"}, {"static_sha256": {"textures_2.plist.108": "new"}}):
-            with asset_cache.mounted(other, {**self.info, **change}, True):
+            with asset_cache.mounted(other, {**self.info, **change}, True, revision=7):
                 self.assertFalse((other / "textures.in").exists())
-        with asset_cache.mounted(other, self.info, False):
+        with asset_cache.mounted(other, self.info, True, revision=8):
             self.assertFalse((other / "textures.in").exists())
+        with asset_cache.mounted(other, self.info, False, revision=7):
+            self.assertFalse((other / "textures.in").exists())
+
+    def test_private_gateway_uses_release_selected_before_spawn(self):
+        version = self.base / "content/static_revision.txt"
+        version.parent.mkdir()
+        version.write_text("503", encoding="ascii")
+        config = load_static_config(self.base)
+        config.root.mkdir(parents=True)
+        (config.root / "city_items_2_407.bin").write_bytes(b"fixture")
+        (config.root / "default_city.xml").write_bytes(b"<country/>")
+        config.catalog.write_text("{}", encoding="utf8")
+        version.write_text("504", encoding="ascii")
+
+        host.WORK.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=host.WORK) as tmp, endpoint(Path(tmp), config=config) as gw:
+            with closing(HTTPConnection(gw["host"], gw["port"], timeout=5)) as client:
+                client.request("GET", "/revision.xml")
+                revision = ET.fromstring(client.getresponse().read())
+                self.assertEqual(revision.findtext("revision"), "503")
+                client.request("GET", "/city_items_2.bin")
+                self.assertEqual(client.getresponse().read(), b"fixture")
 
     def test_corrupt_pack_is_not_attached(self):
         orig = self.run_folder("origin")
-        with asset_cache.mounted(orig, self.info, True):
+        with asset_cache.mounted(orig, self.info, True, revision=7):
             (orig / "textures.out").write_bytes(b"complete")
         (pack,) = self.base.glob("texture-store/*/cache.pack")
         self.assertEqual(pack.with_name("sha256").read_text("ascii"), sha256(b"complete").hexdigest())
         pack.write_bytes(b"corrupt")
         other = self.run_folder("next")
-        with asset_cache.mounted(other, self.info, True):
+        with asset_cache.mounted(other, self.info, True, revision=7):
             self.assertFalse((other / "textures.in").exists())
             self.assertTrue(self.info["texture_cache"]["invalidated"])
 

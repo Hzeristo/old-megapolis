@@ -9,14 +9,11 @@ import sys
 from threading import Thread, Lock
 from time import monotonic, sleep
 
-from asset_cache import STATIC_REVISION
 from elf407 import SERVICE, DATA, check, load_json
 from play import prepare, target
 
-STATIC = DATA / "rev83782-test-static-root"
 
-
-def child(mode):
+def child(mode, revision, static_root, catalog, cdn_cache):
     sys.path.insert(0, str(SERVICE / "src"))
     from megapolis_local_service import gateway
 
@@ -92,8 +89,7 @@ def child(mode):
 
     # Limit the lifecycle hook to the child process. No reuse of the default port.
     gateway.ThreadingHTTPServer = PrivateServer
-    sys.argv = [
-        "gateway",
+    argv = [
         "--host",
         "127.0.0.1",
         "--port",
@@ -107,29 +103,30 @@ def child(mode):
         "--log",
         str(path / "requests.jsonl"),
         "--static-root",
-        str(STATIC),
-        "--server-config",
-        str(STATIC / "def_apps_ios.yml"),
+        static_root,
         "--config-endpoint",
         "127.0.0.1:8765/city_server_local",
         "--revision",
-        str(STATIC_REVISION),
+        revision,
         "--legacy-catalog",
-        str(DATA / "city_items_407_catalog.json"),
+        catalog,
         "--cdn-cache-dir",
-        str(DATA / "cdn_rev83782_asset_cache"),
+        cdn_cache,
     ]
-    gateway.main(prepare_existing=(lambda actual: prepare(path, mode, actual)) if persistent else None)
+    gateway.main(argv, prepare_existing=(lambda actual: prepare(path, mode, actual)) if persistent else None)
 
 
 @contextmanager
-def endpoint(path, mode="preview"):
+def endpoint(path, mode="preview", *, config):
     ready = path / "ready.json"
     check(not ready.exists(), "stale endpoint")
     log = path / "server.log"
     with log.open("wb") as out:
         p = subprocess.Popen(
-            [sys.executable, "-B", "-u", str(Path(__file__).resolve()), mode],
+            [
+                sys.executable, "-B", "-u", str(Path(__file__).resolve()), mode,
+                str(config.revision), str(config.root), str(config.catalog), str(config.cdn_cache),
+            ],
             cwd=path,
             stdin=subprocess.PIPE,
             stdout=out,
@@ -177,4 +174,4 @@ def endpoint(path, mode="preview"):
 
 
 if __name__ == "__main__":
-    child(sys.argv[1])
+    child(*sys.argv[1:])

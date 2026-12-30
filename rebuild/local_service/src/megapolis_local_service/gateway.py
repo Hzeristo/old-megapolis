@@ -20,6 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from static_config import load_static_config
+
 from .domain import LocalAuthority, ServiceError
 from .legacy_xml import (
     city_to_xml,
@@ -666,7 +668,7 @@ def gateway_lease(db: Path):
         kernel.CloseHandle(handle)
 
 
-def main(*, prepare_existing: Callable[[Path], str] | None = None) -> None:
+def main(argv: list[str] | None = None, *, prepare_existing: Callable[[Path], str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Megapolis APK compatibility gateway")
     parser.add_argument("--db", default="data/megapolis.db")
     parser.add_argument("--profiles", default="data/profiles")
@@ -679,6 +681,10 @@ def main(*, prepare_existing: Callable[[Path], str] | None = None) -> None:
     )
     parser.add_argument("--log", default="data/legacy-requests.jsonl")
     parser.add_argument(
+        "--local-assets", action="store_true",
+        help="use the local 4.07 static root, catalog and offline CDN cache",
+    )
+    parser.add_argument(
         "--static-root",
         type=Path,
         default=None,
@@ -686,8 +692,7 @@ def main(*, prepare_existing: Callable[[Path], str] | None = None) -> None:
     )
     parser.add_argument(
         "--revision",
-        default="111",
-        help="revision identifier returned by REVISION.txt/revision.xml",
+        help="override the release revision from content/static_revision.txt for this process",
     )
     parser.add_argument(
         "--server-config",
@@ -725,7 +730,28 @@ def main(*, prepare_existing: Callable[[Path], str] | None = None) -> None:
     )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    try:
+        config = load_static_config(revision=args.revision)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    args.revision = config.revision
+    if args.local_assets:
+        args.static_root = args.static_root or config.root
+        args.server_config = args.server_config or args.static_root / "def_apps_ios.yml"
+        args.legacy_catalog = args.legacy_catalog or config.catalog
+        args.cdn_cache_dir = args.cdn_cache_dir or config.cdn_cache
+        for directory in (args.static_root, args.cdn_cache_dir):
+            if not directory.is_dir():
+                parser.error(f"required local asset directory missing: {directory}")
+        for path in (args.server_config, args.legacy_catalog):
+            if not path.is_file():
+                parser.error(f"required local asset file missing: {path}")
+    elif args.legacy_catalog is None:
+        # Standalone probes historically look for an optional catalog under cwd.
+        candidate = Path("data") / config.catalog.name
+        if candidate.is_file():
+            args.legacy_catalog = candidate
     db = Path(args.db).resolve()
     with gateway_lease(db):
         bound_profile = prepare_existing(db) if prepare_existing is not None else None
@@ -776,11 +802,6 @@ def _serve(args: argparse.Namespace, bound_profile: str | None) -> None:
         if bundled_default_city.is_file():
             default_city_template = bundled_default_city.read_bytes()
 
-    legacy_catalog_path = args.legacy_catalog
-    if legacy_catalog_path is None:
-        default_legacy_catalog = Path("data/city_items_407_catalog.json")
-        if default_legacy_catalog.is_file():
-            legacy_catalog_path = default_legacy_catalog
     city_options_path = (static_root / "city_options.yml") if static_root is not None else None
     city_quests_path = None
     city_hierarchy_path = None
@@ -802,7 +823,7 @@ def _serve(args: argparse.Namespace, bound_profile: str | None) -> None:
         args.profiles,
         args.catalog,
         default_city_template=default_city_template,
-        legacy_catalog_path=legacy_catalog_path,
+        legacy_catalog_path=args.legacy_catalog,
         city_options_path=city_options_path,
         city_quests_path=city_quests_path,
         city_hierarchy_path=city_hierarchy_path,
