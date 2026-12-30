@@ -58,23 +58,32 @@ class CityRepository:
     named `SAVEPOINT`s so composed operations never fail with nested-BEGIN errors.
     """
 
-    def __init__(self, db_path: str | Path, *, catalog: CatalogRegistry | None = None):
+    def __init__(
+        self, db_path: str | Path, *, catalog: CatalogRegistry | None = None, existing_only: bool = False
+    ):
         self.db_path = Path(db_path)
         self.catalog = catalog
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        if not existing_only:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._tx_depth = 0
         self._closed = False
         self._conn = sqlite3.connect(
-            self.db_path,
+            self.db_path.resolve().as_uri() + "?mode=rw" if existing_only else self.db_path,
+            uri=existing_only,
             check_same_thread=False,
             isolation_level=None,  # Explicit transaction control via transaction()
         )
         try:
             self._conn.row_factory = sqlite3.Row
             self._conn.execute("PRAGMA foreign_keys = ON")
-            self._conn.execute("PRAGMA journal_mode = WAL")
-            self._init_db()
+            if existing_only:
+                if self._conn.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
+                    raise ServiceError("unexpected_journal_mode", "Expected an existing WAL city database")
+                self._conn.execute("PRAGMA synchronous = FULL")
+            else:
+                self._conn.execute("PRAGMA journal_mode = WAL")
+                self._init_db()
         except Exception:
             self._conn.close()
             self._closed = True

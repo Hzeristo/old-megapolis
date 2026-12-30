@@ -11,7 +11,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 _EMU_UI_PATH = Path(__file__).resolve().parents[1] / "tools" / "emu_ui.py"
 _SPEC = importlib.util.spec_from_file_location("emu_ui", _EMU_UI_PATH)
@@ -165,9 +165,41 @@ class TestEmuUI(unittest.TestCase):
             {"result": "OK", "message": {"className": "root"}},
         )
         self.assertEqual(
+            emu_ui.parse_dumptree_response('onJsonp({"message":"中文);"});\r\n'),
+            {"message": "中文);"},
+        )
+        self.assertEqual(
             emu_ui.parse_dumptree_response('{"result":"OK"}'),
             {"result": "OK"},
         )
+
+    def test_windows_target_never_selects_adb_and_waits_for_guest(self) -> None:
+        device = Mock()
+        adapter = Mock()
+        adapter.DesktopDevice.return_value = device
+        base = ["--winhost", "my-city"]
+        with (
+            _MockTaServer() as srv,
+            patch.dict(sys.modules, {"ui_device": adapter}),
+            patch.object(emu_ui, "find_adb", side_effect=AssertionError("should not select a device")),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            device.port = srv.port
+            device.width, device.height = 3840, 2160
+            self.assertEqual(emu_ui.main([*base, "-s", "emulator-5554", "ping"]), 2)
+            self.assertEqual(emu_ui.main([*base, "ta-enable"]), 2)
+            adapter.DesktopDevice.assert_not_called()
+            with patch.object(emu_ui.TaClient, "ping", return_value={"message": {"game_ready": False}}):
+                self.assertEqual(emu_ui.main([*base, "dumptree"]), 4)
+                self.assertEqual(emu_ui.main([*base, "tap", "123", "456"]), 4)
+            device.tap.assert_not_called()
+            self.assertEqual(emu_ui.main([*base, "tap", "world_map"]), 2)
+            device.tap.assert_not_called()
+            self.assertEqual(emu_ui.main([*base, "goto", "8", "57", "--no-diff", "--wait", "0"]), 0)
+            self.assertEqual(srv.scroll_pos, [80.0, -57.0])
+            self.assertEqual(emu_ui.main([*base, "ta-disable"]), 0)
+            device.close.assert_called_once_with()
 
     def test_ta_cli_commands_against_mock_http_server(self) -> None:
         with _MockTaServer() as srv:

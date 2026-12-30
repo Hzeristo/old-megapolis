@@ -735,7 +735,8 @@ def build_ta_payload(
 def parse_dumptree_response(raw: str) -> Any:
     """Strip optional `onJsonp(...)` wrapper returned by `GET /dumptree`."""
     text = raw.strip()
-    if text.startswith("onJsonp(") and text.endswith(")"):
+    if text.startswith("onJsonp(") and text.endswith((")", ");")):
+        text = text.removesuffix(";")
         text = text[len("onJsonp(") : -1]
     return json.loads(text)
 
@@ -855,6 +856,13 @@ class TaClient:
         self.adb = adb
         self.timeout_s = timeout_s
         self._forwarded = False
+        # The native host publishes only a private loopback listener. Ignore
+        # system proxies for those requests, even if localhost is not exempt.
+        self._open = (
+            urllib.request.urlopen
+            if adb is not None
+            else urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+        )
 
     @property
     def base_url(self) -> str:
@@ -877,7 +885,7 @@ class TaClient:
         for attempt in range(2):
             req = urllib.request.Request(url, data=data, headers=headers, method=method)
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                with self._open(req, timeout=self.timeout_s) as resp:
                     return resp.read().decode("utf-8", "replace")
             except urllib.error.HTTPError as exc:
                 body = exc.read().decode("utf-8", "replace")
@@ -888,7 +896,9 @@ class TaClient:
                     continue
                 break
 
-        serial_hint = f" -s {self.adb.serial}" if (self.adb and self.adb.serial) else ""
+        if self.adb is None:
+            raise TaConnectionError(f"TA server unreachable on {self.base_url} ({last_err}). Check the host session.")
+        serial_hint = f" -s {self.adb.serial}" if self.adb.serial else ""
         raise TaConnectionError(
             f"TA server unreachable on {self.base_url} ({last_err}). "
             f"Run `python tools ui{serial_hint} ta-enable --relaunch` first."
@@ -1059,6 +1069,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument("--adb", help="Path to adb.exe (auto-detected if omitted)")
+    p.add_argument("--winhost", metavar="RUN", help="Use the isolated Windows host's guest TA session instead of ADB")
     p.add_argument("-s", "--serial", help="ADB device serial (e.g. emulator-5554)")
     p.add_argument(
         "--ta-port",
@@ -1205,11 +1216,47 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps(asdict(d)))
         return 2 if d.is_noop else 0
 
-    adb = AdbRunner(find_adb(args.adb), serial=args.serial)
-    device_port = args.ta_device_port if args.ta_device_port is not None else args.ta_port
-    ta = TaClient(port=args.ta_port, device_port=device_port, adb=adb)
+    if args.winhost is not None:
+        if args.serial or args.adb or args.ta_device_port is not None or args.ta_port != DEFAULT_TA_PORT:
+            print("--winhost cannot be combined with device or forwarding options", file=sys.stderr)
+            return 2
+        if args.cmd == "ta-enable" or (args.cmd == "ta-disable" and args.relaunch):
+            print("Start the Windows host with --ta and close it with ta-disable", file=sys.stderr)
+            return 2
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "windows_host"))
+        try:
+            from ui_device import DesktopDevice
+        finally:
+            sys.path.pop(0)
+        try:
+            adb = DesktopDevice(args.winhost)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"Windows TA session unavailable: {exc}", file=sys.stderr)
+            return 4
+        ta = TaClient(port=adb.port, timeout_s=45)
+        screen_w, screen_h = adb.width, adb.height
+        if args.cmd == "ta-disable":
+            try:
+                adb.close()
+            except OSError as exc:
+                print(f"Windows TA shutdown pending or unavailable: {exc}", file=sys.stderr)
+                return 4
+            print(json.dumps({"action": "ta-disable", "closed": args.winhost}))
+            return 0
+    else:
+        adb = AdbRunner(find_adb(args.adb), serial=args.serial)
+        device_port = args.ta_device_port if args.ta_device_port is not None else args.ta_port
+        ta = TaClient(port=args.ta_port, device_port=device_port, adb=adb)
+        screen_w, screen_h = SCREEN_W, SCREEN_H
 
     try:
+        # The native TA server accepts connections before the root view exists.
+        # At that point even DUMPTREE can dereference a null guest UI root.
+        if args.winhost is not None and args.cmd not in {"ping", "shot"}:
+            state = ta.ping().get("message", {})
+            if not isinstance(state, dict) or not state.get("game_ready"):
+                print(json.dumps({"error": "guest_not_ready", "action": args.cmd}), file=sys.stderr)
+                return 4
         if args.cmd == "ta-enable":
             existing = adb.read_device_text(DEVICE_SETTINGS_INI) or ""
             updated = update_settings_ini_text(existing, enabled=True, port=device_port)
@@ -1282,7 +1329,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 no_diff=args.no_diff,
                 with_grid=args.grid,
                 fail_on_noop=args.fail_on_noop,
-                marks=[(SCREEN_W // 2, SCREEN_H // 2, f"{args.x},{args.y}")],
+                marks=[(screen_w // 2, screen_h // 2, f"{args.x},{args.y}")],
                 meta={"action": "goto", "tile": [args.x, args.y], "zoom": args.zoom},
             )
 
@@ -1309,7 +1356,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 no_diff=args.no_diff,
                 with_grid=args.grid,
                 fail_on_noop=args.fail_on_noop,
-                marks=[(SCREEN_W // 2, SCREEN_H // 2, f"ID:{args.object_id}")],
+                marks=[(screen_w // 2, screen_h // 2, f"ID:{args.object_id}")],
                 meta={"action": "focus", "object_id": str(args.object_id), "zoom": args.zoom},
             )
 
@@ -1404,6 +1451,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         if args.cmd == "tap":
             x, y, label = resolve_point(args.target, args.y)
+            if args.winhost and label != "xy" and (screen_w, screen_h) != (SCREEN_W, SCREEN_H):
+                print("HUD presets are for 1920x1080. Read dumptree and use guest pixel coordinates.", file=sys.stderr)
+                return 2
             return _run_with_diff(
                 adb,
                 lambda: adb.tap(x, y),
@@ -1433,7 +1483,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 marks=[(args.x, args.y, "2x")],
                 meta={"action": "double-tap", "x": args.x, "y": args.y, "interval": args.interval},
             )
-    except TaConnectionError as exc:
+    except ValueError as exc:
+        if not args.winhost:
+            raise
+        print(json.dumps({"error": "winhost_invalid_argument_or_response", "message": str(exc)}), file=sys.stderr)
+        return 2
+    except (TaConnectionError, OSError) as exc:
+        if not args.winhost and not isinstance(exc, TaConnectionError):
+            raise
         print(json.dumps({"error": "ta_unreachable", "message": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 4
     except TaCommandError as exc:

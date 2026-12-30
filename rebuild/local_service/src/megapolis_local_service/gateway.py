@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import mimetypes
+import os
 import re
 import struct
 import threading
@@ -13,6 +14,8 @@ import urllib.error
 import urllib.request
 import zipfile
 import zlib
+from collections.abc import Callable
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
@@ -179,6 +182,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 30.0
     authority: LocalAuthority
+    bound_profile: str | None = None
     request_log_path: Path
     static_root: Path | None
     revision_payload: bytes
@@ -224,6 +228,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 self._write_json(200, {"ok": True, "service": "megapolis-apk-gateway"})
                 return
             if path == "/v1/command":
+                if self.bound_profile is not None:
+                    self._write_json(403, {"ok": False, "error": {"code": "legacy_client_only"}})
+                    return
                 self._handle_json_command(body)
                 return
             if self._serve_static(path):
@@ -515,7 +522,10 @@ class GatewayHandler(BaseHTTPRequestHandler):
             or "guest"
         )
         profile_id = raw_id if raw_id.startswith("apk_") else f"apk_{raw_id}"
-        return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in profile_id)[:64]
+        normalized = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in profile_id)[:64]
+        if self.bound_profile is not None and profile_id != self.bound_profile:
+            raise ServiceError("wrong_profile", "This session is bound to another city")
+        return normalized
 
     def _ensure_profile(self, query: dict[str, str]) -> str:
         profile_id = self._resolve_profile_id(query)
@@ -628,7 +638,35 @@ class GatewayHandler(BaseHTTPRequestHandler):
             print(f"[gateway] sent {self.path} status={status} ce={content_encoding} bytes={sent}/{len(body)} range={range_header!r}", flush=True)
 
 
-def main() -> None:
+@contextmanager
+def gateway_lease(db: Path):
+    """One Windows gateway per resolved save, independent of its TCP port."""
+    if os.name != "nt":
+        yield
+        return
+    import ctypes
+
+    identity = os.path.normcase(str(db.resolve())).encode("utf-8")
+    name = "Local\\Megapolis407-" + hashlib.sha256(identity).hexdigest()
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    # The handle's lifetime is the lease. Windows also releases it if we crash.
+    ctypes.set_last_error(0)
+    handle = kernel.CreateMutexW(None, 0, name)
+    status = ctypes.get_last_error()
+    if not handle:
+        raise ctypes.WinError(status)
+    try:
+        if status == 183:  # ERROR_ALREADY_EXISTS
+            raise RuntimeError("This city is already open in another gateway. Close that game first.")
+        yield
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def main(*, prepare_existing: Callable[[Path], str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Megapolis APK compatibility gateway")
     parser.add_argument("--db", default="data/megapolis.db")
     parser.add_argument("--profiles", default="data/profiles")
@@ -688,6 +726,15 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
+    db = Path(args.db).resolve()
+    with gateway_lease(db):
+        bound_profile = prepare_existing(db) if prepare_existing is not None else None
+        if prepare_existing is not None and not bound_profile:
+            raise ValueError("No existing profile selected")
+        _serve(args, bound_profile)
+
+
+def _serve(args: argparse.Namespace, bound_profile: str | None) -> None:
     static_root = args.static_root
     if static_root is None:
         static_root = Path(__file__).resolve().parents[4] / "analysis" / "decompiled" / "4.07b" / "resources" / "assets"
@@ -759,6 +806,7 @@ def main() -> None:
         city_options_path=city_options_path,
         city_quests_path=city_quests_path,
         city_hierarchy_path=city_hierarchy_path,
+        existing_profile=bound_profile,
     )
 
     handler = type(
@@ -766,6 +814,7 @@ def main() -> None:
         (GatewayHandler,),
         {
             "authority": authority,
+            "bound_profile": bound_profile,
             "request_log_path": Path(args.log),
             "static_root": static_root,
             "revision_payload": revision_payload,
@@ -780,7 +829,8 @@ def main() -> None:
     )
     class GatewayHTTPServer(ThreadingHTTPServer):
         request_queue_size = 64
-        daemon_threads = True
+        # Wait for dispatched commands to finish before closing the repository.
+        daemon_threads = bound_profile is None
 
     server = GatewayHTTPServer((args.host, args.port), handler)
     print(f"Megapolis APK gateway listening on http://{args.host}:{args.port}")

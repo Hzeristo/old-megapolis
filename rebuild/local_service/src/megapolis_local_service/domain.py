@@ -51,6 +51,7 @@ class LocalAuthority:
         city_options_path: str | Path | None = None,
         city_quests_path: str | Path | None = None,
         city_hierarchy_path: str | Path | None = None,
+        existing_profile: str | None = None,
     ):
         self.db_path = Path(db_path)
         self.profiles_root = Path(profiles_root or self.db_path.parent / "profiles")
@@ -64,7 +65,17 @@ class LocalAuthority:
             city_quests_path=city_quests_path,
             city_hierarchy_path=city_hierarchy_path,
         )
-        self.repo = CityRepository(self.db_path, catalog=self.catalog_registry)
+        self.existing_profile = existing_profile
+        self.repo = CityRepository(
+            self.db_path, catalog=self.catalog_registry, existing_only=existing_profile is not None
+        )
+        if existing_profile is not None:
+            try:
+                self.repo.require_profile_id(existing_profile)
+                self.repo.require_profile(existing_profile)
+            except Exception:
+                self.repo.close()
+                raise
         self.clock = ClockAndTimerEngine(self.repo, self.catalog_registry, clock_source=clock_source)
         self.legacy_router = LegacyCommandRouter(self.repo, self.catalog_registry, self.clock)
         self.v1_api = V1ApiController(
@@ -135,6 +146,10 @@ class LocalAuthority:
     ) -> None:
         """Ensure the profile and reconcile persisted state in the caller's transaction."""
         self.repo.require_profile_id(profile_id)
+        if self.existing_profile is not None:
+            if profile_id != self.existing_profile:
+                raise ServiceError("wrong_profile", "This session is bound to another city")
+            self.repo.require_profile(profile_id)
         if self.repo.get_profile(profile_id) is None:
             self.repo.create_profile(
                 profile_id, display_name or profile_id, self.clock.now_seconds()
@@ -144,7 +159,8 @@ class LocalAuthority:
             self.repo.update_display_name(profile_id, display_name)
         now_sec = self.clock.sync_profile_clock(profile_id)
         if profile_id.startswith("apk_"):
-            self.repo.migrate_legacy_unsupported_objects(profile_id, catalog=self.catalog_registry)
+            if self.existing_profile is None:
+                self.repo.migrate_legacy_unsupported_objects(profile_id, catalog=self.catalog_registry)
             self.repo.ensure_solo_npcs(profile_id)
             ensure_daily_npc_gifts(self.repo, self.catalog_registry, profile_id, now_sec)
         else:

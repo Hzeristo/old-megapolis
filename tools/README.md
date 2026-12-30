@@ -56,6 +56,22 @@ python tools ui grid "$out/airport.png" "$out/marked.png" --mark 960,540:target
 python tools ui diff "$out/airport.png" "$out/bubble.png"
 ```
 
+### Windows 隔离预览
+
+[Windows 宿主](../rebuild/windows_host/README.md)启动预览时已经在访客内启用 TA。测试只用标明「隔离预览」或「隔离读写测试」的会话。把启动窗口打印的会话目录末段填入 `$run`。加上 `--winhost` 后，工具只访问该进程的本机端口和会话目录，不启动 ADB，不复用模拟器转发。不要混用设备参数。
+
+```powershell
+$run = 'desktop-xxxxxxxx'
+$out = "rebuild/local_service/data/scratch-winhost/$run"
+python tools ui --winhost $run ping
+# 等待 game_ready 为 true 后再操作场景
+python tools ui --winhost $run goto 20 59 --zoom 0.17 --no-diff
+python tools ui --winhost $run shot "$out/city.png"
+python tools ui --winhost $run ta-disable
+```
+
+在此模式下，`ta-disable` 会关闭整个预览会话。场内选物用 `tap-id`，HUD 点按以访客帧缓冲的像素为准。1920×1080 预设不能直接套用到其他分辨率，弹窗先用 `dumptree` 查控件位置。
+
 ## 离线合图与资产
 
 [preview_layout.py](../rebuild/local_service/tools/preview_layout.py) 提供 Python 函数。`load_textures_plist` 读取锚点，`render_scene` 按传入顺序绘制 `(贴图名, x, y)`，可另传 `roads` 和 `footprints`。下面用本地适配表和 PNG 缓存检查老机场单张贴图，验证拼接时需加入周边道路和建筑。
