@@ -336,6 +336,65 @@ PATCH_SETS["offline-gameplay-plane-route-preselect"] = PATCH_SETS["offline-gamep
         "reason": "Reach plane_route_preselect_on_init at 0x02f44000 with relative Thumb branches.",
     },
 )
+# See patches/0013-fast-texture-load.json for the in-place Thumb-2 edits.
+PATCH_SETS["offline-gameplay-fast-texture-load"] = PATCH_SETS["offline-gameplay-plane-route-preselect"] + (
+    {
+        "name": "bypass-66ms-anim-texture-load-block",
+        "virtual_address": 0x01E451AE,
+        "file_offset": 0x01E451AE,
+        "original": bytes.fromhex("9b f8 78 00"),
+        "replacement": bytes.fromhex("4f f0 00 00"),
+        "reason": "Replace ldrb.w r0, [r11, #120] with mov.w r0, #0 in sqc_resources_manager::process_memory_mgt so scrolling/inertia animations do not skip texture loading for 66ms.",
+    },
+    {
+        "name": "bypass-200ms-need-reload-clear",
+        "virtual_address": 0x01E4522E,
+        "file_offset": 0x01E4522E,
+        "original": bytes.fromhex("9b f8 b8 00"),
+        "replacement": bytes.fromhex("4f f0 00 00"),
+        "reason": "Replace ldrb.w r0, [r11, #184] with mov.w r0, #0 in sqc_resources_manager::process_memory_mgt so map panning does not clear the need_reload queue for 200ms.",
+    },
+    {
+        "name": "bypass-1000ms-batch-load-throttle",
+        "virtual_address": 0x01E45264,
+        "file_offset": 0x01E45264,
+        "original": bytes.fromhex("9b f8 a0 30"),
+        "replacement": bytes.fromhex("4f f0 00 03"),
+        "reason": "Replace ldrb.w r3, [r11, #160] with mov.w r3, #0 in sqc_resources_manager::process_memory_mgt so earth tiles batch-load up to the 33ms frame budget immediately instead of falling back to 1 texture/frame for 1000ms after every touch/scroll/zoom.",
+    },
+    {
+        "name": "raise-downloader-early-exit-cap-to-16",
+        "virtual_address": 0x01E43202,
+        "file_offset": 0x01E43202,
+        "original": bytes.fromhex("05 29"),
+        "replacement": bytes.fromhex("10 29"),
+        "reason": "Raise sqc_resources_downloader::tick early-exit active-request threshold from 5 to 16.",
+    },
+    {
+        "name": "raise-downloader-earth-tile-concurrency-to-16",
+        "virtual_address": 0x01E43228,
+        "file_offset": 0x01E43228,
+        "original": bytes.fromhex("4f f0 02 09"),
+        "replacement": bytes.fromhex("4f f0 10 09"),
+        "reason": "Raise sqc_resources_downloader::tick priority-0 (earth tile) concurrency limit from 2 to 16.",
+    },
+    {
+        "name": "raise-downloader-normal-concurrency-to-16",
+        "virtual_address": 0x01E43232,
+        "file_offset": 0x01E43232,
+        "original": bytes.fromhex("4f f0 05 09"),
+        "replacement": bytes.fromhex("4f f0 10 09"),
+        "reason": "Raise sqc_resources_downloader::tick non-zero priority concurrency limit from 5 to 16.",
+    },
+    {
+        "name": "raise-downloader-empty-queue-cap-to-16",
+        "virtual_address": 0x01E43238,
+        "file_offset": 0x01E43238,
+        "original": bytes.fromhex("4f f0 05 09"),
+        "replacement": bytes.fromhex("4f f0 10 09"),
+        "reason": "Raise sqc_resources_downloader::tick fallback concurrency limit from 5 to 16 for consistency.",
+    },
+)
 
 # The build-ID note bytes remain in the first PT_LOAD. Reuse their PT_NOTE
 # header slot, keeping the original program-header table size and layout.
@@ -561,6 +620,7 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
         "offline-gameplay-room0-bounds",
         "offline-gameplay-room-info-bounds",
         "offline-gameplay-plane-route-preselect",
+        "offline-gameplay-fast-texture-load",
     }:
         applied.extend(
             append_catalog_lookup_code(
@@ -573,6 +633,7 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
                     "offline-gameplay-room0-bounds",
                     "offline-gameplay-room-info-bounds",
                     "offline-gameplay-plane-route-preselect",
+                    "offline-gameplay-fast-texture-load",
                 },
                 include_lowland_bounds=patch_set in {
                     "offline-gameplay-lowland-bounds",
@@ -582,8 +643,12 @@ def patch_library(input_path: Path, output_path: Path, report_path: Path, patch_
                 include_active_room_bounds=patch_set in {
                     "offline-gameplay-room-info-bounds",
                     "offline-gameplay-plane-route-preselect",
+                    "offline-gameplay-fast-texture-load",
                 },
-                include_plane_route_preselect=patch_set == "offline-gameplay-plane-route-preselect",
+                include_plane_route_preselect=patch_set in {
+                    "offline-gameplay-plane-route-preselect",
+                    "offline-gameplay-fast-texture-load",
+                },
             )
         )
     output_path.parent.mkdir(parents=True, exist_ok=True)

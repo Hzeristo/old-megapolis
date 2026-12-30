@@ -92,6 +92,13 @@ if (Test-Path -LiteralPath $adb) {
 
 $remaining = @()
 if (-not $KeepEmulator -and $avdProcesses.Count -gt 0) {
+    foreach ($avdPid in $avdProcesses.ProcessId) {
+        $bridges = Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -and $_.CommandLine -match 'wheel_zoom_bridge\.py' -and $_.CommandLine -match "--qemu-pid\s+$avdPid\b" }
+        foreach ($bp in @($bridges)) {
+            Stop-Process -Id $bp.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+    }
     Wait-Process -Id $avdProcesses.ProcessId -Timeout 15 -ErrorAction SilentlyContinue
     $remaining = @(Get-TargetAvdProcesses | Where-Object { $_.ProcessId -in $avdProcesses.ProcessId })
     foreach ($process in $remaining) {

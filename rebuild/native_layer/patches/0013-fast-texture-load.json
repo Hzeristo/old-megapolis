@@ -1,0 +1,74 @@
+{
+  "patch_set": "offline-gameplay-fast-texture-load",
+  "status": "default_release",
+  "baseline_sha256": "6513f1dd70fddf8614b0d484425a78c5b63170fbb27c1b14d0626732fa469310",
+  "previous_combined_output_sha256": "3892a4a032c920ff1e2e782a1d3ccbdc276d6a0f93d3efdf6e7bc72423d97c79",
+  "combined_output_sha256": "e16c565dab80f2ac84ec176672f4ef8cce2e50e9ce591063c2424554f8815d98",
+  "signed_apk_sha256": "808ceff2ece01fe68523d0d3449519aadd7c334f4f721acf969b9a3f5f64a813",
+  "writes": [
+    {
+      "name": "bypass-66ms-anim-texture-load-block",
+      "virtual_address": "0x01e451ae",
+      "file_offset": "0x01e451ae",
+      "original_bytes": "9b f8 78 00",
+      "replacement_bytes": "4f f0 00 00",
+      "reason": "Replace ldrb.w r0, [r11, #120] with mov.w r0, #0 in sqc_resources_manager::process_memory_mgt so active scroll/inertia animations do not skip all texture decoding and OpenGL uploads for 66 ms."
+    },
+    {
+      "name": "bypass-200ms-need-reload-clear",
+      "virtual_address": "0x01e4522e",
+      "file_offset": "0x01e4522e",
+      "original_bytes": "9b f8 b8 00",
+      "replacement_bytes": "4f f0 00 00",
+      "reason": "Replace ldrb.w r0, [r11, #184] with mov.w r0, #0 in sqc_resources_manager::process_memory_mgt so map panning does not clear the need_reload queue (0x02f1e3f0) for 200 ms."
+    },
+    {
+      "name": "bypass-1000ms-batch-load-throttle",
+      "virtual_address": "0x01e45264",
+      "file_offset": "0x01e45264",
+      "original_bytes": "9b f8 a0 30",
+      "replacement_bytes": "4f f0 00 03",
+      "reason": "Replace ldrb.w r3, [r11, #160] with mov.w r3, #0 in sqc_resources_manager::process_memory_mgt so earth tiles (priority <= 0) batch-decode and upload up to the existing 33.3 ms frame budget immediately instead of falling back to Loop 3 (1 texture/frame) for 1000 ms after every touch, pan, or zoom."
+    },
+    {
+      "name": "raise-downloader-early-exit-cap-to-16",
+      "virtual_address": "0x01e43202",
+      "file_offset": "0x01e43202",
+      "original_bytes": "05 29",
+      "replacement_bytes": "10 29",
+      "reason": "Raise sqc_resources_downloader::tick early-exit active-request threshold from 5 to 16."
+    },
+    {
+      "name": "raise-downloader-earth-tile-concurrency-to-16",
+      "virtual_address": "0x01e43228",
+      "file_offset": "0x01e43228",
+      "original_bytes": "4f f0 02 09",
+      "replacement_bytes": "4f f0 10 09",
+      "reason": "Raise sqc_resources_downloader::tick priority-0 (earth_0_* tile) HTTP concurrency limit from 2 to 16."
+    },
+    {
+      "name": "raise-downloader-normal-concurrency-to-16",
+      "virtual_address": "0x01e43232",
+      "file_offset": "0x01e43232",
+      "original_bytes": "4f f0 05 09",
+      "replacement_bytes": "4f f0 10 09",
+      "reason": "Raise sqc_resources_downloader::tick non-zero priority HTTP concurrency limit from 5 to 16."
+    },
+    {
+      "name": "raise-downloader-empty-queue-cap-to-16",
+      "virtual_address": "0x01e43238",
+      "file_offset": "0x01e43238",
+      "original_bytes": "4f f0 05 09",
+      "replacement_bytes": "4f f0 10 09",
+      "reason": "Raise sqc_resources_downloader::tick fallback concurrency limit from 5 to 16 for consistency."
+    }
+  ],
+  "scope": "Strictly scoped to 7 in-place Thumb-2 instructions inside sqc_resources_manager::process_memory_mgt (0x01e44e2c) and sqc_resources_downloader::tick (0x01e430dc). Preserves the existing 33,333 us per-frame upload deadline (0x01e45268), 512 MB VRAM textures_limit eviction threshold, all game logic, XML sync, and patches 0003-0012 without growing the appended PT_LOAD segment.",
+  "runtime_evidence": {
+    "environment": "Megapolis_X86_API28 (-port 5568 -read-only -gpu host -cores 6 -skin 2560x1440 -dpi-device 480 -prop qemu.sf.lcd_density=480, native Qt window on RTX 5060, INTERFACE_PARADIGM_HIRES scale=1.87734375), 4.07.22480, rev 170, isolated gateway on port 18775 (adb reverse tcp:8765 -> tcp:18775) with isolated SQLite backup of player save (live DB SHA-256 916ec9236e9ff3bc515f18d3143c5fe2919c3a862848197c77f60092080daa68 unchanged)",
+    "before": "Control APK (0012) on identical 2560x1440 double-swipe across downtown river: cold disk cache downloaded 27 earth tiles in 1.797 s (15.0 tiles/s) and immediately at finger-up (t=0.000 s) rendered severe blurry _mip seams and unloaded right-side buildings (sharpness=7.684 vs settled 13.252, ab_control_0012_cold_t0000ms.png); warm disk cache / cold GPU VRAM at t=0.000 s similarly showed large blurry _mip seams across the river (sharpness=7.477 vs settled 13.098, ab_control_0012_warm_t0000ms.png).",
+    "after": "Patched APK (0013) on identical 2560x1440 double-swipe: cold disk cache downloaded the same 27 earth tiles in 0.915 s (29.5 tiles/s, 1.96x faster) and at finger-up (t=0.000 s) already rendered all earth tiles and right-side buildings in crisp 2K HD (sharpness=13.012, ab_patched_0013_cold_t0000ms.png); warm disk cache / cold GPU VRAM at t=0.000 s achieved full settled HD immediately with zero _mip seams (sharpness=13.160, ab_patched_0013_warm_t0000ms.png). Cold restart + zoom 0.5 jump ran cleanly at 57.43 FPS with gameErrors=[], 0 local HTTP errors across 610 gateway requests, 0 Lua/native errors, and identical benign boot stl_boot count (281) to control.",
+    "evidence_directory": "../../local_service/data/scratch-fast-texture-load"
+  },
+  "rollback": "Move Megapolis_4.07_fast_texture_load_signed.apk out of rebuild/local_service/data/ while keeping Megapolis_4.07_plane_route_preselect_signed.apk present, then run Play_Megapolis_407.bat -ReinstallApk."
+}

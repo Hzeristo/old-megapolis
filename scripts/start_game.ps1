@@ -27,7 +27,13 @@ param(
     [int]$VideoMaxSize = 0,
     [string]$VideoBitRate = "",
     [ValidateSet("uhid", "sdk")]
-    [string]$KeyboardMode = "uhid"
+    [string]$KeyboardMode = "uhid",
+    [string]$NativeSkin = "2560x1440",
+    [ValidateRange(0, 1000)]
+    [int]$NativeDpi = 480,
+    [ValidateRange(1, 16)]
+    [int]$Cores = 6,
+    [switch]$WaitForExit
 )
 
 $ErrorActionPreference = "Stop"
@@ -89,16 +95,32 @@ if (-not $env:ANDROID_AVD_HOME) {
 
 function Start-MegapolisEmulator {
     param([bool]$DisableSnapshot)
-    $emuArgs = @("-avd", $AvdName, "-gpu", $Gpu, "-memory", "$MemoryMB")
-    if ($Mute -or (-not $Desktop)) { $emuArgs += "-no-audio" }
+    $useNativeWindow = (-not [bool]$Headless) -and (-not [bool]$Desktop)
+    $disableAudio = [bool]$Mute -or ([bool]$Headless -and (-not [bool]$Desktop))
+    $emuArgs = @("-avd", $AvdName, "-gpu", $Gpu, "-memory", "$MemoryMB", "-cores", "$Cores")
+    if ($disableAudio) { $emuArgs += "-no-audio" }
     # Default to -no-snapshot on Android 9 x86 + gfxstream=1: QuickBoot snapshot
     # restore corrupts host FramebufferTarget (black screen), jumps the guest clock
     # (triggering OMX.google.h264.encoder SoftAVC ubsan: mul-overflow -> scrcpy
     # IllegalStateException), and accumulates SurfaceFlinger VirtualDisplay leaks.
     # /sdcard and /data still persist directly to userdata-qemu.img.qcow2.
     if ($DisableSnapshot) { $emuArgs += "-no-snapshot" }
-    if ($Headless) { $emuArgs += "-no-window" }
-    Write-Output "Launching AVD '$AvdName' (gpu=$Gpu, memory=${MemoryMB}MB, headless=$Headless, audio=$(-not ($Mute -or (-not $Desktop))), noSnapshot=$DisableSnapshot)..."
+    if ($Headless) {
+        $emuArgs += "-no-window"
+    } elseif ($useNativeWindow) {
+        $emuArgs += "-no-boot-anim"
+        if ($NativeSkin) {
+            $emuArgs += @("-skin", $NativeSkin)
+        }
+        if ($NativeDpi -gt 0) {
+            # Keep screenInches < 6.5" at 2560x1440 (5.86" @ 480 dpi) so 4.07 stays on
+            # INTERFACE_PARADIGM_HIRES (full native 2560x1440 GL canvas + verified @2x bundles)
+            # without requesting missing *_ipad@2x.zip tablet archives.
+            $emuArgs += @("-dpi-device", "$NativeDpi", "-prop", "qemu.sf.lcd_density=$NativeDpi")
+        }
+    }
+    $skinLabel = if ($useNativeWindow -and $NativeSkin) { "$NativeSkin@${NativeDpi}dpi" } else { "avd-default" }
+    Write-Output "Launching AVD '$AvdName' (gpu=$Gpu, cores=$Cores, memory=${MemoryMB}MB, display=$skinLabel, headless=$Headless, audio=$(-not $disableAudio), noSnapshot=$DisableSnapshot)..."
     Start-Process -FilePath $emulator -ArgumentList $emuArgs -WindowStyle Hidden | Out-Null
 
     Write-Output "Waiting for ADB device and Android boot completion..."
@@ -221,6 +243,7 @@ $room0BoundsApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07
 $roomInfoBoundsApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_room_info_bounds_signed.apk"
 $imeInputApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_ime_input_signed.apk"
 $planeRoutePreselectApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_plane_route_preselect_signed.apk"
+$fastTextureLoadApk = Join-Path $repoRoot "rebuild\local_service\data\Megapolis_4.07_fast_texture_load_signed.apk"
 $defaultApk = $previousApk
 if (Test-Path -LiteralPath $lowLatencyApk) { $defaultApk = $lowLatencyApk }
 if (Test-Path -LiteralPath $catalogLookupApk) { $defaultApk = $catalogLookupApk }
@@ -231,6 +254,7 @@ if (Test-Path -LiteralPath $room0BoundsApk) { $defaultApk = $room0BoundsApk }
 if (Test-Path -LiteralPath $roomInfoBoundsApk) { $defaultApk = $roomInfoBoundsApk }
 if (Test-Path -LiteralPath $imeInputApk) { $defaultApk = $imeInputApk }
 if (Test-Path -LiteralPath $planeRoutePreselectApk) { $defaultApk = $planeRoutePreselectApk }
+if (Test-Path -LiteralPath $fastTextureLoadApk) { $defaultApk = $fastTextureLoadApk }
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 $pmPath = ""
@@ -250,8 +274,10 @@ if (-not $ReinstallApk -and $defaultApk -ne $previousApk) {
         $knownUpgrade = @{
             # Local 4.07 release from Dec 13, before the fixed lighthouse build.
             "3ad278cd483cfe1cca2f57715ca2a3139b30d6959657caecf9a1063775993e66" = "54988024"
+            # Initial 0013 build before adding the native-window TCP wheel-zoom bridge to ACountryView.
+            "a515c4bcb47ab4607d14663be4efe936f9f017c82839ff55ee4387d4a59b5773" = "54988024"
         }
-        foreach ($olderApk in @($previousApk, $lowLatencyApk, $catalogLookupApk, $roomScopeApk, $lowlandApk, $produceButtonLayoutApk, $room0BoundsApk, $roomInfoBoundsApk, $imeInputApk)) {
+        foreach ($olderApk in @($previousApk, $lowLatencyApk, $catalogLookupApk, $roomScopeApk, $lowlandApk, $produceButtonLayoutApk, $room0BoundsApk, $roomInfoBoundsApk, $imeInputApk, $planeRoutePreselectApk)) {
             if ($olderApk -ne $defaultApk -and (Test-Path -LiteralPath $olderApk)) {
                 $olderPackage = Get-Item -LiteralPath $olderApk
                 $knownUpgrade[(Get-FileHash -LiteralPath $olderApk).Hash] = [string]$olderPackage.Length
@@ -377,6 +403,49 @@ if (-not $SkipLaunchApp) {
     Write-Output "Megapolis 4.07 launched."
 }
 
+# 6.5. Native emulator window mouse-wheel zoom bridge (Windows WH_MOUSE_LL -> adb forward -> ACountryView)
+$wheelBridgeProc = $null
+if ((-not $Desktop) -and (-not $Headless)) {
+    $wheelPort = 16885
+    $emuConsolePort = 5554
+    if ($serial -match '^emulator-(\d+)$') {
+        $emuConsolePort = [int]$Matches[1]
+        $wheelPort = 16885 + ($emuConsolePort - 5554)
+    }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $adb -s $serial forward "tcp:$wheelPort" "tcp:16885" 2>&1 | Out-Null
+    $fwdExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+
+    $wheelBridgeScript = Join-Path $repoRoot "rebuild\local_service\tools\wheel_zoom_bridge.py"
+    $pyExe = "C:\Python314\python.exe"
+    if (-not (Test-Path -LiteralPath $pyExe)) {
+        $pyCmd = Get-Command python -ErrorAction SilentlyContinue
+        if ($pyCmd) { $pyExe = $pyCmd.Source }
+    }
+    $emulatorDir = [IO.Path]::GetFullPath((Join-Path $AndroidSdk "emulator"))
+    $qemuDir = (Join-Path $emulatorDir "qemu") + "\"
+    $avdArgPattern = '(?:^|\s)-avd\s+(?:"{0}"|{0})(?=\s|$)' -f [regex]::Escape($AvdName)
+    $qemuProcs = @(Get-CimInstance Win32_Process -Filter "Name LIKE 'qemu-system-%'" -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.ExecutablePath -and $_.CommandLine -match $avdArgPattern -and
+            $_.ExecutablePath.StartsWith($qemuDir, [StringComparison]::OrdinalIgnoreCase)
+        })
+    $qemuTarget = $qemuProcs | Where-Object { $_.CommandLine -match "(?:^|\s)-port\s+$emuConsolePort(?:\s|$)" } | Select-Object -First 1
+    if (-not $qemuTarget) { $qemuTarget = $qemuProcs | Select-Object -First 1 }
+
+    if ($fwdExit -eq 0 -and $qemuTarget -and (Test-Path -LiteralPath $wheelBridgeScript) -and (Test-Path -LiteralPath $pyExe)) {
+        $staleBridges = Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -and $_.CommandLine -match 'wheel_zoom_bridge\.py' -and $_.CommandLine -match "--port\s+$wheelPort\b" }
+        foreach ($sb in @($staleBridges)) {
+            Stop-Process -Id $sb.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+        $wheelBridgeProc = Start-Process -FilePath $pyExe -ArgumentList @($wheelBridgeScript, "--qemu-pid", "$($qemuTarget.ProcessId)", "--port", "$wheelPort") -WindowStyle Hidden -PassThru
+        Write-Output "Started native wheel-zoom bridge (PID=$($wheelBridgeProc.Id), QEMU=$($qemuTarget.ProcessId), tcp:$wheelPort -> 16885)."
+    }
+}
+
 # 7. Desktop scrcpy shell (foreground window; auto-cleanup on window close)
 if ($Desktop) {
     # Force scrcpy to reuse Android SDK's adb.exe so adb reverse tunnel is never reset.
@@ -431,6 +500,44 @@ if ($Desktop) {
             & $stopGame -Port $Port -AndroidSdk $AndroidSdk -AvdName $AvdName
         } else {
             Write-Output "Desktop window closed (-KeepRunningOnExit set; emulator & gateway kept running)."
+        }
+    }
+} elseif ($WaitForExit -and (-not $Headless)) {
+    $emulatorDir = [IO.Path]::GetFullPath((Join-Path $AndroidSdk "emulator"))
+    $emulatorExe = Join-Path $emulatorDir "emulator.exe"
+    $qemuDir = (Join-Path $emulatorDir "qemu") + "\"
+    $avdArgPattern = '(?:^|\s)-avd\s+(?:"{0}"|{0})(?=\s|$)' -f [regex]::Escape($AvdName)
+
+    Write-Output ""
+    Write-Output "=== Megapolis 4.07 Native Emulator Window (Host GPU direct, zero H.264 compression) ==="
+    Write-Output "  Display           : $NativeSkin @ ${NativeDpi} dpi (INTERFACE_PARADIGM_HIRES, 1:1 RTX GL output)"
+    Write-Output "  Left Click / Drag : Tap & pan city map (0013 instant tile loading active)"
+    Write-Output "  Mouse Wheel       : Zoom in/out at cursor (native wheel bridge -> ACountryView)"
+    Write-Output "  Ctrl + Left Drag  : Built-in emulator 2-finger pinch-to-zoom"
+    Write-Output "  Close Window      : Auto-stop gateway cleanly (pass -KeepRunningOnExit to keep warm)"
+    Write-Output "  Scrcpy Fallback   : Pass -Desktop if you ever want the legacy scrcpy shell"
+    Write-Output ""
+
+    try {
+        $targetProcs = @(Get-CimInstance Win32_Process -Filter "Name = 'emulator.exe' OR Name LIKE 'qemu-system-%'" -ErrorAction SilentlyContinue |
+            Where-Object {
+                $_.ExecutablePath -and $_.CommandLine -match $avdArgPattern -and
+                ($_.ExecutablePath -eq $emulatorExe -or
+                    ($_.Name -like 'qemu-system-*.exe' -and
+                        $_.ExecutablePath.StartsWith($qemuDir, [StringComparison]::OrdinalIgnoreCase)))
+            })
+        if ($targetProcs.Count -gt 0) {
+            Wait-Process -Id $targetProcs.ProcessId -ErrorAction SilentlyContinue
+        }
+    } finally {
+        if ($wheelBridgeProc -and (-not $wheelBridgeProc.HasExited)) {
+            Stop-Process -Id $wheelBridgeProc.Id -Force -ErrorAction SilentlyContinue
+        }
+        if (-not $KeepRunningOnExit) {
+            Write-Output "Emulator window closed; shutting down Megapolis gateway cleanly..."
+            & $stopGame -Port $Port -AndroidSdk $AndroidSdk -AvdName $AvdName
+        } else {
+            Write-Output "Emulator window closed (-KeepRunningOnExit set; gateway kept running)."
         }
     }
 }

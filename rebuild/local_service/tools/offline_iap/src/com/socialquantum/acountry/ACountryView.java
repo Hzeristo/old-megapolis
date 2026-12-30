@@ -5,15 +5,30 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 
 /**
  * Megapolis 4.07 SurfaceView with desktop mouse scroll-wheel zoom bridge.
  *
  * Preserves all original SurfaceHolder / GL context / touch forwarding behavior,
- * and translates PC mouse `ACTION_SCROLL` (`AXIS_VSCROLL`, forwarded by scrcpy)
- * into a smooth 2-finger pinch gesture centered on the cursor with zero libaCity.so edits.
+ * translates PC mouse `ACTION_SCROLL` (`AXIS_VSCROLL`, forwarded by scrcpy) into
+ * a smooth 2-finger pinch gesture centered on the cursor, and exposes a loopback-only
+ * TCP bridge (127.0.0.1:16885) so the native Android Emulator window can drive the
+ * exact same cursor-centered pinch zoom via `adb forward`.
  */
 public class ACountryView extends SurfaceView implements SurfaceHolder.Callback {
+    private static final int WHEEL_BRIDGE_PORT = 16885;
+    private static final Object sBridgeLock = new Object();
+    private static boolean sBridgeStarted = false;
+    private static volatile ACountryView sActiveView = null;
+
     ACountry mActivity;
     boolean mCreatingDone;
     boolean mCreatingStarted;
@@ -34,6 +49,8 @@ public class ACountryView extends SurfaceView implements SurfaceHolder.Callback 
         androidHolder.setType(2);
         this.mCreatingStarted = false;
         this.mRender = new ACountryRenderer(this, this.mGame);
+        sActiveView = this;
+        ensureWheelBridgeStarted();
     }
 
     public void init() {
@@ -64,18 +81,18 @@ public class ACountryView extends SurfaceView implements SurfaceHolder.Callback 
                 this.mGame.setParadigmAndScale(width, height);
                 this.mRender.resize(width, height);
             }
-            if (this.mWidth == 0) {
-                this.mWidth = width;
-            }
-            if (this.mHeight == 0) {
-                this.mHeight = height;
-            }
+            this.mWidth = width;
+            this.mHeight = height;
+            sActiveView = this;
+            ensureWheelBridgeStarted();
         }
     }
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         Logger.info("ACountryView: surfaceCreated " + holder.toString());
+        sActiveView = this;
+        ensureWheelBridgeStarted();
         if (this.mCreatingStarted) {
             Logger.info("ACountryView: skip");
             return;
@@ -94,6 +111,9 @@ public class ACountryView extends SurfaceView implements SurfaceHolder.Callback 
 
     public void release() {
         Logger.info("ACountryView: release ");
+        if (sActiveView == this) {
+            sActiveView = null;
+        }
         if (this.mRender != null) {
             this.mRender.deinit();
             this.mRender = null;
@@ -152,16 +172,139 @@ public class ACountryView extends SurfaceView implements SurfaceHolder.Callback 
         return super.onGenericMotionEvent(event);
     }
 
+    private static void ensureWheelBridgeStarted() {
+        synchronized (sBridgeLock) {
+            if (sBridgeStarted) {
+                return;
+            }
+            sBridgeStarted = true;
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    runWheelBridgeLoop();
+                }
+            }, "MegapolisWheelBridge");
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    private static void runWheelBridgeLoop() {
+        ServerSocket server = null;
+        for (int attempt = 0; attempt < 5 && server == null; attempt++) {
+            try {
+                ServerSocket ss = new ServerSocket();
+                ss.setReuseAddress(true);
+                ss.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), WHEEL_BRIDGE_PORT));
+                server = ss;
+                Logger.info("ACountryView: wheel bridge listening on 127.0.0.1:" + WHEEL_BRIDGE_PORT);
+            } catch (IOException e) {
+                Logger.error("ACountryView: wheel bridge bind attempt " + attempt + " failed: " + e.getMessage());
+                try {
+                    Thread.sleep(1000L);
+                } catch (InterruptedException ie) {
+                    return;
+                }
+            }
+        }
+        if (server == null) {
+            synchronized (sBridgeLock) {
+                sBridgeStarted = false;
+            }
+            return;
+        }
+        while (true) {
+            Socket client = null;
+            try {
+                client = server.accept();
+                client.setTcpNoDelay(true);
+                BufferedReader reader = new BufferedReader(new InputStreamReader(client.getInputStream(), "UTF-8"));
+                OutputStream out = client.getOutputStream();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String trimmed = line.trim();
+                    if (trimmed.length() == 0) {
+                        continue;
+                    }
+                    if ("PING".equals(trimmed)) {
+                        out.write("PONG\n".getBytes("UTF-8"));
+                        out.flush();
+                        continue;
+                    }
+                    handleWheelBridgeLine(trimmed);
+                }
+            } catch (Exception e) {
+                // Client disconnected or malformed line; accept next connection cleanly.
+            } finally {
+                if (client != null) {
+                    try {
+                        client.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+        }
+    }
+
+    private static void handleWheelBridgeLine(String line) {
+        String[] parts = line.split("\\s+");
+        if (parts.length < 3) {
+            return;
+        }
+        float nx;
+        float ny;
+        float vscroll;
+        try {
+            nx = Float.parseFloat(parts[0]);
+            ny = Float.parseFloat(parts[1]);
+            vscroll = Float.parseFloat(parts[2]);
+        } catch (NumberFormatException e) {
+            return;
+        }
+        if (Float.isNaN(nx) || Float.isNaN(ny) || Float.isNaN(vscroll)
+                || Float.isInfinite(nx) || Float.isInfinite(ny) || Float.isInfinite(vscroll)) {
+            return;
+        }
+        if (Math.abs(vscroll) <= 0.001f) {
+            return;
+        }
+        final ACountryView view = sActiveView;
+        if (view != null && view.isReady()) {
+            final float fnx = nx;
+            final float fny = ny;
+            final float fvscroll = vscroll;
+            view.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (view.isReady()) {
+                        view.dispatchNormalizedScrollZoom(fnx, fny, fvscroll);
+                    }
+                }
+            });
+        }
+    }
+
+    private void dispatchNormalizedScrollZoom(float nx, float ny, float vscroll) {
+        int vw = getWidth() > 0 ? getWidth() : (this.mWidth > 0 ? this.mWidth : 1920);
+        int vh = getHeight() > 0 ? getHeight() : (this.mHeight > 0 ? this.mHeight : 1080);
+        float cx = Math.max(0.0f, Math.min(1.0f, nx)) * ((float) vw);
+        float cy = Math.max(0.0f, Math.min(1.0f, ny)) * ((float) vh);
+        dispatchScrollZoom(cx, cy, vscroll);
+    }
+
     private void dispatchScrollZoom(float rawX, float rawY, float vscroll) {
         int vw = getWidth() > 0 ? getWidth() : (this.mWidth > 0 ? this.mWidth : 1920);
         int vh = getHeight() > 0 ? getHeight() : (this.mHeight > 0 ? this.mHeight : 1080);
         final boolean zoomIn = vscroll > 0.0f;
+        float scale = Math.max(1.0f, ((float) vw) / 1920.0f);
         float mag = Math.min(3.0f, Math.max(0.5f, Math.abs(vscroll)));
-        final float startHalf = zoomIn ? 140.0f : 230.0f;
-        float stepDelta = 70.0f * mag;
-        final float endHalf = zoomIn ? Math.min(vw * 0.42f, startHalf + stepDelta) : Math.max(60.0f, startHalf - stepDelta);
+        final float startHalf = (zoomIn ? 140.0f : 230.0f) * scale;
+        float stepDelta = 70.0f * scale * mag;
+        final float endHalf = zoomIn
+                ? Math.min(vw * 0.42f, startHalf + stepDelta)
+                : Math.max(60.0f * scale, startHalf - stepDelta);
         float marginX = Math.max(startHalf, endHalf) + 20.0f;
-        float marginY = 80.0f;
+        float marginY = 80.0f * scale;
         final float cx = Math.max(marginX, Math.min(vw - marginX, rawX));
         final float cy = Math.max(marginY, Math.min(vh - marginY, rawY));
 

@@ -183,5 +183,142 @@ class PlaneRoutePreselectPatchTests(unittest.TestCase):
             self.assertEqual(patched[0x02050F78 : 0x02050F7C], bytes.fromhex("f3 f2 42 90"))
 
 
+def _decode_thumb2_mov_imm_w(raw4: bytes) -> tuple[int, int]:
+    """Decode Thumb-2 T2 MOV.W Rd, #imm8 (S=0, i=0, imm3=0)."""
+    hw1, hw2 = struct.unpack("<HH", raw4)
+    if hw1 != 0xF04F or (hw2 & 0xF000) != 0x0000:
+        raise AssertionError(f"not a simple Thumb-2 MOV.W Rd, #imm8: {raw4.hex(' ')}")
+    rd = (hw2 >> 8) & 0xF
+    imm8 = hw2 & 0xFF
+    return rd, imm8
+
+
+class FastTextureLoadPatchTests(unittest.TestCase):
+    def test_thumb2_throttle_bypasses_and_concurrency_caps_decode_cleanly(self) -> None:
+        base_set = PATCH_SETS["offline-gameplay-plane-route-preselect"]
+        new_set = PATCH_SETS["offline-gameplay-fast-texture-load"]
+        self.assertEqual(new_set[: len(base_set)], base_set)
+        added = {p["name"]: p for p in new_set[len(base_set) :]}
+        self.assertEqual(
+            set(added),
+            {
+                "bypass-66ms-anim-texture-load-block",
+                "bypass-200ms-need-reload-clear",
+                "bypass-1000ms-batch-load-throttle",
+                "raise-downloader-early-exit-cap-to-16",
+                "raise-downloader-earth-tile-concurrency-to-16",
+                "raise-downloader-normal-concurrency-to-16",
+                "raise-downloader-empty-queue-cap-to-16",
+            },
+        )
+
+        # Verify process_memory_mgt flag loads are zeroed via MOV.W Rd, #0
+        self.assertEqual(_decode_thumb2_mov_imm_w(added["bypass-66ms-anim-texture-load-block"]["replacement"]), (0, 0))
+        self.assertEqual(_decode_thumb2_mov_imm_w(added["bypass-200ms-need-reload-clear"]["replacement"]), (0, 0))
+        self.assertEqual(_decode_thumb2_mov_imm_w(added["bypass-1000ms-batch-load-throttle"]["replacement"]), (3, 0))
+
+        # Verify downloader concurrency caps are raised cleanly to 16 (CMP r1, #16 and MOV.W r9, #16)
+        cmp_orig = struct.unpack("<H", added["raise-downloader-early-exit-cap-to-16"]["original"])[0]
+        cmp_repl = struct.unpack("<H", added["raise-downloader-early-exit-cap-to-16"]["replacement"])[0]
+        self.assertEqual(((cmp_orig >> 8) & 0xFF, cmp_orig & 0xFF), (0x29, 5))
+        self.assertEqual(((cmp_repl >> 8) & 0xFF, cmp_repl & 0xFF), (0x29, 16))
+        for name, expected_orig in (
+            ("raise-downloader-earth-tile-concurrency-to-16", 2),
+            ("raise-downloader-normal-concurrency-to-16", 5),
+            ("raise-downloader-empty-queue-cap-to-16", 5),
+        ):
+            self.assertEqual(_decode_thumb2_mov_imm_w(added[name]["original"]), (9, expected_orig))
+            self.assertEqual(_decode_thumb2_mov_imm_w(added[name]["replacement"]), (9, 16))
+
+    def test_patch_library_builds_fast_texture_load_on_baseline_so(self) -> None:
+        baseline = REPO_ROOT / "analysis" / "runtime" / "native-baseline" / "libaCity.so"
+        if not baseline.is_file():
+            self.skipTest(f"missing local read-only baseline ELF: {baseline}")
+        with tempfile.TemporaryDirectory() as td:
+            out_so = Path(td) / "libaCity.so"
+            report = Path(td) / "patch.json"
+            patch_library(baseline, out_so, report, "offline-gameplay-fast-texture-load")
+            meta = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(meta["status"], "feature_patch")
+            patched = out_so.read_bytes()
+            # Keeps the 0012 appended PT_LOAD segment intact without growing it
+            p_type, p_off, p_vaddr, p_paddr, p_filesz, p_memsz, p_flags, p_align = struct.unpack_from(
+                "<8I", patched, CATALOG_LOOKUP_NOTE_HEADER_OFFSET
+            )
+            self.assertEqual((p_type, p_vaddr, p_paddr, p_flags, p_align), (1, CATALOG_LOOKUP_ADDRESS, CATALOG_LOOKUP_ADDRESS, 5, 4096))
+            expected_size = PLANE_ROUTE_PRESELECT_ADDRESS - CATALOG_LOOKUP_ADDRESS + len(PLANE_ROUTE_PRESELECT_CODE)
+            self.assertEqual((p_filesz, p_memsz), (expected_size, expected_size))
+            # Verify all 7 in-place edits landed at exact file offsets
+            self.assertEqual(patched[0x01E451AE : 0x01E451B2], bytes.fromhex("4f f0 00 00"))
+            self.assertEqual(patched[0x01E4522E : 0x01E45232], bytes.fromhex("4f f0 00 00"))
+            self.assertEqual(patched[0x01E45264 : 0x01E45268], bytes.fromhex("4f f0 00 03"))
+            self.assertEqual(patched[0x01E43202 : 0x01E43204], bytes.fromhex("10 29"))
+            self.assertEqual(patched[0x01E43228 : 0x01E4322C], bytes.fromhex("4f f0 10 09"))
+            self.assertEqual(patched[0x01E43232 : 0x01E43236], bytes.fromhex("4f f0 10 09"))
+            self.assertEqual(patched[0x01E43238 : 0x01E4323C], bytes.fromhex("4f f0 10 09"))
+
+
+class WheelZoomBridgeTests(unittest.TestCase):
+    def test_normalize_cursor_and_format_wheel_command(self) -> None:
+        from wheel_zoom_bridge import format_wheel_command, normalize_cursor_in_rect
+
+        rect = (125, 163, 1345, 849)
+        self.assertIsNone(normalize_cursor_in_rect(100, 300, rect))
+        self.assertIsNone(normalize_cursor_in_rect(1360, 300, rect))
+        self.assertIsNone(normalize_cursor_in_rect(500, 100, rect))
+        self.assertEqual(normalize_cursor_in_rect(125, 163, rect), (0.0, 0.0))
+        self.assertEqual(normalize_cursor_in_rect(1345, 849, rect), (1.0, 1.0))
+        nx, ny = normalize_cursor_in_rect(735, 506, rect)
+        self.assertAlmostEqual(nx, 0.5, places=3)
+        self.assertAlmostEqual(ny, 0.5, places=3)
+
+        self.assertEqual(format_wheel_command(0.5, 0.25, 1.0), b"0.5000 0.2500 1.000\n")
+        self.assertEqual(format_wheel_command(-0.2, 1.4, -9.0), b"0.0000 1.0000 -3.000\n")
+
+    def test_coalescer_and_loopback_tcp_client_roundtrip(self) -> None:
+        import socket
+        import threading
+        from wheel_zoom_bridge import WheelCoalescer, WheelTcpClient
+
+        coal = WheelCoalescer()
+        coal.push(0.2, 0.3, 1.0)
+        coal.push(0.4, 0.6, 1.0)
+        self.assertEqual(coal.pop_wait(timeout=0.1), (0.4, 0.6, 2.0))
+        # Flipping direction resets pending delta immediately
+        coal.push(0.4, 0.6, 1.0)
+        coal.push(0.7, 0.8, -1.0)
+        self.assertEqual(coal.pop_wait(timeout=0.1), (0.7, 0.8, -1.0))
+
+        received: list[bytes] = []
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.bind(("127.0.0.1", 0))
+        port = srv.getsockname()[1]
+        srv.listen(2)
+
+        def _accept_two() -> None:
+            for _ in range(2):
+                conn, _ = srv.accept()
+                with conn:
+                    data = conn.recv(128)
+                    received.append(data)
+                    if data.strip() == b"PING":
+                        conn.sendall(b"PONG\n")
+
+        t = threading.Thread(target=_accept_two, daemon=True)
+        t.start()
+        try:
+            client = WheelTcpClient(port=port, timeout=1.0)
+            self.assertTrue(client.ping())
+            # Force drop and verify transparent reconnect on send_wheel
+            client.close()
+            self.assertTrue(client.send_wheel(0.5, 0.5, -1.0))
+            client.close()
+            t.join(timeout=2.0)
+        finally:
+            srv.close()
+
+        self.assertEqual(received, [b"PING\n", b"0.5000 0.5000 -1.000\n"])
+
+
 if __name__ == "__main__":
     unittest.main()

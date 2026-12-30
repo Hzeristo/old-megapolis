@@ -4,7 +4,7 @@
 
 ## 默认组合
 
-[启动器](../../../scripts/start_game.ps1) 优先选择 `Megapolis_4.07_plane_route_preselect_signed.apk`（启用 `offline-gameplay-plane-route-preselect`，包含 `0003` 至 `0012`，并在 `--offline-iap` 打包阶段一并叠加 Java 侧 `EditTextBackEvent` 输入法按键透传与 `ACity` 清单 `configChanges |= keyboard` 修复）。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
+[启动器](../../../scripts/start_game.ps1) 优先选择 `Megapolis_4.07_fast_texture_load_signed.apk`（启用 `offline-gameplay-fast-texture-load`，包含 `0003` 至 `0013`，并在 `--offline-iap` 打包阶段一并叠加 Java 侧 `ACountryView` 滚轮缩放、`EditTextBackEvent` 输入法按键透传与 `ACity` 清单 `configChanges |= keyboard` 修复）。默认包使用已通过隔离验收的签名 APK，补丁集合以 [patch_libaCity.py](../tools/patch_libaCity.py) 的 `PATCH_SETS` 为准。
 
 `0001`、`0002` 是早期静态资源诊断实验。4.07 以原始库为构建基线。`offline-gameplay` 组合启用灯塔出库补丁 `0003` 和合同席位加成补丁 `0004`。`offline-gameplay-low-latency` 在此基础上启用命令同步补丁 `0005`。
 
@@ -32,25 +32,27 @@
 
 `0012` 修复新机场两类客机（中程客机 `passenger_airplane1..10` 与远程客机 `long_haul_airplane1..7`）每次发乘客航班都必须手动逐个点选 5–14 位邻居的体验痛点（4.07 原生在派飞时丢弃邻居列表并向 `fill_route_friends` 硬编码传入空 `std::vector`）。补丁仅挂钩 `city_plane_transport_station_route_dlg::on_init_dialog`（`vfunc[52]`，`0x01142e18`），经 `0x02050f78` 中继跳至 `0x02f44000`：先调用原父类初始化填充 `m_friends_list` 与控件，再按 `m_vehicle->max_stops`（`[m_vehicle + 52]`）依次自动预选前 `N` 位可用邻居（`state == 1 → is_selected = 1, state = 0`）、同步 `[dlg + 608]` 已选计数并调用 `vfunc[80]`（`update_ui`）刷新收益与「调运机场」按钮状态，不影响公交、铁路、货机与公务机，同时完整保留手动取消/改选与原生乘客/金币余额校验。隔离 API 28 rev 168 实机确认：6 级中程客机打开 10 站合同即预选 `10/10`（`210000/210000`），手动取消 1 位降为 `9/10`、改选第 3 页另 1 位恢复 `10/10` 并精准上报 10 站路由；6 级远程客机打开 14 站合同即预选 `14/14`（`322000/322000`）并一键直发；乘客精准单次扣减（`9381 → 81`），冷启动两架在飞状态与国际站 `14/14` 列车全部正常，零 HTTP/Lua 报错。[补丁记录](0012-plane-route-preselect.json) · [Thumb 源码](0012-plane-route-preselect.S)
 
+`0013` 解除 4.07 原生面向早期手机的拖图贴图加载节流与低并发下载上限，大幅加快拖拽/跳转时地表瓦片与建筑从低清 `_mip` 缩略块升级至高清纹理的速度。补丁仅原地修改 7 条 Thumb-2 指令（不扩展追加段）：在 `sqc_resources_manager::process_memory_mgt` 中绕过 66 ms 滚动动画停载门控（`0x01e451ae`）、200 ms `need_reload` 队列清空（`0x01e4522e`）及 1000 ms 批量加载禁用门控（`0x01e45264`，原版导致拖图松手后 1 秒内退化为 Loop 3 每帧仅解码 1 张贴图），保留原有 33.3 ms 单帧预算与 512 MB VRAM 阈值；同时在 `sqc_resources_downloader::tick`（`0x01e43202`/`0x01e43228`/`0x01e43232`/`0x01e43238`）将地表瓦片（优先级 0）与常规资源的 HTTP 并发上限从 `2/5` 统一提升至 `16`。隔离 API 28（原生 `2560×1440 @ 480 dpi` 窗口，rev 170，真档隔离副本）对照实机确认：同一主城河道双滑屏下，冷缓存 27 张地表瓦片下载耗时由 `1.797 s`（`15.0 张/秒`）降至 `0.915 s`（`29.5 张/秒`），松手瞬间 `t=0.000 s` 清晰度由模糊 `7.684`（冷缓存）/ `7.477`（热缓存）跃升至 `13.012` / `13.160`（与静止满清 `13.16` 持平，零 `_mip` 拼缝），冷重启保持 `57.43 FPS`、610 次网关请求零本地 HTTP/Lua/崩溃报错。[补丁记录](0013-fast-texture-load.json)
+
 从仓库根目录构建并签名默认 APK。
 
 ```powershell
 $data = 'rebuild/local_service/data'
-$build = Join-Path $data 'build-plane-route-preselect'
+$build = Join-Path $data 'build-fast-texture-load'
 $sdkTools = Join-Path $env:ANDROID_SDK_ROOT 'build-tools/36.0.0'
 python rebuild/native_layer/tools/patch_libaCity.py analysis/runtime/native-baseline/libaCity.so `
-  "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-plane-route-preselect
+  "$build/libaCity.so" --report "$build/patch.json" --patch-set offline-gameplay-fast-texture-load
 python rebuild/local_service/tools/repack_apk.py apks/Megapolis_4.07_22480.apk "$build/unsigned.apk" `
   --endpoint 127.0.0.1:8765 --native-library "$build/libaCity.so" --offline-iap
 & "$sdkTools/zipalign.exe" -f 4 "$build/unsigned.apk" "$build/aligned.apk"
 & "$sdkTools/apksigner.bat" sign --ks "$data/native-static.keystore" --ks-key-alias local `
-  --out "$build/Megapolis_4.07_plane_route_preselect_signed.apk" "$build/aligned.apk"
-& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_plane_route_preselect_signed.apk"
+  --out "$build/Megapolis_4.07_fast_texture_load_signed.apk" "$build/aligned.apk"
+& "$sdkTools/apksigner.bat" verify "$build/Megapolis_4.07_fast_texture_load_signed.apk"
 ```
 
 签名验证通过后，把构建目录里的签名 APK 放到 `rebuild/local_service/data/`。等级门槛单项组合 `offline-gameplay-extra-object-level-gate` 仍可用于隔离对照。
 
-回退 `0012` 时，把 `Megapolis_4.07_plane_route_preselect_signed.apk` 移出默认路径并保留 `Megapolis_4.07_ime_input_signed.apk`；回退输入法桥接包时，再移出 `Megapolis_4.07_ime_input_signed.apk` 并保留 `Megapolis_4.07_room_info_bounds_signed.apk`；回退 `0011` 时，再移出 `Megapolis_4.07_room_info_bounds_signed.apk`（若同时回退至不含 `0011` 的旧包，须一并停用 `legacy_xml.py` 的 `room_information` 输出），保留 `Megapolis_4.07_room0_bounds_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
+回退 `0013` 时，把 `Megapolis_4.07_fast_texture_load_signed.apk` 移出默认路径并保留 `Megapolis_4.07_plane_route_preselect_signed.apk`；回退 `0012` 时，再移出 `Megapolis_4.07_plane_route_preselect_signed.apk` 并保留 `Megapolis_4.07_ime_input_signed.apk`；回退输入法桥接包时，再移出 `Megapolis_4.07_ime_input_signed.apk` 并保留 `Megapolis_4.07_room_info_bounds_signed.apk`；回退 `0011` 时，再移出 `Megapolis_4.07_room_info_bounds_signed.apk`（若同时回退至不含 `0011` 的旧包，须一并停用 `legacy_xml.py` 的 `room_information` 输出），保留 `Megapolis_4.07_room0_bounds_signed.apk`，然后运行 `.\Play_Megapolis_407.bat -ReinstallApk`。
 
 ## 登记要求
 
