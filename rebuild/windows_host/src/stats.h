@@ -45,7 +45,9 @@ inline const char* svcGroup(u32 n) {
 // Exact counts/ticks, optional sampled or exhaustive wall-clock measurements.
 struct Samples {
     using Clock = chrono::steady_clock;
+    struct Bucket;
     struct Record {
+        Bucket* bucket{};
         u64 ticks{};
         u32 role{}, number{}, symbol{};
         bool timed{};
@@ -63,12 +65,48 @@ struct Samples {
     };
     static constexpr u32 codes = 128;
     ofstream csv, slices, wheel, services, hotspots, auxiliary;
-    array<Row, 1026> rows{};
-    array<array<Row, codes>, 3> bySvc{};
     JitSampler sampler;
-    u64 frames{}, lastFrame{}, frameTag{}, total{}, timed{};
+    u64 frames{}, frameTag{}, total{}, timed{};
     u32 period{}, base{}, rate = 251;
-    Clock::time_point previous{};
+
+    // Bind a dispatch to its execution phase before entering the JIT. The
+    // same 120-frame write can contain render, idle, input and camera rows.
+    enum class Phase { Live, Drain, Paused };
+    Phase phase = Phase::Live;
+    struct Bucket {
+        string name;
+        u64 first, last;
+        Clock::duration elapsed{};
+        array<Row, 1026> rows{};
+        array<array<Row, codes>, 3> bySvc{};
+        Bucket(string_view stage, u64 start) : name(stage), first(start), last(start) {}
+    };
+    deque<Bucket> buckets;
+    struct Scope {
+        Bucket* bucket{};
+        Clock::time_point started{};
+        Scope() = default;
+        explicit Scope(Bucket& b) : bucket(&b), started(Clock::now()) {}
+        Scope(const Scope&) = delete;
+        ~Scope() {
+            if (bucket) bucket->elapsed += Clock::now() - started;
+        }
+    };
+    Scope measure(string_view entry, bool workerOnly, bool enabled) {
+        if (!enabled) return {};
+        if (workerOnly) {
+            entry = phase == Phase::Live ? "idle" : phase == Phase::Drain ? "drain_idle" : "pause_idle";
+        } else if (entry == "nativeGLRender") {
+            entry = phase == Phase::Live ? "render" : "drain_render";
+        }
+        const auto it =
+            find_if(buckets.begin(), buckets.end(), [&](const Bucket& b) { return b.name == entry; });
+        auto& bucket =
+            it == buckets.end() ? buckets.emplace_back(entry, frameTag ? frameTag - 1 : frames) : *it;
+        bucket.last = frameTag ? frameTag : frames;
+        return Scope(bucket);
+    }
+
     void start() {
         rate = hostSetting(L"CITY_TIMING") == L"full" ? 1 : 251;
         const auto setting = hostSetting(L"CITY_JIT_PERIOD");
@@ -90,10 +128,10 @@ struct Samples {
         services << "stage,start_frame,end_frame,role,svc,group,calls,ticks,samples,jit_ns,shim_ns\n";
         hotspots << "frame,worker,core,svc,source,pc_rva,lr_rva\n";
         auxiliary << "frame,worker,svc,ticks,jit_ns,decode_us\n";
-        previous = Clock::now();
     }
-    Record begin(u64 ticks, bool main, bool handoff) const {
+    Record begin(const Scope& scope, u64 ticks, bool main, bool handoff) const {
         Record r;
+        r.bucket = scope.bucket;
         r.ticks = ticks;
         r.role = handoff ? 2 : main ? 0 : 1;
         r.timed = total % rate == 0;
@@ -114,40 +152,41 @@ struct Samples {
             if (r.role != 2) jit = chrono::duration_cast<chrono::nanoseconds>(r.dispatch - r.begin).count();
             ++timed;
         }
-        rows.at(r.symbol).add(r, jit, shim);
-        bySvc[r.role].at(r.number).add(r, jit, shim);
+        r.bucket->rows.at(r.symbol).add(r, jit, shim);
+        r.bucket->bySvc[r.role].at(r.number).add(r, jit, shim);
         ++total;
     }
-    void flush(const string& name, const vector<string>& imports) {
-        const auto now = Clock::now();
-        const auto millis = chrono::duration_cast<chrono::milliseconds>(now - previous).count();
-        for (size_t i = 0; i < rows.size(); ++i) {
-            auto& r = rows[i];
-            if (!r.calls) continue;
-            const auto symbol = i == 1024 ? "jni" : i == 1025 ? "yield" : imports.at(i);
-            csv << name << ',' << lastFrame << ',' << frames << ',' << millis << ',' << symbol << ','
-                << r.calls << ',' << r.samples << ',' << r.nativeNs << ',' << r.shimNs << '\n';
-            r = {};
-        }
+    void write(ostream& symbols, ostream& svc, const vector<string>& imports) {
         constexpr const char* roles[] = {"main", "guest", "handoff"};
-        for (size_t i = 0; i < bySvc.size(); ++i) {
-            for (u32 n = 0; n < codes; ++n) {
-                auto& r = bySvc[i][n];
+        for (const auto& batch : buckets) {
+            const auto ms = chrono::duration_cast<chrono::milliseconds>(batch.elapsed).count();
+            for (size_t i = 0; i < batch.rows.size(); ++i) {
+                const auto& r = batch.rows[i];
                 if (!r.calls) continue;
-                services << name << ',' << lastFrame << ',' << frames << ',' << roles[i] << ',' << n << ','
-                         << svcGroup(n) << ',' << r.calls << ',' << r.ticks << ',' << r.samples << ','
-                         << r.nativeNs << ',' << r.shimNs << '\n';
-                r = {};
+                const auto symbol = i == 1024 ? "jni" : i == 1025 ? "yield" : imports.at(i);
+                symbols << batch.name << ',' << batch.first << ',' << batch.last << ',' << ms << ',' << symbol
+                        << ',' << r.calls << ',' << r.samples << ',' << r.nativeNs << ',' << r.shimNs << '\n';
+            }
+            for (size_t i = 0; i < batch.bySvc.size(); ++i) {
+                for (u32 n = 0; n < codes; ++n) {
+                    const auto& r = batch.bySvc[i][n];
+                    if (!r.calls) continue;
+                    svc << batch.name << ',' << batch.first << ',' << batch.last << ',' << roles[i] << ','
+                        << n << ',' << svcGroup(n) << ',' << r.calls << ',' << r.ticks << ',' << r.samples
+                        << ',' << r.nativeNs << ',' << r.shimNs << '\n';
+                }
             }
         }
+        buckets.clear();
+    }
+    void flush(const vector<string>& imports) {
+        write(csv, services, imports);
         sampler.drain(hotspots, base, "owner");
         csv.flush();
         slices.flush();
         services.flush();
         hotspots.flush();
         check(csv.good() && services.good() && hotspots.good(), "cost trace write");
-        lastFrame = frames;
-        previous = now;
     }
 };
 

@@ -1,6 +1,6 @@
 """Verify CPU, batching and decode evidence without reading the player's DB."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from elf407 import check
@@ -10,10 +10,20 @@ from profile_run import records
 @dataclass
 class PipelineMetrics:
     markers: dict = field(default_factory=dict)
+    entry_calls: Counter = field(default_factory=Counter)
 
     def observe(self, line):
+        if line.startswith(("init_array completed=", "result version=")) and " runs=" in line:
+            entry = "constructors" if line.startswith("init_array") else "JNI_OnLoad"
+            self.entry_calls[entry] += int(line.split(" runs=", 1)[1].split()[0])
+            return
+        if line.startswith("leave native") and not line.startswith("leave nativeGLRender "):
+            _, entry, runs, *_ = line.split()
+            self.entry_calls[entry] += int(runs.removeprefix("runs="))
+            return
         for tag in (
             "registers",
+            "dispatches",
             "profile",
             "sprite buffers",
             "sprite runs",
@@ -33,7 +43,54 @@ class PipelineMetrics:
         check(row and all(v >= 0 for k, v in row.items() if k != "mode"), f"invalid or missing {tag} record")
         return row
 
-    def check_cpu(self, folder, options, parallel):
+    def check_phases(self, folder, windows, returns, frames, drained, interrupted):
+        expected = self.entry_calls.copy()
+        expected.update(self.required("dispatches"))
+        actual = Counter()
+        render_end = 0
+        for (stage, start, end), values in windows.items():
+            check(0 <= start <= end <= frames + 1, f"invalid {stage} frame range")
+            check(stage in expected or (interrupted and stage.startswith("native")), f"unknown phase {stage}")
+            actual[stage] += values["calls"]
+            if stage in ("constructors", "JNI_OnLoad"):
+                check(end == 0, f"late {stage}")
+            elif stage == "render":
+                check(
+                    start == render_end
+                    and start < end <= min(start + 120, frames + interrupted)
+                    and (end % 120 == 0 or end >= frames),
+                    "invalid render window",
+                )
+                render_end = end
+            elif stage == "idle":
+                check(start < end <= frames, "invalid idle window")
+            elif stage.startswith("drain_") or stage in (
+                "pause_idle",
+                "nativeOnPause",
+                "nativeOnStop",
+                "nativeDestroy",
+            ):
+                check(start == end == frames, f"misplaced {stage}")
+
+        # Closing in stop() can leave a single unfinished call without a leave record.
+        check(
+            not (expected - actual) and len(actual - expected) <= interrupted,
+            f"dispatch phase mismatch: missing {expected - actual}, excess {actual - expected}",
+        )
+        check(render_end >= frames, "missing render tail")
+        steps = sum(float(row["requested"]) > 0 for row in records(folder / "wheel.csv"))
+        # Early phases=2 captures made three separate calls per wheel step.
+        entries = self.markers.get("profile", {}).get("camera_entries", 3)
+        check(entries in (1, 3), "invalid camera entry count")
+        # pthread_once may introduce additional return traps inside a call.
+        for stage, minimum in (
+            ("render", frames),
+            ("drain_render", drained),
+            ("cityCamera", entries * steps),
+        ):
+            check(returns[stage] >= minimum, f"missing {stage} returns")
+
+    def check_cpu(self, folder, options, parallel, frames=0, drained=0):
         summary = self.required("profile")
         interval = 1 if options.get("full_timing") else 251
         check(summary["rate"] == interval and summary["period"] == options["jit_period"], "wrong sampler")
@@ -43,9 +100,13 @@ class PipelineMetrics:
                 and (summary["exits"] + summary["interrupted"]) % 2**32 == summary["runs32"],
                 "missing dispatcher exits",
             )
-        totals = []
+        version = summary.get("phases", 1)
+        check(version in (1, 2) and (version == 2) == ("dispatches" in self.markers), "invalid phase format")
+        totals, by_phase = [], []
+        returns = Counter()
         for name in ("costs.csv", "svc.csv"):
             counts = Counter()
+            windows = defaultdict(Counter)
             for row in records(folder / name):
                 values = {k: int(row[k]) for k in ("calls", "samples", "jit_ns", "shim_ns")}
                 check(
@@ -53,6 +114,14 @@ class PipelineMetrics:
                     "invalid sample counts",
                 )
                 check(values["samples"] or not (values["jit_ns"] or values["shim_ns"]), "unmeasured time")
+                if version == 2:
+                    stage = row["stage"]
+                    key = stage, int(row["start_frame"]), int(row["end_frame"])
+                    windows[key].update(values)
+                    if name == "svc.csv" and row["role"] == "main":
+                        check(stage not in ("idle", "drain_idle", "pause_idle"), "foreground exit in idle")
+                        if int(row["svc"]) == 3:
+                            returns[stage] += values["calls"]
                 if name == "svc.csv":
                     check(
                         row["role"] in {"main", "guest", "handoff"}
@@ -62,6 +131,7 @@ class PipelineMetrics:
                     )
                 counts.update(values)
             totals.append(counts)
+            by_phase.append(windows)
         a, b = totals
         check(
             a == b
@@ -69,6 +139,9 @@ class PipelineMetrics:
             and a["samples"] == summary["timed"] == (a["calls"] + interval - 1) // interval,
             "SVC and import totals differ",
         )
+        if version == 2:
+            check(by_phase[0] == by_phase[1], "SVC and import phase totals differ")
+            self.check_phases(folder, by_phase[1], returns, frames, drained, summary["interrupted"])
         hits = Counter()
         for row in records(folder / "jit.csv"):
             hits[row["core"]] += 1
@@ -155,7 +228,7 @@ class PipelineMetrics:
             "no useful decode jobs",
         )
 
-    def validate(self, folder, options, batch, parallel):
+    def validate(self, folder, options, batch, parallel, frames, drained):
         # Old archives predate these flags and have no service table.
         if "registers" in options:
             r = self.required("registers")
@@ -169,7 +242,7 @@ class PipelineMetrics:
                 "wrong register policy",
             )
             if options.get("metrics"):
-                self.check_cpu(folder, options, parallel)
+                self.check_cpu(folder, options, parallel, frames, drained)
         if options.get("sprites", "off") != "off" and "sprite_runs" in options:
             self.check_sprites(options, batch)
         if options.get("decode_threads"):

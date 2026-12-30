@@ -281,3 +281,28 @@ local___aeabi_memcpy8:
 .Lcopy:
     svc #27
     bx lr
+
+// One foreground call. r0=view, r1=zoom, r2/r3=requested scroll (soft-float).
+// Slots and the projection offset are checked by CityCamera::verify.
+.org 0x410
+.thumb_func
+city_camera_commit:
+    push {r2-r6, lr}            // aligned stack, requested point at sp
+    mov r4, r0
+    ldr r5, [r4]
+    movs r2, #0
+    ldr.w r3, [r5, #308]        // [77] zoom with native limits and inertia reset
+    blx r3
+    mov r0, r4
+    mov r1, sp
+    movs r2, #1
+    ldr.w r3, [r5, #216]        // [54] clip scroll at the new zoom
+    blx r3
+    add.w r0, r4, #1192         // sret for the scene's pixel-aligned projection
+    mov r1, r4
+    ldr.w r3, [r5, #208]        // [52] read back the actual scroll
+    blx r3
+    mov r0, r4
+    ldr.w r3, [r5, #324]        // [81] publish the consistent view
+    blx r3
+    pop {r2-r6, pc}

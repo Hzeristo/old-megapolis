@@ -57,7 +57,7 @@ static void testWheel() {
             c.zoom = s.zoom;
             c.x = s.x;
             c.y = s.y;
-            if (wheel.active()) wheel.last = c;
+            wheel.last = c;
             ++frames;
         }
         return frames;
@@ -84,11 +84,31 @@ static void testWheel() {
     wheel.last = c;
     auto reversed = tick({Desktop::Wheel, 2800, 1699, -120}, 16);
     check(reversed.zoom < first.zoom && reversed.zoom > initial.zoom &&
-              abs((c.x + 700.) * reversed.zoom / c.zoom - reversed.x - 700.) < .001 &&
-              abs((c.y + 25.) * reversed.zoom / c.zoom - reversed.y - 25.) < .001,
-          "reverse or moving cursor");
+              abs((initial.x + 25.) * reversed.zoom / initial.zoom - reversed.x - 25.) < .001 &&
+              abs((initial.y + 429.75) * reversed.zoom / initial.zoom - reversed.y - 429.75) < .001,
+          "pointer drift on a continuous reversal");
+    auto packet = [&](int ms, float x, int delta) {
+        const auto at = t + chrono::milliseconds(ms);
+        return Input{Desktop::Wheel, x, 199, delta, at, at};
+    };
+    auto burst = packet(160, 800, 45);
+    burst.prependWheel(packet(90, 400, 15));
+    check(burst.delta == 60 && burst.x == 400, "coalesced wheel moved its pivot");
+    auto next = packet(341, 1200, 60);
+    next.prependWheel(burst);
+    check(next.delta == 120 && next.x == 1200, "old wheel pivot crossed a pause");
+    tick(burst, 420);
+    check(wheel.ax == 25, "render stall broke a continuous gesture");
+    tick(next, 10);
+    check(wheel.ax == 300, "new gesture did not retarget");
+    wheel.cancel();
+    c.zoom = c.high;
+    check(!tick(up, 10).zoom && !wheel.active(), "zoom beyond upper bound");
+    tick({Desktop::Wheel, 2800, 1699, -120}, 38);
+    check(wheel.ax == 25 && wheel.active(), "zoom limit lost the gesture pivot");
     ++c.view;
     check(!tick(none, 10).zoom && !wheel.active(), "zoom followed a stale scene");
+    c = initial;
     tick(up, 10);
     c.x += 1;
     check(!tick(none, 10).zoom && !wheel.active(), "external navigation overridden");
@@ -96,6 +116,43 @@ static void testWheel() {
     c = {};
     check(!tick(up, 10).zoom && !wheel.active(), "zoom without a camera");
     puts("PASS wheel anchor, precision, timing, bounds and cancellation");
+}
+
+static void testCameraCommit(Machine& m) {
+    auto& b = m.bus;
+    const u32 view = b.allocate(1232, true), table = b.allocate(384, true);
+    b.store(view, table);
+    // Each synthetic method returns its vtable slot via SVC, then BX LR.
+    constexpr u32 methods = CODE + 4096;
+    vector<u8> stubs;
+    for (u32 slot : {52u, 54u, 77u, 81u}) {
+        b.store(table + slot * 4, methods + u32(stubs.size()) + 1);
+        stubs.insert(stubs.end(), {u8(slot), 0xdf, 0x70, 0x47});
+    }
+    b.map(methods, RX, move(stubs));
+    m.start(CityCamera::commit, view);
+    auto& r = m.cpu.Regs();
+    r[1] = bit_cast<u32>(.375f);
+    r[2] = bit_cast<u32>(102.25f);
+    r[3] = bit_cast<u32>(-84.f);
+    r[4] = 99;
+    r[5] = 101;
+    m.markCall();
+    check(m.stop() == 77 && r[0] == view && r[1] == bit_cast<u32>(.375f) && r[2] == 0, "camera zoom ABI");
+    check(m.stop() == 54 && r[0] == view && r[2] == 1 && b.load<float>(r[1]) == 102.25f &&
+              b.load<float>(r[1] + 4) == -84.f,
+          "camera scroll ABI");
+    check(m.stop() == 52 && r[1] == view && r[0] == view + 1192, "camera projection ABI");
+    b.store(r[0], 91.f);
+    b.store(r[0] + 4, -83.5f);
+    check(m.stop() == 81 && r[0] == view && b.load<float>(view + 1192) == 91.f &&
+              b.load<float>(view + 1196) == -83.5f,
+          "camera published before projection");
+    check(m.stop() == 3 && r[13] == TOP, "camera stack");
+    m.checkReturn();
+    b.release(table);
+    b.release(view);
+    puts("PASS ARM camera transaction and aligned projection publication");
 }
 
 static void testCameraBinding() {
@@ -145,6 +202,72 @@ static void testCameraBinding() {
     check(!read().view && !b.fault, "dangling scene");
     check(block(1232) == scene && !read().view, "recycled scene allocation");
     puts("PASS city camera binding and modal isolation");
+}
+
+static void testTextureCatalog() {
+    using Data = VirtualFiles::Data;
+    auto text = [](const string& value) { return make_shared<Data>(value.begin(), value.end()); };
+    auto image = [&](bool low) {
+        auto bytes = text("SQimZ");
+        bytes->push_back(low ? 0x50 : 0x10);
+        bytes->insert(bytes->end(), {1, 0, 1, 0, 4, 0, 0, 0, 12, 23, 45, 255});
+        return bytes;
+    };
+    const string header = "<cache version='108' migrate='1' >", footer = "</cache>";
+    const string city = "<entry revision_hi='103' revision_low='103' >tower</entry>";
+    const string tile = "<entry revision_hi='108' revision_low='0' >earth_mip</entry>";
+    auto fixture = [&] {
+        AssetCatalog c;
+        c.add("revisions2.xml", text(header + city + tile + footer));
+        c.add("01/tower.sqi2", image(true), 10);
+        c.add("02/subdivs/earth_mip.sqi", image(false), 8);
+        return c;
+    };
+    auto names = [](const auto& plan) {
+        set<string> paths;
+        for (const auto& f : plan.files) paths.insert(f.key);
+        return paths;
+    };
+    auto manifest = [](const auto& plan) {
+        const auto& value = *plan.files.at(0).data;
+        return string(value.begin(), value.end());
+    };
+    auto partial = fixture();
+    partial.add("03/unknown.sqi2", image(true));
+    auto fixed = move(partial).select(4096, 10, 1024);
+    check(names(fixed) == set<string>{"revisions2.xml", "02/subdivs/earth_mip.sqi"} &&
+              manifest(fixed) == header + tile + footer && fixed.missing == 1,
+          "cache advertised missing originals");
+    auto wrong = fixture();
+    wrong.add("01/tower.sqi", image(true));
+    check(names(move(wrong).select(4096, 10, 1024)) == names(fixed), "thumbnail used as full image");
+    auto otherBucket = fixture();
+    otherBucket.add("02/tower.sqi", image(false));
+    check(names(move(otherBucket).select(4096, 10, 1024)) == names(fixed), "cross-bucket texture pair");
+    auto whole = [&] {
+        auto c = fixture();
+        c.add("01/tower.sqi", image(false), 1);
+        c.add("01/tower.plist", text("atlas"), 2);
+        return c;
+    };
+    // Only the thumbnail was recently used. All its siblings have to follow it.
+    const size_t cap = (header + city + footer).size() + 2 * 18 + 5;
+    auto full = whole().select(cap, 10, 1024);
+    check(names(full) == set<string>{"revisions2.xml", "01/tower.sqi", "01/tower.sqi2", "01/tower.plist"} &&
+              full.bytes == cap && full.evicted == 1 && manifest(full) == header + city + footer,
+          "non-atomic cache eviction");
+    check(names(whole().select(cap - 1, 10, 1024)) == names(fixed) &&
+              names(whole().select(4096, 3, 1024)) == names(fixed),
+          "partial group crossed byte or entry limit");
+    AssetCatalog again;
+    for (const auto& file : full.files) again.add(file.key, file.data);
+    auto restored = move(again).select(cap, 10, 1024);
+    check(names(restored) == names(full) && manifest(restored) == manifest(full) && !restored.missing,
+          "evicted asset reappeared after restore");
+    auto bad = fixture();
+    bad.add("revisions2.xml", text(header + "<entry broken/>" + footer));
+    check(move(bad).select(4096, 10, 1024).files.empty(), "bad index should load cold");
+    puts("PASS texture revisions, paired eviction and legacy cache recovery");
 }
 
 static void testTextures() {
@@ -1184,10 +1307,13 @@ static void testServices(Machine& m) {
     testMotion();
     testWheel();
     testCameraBinding();
+    testCameraCommit(m);
+    testDispatchPhases();
     testJitSampler(m);
     testIndexRanges();
     testResourceAhead();
     testSpriteRuns();
+    testTextureCatalog();
     testTextures();
     testQuestQueries();
     testIncremental();

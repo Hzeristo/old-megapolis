@@ -1,3 +1,46 @@
+static void testDispatchPhases() {
+    Samples s;
+    auto dispatch = [&](string_view entry, bool idle = false, u32 code = 3,
+                        bool handoff = false) -> const Samples::Bucket& {
+        const auto scope = s.measure(entry, idle, true);
+        auto r = s.begin(scope, 5, !idle && !handoff, handoff);
+        Samples::entered(r, code, 0x60000002, 0);
+        s.end(r);
+        return *scope.bucket;
+    };
+    s.frameTag = 119;
+    const auto& draw = dispatch("nativeGLRender");
+    const auto& idle = dispatch("nativeGLRender", true, 5);
+    s.frameTag = 120;
+    check(dispatch("nativeMotionSend", false, 6).name == "nativeMotionSend" &&
+              dispatch("cityCamera").name == "cityCamera",
+          "input charged to rendering");
+    dispatch("nativeGLRender");
+    dispatch("nativeGLRender", false, 5, true);
+    check(draw.name == "render" && draw.first == 118 && draw.last == 120 && draw.bySvc[0][3].calls == 2 &&
+              draw.bySvc[2][5].calls == 1 && draw.rows[0].calls == 1,
+          "mixed render dispatches");
+    check(idle.name == "idle" && idle.last == 119 && idle.bySvc[1][5].calls == 1 && idle.rows[0].calls == 1,
+          "idle charged to the last foreground entry");
+
+    ostringstream symbols, services;
+    s.write(symbols, services, {"malloc"});
+    s.frameTag = 121;
+    const auto& tail = dispatch("nativeGLRender");
+    s.frameTag = 0;
+    s.frames = 121;
+    s.phase = Samples::Phase::Drain;
+    const auto& drain = dispatch("nativeGLRender");
+    check(tail.name == "render" && tail.first == 120 && tail.last == 121 && drain.name == "drain_render" &&
+              drain.first == drain.last && drain.last == s.frames &&
+              dispatch("nativeGLRender", true).name == "drain_idle",
+          "render tail mixed with drain");
+    s.phase = Samples::Phase::Paused;
+    check(dispatch("nativeOnPause", true).name == "pause_idle" &&
+              dispatch("nativeOnStop").name == "nativeOnStop",
+          "idle charged to lifecycle");
+}
+
 static void testJitSampler(Machine& m) {
     // Same Thumb loop, same finite slice budget. The sampling exits are
     // invisible to the scheduler even on a loop using exclusive accesses.

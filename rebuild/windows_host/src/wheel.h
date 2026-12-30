@@ -8,18 +8,23 @@ struct CityCamera : GuestFields {
     u32 view{};
     float x{}, y{}, zoom{}, width{}, height{}, low{}, high{};
     static constexpr u32 table = 0x02ceb230;
-    static constexpr u32 setZoom = 0x01ed1dc5, setScroll = 0x01ed0605, changed = 0x016bcee3;
+    static constexpr u32 commit = CODE + 0x411;
 
     static void verify(Bus& b, u32 base) {
-        // The client's setZoom and ScrollToFieldPos handlers call slots 77
-        // and 54. Slot 81 publishes the new view to the city's dependents.
-        static constexpr struct { u32 slot, entry, size, crc; } calls[] = {
-            {77, setZoom, 144, 0x7af242c8}, {54, setScroll, 120, 0x3de4b880},
-            {81, changed, 26, 0xcf70d966}, {75, 0x01ed1cf1, 136, 0x3c755ce6},
-            {66, 0x01ed1bf1, 256, 0xc65a1c69},
+        // The scroll setter updates +376/+380. The earth projection (slot 96)
+        // uses a second pair at +1192/+1196. Match the scene's slot 52 copy
+        // at 0x01c27a46 before publishing the new view, including pixel rounding.
+        static constexpr struct {
+            u32 slot, entry, size, crc;
+        } calls[] = {
+            {77, 0x01ed1dc5, 144, 0x7af242c8}, {54, 0x01ed0605, 120, 0x3de4b880},
+            {52, 0x01ed067d, 80, 0xe9672f07},  {81, 0x016bcee3, 26, 0xcf70d966},
+            {75, 0x01ed1cf1, 136, 0x3c755ce6}, {66, 0x01ed1bf1, 256, 0xc65a1c69},
+            {96, 0x01c27c0f, 62, 0x83d13413},
         };
-        check(guestBytesMatch(b.require(base + 0x01cf5990, 12, RX), 12, 0x2123e1b6),
-              "4.07 framework getter");
+        check(guestBytesMatch(b.require(base + 0x01cf5990, 12, RX), 12, 0x2123e1b6), "4.07 framework getter");
+        check(guestBytesMatch(b.require(base + 0x01c27a46, 24, RX), 24, 0xa8d1b2a0),
+              "4.07 scene projection update");
         for (auto [slot, fn, size, crc] : calls)
             check(b.load<u32>(base + table + slot * 4) == base + fn &&
                       guestBytesMatch(b.require(base + fn - 1, size, RX), size, crc),
@@ -71,11 +76,15 @@ struct WheelZoom {
     using Clock = chrono::steady_clock;
     CityCamera last{};
     double target{}, velocity{}, ax{}, ay{};
-    Clock::time_point previous{};
-    struct Step { float zoom, x, y; };
-    bool active() const { return last.view != 0; }
+    Clock::time_point previous{}, previousInput{};
+    bool moving{};
+    struct Step {
+        float zoom, x, y;
+    };
+    bool active() const { return moving; }
     void cancel() {
         last = {};
+        moving = false;
         velocity = 0;
     }
 
@@ -89,10 +98,17 @@ struct WheelZoom {
         if (event.delta) {
             // The old full detent was a 4/3 enlargement. Its inverse must
             // undo it even when the mouse divides a detent into tiny deltas.
-            target = clamp(target + log(4. / 3.) * double(event.delta) / WHEEL_DELTA,
-                           log(double(c.low)), log(double(c.high)));
-            ax = double(event.x) * c.width / w;
-            ay = (double(h - 1) - event.y) * c.height / h;
+            target = clamp(target + log(4. / 3.) * double(event.delta) / WHEEL_DELTA, log(double(c.low)),
+                           log(double(c.high)));
+            // Touchpads can report a moving cursor along with the scroll deltas.
+            // Keep one pivot across reversals and even after settling at a limit.
+            const bool stamped = event.received != Clock::time_point{};
+            const auto first = stamped ? event.first : now;
+            if (!last.view || first - previousInput > Desktop::Input::wheelGap) {
+                ax = double(event.x) * c.width / w;
+                ay = (double(h - 1) - event.y) * c.height / h;
+            }
+            previousInput = stamped ? event.received : now;
         }
         // Start on the receiving frame. Cap elapsed time after a stall, and
         // discard velocity pointing away from a newly reversed target.
@@ -108,10 +124,9 @@ struct WheelZoom {
         velocity = copysign((v + omega * slope * dt) * decay, error);
         const bool done = abs(error) - move <= .0002;
         const float next = clamp(float(exp(done ? target : current + copysign(move, error))), c.low, c.high);
-        if (done)
-            cancel();
-        else
-            last = c;
+        moving = !done;
+        if (done) velocity = 0;
+        last = c;
         if (next == c.zoom) return {};
         // World position under the pointer is (scroll + pointer) / zoom.
         // Apply the same point to both axes before the native edge clamp.

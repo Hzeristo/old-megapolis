@@ -75,6 +75,11 @@ struct Machine {
     string stage = "constructors";
     bool tracing = false;
     Samples costs;
+    // Independent run deltas at the callers, including any nested returns.
+    // Other JNI entries already log their own deltas in invoke().
+    struct {
+        u64 render{}, idle{}, camera{}, drainRender{}, drainIdle{}, pauseIdle{};
+    } dispatches;
     FrameTimer limiter;
     bool inScene = false;
     const char* lastImport = "none";
@@ -144,7 +149,7 @@ struct Machine {
         ifstream f(guest, ios::binary);
         check(bool(f), "no guest.bin");
         vector<u8> text(istreambuf_iterator<char>(f), {});
-        check(text.size() == 0x404, "unexpected guest length");
+        check(text.size() == 0x440, "unexpected guest length");
         text.resize(4096);
         bus.map(CODE, RX, move(text));
         bus.map(DATA, RW, vector<u8>(4096));
@@ -265,6 +270,7 @@ struct Machine {
     void imports();
     void spriteTrap(u32 n);
     u32 drive(bool trace = false, bool workerOnly = false) {
+        const auto measurement = costs.measure(stage, workerOnly, opt.metrics);
         auto& r = cpu.Regs();
         for (size_t i = 0; i < (envReady ? 300000000u : 1000000u); ++i) {
             if (i && i % 25000000 == 0)
@@ -272,7 +278,7 @@ struct Machine {
                        tid(), r[15], r[14], bus.used);
             if (workerOnly && threadId == MAIN_THREAD) return 0;
             Samples::Record rec;
-            if (opt.metrics) rec = costs.begin(bus.ticks, threadId == MAIN_THREAD, pendingSvc != 0);
+            if (opt.metrics) rec = costs.begin(measurement, bus.ticks, threadId == MAIN_THREAD, pendingSvc != 0);
             const auto n = stop();
             if (opt.metrics) Samples::entered(rec, n, r[15], bus.ticks);
             if (trace)

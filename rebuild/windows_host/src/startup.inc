@@ -129,7 +129,6 @@ u32 Machine::invoke(const string& name, vector<u32> args, bool isStatic) {
         printf("leave %s runs=%u ticks=%llu jni=%u pins=%zu delta=%lld heap=%u\n", name.c_str(),
                runs - prevRuns, mainBudget - bus.ticks, jniCount - prevCalls, java.pins.size(),
                static_cast<long long>(bus.used) - prevSize, bus.used);
-    if (opt.metrics && name != "nativeGLRender") costs.flush(name, names);
     return result;
 }
 
@@ -200,6 +199,7 @@ void Machine::until(const string& goal) {
     invoke("nativeOnGLInit", {opt.width, opt.height});
     invoke("nativeOnGLResize", {opt.width, opt.height});
     if (goal == "surface") return;
+    if (opt.metrics) costs.flush(names);
     if (opt.ta) startControl();
     canFinish = true;
     auto then = chrono::steady_clock::now();
@@ -219,7 +219,9 @@ void Machine::until(const string& goal) {
         const u64 n = gl.draws, earlier = quads.dispatched, samples = splines.samples;
         const u64 terrain = quads.terrainDraws;
         const u64 decoded = resources.decoded, output = resources.bytes, micros = resources.hostUs;
+        auto before = runs;
         const bool redraw = (invoke("nativeGLRender") & 255) != 0;
+        if (opt.metrics) dispatches.render += runs - before;
         if (opt.metrics && resources.bytes - output >= 4u * 1024 * 1024)
             printf("resource frame=%llu blocks=%llu bytes=%llu decode_us=%llu\n", costs.frames + 1,
                    resources.decoded - decoded, resources.bytes - output, resources.hostUs - micros);
@@ -238,7 +240,6 @@ void Machine::until(const string& goal) {
         if ((adjust || opt.metrics) && costs.frames % 60 == 0) vram.sample(bus, textures.video);
         if (opt.metrics) textures.frame(costs.frames, start, gl.draws - n, gl.uploads);
         if (k % 120 == 119) {
-            if (opt.metrics) costs.flush("render", names);
             const auto now = chrono::steady_clock::now();
             const double seconds = chrono::duration<double>(now - then).count();
             printf("perf frame=%u fps=%.2f draws=%llu textures=%llu heap=%u threads=%u switches=%llu exidx=%u "
@@ -269,11 +270,15 @@ void Machine::until(const string& goal) {
         const auto beforeIdle = chrono::steady_clock::now();
         presentTime += ms(beforeIdle - beforePresent);
         // Still service guest workers between frames when the rate limiter is off.
+        before = runs;
         if (k + 1 != opt.frames) idle(start + chrono::microseconds(opt.fps ? 1000000 / opt.fps : 0));
+        if (opt.metrics) dispatches.idle += runs - before;
         idleTime += ms(chrono::steady_clock::now() - beforeIdle);
+        if (opt.metrics && (k + 1) % 120 == 0) costs.flush(names);
     }
 }
 void Machine::finishSession() {
+    costs.phase = Samples::Phase::Drain;
     // Stay on the owner thread. Let the client's own command processor finish
     // its queued work, without ever copying XML back into another session.
     auto pending = [&](const char* stageName, bool final = false) {
@@ -296,10 +301,16 @@ void Machine::finishSession() {
             return chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start).count();
         };
         int prev = -2;
+        u64 renders = 0;
         while (elapsed() < 8000) {
             auto t = chrono::steady_clock::now();
+            auto before = runs;
             invoke("nativeGLRender");
+            if (opt.metrics) dispatches.drainRender += runs - before;
+            ++renders;
+            before = runs;
             idle(t + chrono::milliseconds(16));
+            if (opt.metrics) dispatches.drainIdle += runs - before;
             const auto mask = commands.outstanding(bus, imageBase);
             if (prev != mask) {
                 printf("drain ms=%lld queues=%d dispatches=%llu\n", static_cast<long long>(elapsed()), mask,
@@ -308,15 +319,18 @@ void Machine::finishSession() {
             }
             if (commands.drained(mask, elapsed())) break;
         }
-        printf("drain done ms=%lld queues=%d quiet=%d dispatches=%llu\n", static_cast<long long>(elapsed()),
-               prev, commands.quiet, commands.visits);
+        printf("drain done ms=%lld queues=%d quiet=%d dispatches=%llu renders=%llu\n",
+               static_cast<long long>(elapsed()), prev, commands.quiet, commands.visits, renders);
         if (prev != 0 && commands.visits) fprintf(stderr, "request drain incomplete, verify saved queue\n");
     }
     pending("drained");
     invoke("nativeOnPause");
+    costs.phase = Samples::Phase::Paused;
+    const auto before = runs;
     auto until = chrono::steady_clock::now() + chrono::milliseconds(450);
     while (chrono::steady_clock::now() < until)
         idle(chrono::steady_clock::now() + chrono::milliseconds(10));
+    if (opt.metrics) dispatches.pauseIdle += runs - before;
     pending("paused");
     invoke("nativeOnStop");
     pending("stopped");
@@ -333,9 +347,9 @@ void Machine::boot() {
     }
     initArray();
     costs.base = imageBase;
-    if (early) costs.flush("constructors", names);
+    if (early) costs.flush(names);
     jniOnLoad();
-    if (early) costs.flush("JNI_OnLoad", names);
+    if (early) costs.flush(names);
     onload = false;
     loadOptions();
     check(!opt.persistent || registers.mode == RegisterPolicy::Guarded, "register experiment on a save");
@@ -387,6 +401,8 @@ void Machine::boot() {
         // Preserve counters even if a close request arrived mid-dispatch.
         closed = true;
     }
+    if (opt.metrics) costs.flush(names);
+    costs.frameTag = 0;
     if (workerCore) {
         collectWorker(true);
         const auto& w = *workerCore;
@@ -445,11 +461,16 @@ void Machine::boot() {
                lz4.verified, lz4.fallback);
     if (opt.assetCache && inScene) AssetStore::save(files, opt.cache, opt.metrics);
     if (opt.metrics) {
-        costs.flush("finish", names);
+        costs.flush(names);
         // A close can interrupt stop() before an exit reaches the dispatcher.
         const u32 interrupted = runs - u32(costs.total);
         check(!early || interrupted <= u32(closed), "lost dispatch accounting");
-        printf("profile exits=%llu timed=%llu rate=%u period=%u hits=%llu runs32=%u interrupted=%u\n",
+        printf("dispatches render=%llu idle=%llu cityCamera=%llu drain_render=%llu drain_idle=%llu "
+               "pause_idle=%llu\n",
+               dispatches.render, dispatches.idle, dispatches.camera, dispatches.drainRender,
+               dispatches.drainIdle, dispatches.pauseIdle);
+        printf("profile exits=%llu timed=%llu rate=%u period=%u hits=%llu runs32=%u interrupted=%u phases=2 "
+               "camera_entries=1\n",
                costs.total, costs.timed, costs.rate, costs.period, costs.sampler.total, runs, interrupted);
         printf("textures decoded=%llu decode_us=%llu uploaded=%llu upload_us=%llu deleted=%llu peak=%llu\n",
                textures.decoded, textures.decodeUs, textures.uploaded, textures.uploadUs, textures.retired,

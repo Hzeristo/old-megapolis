@@ -31,7 +31,9 @@
 | F11 / Esc | 切换全屏 / 调用客户端的返回键 |
 | 关闭游戏窗口 | 结束本次宿主和私有网关 |
 
-宿主按帧合并滚轮增量，直接调用 4.07 城市镜头的倍率、滚动和视图更新接口。滚轮不会产生点按或抬指。拖动地图或打开模态弹窗时暂停响应，切换视点、开始拖动或窗口失焦会取消剩余缩放。
+鼠标滚轮和远程触摸板传来的滚轮消息按帧合并。连续消息间隔不超过 180 毫秒时沿用首包指针位置，反向滚动和触及缩放极限也保留该锚点。间隔按窗口收到消息的时间计算。下一次手势重新取点。滚轮不会产生点按或抬指。拖动地图或打开模态弹窗时暂停响应，切换视点、开始拖动或窗口失焦会取消剩余缩放。
+
+每个有效步进通过[镜头适配器](src/guest.S)进入 ARM 一次。4.07 的滚动位置和地表投影各有一份坐标。适配器依次设置倍率、裁剪滚动位置、用原版像素对齐函数同步地表，再发布视图更新。入口和投影字段按[镜头绑定](src/wheel.h)验证。
 
 `-View` 可选表中的五个英文名称。视点按当前主城布局选取，使用原客户端 TA 服务定位。启动时只在内存偏好中把评分提示标记为今日已显示。命令行查询、截图和结束测试见 [Windows TA 用法](../../tools/README.md#windows-隔离预览)。
 
@@ -61,7 +63,7 @@ ANGLE 将客户端 GLES 调用交给 D3D11。[显存管理](src/texture.h)按实
 - 本机回环的纹理请求并发上限设为 48。宿主只在本进程的指令翻译阶段调整经过核验的 0013 队列参数。原始 APK、已签名包和磁盘上的共享库保持原样。
 - [PNG 解码](src/decode.c)、[透明度与纹理转换](src/pixels.h)和 [LZ4 块处理](src/pack.h)走 x64 快速路径。对不适用的输入回到原 ARM 实现。保留客户端自己的布局、优先级、纹理格式和绘制顺序。
 - `--deflate native` 加速 [SQ 的整块资源解压](src/resources.h)。一个调用点在解压前读走 4 字节的解压长度，传入的大小仍包括该字段。宿主在该处校验长度头，只向 zlib 提交剩余载荷。其他入口按原始流处理。宿主先在临时缓冲区验证输入耗尽、输出长度和结束状态，全部符合才写入客体。其余数据、流式解压和 ZIP 读取仍由 ARM 处理。
-- [资源缓存](src/assets.h)在 `scratch-winhost/texture-store/` 中按客户端和静态输入区分，容量上限为每组 1.5 GiB。只复用 SQim、模型、资源描述及 `revisions2.xml`。存档、账号偏好和离线命令不在其中。预览与正式版可以共享已加载的资源。完整退出后下次启动即可复用。缓存校验失败会改用冷加载。
+- [资源缓存](src/assets.h)在 `scratch-winhost/texture-store/` 中按客户端和静态输入区分，容量上限为每组 1.5 GiB。预览与正式版可以共享 SQim、模型、资源描述和 `revisions2.xml`。存档、账号偏好和离线命令不在其中。[缓存清单](src/asset_catalog.h)按同一资源最近一次访问的时间排序，原图、缩略图和配套描述文件整组保留或淘汰，只为实际保留的完整资源写入版本记录。启动时先剔除旧缓存的残缺记录，让客户端按需向本地网关重新取资源。正常退出后发布新包，无需手动清空。整包校验失败或无法识别版本清单时改用冷加载。
 
 ## 构建
 
@@ -121,19 +123,27 @@ python -B rebuild/windows_host --help
 
 | 文件 | 口径 |
 |---|---|
-| `svc.csv` | 按阶段、执行角色和 SVC 编号归类。0 表示时间片结束，3 是返回陷阱。主线程、协作线程和第二核心交回的请求分别记为 `main`、`guest`、`handoff`。 |
-| `costs.csv` | 同一批出口按导入名、JNI 和其余出口（兼容旧列名 `yield`）汇总。两张表的 `calls`、`samples`、`jit_ns`、`shim_ns` 分别对账，不能相加。后两列只累计计时样本，分别覆盖出口前的执行和宿主处理。 |
+| `svc.csv` | 按执行阶段、角色和 SVC 编号归类。0 表示时间片结束，3 是返回陷阱，包含嵌套回调返回。主线程、协作线程和第二核心交回的请求分别记为 `main`、`guest`、`handoff`。 |
+| `costs.csv` | 同一批出口按导入名、JNI 和其余出口（兼容旧列名 `yield`）汇总。两张表按阶段和帧区间核对 `calls`、`samples`、`jit_ns`、`shim_ns`，不能相加。后两列只累计计时样本，分别覆盖出口前的执行和宿主处理。`elapsed_ms` 是该阶段在区间内执行 `drive()` 的累计墙钟毫秒，同组各行重复，排除帧间限速等待、呈现和写表。 |
 | `worker.csv` | 第二核心每次任务的实际 ticks、JIT 时间和解码时间。对应 `handoff` 的主执行器 JIT 时间为零，避免重复归因。 |
 | `jit.csv` | [采样器](src/jit_profile.h)按抖动的访客 tick 预算采集块边界 PC，原地继续执行。镜像外的门记录调用者或标记为 `external`。采样份额估计访客指令分布，不等于 x64 墙钟时间。 |
 | `slices.csv` | 原协作调度时间片的退出位置，不含单纯的采样停顿。 |
 
-`-JitPeriod`（`--jit-period`）的默认平均周期为 65536，设为 0 只关闭 PC 采样。[汇总工具](profile_run.py)可以按帧范围和访客线程筛选 PC，407 为主线程。帧 0 含启动阶段。存在本机只读反汇编索引时按函数区间归并，否则保留原始地址。SVC 表始终覆盖整个会话。
+当 `events.log` 的 `profile` 行带有 `phases=2` 时，每次进入执行器就确定阶段，每 120 帧在帧间调度结束后写表，最后不足一窗的帧照常归入原阶段。`(start_frame, end_frame]` 覆盖本批该阶段首次到末次执行的帧，中间可有空帧。帧循环外两端相等，启动时为 0，退出时为已完成帧数。
+
+- `render` 覆盖常规 `nativeGLRender` 调用，包含调用内调度的 `guest`。`idle` 只含帧间调度的访客工作。跨核的 `handoff` 按主执行器接手时的阶段归类。
+- 直接滚轮镜头调用记作 `cityCamera`。`profile` 行的 `camera_entries=1` 表示每步一次前台入口，较早的 `phases=2` 日志每步有三次入口。触摸、启动和生命周期按入口名归类，例如 `nativeMotionSend` 和 `nativeOnPause`。
+- 写档退出时，队列排空用的额外渲染和帧间工作分别记作 `drain_render`、`drain_idle`。暂停到停止之间的后台工作记作 `pause_idle`。这些阶段不增加正常帧数。
+
+[会话校验](check_run.py)用调用点记录的 `runs` 差值独立核对各阶段。旧格式按写表时的入口标记整批数据，帧间调度、输入和尾帧可能混入其他阶段。旧表只用于全程汇总，无法仅凭 CSV 精确拆回阶段。[汇总工具](profile_run.py)默认汇总全程 SVC，`--svc-stage` 仅对新格式筛选一个执行阶段。
+
+`-JitPeriod`（`--jit-period`）的默认平均周期为 65536，设为 0 只关闭 PC 采样。`--first`、`--last` 和 `--worker` 仅筛选 JIT 样本，407 为主线程。新格式中帧 0 包括启动和退出。存在本机只读反汇编索引时按函数区间归并，否则保留原始地址。
 
 ```powershell
 .\Preview_Megapolis_407_Win64.cmd -Metrics
 # 退出后把会话目录名填入 $run
 $run = 'desktop-xxxxxxxx'
-python -B rebuild/windows_host/profile_run.py $run --worker 407 --first 1 --limit 15 --out "rebuild/local_service/data/scratch-winhost/$run/profile.json"
+python -B rebuild/windows_host/profile_run.py $run --svc-stage render --worker 407 --first 1 --limit 15 --out "rebuild/local_service/data/scratch-winhost/$run/profile.json"
 ```
 
 ### Dynarmic 寄存器实验

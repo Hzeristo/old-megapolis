@@ -1,4 +1,5 @@
 from contextlib import redirect_stderr
+import csv
 from io import StringIO
 from pathlib import Path
 import sys
@@ -9,7 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import host
 from pipeline_metrics import PipelineMetrics
-from profile_run import Functions, hotspots
+from profile_run import Functions, hotspots, services
 
 
 class PipelineTests(TestCase):
@@ -50,22 +51,100 @@ class PipelineTests(TestCase):
                 [("first", "caller", 1), ("first", "pc", 1)],
             )
 
-    def test_missing_time_or_silent_zero_coverage_fails(self):
+    def test_cpu_costs_reconcile_by_phase_and_against_dispatches(self):
         m = PipelineMetrics()
-        m.observe("profile exits=2 timed=2 rate=1 period=0 hits=0")
+        m.observe(
+            "profile exits=9 timed=9 rate=1 period=0 hits=0 runs32=9 interrupted=0 phases=2 camera_entries=1"
+        )
+        m.observe("dispatches render=2 idle=1 cityCamera=1 drain_render=1 drain_idle=0 pause_idle=1")
+        m.observe("leave nativeOnPause runs=2 ticks=40")
+        m.observe("leave nativeOnStop runs=1 ticks=30")
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            header = "calls,samples,jit_ns,shim_ns,role,ticks,group\n"
-            row = "2,2,500,23,main,150,quad\n"
-            for name in ("costs.csv", "svc.csv"):
-                (root / name).write_text(header + row, encoding="ascii")
             for name in ("jit.csv", "worker.csv"):
                 (root / name).write_text("frame,worker\n", encoding="ascii")
-            opts = dict(full_timing=True, jit_period=0)
-            m.check_cpu(root, opts, {})
-            (root / "svc.csv").write_text(header + row.replace("23,", "22,"), encoding="ascii")
-            with self.assertRaisesRegex(ValueError, "totals"):
-                m.check_cpu(root, opts, {})
+            (root / "wheel.csv").write_text("requested\n0\n0.25\n", encoding="ascii")
+
+            # Each row describes one group of exits. The log above is the independent
+            # reference even if both CSV projections are relabelled together.
+            def verify(
+                *, first=0, idle_role="guest", camera=3, drain="drain_render", cost_drain=None, shim=1
+            ):
+                exits = (
+                    ("render", first, 2, "main", 3, 2),
+                    ("idle", 0, 1, idle_role, 5, 1),
+                    ("cityCamera", 1, 2, "main", camera, 1),
+                    (drain, 2, 2, "main", 3, 1),
+                    ("nativeOnPause", 2, 2, "main", 3, 2),
+                    ("pause_idle", 2, 2, "guest", 5, 1),
+                    ("nativeOnStop", 2, 2, "main", 3, 1),
+                )
+                with (
+                    (root / "svc.csv").open("w", newline="", encoding="ascii") as svc,
+                    (root / "costs.csv").open("w", newline="", encoding="ascii") as costs,
+                ):
+                    by_code, by_name = csv.writer(svc), csv.writer(costs)
+                    fields = ("stage", "start_frame", "end_frame", "calls", "samples", "jit_ns", "shim_ns")
+                    by_code.writerow((*fields, "role", "svc", "group", "ticks"))
+                    by_name.writerow((*fields, "name"))
+                    for stage, start, end, role, code, n in exits:
+                        totals = (start, end, n, n, n)
+                        label = cost_drain if cost_drain and stage == drain else stage
+                        by_code.writerow(
+                            (stage, *totals, n, role, code, "return" if code == 3 else "import", n)
+                        )
+                        by_name.writerow((label, *totals, n * shim, "yield" if code == 3 else "malloc"))
+                m.check_cpu(root, dict(full_timing=True, jit_period=0), {}, frames=2, drained=1)
+
+            verify()
+            with self.assertRaisesRegex(ValueError, "import totals"):
+                verify(shim=0)
+            with self.assertRaisesRegex(ValueError, "phase totals"):
+                verify(cost_drain="nativeOnPause")
+            with self.assertRaisesRegex(ValueError, "dispatch phase mismatch"):
+                verify(drain="nativeOnPause")
+            with self.assertRaisesRegex(ValueError, "render window"):
+                verify(first=1)
+            with self.assertRaisesRegex(ValueError, "foreground exit in idle"):
+                verify(idle_role="main")
+            with self.assertRaisesRegex(ValueError, "cityCamera returns"):
+                verify(camera=5)
+
+    def test_interruption_allows_only_one_partial_dispatch(self):
+        m = PipelineMetrics()
+        m.observe("init_array completed=2 total=3 runs=4")
+        m.observe("result version=65540 runs=2")
+        m.observe("dispatches render=8 idle=2 cityCamera=0 drain_render=0 drain_idle=0 pause_idle=0")
+        windows = {
+            ("constructors", 0, 0): dict(calls=4),
+            ("JNI_OnLoad", 0, 0): dict(calls=2),
+            ("render", 0, 2): dict(calls=13),
+            ("idle", 0, 1): dict(calls=2),
+        }
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "wheel.csv").write_text("requested\n", encoding="ascii")
+            returns = dict(render=1, cityCamera=0, drain_render=0)
+            m.check_phases(root, windows, returns, frames=1, drained=0, interrupted=1)
+            with self.assertRaisesRegex(ValueError, "render window"):
+                m.check_phases(root, windows, returns, frames=1, drained=0, interrupted=0)
+            windows["idle", 0, 1]["calls"] += 1
+            with self.assertRaisesRegex(ValueError, "dispatch phase mismatch"):
+                m.check_phases(root, windows, returns, frames=1, drained=0, interrupted=1)
+
+    def test_service_filter_separates_same_import_in_two_phases(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "svc.csv").write_text(
+                "stage,role,svc,group,calls,ticks,samples,jit_ns,shim_ns\n"
+                "render,guest,5,import,7,28,7,16,25\n"
+                "idle,guest,5,import,3,12,3,8,10\n",
+                encoding="ascii",
+            )
+            self.assertEqual([r["calls"] for r in services(root, "render")], [7])
+
+    def test_silent_zero_coverage_fails(self):
+        m = PipelineMetrics()
         m.observe(
             "sprite buffers stream=1 allocations=1 writes=4 vertex_bytes=500 regular=3 irregular=1 patterns=5"
         )

@@ -13,6 +13,20 @@ public:
         Kind kind;
         float x = 0, y = 0;
         int64_t delta = 0; // Signed Win32 units, including sub-detent reports.
+        using Clock = chrono::steady_clock;
+        static constexpr auto wheelGap = chrono::milliseconds(180);
+        Clock::time_point first{}, received{};
+
+        // Coalesce amounts, never the first pointer position of a gesture.
+        // Use UI arrival times so a stalled render cannot split a gesture.
+        void prependWheel(const Input& prior) {
+            if (prior.received != Clock::time_point{} && first - prior.received <= wheelGap) {
+                first = prior.first;
+                x = prior.x;
+                y = prior.y;
+            }
+            delta += prior.delta;
+        }
     };
     HWND hwnd{};
     atomic_bool quit{false}, minimized{false};
@@ -27,8 +41,9 @@ private:
     wstring title;
     void push(Input item) {
         scoped_lock guard(lock);
-        if (!pending.empty() && item.kind == pending.back().kind && (item.kind == Move || item.kind == Wheel)) {
-            if (item.kind == Wheel) item.delta += pending.back().delta;
+        if (!pending.empty() && item.kind == pending.back().kind &&
+            (item.kind == Move || item.kind == Wheel)) {
+            if (item.kind == Wheel) item.prependWheel(pending.back());
             pending.back() = item;
         } else if (pending.size() < 256 || item.kind == Up || item.kind == CancelWheel)
             pending.push_back(item);
@@ -114,9 +129,10 @@ private:
                 push({Down, x, y});
             } else if (msg == WM_MOUSEMOVE)
                 push({Move, x, y});
-            else if (msg == WM_MOUSEWHEEL)
-                push({Wheel, x, y, GET_WHEEL_DELTA_WPARAM(param)});
-            else {
+            else if (msg == WM_MOUSEWHEEL) {
+                const auto received = Input::Clock::now();
+                push({Wheel, x, y, GET_WHEEL_DELTA_WPARAM(param), received, received});
+            } else {
                 drag = false;
                 push({Up, x, y});
                 if (GetCapture() == window) ReleaseCapture();

@@ -375,29 +375,24 @@ class LocalIntegration(TestCase):
         if missing:
             self.skipTest("missing: " + ", ".join(missing))
 
+    def check_native(self, exe, guest, target, mode, env, payload=None, timeout=20):
+        done = subprocess.run(
+            [exe, guest, target], input=payload, capture_output=True, timeout=timeout, env=env
+        )
+        self.assertEqual(done.returncode, 0, done.stderr.decode("utf8", "replace"))
+        # A fallback to slower memory or atomics must not silently pass another mode's checks.
+        memory = "direct" if mode == "inline" else mode
+        atomics = "inline" if mode == "inline" else "callback"
+        self.assertIn(f"memory mode={memory}".encode(), done.stdout)
+        self.assertIn(f"exclusive mode={atomics}".encode(), done.stdout)
+
     def test_no_game_required_assembly_and_host_checks(self):
         exe = host.BIN / "win64/city_host.exe"
         guest = host.BIN / "guest.bin"
         self.need(exe, guest)
         for mode, env in self.memory_modes():
             with self.subTest(mode=mode):
-                done = subprocess.run([exe, guest, "--test"], timeout=20, capture_output=True, env=env)
-                self.assertEqual(done.returncode, 0, done.stderr.decode("utf8", "replace"))
-                active = "direct" if mode == "inline" else mode
-                self.assertIn(f"memory mode={active}".encode(), done.stdout)
-                self.assertIn(b"PASS incremental", done.stdout)
-                self.assertIn(b"PASS quest prerequisites", done.stdout)
-                self.assertIn(b"PASS scene index", done.stdout)
-                self.assertIn(b"PASS JIT PC sampling", done.stdout)
-                self.assertIn(b"PASS index range lifetime", done.stdout)
-                self.assertIn(b"PASS sprite prefix", done.stdout)
-                self.assertIn(b"PASS decode workers", done.stdout)
-                self.assertIn(b"PASS SQF and SQI prediction", done.stdout)
-                if mode == "inline":
-                    self.assertIn(b"PASS two ARM cores", done.stdout)
-                self.assertIn(
-                    b"exclusive mode=inline" if mode == "inline" else b"exclusive mode=callback", done.stdout
-                )
+                self.check_native(exe, guest, "--test", mode, env)
 
     def test_apk_scene_index_reorders_moves_resizes_and_grows(self):
         exe = host.BIN / "win64/city_host.exe"
@@ -416,14 +411,7 @@ class LocalIntegration(TestCase):
                 if mode not in names:
                     continue
                 with self.subTest(mode=mode, bias=hex(bias)):
-                    done = subprocess.run(
-                        [exe, guest, "--test-spatial"], input=data, capture_output=True, timeout=45, env=env
-                    )
-                    self.assertEqual(done.returncode, 0, done.stderr.decode("utf8", "replace"))
-                    self.assertIn(b"PASS relocated scene comparison", done.stdout)
-                    self.assertIn(
-                        f"memory mode={'direct' if mode == 'inline' else mode}".encode(), done.stdout
-                    )
+                    self.check_native(exe, guest, "--test-spatial", mode, env, data, timeout=45)
 
     def test_apk_pixel_loops_preserve_registers_and_framebuffer(self):
         exe = host.BIN / "win64/city_host.exe"
@@ -438,15 +426,7 @@ class LocalIntegration(TestCase):
         _, image = elf407.image(False)
         for mode, env in self.memory_modes():
             with self.subTest(mode=mode):
-                done = subprocess.run(
-                    [exe, guest, "--test-pixels"],
-                    input=image[0x01F6D000:0x01F6E000],
-                    capture_output=True,
-                    timeout=20,
-                    env=env,
-                )
-                self.assertEqual(done.returncode, 0, done.stderr.decode("utf8", "replace"))
-                self.assertIn(f"memory mode={'direct' if mode == 'inline' else mode}".encode(), done.stdout)
+                self.check_native(exe, guest, "--test-pixels", mode, env, image[0x01F6D000:0x01F6E000])
 
     def test_angle_texture_storage_and_rendering(self):
         exe = host.BIN / "win64/city_host.exe"

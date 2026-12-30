@@ -25,6 +25,19 @@ BIN = WORK / "out"
 APK = "/data/app/com.socialquantum.acity/base.apk"
 DOC = "/sdcard/Android/data/com.socialquantum.acity"
 STAGES = ["create", "paths", "device", "init", "resume", "surface", "frame"]
+RESOURCE_FAILURES = (
+    "SOCKET_LIMIT",
+    "TA_ACK_ERROR",
+    "GL_ERROR",
+    "HALT marked",
+    "requested normal image, but loaded downsampled",
+    "Downloading error:",
+    "local_transfer_failed",
+)
+
+
+def resource_failure(counts):
+    return any(counts.get(key) for key in RESOURCE_FAILURES)
 
 
 def ndk_bin():
@@ -619,11 +632,7 @@ def execute(args, folder, executable, bridge, port, session, device=""):
                 counters["local_transfer_failed"] += 1
             for needle in (
                 "request drain incomplete",
-                "SOCKET_LIMIT",
-                "TA_ACK_ERROR",
-                "GL_ERROR",
-                "HALT marked",
-                "Downloading error:",
+                *RESOURCE_FAILURES,
                 "failed opening file null",
                 "ASSERTION (EXCEPTION",
                 "storage_read_stl_t::read_from",
@@ -641,8 +650,8 @@ def execute(args, folder, executable, bridge, port, session, device=""):
     )
     if args.view and args.frames and "goto" not in view:
         ok = False
-    if counters.get("local_transfer_failed") or counters.get("SOCKET_LIMIT"):
-        print("Local resource transfer failure. See", log, flush=True)
+    if resource_failure(counters):
+        print("Rendering or resource failure. See", log, flush=True)
         ok = False
     final_queue = command_queue(folder)
     if args.play or args.rehearsal or args.lifecycle:

@@ -13,7 +13,7 @@ from elf407 import DATA, PATCH, check, load_json, sha
 from emu_ui import load_rgba
 from play import target
 from pipeline_metrics import PipelineMetrics
-from host import command_queue
+from host import RESOURCE_FAILURES, command_queue, resource_failure
 
 WORK = DATA / "scratch-winhost"
 
@@ -382,20 +382,7 @@ def verify(folder):
     check(ping["screen_size"] == [args["width"], args["height"]], "wrong display")
     check(view["goto"]["action"] == "goto" and view["goto"]["logical_screen"], "no camera result")
     errors = report["log_counts"]
-    check(
-        not any(
-            errors.get(k)
-            for k in (
-                "GL_ERROR",
-                "HALT marked",
-                "Downloading error:",
-                "SOCKET_LIMIT",
-                "TA_ACK_ERROR",
-                "local_transfer_failed",
-            )
-        ),
-        "renderer or download failures",
-    )
+    check(not resource_failure(errors), "renderer or download failures")
     events = {
         "init_array": False,
         "loaded": False,
@@ -437,14 +424,7 @@ def verify(folder):
     with (folder / "events.log").open(encoding="utf8", errors="replace") as f:
         for line in f:
             pipeline.observe(line)
-            for needle in (
-                "GL_ERROR",
-                "HALT marked",
-                "Downloading error:",
-                "SOCKET_LIMIT",
-                "TA_ACK_ERROR",
-                "local_transfer_failed",
-            ):
+            for needle in RESOURCE_FAILURES:
                 if needle in line:
                     failures[needle] += 1
             if "127.0.0.1:8765/" in line and "failed with code:" in line:
@@ -649,7 +629,9 @@ def verify(folder):
         )
     return dict(
         name=folder.name,
-        pipeline=pipeline.validate(folder, args, batch, parallel),
+        pipeline=pipeline.validate(
+            folder, args, batch, parallel, counters["frames"], drain.get("renders", 0)
+        ),
         size=ping["screen_size"],
         mode=mode,
         sockets=sockets,

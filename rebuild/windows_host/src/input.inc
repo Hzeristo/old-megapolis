@@ -30,21 +30,19 @@ void Machine::updateWheel(Desktop::Input event) {
     const auto step = wheel.advance(c, event, opt.width, opt.height, begin);
     auto result = c;
     if (step.zoom) {
+        const auto before = runs;
         stage = "cityCamera";
-        // AAPCS soft-float. Preserve the client's own zoom limits, inertia
-        // reset and position clipping. No touch state or click handlers.
-        const array<u32, 2> point{bit_cast<u32>(step.x), bit_cast<u32>(step.y)};
-        callMain(imageBase + CityCamera::setZoom, {c.view, bit_cast<u32>(step.zoom), 0});
-        callMain(imageBase + CityCamera::setScroll, {c.view, TOP - 8, 1}, point);
-        callMain(imageBase + CityCamera::changed, {c.view});
+        callMain(CityCamera::commit,
+                 {c.view, bit_cast<u32>(step.zoom), bit_cast<u32>(step.x), bit_cast<u32>(step.y)});
+        if (opt.metrics) dispatches.camera += runs - before;
         result = CityCamera::read(bus, imageBase);
-        if (wheel.active()) wheel.last = result;
+        wheel.last = result;
     }
     if (opt.metrics) {
         const auto us = chrono::duration_cast<chrono::microseconds>(WheelZoom::Clock::now() - begin).count();
-        costs.wheel << costs.frames + 1 << ',' << event.delta << ',' << bool(c.view) << ',' << wheel.ax
-                    << ',' << wheel.ay << ',' << c.zoom << ',' << c.x << ',' << c.y << ',' << step.zoom
-                    << ',' << result.zoom << ',' << result.x << ',' << result.y << ',' << us << '\n';
+        costs.wheel << costs.frames + 1 << ',' << event.delta << ',' << bool(c.view) << ',' << wheel.ax << ','
+                    << wheel.ay << ',' << c.zoom << ',' << c.x << ',' << c.y << ',' << step.zoom << ','
+                    << result.zoom << ',' << result.x << ',' << result.y << ',' << us << '\n';
     }
 }
 
@@ -62,10 +60,10 @@ void Machine::dispatchInput() {
         if (event.kind == Desktop::Capture) {
             requestedCapture = true;
         } else if (event.kind == Desktop::Wheel) {
-            event.delta += pending.delta;
+            event.prependWheel(pending);
             pending = event;
         } else {
-            pending.delta = 0;
+            pending = {Desktop::Wheel};
             wheel.cancel();
             if (event.kind == Desktop::Back)
                 invoke("nativeOnBackPressed");

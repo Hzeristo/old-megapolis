@@ -27,6 +27,12 @@ class AssetStorageTests(TestCase):
         d.mkdir()
         return d
 
+    def test_clean_exit_cannot_mask_texture_failures(self):
+        self.assertTrue(host.resource_failure({"requested normal image, but loaded downsampled": 1}))
+        self.assertTrue(host.resource_failure({"HALT marked": 1}))
+        self.assertTrue(host.resource_failure({"local_transfer_failed": 1}))
+        self.assertFalse(host.resource_failure({"HALT marked": 0, "failed opening file null": 10}))
+
     def test_pack_recovers_only_matching_inputs_and_failed_run_does_not_replace_it(self):
         # Exercise publication here. The VM checks the asset paths and file format separately.
         one = self.run_folder("one")

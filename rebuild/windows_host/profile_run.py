@@ -24,9 +24,22 @@ def records(path):
         yield from csv.DictReader(stream)
 
 
-def services(folder):
+def phase_version(folder):
+    """Unversioned CSVs used the name of the next flush, including at teardown."""
+    log = folder / "events.log"
+    if log.is_file():
+        with log.open(encoding="utf8", errors="replace") as stream:
+            for line in stream:
+                if line.startswith("profile exits="):
+                    return int(dict(pair.split("=", 1) for pair in line.split()[1:]).get("phases", 1))
+    return 1
+
+
+def services(folder, stage=None):
     by_code = defaultdict(Counter)
     for row in records(folder / "svc.csv"):
+        if stage is not None and row["stage"] != stage:
+            continue
         key = (row["role"], int(row["svc"]), row["group"])
         for column in ("calls", "ticks", "samples", "jit_ns", "shim_ns"):
             by_code[key][column] += int(row[column])
@@ -99,11 +112,14 @@ def hotspots(folder, functions, begin=0, end=None, worker=None, limit=20):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", help="completed run under scratch-winhost")
-    parser.add_argument("--first", type=int, default=0, help="first JIT frame, zero includes startup")
+    parser.add_argument("--svc-stage", help="select one dispatch phase for SVC only, e.g. render or idle")
+    parser.add_argument(
+        "--first", type=int, default=0, help="first JIT frame, zero includes startup and shutdown"
+    )
     parser.add_argument("--last", type=int, help="last JIT frame (inclusive)")
     parser.add_argument("--worker", type=int, help="guest thread for JIT samples, e.g. 407")
     parser.add_argument("--limit", type=int, default=15)
-    parser.add_argument("--out", type=Path, help="save the complete service table and selected PC ranking")
+    parser.add_argument("--out", type=Path, help="save the selected service table and PC ranking")
     args = parser.parse_args()
     folder = (WORK / args.name).resolve()
     if (
@@ -115,7 +131,12 @@ def main():
         parser.error("expected a completed --metrics run with svc.csv and jit.csv")
     if args.first < 0 or (args.last is not None and args.last < args.first) or args.limit < 1:
         parser.error("invalid frame range or row count")
-    svc = services(folder)
+    version = phase_version(folder)
+    if args.svc_stage is not None and version != 2:
+        parser.error("phase filtering requires a phases=2 run. Legacy CSVs mix dispatch phases")
+    svc = services(folder, args.svc_stage)
+    if not svc:
+        parser.error("no service exits for the selected phase")
     jit = hotspots(folder, Functions.local(), args.first, args.last, args.worker, args.limit)
     if jit["by_function"]:
         db = sqlite3.connect(INDEX.as_uri() + "?mode=ro&immutable=1", uri=True)
@@ -126,9 +147,13 @@ def main():
         finally:
             db.close()
     if args.out:
-        args.out.write_text(json.dumps(dict(services=svc, jit=jit), indent=2) + "\n", encoding="utf8")
+        report = dict(services=svc, jit=jit, svc_stage=args.svc_stage, svc_phases=version)
+        args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
+    if version != 2:
+        print("Legacy CSV. Phase labels mix dispatches. Session totals only.")
+    print("SVC stage", args.svc_stage or "all", "(JIT filters apply only to PC samples)")
     print(
-        "All exits   role       SVC group            calls     samples   ticks    JIT ns/sample    host ns/sample"
+        "            role       SVC group            calls     samples   ticks    JIT ns/sample    host ns/sample"
     )
     for r in svc[: min(args.limit, 20)]:
         n = r["samples"]
