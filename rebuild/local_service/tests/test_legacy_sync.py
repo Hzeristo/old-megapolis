@@ -304,18 +304,26 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         factory = "8645157"
         contract = "dev_without_screen_displays"
         request = f"visit_{contract}"
-        friends = [npc["user_id"] for npc in SOLO_NPC_ROSTER[:3]]
+        expand_contract = "dev_mid_expand"
+        expand_request = f"visit_{expand_contract}"
+        friends = [npc["user_id"] for npc in SOLO_NPC_ROSTER[:4]]
         catalog = self.root / "legacy.json"
         catalog.write_text(json.dumps({
             "objects": {
                 contract: {"superclass": "slot_contract_base", "type_id": 10015124,
                            "cost_buy_game": 47000, "cost_sell_game": 203000,
                            "stage_length": 32400000},
-                "machine_shop_new": {"contracts": [contract]},
+                expand_contract: {"superclass": "slot_contract_base", "type_id": 10015125,
+                                  "cost_buy_game": 1000, "cost_sell_game": 10000,
+                                  "stage_length": 3600000},
+                "machine_shop_new": {"contracts": [contract, expand_contract]},
+                "companion_tower": {"superclass": "city_object_base", "type_id": 10015126},
             },
             "configs": {"contract_assistance": {
                 contract: {"request": request, "variants": {"machine_shop_new": ["machine_shop", 2]},
                            "bonus_coins": 30450},
+                expand_contract: {"request": expand_request, "variants": {"companion_tower": ["tower", 2]},
+                                  "bonus_coins": 1500},
             }},
         }), encoding="utf-8")
 
@@ -332,14 +340,22 @@ class LegacySyncAndTimerTests(unittest.TestCase):
 
         reload_authority()
         self._ensure_apk_profile(profile)
-        invite = cmd("send_request", 2, name=request, friend_ids=",".join([friends[0], friends[0], "bad", *friends[1:]]))
-        result = self._batch(profile, cmd('put', 1, klass=contract), invite)
-        self.assertEqual(result["applied"][1]["accepted"], friends[:2])
+        # Starting a friend-assisted contract auto-fills open NPC seats without needing send_request.
+        result = self._batch(profile, cmd('put', 1, klass=contract))
         visitors = {factory: friends[:2]}
+        self.assertEqual(result["applied"][0]["auto_assisted"], friends[:2])
+        self.assertEqual(result["applied"][0]["assistance_slots"], 2)
         ack = ET.fromstring(command_ack_to_xml(profile, self.clock[0], city=result["city"]))
         self.assertIsNone(ack.find("field"))
         self.assertEqual(json.loads(ack.get("visitors")), visitors)
+
+        # Redundant manual invite when already full is a safe no-op; replay skips duplicate cmd_id.
+        invite = cmd("send_request", 2, name=request, friend_ids=",".join([friends[0], friends[0], "bad", *friends[1:]]))
+        result = self._batch(profile, invite)
+        self.assertEqual(result["applied"][0]["accepted"], [])
+        self.assertEqual(result["city"]["visitors"], visitors)
         self.assertEqual(self.authority.apply_legacy_batch(profile, [invite])["skipped"], [2])
+
         reload_authority()
         city = self.authority.ensure_profile(profile)
         self.assertEqual(json.loads(ET.fromstring(city_to_xml(city)).get("visitors")), visitors)
@@ -353,13 +369,28 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(result["city"]["profile"]["coins"] - before, 263900)
         self.assertEqual(result["city"]["visitors"], {})
 
-        result = self._batch(profile,
-            cmd('put', 6, klass=contract),
-            cmd('send_request', 7, name=request, friend_ids=friends[2]),
-            cmd('cancel', 8),
+        # Starting then canceling auto-fills on put and clears visitors on cancel.
+        result = self._batch(profile, cmd('put', 6, klass=contract), cmd('cancel', 7))
+        self.assertEqual(result["applied"][0]["auto_assisted"], friends[:2])
+        self.assertEqual(result["applied"][1]["refund_coins"], 23500)
+        self.assertEqual(result["city"]["visitors"], {})
+
+        # When companion building is absent at put time (0 open seats), no visitors are added,
+        # and a later send_request after building it fills the newly unlocked seats.
+        result = self._batch(profile, cmd('put', 8, klass=expand_contract))
+        self.assertNotIn("auto_assisted", result["applied"][0])
+        self.assertEqual(result["city"]["visitors"], {})
+        with self.authority.repo.transaction():
+            self.authority.repo.upsert_object(profile, "9900001", type_name="companion_tower", x=10, y=10, room_id=0)
+        result = self._batch(
+            profile,
+            cmd("send_request", 9, name=expand_request, friend_ids=",".join([friends[2], friends[2], "bad", friends[3]])),
         )
-        self.assertEqual(result["applied"][1]["accepted"], friends[2:])
-        self.assertEqual(result["applied"][2]["refund_coins"], 23500)
+        self.assertEqual(result["applied"][0]["accepted"], friends[2:4])
+        self.assertEqual(result["city"]["visitors"], {factory: friends[2:4]})
+        self.clock[0] += 3600
+        result = self._batch(profile, cmd('pick', 10))
+        self.assertEqual(result["applied"][0]["coins_gain"], 13000)
         self.assertEqual(result["city"]["visitors"], {})
 
     def test_apk_seed_and_log_hut_pick_cooldown_prevents_infinite_farming(self) -> None:

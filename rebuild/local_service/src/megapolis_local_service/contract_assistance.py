@@ -6,10 +6,49 @@ import argparse
 import json
 import re
 import struct
+from collections.abc import Collection, Iterator
 from pathlib import Path
-from typing import Iterator
 
 from .abba_adapter import _extract_top_level_yaml_section, _locate_string_table, _read_count, _skip_abba2_value
+
+CONTRACT_ASSISTANCE_TITLE_PREFIX = "[F]/"
+_DESCRIPTION_LINE_RE = re.compile(r'^"([^"]+):description"(\s*=\s*")((?:[^"\\]|\\.)*)(";\s*)(\r?\n?)$')
+
+
+def prefix_contract_assistance_titles(
+    localization_dir: Path,
+    contract_ids: Collection[str],
+    *,
+    prefix: str = CONTRACT_ASSISTANCE_TITLE_PREFIX,
+) -> int:
+    """Prefix friend-assisted contract titles in `items.city.*.strings` idempotently."""
+    targets = set(contract_ids)
+    if not targets or not prefix or not localization_dir.is_dir():
+        return 0
+    updated_entries = 0
+    for strings_path in sorted(localization_dir.glob("items.city.*.strings")):
+        raw = strings_path.read_bytes()
+        text = raw.decode("utf-8")
+        out_lines: list[str] = []
+        changed = False
+        for line in text.splitlines(keepends=True):
+            match = _DESCRIPTION_LINE_RE.match(line)
+            if match and match.group(1) in targets:
+                value = match.group(3)
+                if not value.startswith(prefix):
+                    line = f'"{match.group(1)}:description"{match.group(2)}{prefix}{value}{match.group(4)}{match.group(5)}'
+                    changed = True
+                    updated_entries += 1
+            out_lines.append(line)
+        if not changed:
+            continue
+        updated_bytes = "".join(out_lines).encode("utf-8")
+        if len(updated_bytes) % 8192 == 0:
+            updated_bytes += b"\n"
+        tmp = strings_path.with_suffix(".strings.tmp")
+        tmp.write_bytes(updated_bytes)
+        tmp.replace(strings_path)
+    return updated_entries
 
 
 def _fields(buf: bytearray, pos: int) -> Iterator[tuple[int, int]]:
@@ -25,7 +64,12 @@ def _fields(buf: bytearray, pos: int) -> Iterator[tuple[int, int]]:
 
 
 def compile_contract_assistance(
-    items_path: Path, hierarchy_path: Path, requests_path: Path, catalog_path: Path | None = None
+    items_path: Path,
+    hierarchy_path: Path,
+    requests_path: Path,
+    catalog_path: Path | None = None,
+    *,
+    localization_dir: Path | None = None,
 ) -> int:
     """Set the native per-seat bonus to 15% and optionally export the rules."""
     hierarchy = hierarchy_path.read_text(encoding="utf-8-sig")
@@ -112,6 +156,9 @@ def compile_contract_assistance(
     items_tmp.replace(items_path)
     if catalog_path is not None:
         catalog_tmp.replace(catalog_path)
+    loc_dir = localization_dir if localization_dir is not None else items_path.parent / "iCity" / "localization"
+    if loc_dir.is_dir():
+        prefix_contract_assistance_titles(loc_dir, rules)
     return len(rules)
 
 

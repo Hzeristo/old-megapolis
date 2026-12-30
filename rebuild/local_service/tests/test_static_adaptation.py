@@ -24,6 +24,9 @@ from megapolis_local_service.abba_adapter import (
     GLOBAL_CONFIG_ROOT_KEY,
     GLOBAL_CONFIG_SOCNET_KEY,
     INDUSTRIAL_CAPACITY_SCALE,
+    RAILWAY_CAPACITY_SCALE,
+    RAILWAY_COINS_CAPACITY_KEY,
+    RAILWAY_PASSENGER_CAPACITY_KEY,
     RECEIVED_GIFT_CONFIG_KEY,
     RECEIVED_GIFT_CONFIG_VERSION_KEY,
     ROOM1_CLASSIC_OPEN_LEVEL,
@@ -146,9 +149,39 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             11541: "mining_ore_resource",
             11542: "mining_collection",
         })
+        b.add_object("demo_passenger_buildsite", "train_station_x_buildsite_base", {
+            10101: "train",
+            11019: "royal_station",
+            RAILWAY_COINS_CAPACITY_KEY: 0,
+            RAILWAY_PASSENGER_CAPACITY_KEY: 0,
+            11124: {},
+            11541: "",
+            11542: "railway_collection",
+        })
         b.add_object("demo_passenger_station", "train_station_x_buildsite_base", {
             10101: "train",
-            11541: "",
+            11019: "royal_station",
+            RAILWAY_COINS_CAPACITY_KEY: 80000,
+            RAILWAY_PASSENGER_CAPACITY_KEY: 4000,
+            11124: {
+                11125: Repeat([
+                    {
+                        11126: Repeat([
+                            {11127: "limit", 11128: "4000"},
+                            {11127: "productivity_limit", 11128: "0.2099609375"},
+                            {11127: "type", 11128: "passenger"},
+                        ]),
+                    },
+                    {
+                        11126: Repeat([
+                            {11127: "limit", 11128: "80000"},
+                            {11127: "productivity_limit", 11128: "4.19921875"},
+                            {11127: "type", 11128: "coins"},
+                        ]),
+                    },
+                ])
+            },
+            11541: "train_resource_royal",
             11542: "railway_collection",
         })
         # 6. Resource contract (11278..11281->11288..11291, 11318..11321->11338..11341)
@@ -221,6 +254,10 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
                         ("on_replace", [("transported_resource_capacity", "1100")]),
                         ("on_destroy", [("transported_resource_capacity", "-1100")]),
                     ]),
+                    _wh_rule([
+                        ("on_replace", [("trains_passengers_capacity", "6500"), ("bonus_trains_passengers", "600")]),
+                        ("on_destroy", [("trains_passengers_capacity", "-6500")]),
+                    ]),
                 ])
             }
         })
@@ -233,6 +270,11 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
             10101: "mining_trains",
             11141: "transported_resource_capacity",
             11142: {11142: "plastic_res"},
+        })
+        b.add_object("train_station_global_stage1", "train_station_global_terrain_base", {
+            621: 3,
+            10101: "train",
+            10104: "global",
         })
         b.add_object("demo_beltway_buildsite", "beltway_transportation_base", {
             10101: "beltway",
@@ -284,7 +326,9 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertGreaterEqual(rep1["require_mode_injected"], 1)
         self.assertEqual(rep1["warehouse_material_actions_restored"], 1)
 
-        objs, roots = parse_abba2(dst1, want_obj_keys=None, decode_extra_roots={GLOBAL_CONFIG_ROOT_KEY})
+        objs, roots = parse_abba2(
+            dst1, want_obj_keys=None, decode_extra_roots={620, GLOBAL_CONFIG_ROOT_KEY}
+        )
         ap = objs["demo_auto_place"]
         self.assertEqual(ap[72][0][73], ["tag_a"])
         self.assertEqual(ap[74], ["place_require_val"])
@@ -313,10 +357,28 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertNotIn(11541, m_st)
         self.assertNotIn(11542, m_st)
         self.assertEqual((m_st[11559], m_st[11560]), (["mining_ore_resource"], ["mining_collection"]))
+        p_bs = objs["demo_passenger_buildsite"]
+        self.assertNotIn(11124, p_bs)
+        self.assertEqual(p_bs[RAILWAY_COINS_CAPACITY_KEY], [0])
+        self.assertEqual(p_bs[RAILWAY_PASSENGER_CAPACITY_KEY], [0])
+        self.assertEqual(p_bs[11134], [{}])
         p_st = objs["demo_passenger_station"]
+        self.assertNotIn(11124, p_st)
         self.assertNotIn(11541, p_st)
         self.assertNotIn(11542, p_st)
-        self.assertEqual((p_st[11559], p_st[11560]), ([""], ["railway_collection"]))
+        self.assertEqual((p_st[11559], p_st[11560]), (["train_resource_royal"], ["railway_collection"]))
+        self.assertEqual(p_st[RAILWAY_COINS_CAPACITY_KEY], [80000 * RAILWAY_CAPACITY_SCALE])
+        self.assertEqual(p_st[RAILWAY_PASSENGER_CAPACITY_KEY], [4000 * RAILWAY_CAPACITY_SCALE])
+        p_st_limits = {
+            {pair[11137][0]: pair[11138][0] for pair in entry[11136]}["type"]: {
+                pair[11137][0]: pair[11138][0] for pair in entry[11136]
+            }
+            for entry in p_st[11134][0][11135]
+        }
+        self.assertEqual(p_st_limits["passenger"]["limit"], str(4000 * RAILWAY_CAPACITY_SCALE))
+        self.assertEqual(p_st_limits["passenger"]["productivity_limit"], "0.2099609375")
+        self.assertEqual(p_st_limits["coins"]["limit"], str(80000 * RAILWAY_CAPACITY_SCALE))
+        self.assertEqual(p_st_limits["coins"]["productivity_limit"], "4.19921875")
         sc = objs["demo_steel_contract"]
         for old_k in (10594, 11278, 11318):
             self.assertNotIn(old_k, sc)
@@ -361,6 +423,36 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         )
         self.assertEqual(rep1["industrial_station_limits_scaled"], 2)
         self.assertEqual(rep1["industrial_warehouse_rules_scaled"], 4)
+        self.assertEqual(rep1["railway_capacity_scale"], RAILWAY_CAPACITY_SCALE)
+        self.assertEqual(rep1["railway_station_limits_scaled"], 4)
+        self.assertEqual(rep1["railway_terminal_rules_scaled"], 2)
+        self.assertEqual(syn_cat["demo_passenger_buildsite"]["railway_coins_capacity"], 0)
+        self.assertEqual(syn_cat["demo_passenger_buildsite"]["railway_passenger_capacity"], 0)
+        self.assertEqual(
+            syn_cat["demo_passenger_station"]["railway_coins_capacity"],
+            80000 * RAILWAY_CAPACITY_SCALE,
+        )
+        self.assertEqual(
+            syn_cat["demo_passenger_station"]["railway_passenger_capacity"],
+            4000 * RAILWAY_CAPACITY_SCALE,
+        )
+        self.assertEqual(
+            syn_cat["train_station_global_stage1"]["action_rules"][0]["on_replace"],
+            [
+                {"item": "trains_passengers_capacity", "qty": 6500 * RAILWAY_CAPACITY_SCALE},
+                {"item": "bonus_trains_passengers", "qty": 600},
+            ],
+        )
+        term_rule3 = roots[620][0][621][0][620][2][620][0][621][0][616][0][617]
+        term_destroy_items = next(
+            act[619][0][606][0][610][0][611]
+            for act in term_rule3
+            if act.get(618) == ["on_destroy"]
+        )
+        self.assertEqual(
+            term_destroy_items[0][612][0][613][0][615],
+            [str(-6500 * RAILWAY_CAPACITY_SCALE)],
+        )
         self.assertEqual(rep1["beltway_coins_limit_scale"], BELTWAY_COINS_LIMIT_SCALE)
         self.assertEqual(rep1["beltway_coins_limits_scaled"], 2)
         self.assertEqual(objs["demo_beltway_buildsite"][BELTWAY_COINS_LIMIT_407_KEY], [0])
@@ -413,17 +505,20 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(syn_cat["graphite_plant_stage3"]["transport_type"], "mining_trains")
         self.assertEqual(syn_cat["graphite_plant_stage3"]["railway_station_tag"], "graphite_plant")
 
-        # Strict 1x baseline override must leave capacities, beltway, & signal tower limits untouched
+        # Strict 1x baseline override must leave capacities, railway, beltway, & signal tower limits untouched
         dst_1x = self.root / "items_407_1x.bin"
         rep_1x = adapt_city_items_for_407(
             src,
             dst_1x,
             industrial_capacity_scale=1,
+            railway_capacity_scale=1,
             beltway_coins_limit_scale=1,
             signal_tower_coins_limit_scale=1,
         )
         self.assertEqual(rep_1x["industrial_station_limits_scaled"], 0)
         self.assertEqual(rep_1x["industrial_warehouse_rules_scaled"], 0)
+        self.assertEqual(rep_1x["railway_station_limits_scaled"], 0)
+        self.assertEqual(rep_1x["railway_terminal_rules_scaled"], 0)
         self.assertEqual(rep_1x["beltway_coins_limits_scaled"], 0)
         self.assertEqual(rep_1x["signal_tower_coins_limits_scaled"], 0)
         cat_1x = extract_catalog_from_abba2(dst_1x, adapted_407=True)
@@ -431,12 +526,17 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(cat_1x["demo_mining_station"]["mining_limits"]["ore_res"]["limit"], 40.0)
         self.assertEqual(cat_1x["mining_warehouse_buildsite"]["action_rules"][0]["create"][0]["qty"], 2000)
         self.assertEqual(cat_1x["central_warehouse_stage1"]["action_rules"][0]["on_replace"][0]["qty"], 1100)
+        self.assertEqual(cat_1x["demo_passenger_station"]["railway_coins_capacity"], 80000)
+        self.assertEqual(cat_1x["demo_passenger_station"]["railway_passenger_capacity"], 4000)
+        self.assertEqual(cat_1x["train_station_global_stage1"]["action_rules"][0]["on_replace"][0]["qty"], 6500)
         self.assertEqual(cat_1x["demo_beltway_buildsite"]["coins_limit"], 0)
         self.assertEqual(cat_1x["demo_beltway_stage1"]["coins_limit"], 150000)
         self.assertEqual(cat_1x["demo_beltway_smart_stage1"]["coins_limit"], 160000)
         self.assertEqual(cat_1x["demo_signal_tower_buildsite"]["coins_limit"], 0)
         self.assertEqual(cat_1x["demo_signal_tower_stage1"]["coins_limit"], 35000)
         self.assertEqual(cat_1x["demo_signal_tower_stage4"]["coins_limit"], 150000)
+        with self.assertRaises(ValueError):
+            adapt_city_items_for_407(src, dst_1x, railway_capacity_scale=0)
         with self.assertRaises(ValueError):
             adapt_city_items_for_407(src, dst_1x, beltway_coins_limit_scale=0)
         with self.assertRaises(ValueError):
@@ -475,6 +575,8 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(rep2["shipping_resources_config_injected"], 0)
         self.assertEqual(rep2["industrial_station_limits_scaled"], 0)
         self.assertEqual(rep2["industrial_warehouse_rules_scaled"], 0)
+        self.assertEqual(rep2["railway_station_limits_scaled"], 0)
+        self.assertEqual(rep2["railway_terminal_rules_scaled"], 0)
         self.assertEqual(rep2["beltway_coins_limits_scaled"], 0)
         self.assertEqual(rep2["signal_tower_coins_limits_scaled"], 0)
         self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
@@ -651,6 +753,211 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         adapt_city_items_for_407(src, dst)
         cat = extract_catalog_from_abba2(dst, adapted_407=True)
         self.assertIn("demo_contract_1", cat)
+
+    def test_contract_assistance_prefixes_localization_titles_idempotently(self) -> None:
+        from megapolis_local_service.contract_assistance import (
+            CONTRACT_ASSISTANCE_TITLE_PREFIX,
+            compile_contract_assistance,
+            prefix_contract_assistance_titles,
+        )
+
+        b = Abba2Builder()
+        b.add_object("demo_hub", "city_factory_base", {72: {73: "hub_tag"}})
+        b.add_object(
+            "assist_c",
+            "slot_contract_base",
+            {
+                24: 200_000,
+                10011: "slots",
+                10020: {0: {10022: "demo_hub", 10023: 6, 10024: 0, 10025: 500}},
+            },
+        )
+        b.add_object(
+            "broken_c",
+            "slot_contract_base",
+            {
+                24: 100_000,
+                10011: "slots",
+                10020: {0: {10022: "demo_hub", 10023: 4, 10024: 0, 10025: 500}},
+            },
+        )
+        b.add_object("normal_c", "contract_base", {24: 50_000})
+
+        items_path = self.root / "city_items_2_407.bin"
+        hier_path = self.root / "city_hierarchy_407.yml"
+        req_path = self.root / "city_requests.yml"
+        cat_path = self.root / "catalog.json"
+        loc_dir = self.root / "iCity" / "localization"
+        loc_dir.mkdir(parents=True)
+
+        items_path.write_bytes(b.to_bytes())
+        hier_path.write_text(
+            "contract_request_map:\n  assist_c: visit_assist_c\n",
+            encoding="utf-8",
+        )
+        req_path.write_text(
+            "requests:\n  visit_assist_c:\n    request_type: visit\n    subtype: help_contract\n",
+            encoding="utf-8",
+        )
+        cat_path.write_text(
+            json.dumps({"objects": {"assist_c": {}, "broken_c": {}, "normal_c": {}}, "configs": {}}),
+            encoding="utf-8",
+        )
+        zh_path = loc_dir / "items.city.zh.strings"
+        en_path = loc_dir / "items.city.en.strings"
+        zh_path.write_text(
+            '"assist_c:description" = "无屏\\"测试\\"合同";\n'
+            '"assist_c:description_text" = "演示园区";\n'
+            '"broken_c:description" = "缺映射合同";\n'
+            '"normal_c:description" = "普通合同";\n',
+            encoding="utf-8",
+        )
+        en_path.write_text(
+            '"assist_c:description" = "Demo Assist";\n'
+            '"normal_c:description" = "Demo Normal";\n',
+            encoding="utf-8",
+        )
+
+        count = compile_contract_assistance(items_path, hier_path, req_path, cat_path)
+        self.assertEqual(count, 1)
+        catalog_data = json.loads(cat_path.read_text(encoding="utf-8"))
+        self.assertEqual(catalog_data["configs"]["contract_assistance"]["assist_c"]["bonus_coins"], 30_000)
+
+        zh_after_1 = zh_path.read_bytes()
+        en_after_1 = en_path.read_bytes()
+        self.assertIn(f'"assist_c:description" = "{CONTRACT_ASSISTANCE_TITLE_PREFIX}无屏\\"测试\\"合同";', zh_after_1.decode("utf-8"))
+        self.assertIn('"assist_c:description_text" = "演示园区";', zh_after_1.decode("utf-8"))
+        self.assertIn('"broken_c:description" = "缺映射合同";', zh_after_1.decode("utf-8"))
+        self.assertIn('"normal_c:description" = "普通合同";', zh_after_1.decode("utf-8"))
+        self.assertIn(f'"assist_c:description" = "{CONTRACT_ASSISTANCE_TITLE_PREFIX}Demo Assist";', en_after_1.decode("utf-8"))
+        self.assertIn('"normal_c:description" = "Demo Normal";', en_after_1.decode("utf-8"))
+
+        # Pass-2 idempotency: no double-prefixing and zero byte drift
+        count2 = compile_contract_assistance(items_path, hier_path, req_path, cat_path)
+        self.assertEqual(count2, 1)
+        self.assertEqual(zh_path.read_bytes(), zh_after_1)
+        self.assertEqual(en_path.read_bytes(), en_after_1)
+
+        # 8,192 B chunk-read boundary guard on updated .strings output
+        exact_dir = self.root / "exact8192"
+        exact_dir.mkdir()
+        exact_path = exact_dir / "items.city.zh.strings"
+        line = '"assist_c:description" = "A";\n'
+        target_after = len(f'"assist_c:description" = "{CONTRACT_ASSISTANCE_TITLE_PREFIX}A";\n'.encode("utf-8"))
+        pad = "/* " + ("x" * (8192 - target_after - 7)) + " */\n"
+        exact_path.write_bytes((line + pad).encode("utf-8"))
+        self.assertEqual(len(exact_path.read_bytes()) + len(CONTRACT_ASSISTANCE_TITLE_PREFIX), 8192)
+        self.assertEqual(prefix_contract_assistance_titles(exact_dir, {"assist_c"}), 1)
+        self.assertNotEqual(len(exact_path.read_bytes()) % 8192, 0)
+        first_exact = exact_path.read_bytes()
+        self.assertEqual(prefix_contract_assistance_titles(exact_dir, {"assist_c"}), 0)
+        self.assertEqual(exact_path.read_bytes(), first_exact)
+
+    def test_contract_companion_shop_restore_and_pass2_idempotency(self) -> None:
+        b = Abba2Builder()
+        # A1: reward with sell-only -> host key-117 menu + sell*5 price
+        b.add_object(
+            "institute_hospitality_business",
+            "leisure_base",
+            {24: 89_000, 46: 1, 82: "leisures"},
+        )
+        # A1: delisted *_items entry with existing coin buy price -> keep buy price
+        b.add_object(
+            "astro_campus",
+            "house_base",
+            {17: 70_000, 24: 14_000, 46: 16, 82: "astro_train_center_items"},
+        )
+        # B1: reward without host key-117 -> main shop leisures/culture + sell*5
+        b.add_object(
+            "bavarian_national_museum",
+            "leisure_base",
+            {24: 235_000, 46: 1, 82: "leisures"},
+        )
+        # B1: Megabucks extra item -> main shop leisures/culture, coin price, drop key 20
+        b.add_object(
+            "fabulous_winter_palace",
+            "leisure_base",
+            {20: 8, 24: 800, 46: 9, 82: "extra", 11114: "competition_winter_event_item"},
+        )
+
+        # Host building with rev-83782 key 118 (-> 117) and existing key 10050 sub-shop whitelist
+        b.add_object(
+            "administration_hotel_complex_shima_stage1",
+            "administration_hotel_complex_shima_factory_base",
+            {
+                118: "administration_hotel_complex_shima_items",
+                10050: {10051: {10052: "office_developer_new", 10053: 5}},
+            },
+        )
+
+        src = self.root / "comp_src.bin"
+        dst1 = self.root / "comp_p1.bin"
+        dst2 = self.root / "comp_p2.bin"
+        src.write_bytes(b.to_bytes())
+
+        rep1 = adapt_city_items_for_407(src, dst1)
+        self.assertEqual(rep1["contract_companion_shop_restored"], 4)
+        self.assertEqual(rep1["contract_companion_host_menus_patched"], 1)
+        objs1, _ = parse_abba2(dst1, want_obj_keys=frozenset({17, 20, 24, 58, 59, 81, 82, 117, 10050, 10069, 11114}))
+        cat1 = extract_catalog_from_abba2(dst1, adapted_407=True)
+
+        host_menu = objs1["administration_hotel_complex_shima_stage1"][10050][0]
+        menu_names = [entry[10052][0] for entry in host_menu[10051]]
+        self.assertEqual(menu_names, ["office_developer_new", "institute_hospitality_business"])
+
+        self.assertEqual(objs1["institute_hospitality_business"][81], ["administration_hotel_complex_shima_items"])
+        self.assertEqual(objs1["institute_hospitality_business"][82], [True])
+        self.assertEqual(objs1["institute_hospitality_business"][10069], [True])
+        self.assertEqual(objs1["institute_hospitality_business"][17], [445_000])
+        self.assertEqual(cat1["institute_hospitality_business"]["cost_buy_game"], 445_000)
+
+        self.assertEqual(objs1["astro_campus"][81], ["astro_train_center_items"])
+        self.assertEqual(objs1["astro_campus"][82], [True])
+        self.assertEqual(objs1["astro_campus"][10069], [True])
+        self.assertEqual(objs1["astro_campus"][17], [70_000])
+
+        self.assertEqual(objs1["bavarian_national_museum"][81], ["leisures"])
+        self.assertEqual(objs1["bavarian_national_museum"][11114], ["culture"])
+        self.assertEqual(objs1["bavarian_national_museum"][17], [1_175_000])
+        self.assertEqual(objs1["bavarian_national_museum"][82], [True])
+        self.assertEqual(objs1["bavarian_national_museum"][10069], [True])
+
+        self.assertEqual(objs1["fabulous_winter_palace"][81], ["leisures"])
+        self.assertEqual(objs1["fabulous_winter_palace"][11114], ["culture"])
+        self.assertEqual(objs1["fabulous_winter_palace"][17], [4_000])
+        self.assertNotIn(20, objs1["fabulous_winter_palace"])
+        self.assertIsNone(cat1["fabulous_winter_palace"].get("cost_buy_real"))
+        self.assertEqual(cat1["fabulous_winter_palace"]["cost_buy_game"], 4_000)
+
+        rep2 = adapt_city_items_for_407(dst1, dst2)
+        self.assertEqual(rep2["contract_companion_shop_restored"], 0)
+        self.assertEqual(rep2["contract_companion_host_menus_patched"], 0)
+        self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
+
+        # Hierarchy `related_names:` injection for all 24 A1 sub-shop companions + Pass-2 idempotency
+        h_rn_src = self.root / "hier_rn.yml"
+        d_rn_src = self.root / "draw_rn.yml"
+        h_rn_p1 = self.root / "hier_rn_p1.yml"
+        h_rn_p2 = self.root / "hier_rn_p2.yml"
+        h_rn_src.write_text(
+            "hierarchy:\n  leisure_base:\n    - \"institute_hospitality_business\"\n\n"
+            "related_names:\n"
+            "  space_telescope_comm_center:\n"
+            "    - \"space_telescope_comm_center\"\n"
+            "    - \"space_telescope_comm_center_reb\"\n\n"
+            "fortune_sets_expire_map: {}\n",
+            encoding="utf-8",
+        )
+        d_rn_src.write_text("drawing:\n  passive: []\n", encoding="utf-8")
+        hr1 = adapt_city_hierarchy_for_407(h_rn_src, d_rn_src, h_rn_p1)
+        self.assertEqual(hr1["contract_companion_related_names_added"], 23)
+        p1_txt = h_rn_p1.read_text(encoding="utf-8")
+        self.assertIn('  institute_hospitality_business:\n    - "institute_hospitality_business"\n', p1_txt)
+        self.assertIn('  martial_arts_museum:\n    - "martial_arts_museum"\n', p1_txt)
+        self.assertIn('  sad_appeases:\n    - "sad_appeases"\n', p1_txt)
+        hr2 = adapt_city_hierarchy_for_407(h_rn_p1, h_rn_p1, h_rn_p2)
+        self.assertEqual(hr2["contract_companion_related_names_added"], 0)
+        self.assertEqual(h_rn_p1.read_bytes(), h_rn_p2.read_bytes())
 
     def test_hierarchy_options_quests_earth_plist_and_lua_zip_adapters_idempotently(self) -> None:
         # 1. Hierarchy + drawings + quests_updates merge, skin unwrap, version stripping, Pass-2 idempotency
@@ -2809,7 +3116,7 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         cat_dict = extract_catalog_from_abba2(cls.p1_dir / "city_items_2_407.bin", adapted_407=True)
         adapt_city_quests_for_407(cls.inputs["raw_quests"], cls.p1_dir / "city_quests_407.yml", catalog=cat_dict)
 
-        cls.raw_objs, _ = parse_abba2(cls.inputs["raw_items"])
+        cls.raw_objs, cls.raw_roots = parse_abba2(cls.inputs["raw_items"])
         cls.adp_objs, cls.adp_roots = parse_abba2(
             cls.p1_dir / "city_items_2_407.bin",
             decode_extra_roots=frozenset({620, GLOBAL_CONFIG_ROOT_KEY}),
@@ -3388,6 +3695,81 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             expected_rate = max(1.0, (raw_limit / 14400.0) * 2) if raw_limit > 0 else 0.0
             self.assertAlmostEqual(spec["rate_per_sec"], expected_rate, places=6, msg=name)
         self.assertEqual(nonzero_beltway_hubs, 30)
+        raw_r0_passenger_stations = [
+            name for name, dm in self.raw_objs.items()
+            if (dm.get(59) or [""])[0] == "train_station_x_buildsite_base"
+            and (dm.get(10101) or [""])[0] == "train"
+        ]
+        self.assertEqual(len(raw_r0_passenger_stations), 83)
+        nonzero_r0_passenger_stations = 0
+        for name in raw_r0_passenger_stations:
+            raw_dm, adp_dm = self.raw_objs[name], self.adp_objs[name]
+            raw_coins = raw_dm[RAILWAY_COINS_CAPACITY_KEY][0]
+            raw_pax = raw_dm[RAILWAY_PASSENGER_CAPACITY_KEY][0]
+            exp_coins = raw_coins * RAILWAY_CAPACITY_SCALE if raw_coins > 0 else 0
+            exp_pax = raw_pax * RAILWAY_CAPACITY_SCALE if raw_pax > 0 else 0
+            self.assertNotIn(11124, adp_dm, name)
+            self.assertEqual(adp_dm[RAILWAY_COINS_CAPACITY_KEY], [exp_coins], name)
+            self.assertEqual(adp_dm[RAILWAY_PASSENGER_CAPACITY_KEY], [exp_pax], name)
+            item_info = reg.get_item(name)
+            self.assertEqual(item_info["railway_coins_capacity"], exp_coins, name)
+            self.assertEqual(item_info["railway_passenger_capacity"], exp_pax, name)
+            if raw_coins > 0 or raw_pax > 0:
+                nonzero_r0_passenger_stations += 1
+                adp_lim_map = {
+                    {pair[11137][0]: pair[11138][0] for pair in entry[11136]}["type"]: {
+                        pair[11137][0]: pair[11138][0] for pair in entry[11136]
+                    }
+                    for entry in adp_dm[11134][0][11135]
+                }
+                self.assertEqual(adp_lim_map["coins"]["limit"], str(exp_coins), name)
+                self.assertEqual(adp_lim_map["passenger"]["limit"], str(exp_pax), name)
+            else:
+                self.assertEqual(adp_dm[11134], [{}], name)
+        self.assertEqual(nonzero_r0_passenger_stations, 57)
+
+        raw_cat_unscaled = extract_catalog_from_abba2(self.inputs["raw_items"], adapted_407=False)
+        adp_rule_groups = self.adp_roots[620][0][621][0][620]
+        raw_r0_global_terminals = [
+            name for name, dm in self.raw_objs.items()
+            if name.startswith("train_station_global_")
+            and (dm.get(59) or [""])[0] == "train_station_global_terrain_base"
+        ]
+        self.assertEqual(len(raw_r0_global_terminals), 15)
+        nonzero_r0_terminals = 0
+        for name in raw_r0_global_terminals:
+            raw_rules = (raw_cat_unscaled.get(name, {}).get("action_rules") or [{}])[0]
+            raw_cap = next(
+                (max(0, d["qty"]) for act in ("on_replace", "create")
+                 for d in raw_rules.get(act, ()) if d["item"] == "trains_passengers_capacity"),
+                0,
+            )
+            exp_cap = raw_cap * RAILWAY_CAPACITY_SCALE
+            self.assertEqual(reg.railway_passenger_capacity(name), exp_cap, name)
+            if raw_cap > 0:
+                nonzero_r0_terminals += 1
+                group_idx = self.adp_objs[name][621][0] - 1
+                adp_actions = adp_rule_groups[group_idx][620][0][621][0][616][0][617]
+                destroy_items = next(
+                    act[619][0][606][0][610][0][611]
+                    for act in adp_actions
+                    if act.get(618) == ["on_destroy"]
+                )
+                destroy_qty_str = next(
+                    item[612][0][613][0][615][0]
+                    for item in destroy_items
+                    if item.get(609) == ["trains_passengers_capacity"]
+                )
+                self.assertEqual(destroy_qty_str, str(-exp_cap), name)
+        self.assertEqual(nonzero_r0_terminals, 13)
+        self.assertEqual(reg.railway_passenger_capacity("train_station_global_stage7"), 700_000)
+        self.assertEqual(
+            next(
+                d["qty"] for d in reg.get_item("train_station_global_stage1")["action_rules"][0]["on_replace"]
+                if d["item"] == "bonus_trains_passengers"
+            ),
+            600,
+        )
         raw_signal_towers = [
             name for name, dm in self.raw_objs.items()
             if (dm.get(59) or [""])[0] == "population_picker_base"
@@ -4830,6 +5212,171 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         top_bucket = next(it for it in q183_stage4["items"] if it.get("min_value") == 599 and it.get("max_value") == 650)
         self.assertEqual(top_bucket["item"], "cellular_phone")
         self.assertFalse(reg.is_repeatable_quest("10076264"))
+
+    def test_snapshot_contract_assistance_titles_and_idempotency(self) -> None:
+        from megapolis_local_service.abba_adapter import _extract_top_level_yaml_section
+        from megapolis_local_service.contract_assistance import (
+            CONTRACT_ASSISTANCE_TITLE_PREFIX,
+            compile_contract_assistance,
+        )
+
+        snap_loc_dir = self.inputs["raw_items"].parent / "iCity" / "localization"
+        src_files = [snap_loc_dir / f"items.city.{lang}.strings" for lang in ("zh", "en", "ru")]
+        missing = [str(p) for p in src_files if not p.is_file()]
+        if missing:
+            raise unittest.SkipTest("Missing read-only snapshot localization files: " + ", ".join(missing))
+
+        # Independently derive the configured assist contract IDs from adapted hierarchy, requests, and items.
+        mapping = _extract_top_level_yaml_section(
+            (self.p1_dir / "city_hierarchy_407.yml").read_text(encoding="utf-8-sig"),
+            "contract_request_map",
+        )
+        invites = dict(re.findall(r'^  (\w+):\s*[\"\']?([\w]+)', mapping or "", re.M))
+        req_blocks = re.split(
+            r"^  (\w+):[^\n]*\n",
+            (self.p1_dir / "city_requests.yml").read_text(encoding="utf-8-sig"),
+            flags=re.M,
+        )
+        valid_visits = {
+            name
+            for name, body in zip(req_blocks[1::2], req_blocks[2::2], strict=True)
+            if re.search(r"^    request_type: visit\s*$", body, re.M)
+            and re.search(r"^    (?:<<: \*visit|subtype: help_contract)\s*$", body, re.M)
+        }
+        slot_objs, _ = parse_abba2(
+            self.p1_dir / "city_items_2_407.bin",
+            want_obj_keys=frozenset({24, 58, 59, 10011, 10020}),
+        )
+        expected_ids: set[str] = set()
+        for name, props in slot_objs.items():
+            if invites.get(name) not in valid_visits:
+                continue
+            if (props.get(59) or [""])[0] != "slot_contract_base" or (props.get(10011) or [""])[0] != "slots":
+                continue
+            reward = (props.get(24) or [0])[0]
+            if not isinstance(reward, int) or reward <= 0 or 10020 not in props:
+                continue
+            variants_dicts = [v for v in props[10020] if isinstance(v, dict)]
+            has_ref = any(
+                isinstance(entry, dict) and (entry.get(10022) or [""])[0] in slot_objs
+                for vd in variants_dicts
+                for vals in vd.values()
+                for entry in vals
+            )
+            if has_ref:
+                expected_ids.add(name)
+        self.assertGreater(len(expected_ids), 500)
+
+        work = self.p1_dir / "contract_assist_iso"
+        loc_out = work / "iCity" / "localization"
+        loc_out.mkdir(parents=True, exist_ok=True)
+        iso_items = work / "city_items_2_407.bin"
+        shutil.copy2(self.p1_dir / "city_items_2_407.bin", iso_items)
+        for src_f in src_files:
+            shutil.copy2(src_f, loc_out / src_f.name)
+
+        count1 = compile_contract_assistance(
+            iso_items, self.p1_dir / "city_hierarchy_407.yml", self.p1_dir / "city_requests.yml"
+        )
+        self.assertEqual(count1, len(expected_ids))
+
+        desc_re = re.compile(r'^"([^"]+):description"\s*=\s*"((?:[^"\\]|\\.)*)";\s*$')
+        pass1_bytes: dict[str, bytes] = {}
+        for src_f in src_files:
+            out_f = loc_out / src_f.name
+            raw_after = out_f.read_bytes()
+            self.assertNotEqual(len(raw_after) % 8192, 0, src_f.name)
+            pass1_bytes[src_f.name] = raw_after
+            prefixed: set[str] = set()
+            for line in raw_after.decode("utf-8").splitlines():
+                m = desc_re.match(line)
+                if m and m.group(2).startswith(CONTRACT_ASSISTANCE_TITLE_PREFIX):
+                    prefixed.add(m.group(1))
+                    self.assertFalse(
+                        m.group(2).startswith(CONTRACT_ASSISTANCE_TITLE_PREFIX * 2),
+                        f"double prefix on {m.group(1)}",
+                    )
+            self.assertEqual(prefixed, expected_ids, src_f.name)
+
+        # Pass-2 byte idempotency on isolated copy
+        items_p1 = iso_items.read_bytes()
+        count2 = compile_contract_assistance(
+            iso_items, self.p1_dir / "city_hierarchy_407.yml", self.p1_dir / "city_requests.yml"
+        )
+        self.assertEqual(count2, count1)
+        self.assertEqual(iso_items.read_bytes(), items_p1)
+        for name, b1 in pass1_bytes.items():
+            self.assertEqual((loc_out / name).read_bytes(), b1, name)
+
+    def test_snapshot_contract_companion_shop_restoration(self) -> None:
+        from megapolis_local_service.abba_adapter import CONTRACT_ASSIST_COMPANION_SHOP_RESTORE
+
+        raw_shop, _ = parse_abba2(
+            self.inputs["raw_items"],
+            want_obj_keys=frozenset({17, 20, 24, 42, 44, 58, 59, 82, 83, 118, 10069}),
+        )
+        adp_shop, _ = parse_abba2(
+            self.p1_dir / "city_items_2_407.bin",
+            want_obj_keys=frozenset({17, 20, 24, 42, 44, 58, 59, 81, 82, 117, 10050, 10069, 11114}),
+        )
+        cat = extract_catalog_from_abba2(self.p1_dir / "city_items_2_407.bin", adapted_407=True)
+        host_menus_items: dict[str, list[set[str]]] = {}
+        for props in adp_shop.values():
+            if 117 in props and props[117] and isinstance(props[117][0], str):
+                d117 = props[117][0]
+                names_10050 = {
+                    entry[10052][0]
+                    for d10050 in props.get(10050, ())
+                    if isinstance(d10050, dict)
+                    for entry in d10050.get(10051, ())
+                    if isinstance(entry, dict) and entry.get(10052)
+                }
+                host_menus_items.setdefault(d117, []).append(names_10050)
+        plist_raw = (self.p1_dir / "textures_2_png.plist").read_bytes()
+        hier_txt = (self.p1_dir / "city_hierarchy_407.yml").read_text(encoding="utf-8")
+        rn_section = hier_txt.split("\nrelated_names:\n", 1)[1].split("\nfortune_sets_expire_map:", 1)[0]
+        rn_entries = {
+            ln.strip().rstrip(":").strip('"')
+            for ln in rn_section.splitlines()
+            if ln.startswith("  ") and not ln.startswith("    ") and ln.strip().endswith(":")
+        }
+
+        self.assertEqual(len(CONTRACT_ASSIST_COMPANION_SHOP_RESTORE), 39)
+        for nm, (expected_dept, expected_subcat) in CONTRACT_ASSIST_COMPANION_SHOP_RESTORE.items():
+            self.assertIn(nm, raw_shop, nm)
+            self.assertIn(nm, adp_shop, nm)
+            rp = raw_shop[nm]
+            ap = adp_shop[nm]
+            # Must be free-land (never fixed-coordinate) and have plist texture
+            self.assertFalse((ap.get(42) or [False])[0], nm)
+            img = (ap.get(44) or [nm])[0]
+            self.assertTrue(
+                f"{img}_v1".encode() in plist_raw or img.encode() in plist_raw,
+                f"missing plist texture for {nm} ({img})",
+            )
+            # Shop department, availability, visibility, and coin price
+            self.assertEqual((ap.get(81) or [""])[0], expected_dept, nm)
+            self.assertEqual((ap.get(82) or [False])[0], True, nm)
+            self.assertEqual((ap.get(10069) or [False])[0], True, nm)
+            if expected_subcat is None:
+                self.assertIn(expected_dept, host_menus_items, f"{nm} -> {expected_dept} not exposed by any host key 117")
+                self.assertTrue(
+                    all(nm in whitelist for whitelist in host_menus_items[expected_dept]),
+                    f"{nm} missing from key 10050 whitelist on host(s) for {expected_dept}",
+                )
+                self.assertIn(nm, rn_entries, f"{nm} missing from city_hierarchy_407.yml related_names:")
+            else:
+                self.assertIn(expected_dept, ("leisures", "terrains"), nm)
+                self.assertEqual((ap.get(11114) or [""])[0], expected_subcat, nm)
+            raw_buy = (rp.get(17) or [0])[0]
+            raw_sell = (rp.get(24) or [0])[0]
+            expected_buy = raw_buy if raw_buy > 0 else raw_sell * 5
+            self.assertGreater(expected_buy, 0, nm)
+            self.assertEqual((ap.get(17) or [0])[0], expected_buy, nm)
+            self.assertNotIn(20, ap, f"{nm} must not keep conflicting cost_buy_real")
+            self.assertEqual(cat[nm]["cost_buy_game"], expected_buy, nm)
+            self.assertTrue(cat[nm]["shop_available"], nm)
+            self.assertEqual(cat[nm]["shop_department"], expected_dept, nm)
 
 
 if __name__ == "__main__":

@@ -15,10 +15,10 @@ from typing import Any
 
 if __package__:
     from .classic_407 import BUS_STATION_RELOCATIONS, POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
-    from .models import BELTWAY_COINS_LIMIT_SCALE, SIGNAL_TOWER_COINS_LIMIT_SCALE
+    from .models import BELTWAY_COINS_LIMIT_SCALE, RAILWAY_CAPACITY_SCALE, SIGNAL_TOWER_COINS_LIMIT_SCALE
 else:  # Also support direct invocation of abba_adapter.py.
     from classic_407 import BUS_STATION_RELOCATIONS, POST_407_FIXED_PLACES, POST_407_UNSUPPORTED_SHOP_ITEMS
-    from models import BELTWAY_COINS_LIMIT_SCALE, SIGNAL_TOWER_COINS_LIMIT_SCALE
+    from models import BELTWAY_COINS_LIMIT_SCALE, RAILWAY_CAPACITY_SCALE, SIGNAL_TOWER_COINS_LIMIT_SCALE
 
 # Verified key-ID shift between 2018 4.07.22480 (`libaCity.so`) and 2026
 # live-rev83782-sidechannel `city_items_2.bin` (`abba\x02`).
@@ -119,6 +119,72 @@ CLASSIC_407_SHOP_RESTORE_ITEMS: frozenset[str] = frozenset(
 SHOP_AVAILABLE_407_KEY = 82
 SHOP_VISIBLE_407_KEY = 10069
 SHOP_ACTION_OVERRIDE_407_KEY = 119
+SHOP_SUBCATEGORY_407_KEY = 11114
+
+# Free-land companion buildings required by friend-assisted contracts that were
+# originally timed-event quest rewards (`shop_available=False`, `cost_buy_game=0`)
+# or delisted from their host's `key 117` (`sub_shop_department`) menu / hidden
+# in `extra`. Each entry maps `type_name -> (shop_department, main_shop_subcat)`:
+# - Group A1 (24 unique items; host already exposes a `key 117` `*_items` menu):
+#   placed directly into the host's existing `*_items` menu without cluttering
+#   the main shop (`main_shop_subcat=None`). `cipriani_hotel_rome` is omitted so
+#   `rains_palace_items` does not show two identical `cipriani_hotel` cards.
+# - Group B1 (15 items; host has no `key 117` menu, plus `fabulous_winter_palace`):
+#   placed into standard main shop `leisures`/`terrains` tabs with coin pricing
+#   (keeping existing `cost_buy_game > 0`, otherwise deriving `cost_sell_game * 5`
+#   and dropping conflicting `cost_buy_real`).
+CONTRACT_ASSIST_COMPANION_SHOP_RESTORE: dict[str, tuple[str, str | None]] = {
+    # Group A1: host already has `key 117` (`*_items`) menu
+    "astro_campus": ("astro_train_center_items", None),
+    "space_telescope_comm_center": ("space_science_center_items", None),
+    "automobile_museum_rome": ("fairgrounds_items", None),
+    "basketball_monument": ("basketball_dev_league_items", None),
+    "cipriani_hotel": ("rains_palace_items", None),
+    "department_natural_resources": ("base_hydrotechnicians_items", None),
+    "dyno_park": ("hotel_complex_items", None),
+    "experimental_solar_powerplant": ("center_environmental_studies_items", None),
+    "flight_school": ("club_pilots_items", None),
+    "gold_museum": ("gold_mining_company_items", None),
+    "installation_the_snake": ("statue_burning_man_items", None),
+    "institute_hospitality_business": ("administration_hotel_complex_shima_items", None),
+    "martial_arts_museum": ("school_martial_arts_items", None),
+    "monument_knight": ("club_military_reconstruction_items", None),
+    "museum_history_polo_lond": ("polo_club_items", None),
+    "night_club_pulse_berlin": ("open_air_playground_items", None),
+    "planetarium2": ("astro_train_center_items", None),
+    "pyramid_arena": ("basketball_dev_league_items", None),
+    "royal_chapel_wash": ("faneuil_hall_items", None),
+    "sacred_heart_hospital": ("youth_welfare_center_items", None),
+    "sad_appeases": ("school_martial_arts_items", None),
+    "saint_mark_lion": ("rains_palace_items", None),
+    "school_sommelier_par": ("grape_farm_items", None),
+    "windsor_castle_lond": ("uaythollsky_palace_items", None),
+    # Group B1: free-land companions without host `key 117` menu -> main shop
+    "abandoned_manor": ("leisures", "culture"),
+    "abandoned_skyscraper": ("leisures", "culture"),
+    "bavaria_statue": ("terrains", "flower_beds"),
+    "bavarian_national_museum": ("leisures", "culture"),
+    "biathlon_statue": ("terrains", "flower_beds"),
+    "blimp_base": ("leisures", "culture"),
+    "fabulous_winter_palace": ("leisures", "culture"),
+    "holographic_movie_theater": ("leisures", "culture"),
+    "hunters_club": ("leisures", "culture"),
+    "lounge_cafe": ("leisures", "culture"),
+    "museum_of_world_ocean": ("leisures", "culture"),
+    "pavilion_for_rest": ("terrains", "flower_beds"),
+    "pumpkin_bazaar": ("leisures", "culture"),
+    "rock_n_roll_king_statue": ("terrains", "flower_beds"),
+    "wax_museum": ("leisures", "culture"),
+}
+SUB_SHOP_DEPT_407_KEY = 117
+SUB_SHOP_ITEMS_407_KEY = 10050
+CONTRACT_ASSIST_HOST_MENU_APPEND: dict[str, tuple[str, ...]] = {}
+for _comp_nm, (_comp_dept, _comp_subcat) in CONTRACT_ASSIST_COMPANION_SHOP_RESTORE.items():
+    if _comp_subcat is None:
+        CONTRACT_ASSIST_HOST_MENU_APPEND[_comp_dept] = (
+            *CONTRACT_ASSIST_HOST_MENU_APPEND.get(_comp_dept, ()),
+            _comp_nm,
+        )
 
 _ROOM0_OVERLAY_PATH = Path(__file__).resolve().parent / "content" / "classic_407_room0_overlay.json"
 _CLASSIC_MATERIALS_2018_PATH = (
@@ -1618,6 +1684,11 @@ INDUSTRIAL_CAPACITY_SCALE = 5
 INDUSTRIAL_WAREHOUSE_CAPACITY_RESOURCES = frozenset({
     "mining_resource_capacity",
     "transported_resource_capacity",
+})
+RAILWAY_COINS_CAPACITY_KEY = 11017
+RAILWAY_PASSENGER_CAPACITY_KEY = 11018
+RAILWAY_TERMINAL_CAPACITY_RESOURCES = frozenset({
+    "trains_passengers_capacity",
 })
 CLASSIC_MINING_CARGO = (
     "main_platinum_res", "main_coal_res", "main_diamonds_res", "main_uranus_res",
@@ -3685,6 +3756,7 @@ def adapt_city_items_for_407(
     dst_path: str | Path,
     *,
     industrial_capacity_scale: int = INDUSTRIAL_CAPACITY_SCALE,
+    railway_capacity_scale: int = RAILWAY_CAPACITY_SCALE,
     beltway_coins_limit_scale: int = BELTWAY_COINS_LIMIT_SCALE,
     signal_tower_coins_limit_scale: int = SIGNAL_TOWER_COINS_LIMIT_SCALE,
 ) -> dict[str, Any]:
@@ -3696,6 +3768,8 @@ def adapt_city_items_for_407(
     """
     if industrial_capacity_scale < 1:
         raise ValueError(f"industrial_capacity_scale must be >= 1, got {industrial_capacity_scale}")
+    if railway_capacity_scale < 1:
+        raise ValueError(f"railway_capacity_scale must be >= 1, got {railway_capacity_scale}")
     if beltway_coins_limit_scale < 1:
         raise ValueError(f"beltway_coins_limit_scale must be >= 1, got {beltway_coins_limit_scale}")
     if signal_tower_coins_limit_scale < 1:
@@ -3875,7 +3949,11 @@ def adapt_city_items_for_407(
                             if quantity.startswith("-") and quantity[1:].isdigit() and int(quantity) < -level:
                                 struct.pack_into("<I", raw, offset, ensure_str_idx(str(-level)))
 
-    def _scale_warehouse_capacity_rules(rule_set: int, scale: int) -> int:
+    def _scale_warehouse_capacity_rules(
+        rule_set: int,
+        scale: int,
+        resource_names: frozenset[str] = INDUSTRIAL_WAREHOUSE_CAPACITY_RESOURCES,
+    ) -> int:
         scaled = 0
         positions = [rule_set]
         for key in (620, 621, 616, 617):
@@ -3891,7 +3969,7 @@ def adapt_city_items_for_407(
                 items = [value for parent in items for value in _dict_values(parent, key)]
             for item in items:
                 if not any(
-                    name in INDUSTRIAL_WAREHOUSE_CAPACITY_RESOURCES
+                    name in resource_names
                     for _, name in _collect_nested_str_offs(item, (609,))
                 ):
                     continue
@@ -4276,6 +4354,8 @@ def adapt_city_items_for_407(
     warehouse_material_actions_restored = 0
     unsupported_shop_hidden = 0
     classic_shop_restored = 0
+    contract_companion_shop_restored = 0
+    contract_companion_host_menus_patched = 0
     classic_map_places_rewired = 0
     endgame_complex_places_rewired = 0
     global_reqs_rewired = 0
@@ -4295,6 +4375,8 @@ def adapt_city_items_for_407(
     early_preview_decors_lowered = 0
     industrial_station_limits_scaled = 0
     industrial_warehouse_rules_scaled = 0
+    railway_station_limits_scaled = 0
+    railway_terminal_rules_scaled = 0
     beltway_coins_limits_scaled = 0
     signal_tower_coins_limits_scaled = 0
     remapped_by_id: dict[int, int] = {}
@@ -4339,17 +4421,26 @@ def adapt_city_items_for_407(
             rk500_body_span = (rk500_body_start, len(body))
             continue
         if root_key == 620 and (
-            room1_level_rule_groups or (industrial_capacity_scale != 1 and not already_shifted_407)
+            room1_level_rule_groups
+            or (
+                (industrial_capacity_scale != 1 or railway_capacity_scale != 1)
+                and not already_shifted_407
+            )
         ):
             for group, rule in enumerate(
                 (rule for table in _dict_values(pos, 621) for rule in _dict_values(table, 620)), start=1,
             ):
                 if group in room1_level_rule_groups:
                     _cap_create_level(rule, room1_level_rule_groups[group])
-                if industrial_capacity_scale != 1 and not already_shifted_407:
-                    industrial_warehouse_rules_scaled += _scale_warehouse_capacity_rules(
-                        rule, industrial_capacity_scale
-                    )
+                if not already_shifted_407:
+                    if industrial_capacity_scale != 1:
+                        industrial_warehouse_rules_scaled += _scale_warehouse_capacity_rules(
+                            rule, industrial_capacity_scale, INDUSTRIAL_WAREHOUSE_CAPACITY_RESOURCES
+                        )
+                    if railway_capacity_scale != 1:
+                        railway_terminal_rules_scaled += _scale_warehouse_capacity_rules(
+                            rule, railway_capacity_scale, RAILWAY_TERMINAL_CAPACITY_RESOURCES
+                        )
         if root_key == GLOBAL_CONFIG_ROOT_KEY:
             gc_val_start = pos
             pos, n_tc, n_uc, n_ut, n_sp, n_rc, n_ch = _remap_global_config_sections(
@@ -4411,6 +4502,13 @@ def adapt_city_items_for_407(
         shop_action_override_val_off: int | None = None
         shop_dept_val_off: int | None = None
         shop_dept_str = ""
+        shop_subcat_val_off: int | None = None
+        shop_subcat_str = ""
+        sub_shop_dept_str = ""
+        sub_shop_10050_span: tuple[int, int, int, int] | None = None
+        sub_shop_10050_names: set[str] = set()
+        cost_real_kv_span: tuple[int, int] | None = None
+        removed_key_count = 0
         img_val_off: int | None = None
         img_str = ""
         progress_val_off: int | None = None
@@ -4439,6 +4537,7 @@ def adapt_city_items_for_407(
         room_id_offs: list[int] = []
         beltway_key_locs: list[tuple[int, int, int]] = []
         signal_tower_limit_val_off: int | None = None
+        railway_cap_val_offs: dict[int, int] = {}
         qtags_val_span: tuple[int, int] | None = None
         qtags_str_offs: list[tuple[int, str]] = []
         qtags_strs: list[str] = []
@@ -4475,6 +4574,8 @@ def adapt_city_items_for_407(
                 beltway_key_locs.append((k_off, k, vtag))
             if k == SIGNAL_TOWER_COINS_LIMIT_REV83782_KEY and vtag == 0x04:
                 signal_tower_limit_val_off = pos + 1
+            if k in (RAILWAY_COINS_CAPACITY_KEY, RAILWAY_PASSENGER_CAPACITY_KEY) and vtag == 0x04:
+                railway_cap_val_offs[k] = pos + 1
 
             if k == 58 and vtag == 0x08:
                 type_name = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
@@ -4515,8 +4616,22 @@ def adapt_city_items_for_407(
                 shop_vis_val_off = pos + 1
             elif eff_k == SHOP_ACTION_OVERRIDE_407_KEY and vtag == 0x01:
                 shop_action_override_val_off = pos + 1
-            elif eff_k in (17, 20, 31, 43, 46, 65, 66, 96, 121) and vtag == 0x04:
+            elif eff_k == SHOP_SUBCATEGORY_407_KEY and vtag == 0x08:
+                shop_subcat_val_off = pos + 1
+                shop_subcat_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif eff_k == SUB_SHOP_DEPT_407_KEY and vtag == 0x08:
+                sub_shop_dept_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif k == SUB_SHOP_ITEMS_407_KEY and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
+                s_cnt, s_entries_start = _read_count(raw, pos + 1, vtag & 0xC0)
+                s_end = _skip_abba2_value(raw, pos)
+                sub_shop_10050_span = (pos, s_entries_start, s_end, s_cnt)
+                sub_shop_10050_names.update(
+                    nm for _o, nm in _collect_nested_str_offs(pos, (10052,), nested_child_key=10051)
+                )
+            elif eff_k in (17, 20, 24, 31, 43, 46, 65, 66, 96, 121) and vtag == 0x04:
                 i32_val_offs[eff_k] = pos + 1
+                if eff_k == 20:
+                    cost_real_kv_span = (k_off, pos + 5)
             elif k == 6 and (vtag & 0x3F) == 0x00 and (vtag & 0xC0) != 0:
                 creates_val_span = (pos, _skip_abba2_value(raw, pos))
                 spawn_target_offs.extend(_collect_nested_str_offs(pos, (8,)))
@@ -4740,6 +4855,20 @@ def adapt_city_items_for_407(
                     industrial_station_limits_scaled += _scale_resource_limits(
                         source[0] + 2, industrial_capacity_scale
                     )
+                elif (
+                    railway_capacity_scale != 1
+                    and source_key == 11124
+                    and superclass == "train_station_x_buildsite_base"
+                    and transport_type == "train"
+                ):
+                    railway_station_limits_scaled += _scale_resource_limits(
+                        source[0] + 2, railway_capacity_scale
+                    )
+                    for cap_off in railway_cap_val_offs.values():
+                        old_cap = struct.unpack_from("<i", raw, cap_off)[0]
+                        if old_cap > 0:
+                            struct.pack_into("<i", raw, cap_off, old_cap * railway_capacity_scale)
+                            railway_station_limits_scaled += 1
         if superclass in {
             "train_station_terrain_base", "train_station_global_terrain_base", "train_station_with_parts",
         } or (superclass == "train_station_x_buildsite_base" and transport_type in {"train", "mining_trains"}):
@@ -5137,6 +5266,99 @@ def adapt_city_items_for_407(
                 restored_any = True
             if restored_any:
                 classic_shop_restored += 1
+
+        companion_shop_spec = CONTRACT_ASSIST_COMPANION_SHOP_RESTORE.get(type_name)
+        if companion_shop_spec is not None:
+            target_dept, target_subcat = companion_shop_spec
+            restored_comp = False
+            dept_idx = ensure_str_idx(target_dept)
+            if shop_dept_val_off is not None:
+                if shop_dept_str != target_dept:
+                    struct.pack_into("<I", raw, shop_dept_val_off, dept_idx)
+                    shop_dept_str = target_dept
+                    restored_comp = True
+            elif 81 not in present_407_keys:
+                extra_kvs.append(struct.pack("<HBI", 81, 0x08, dept_idx))
+                present_407_keys.add(81)
+                restored_comp = True
+            if target_subcat is not None:
+                subcat_idx = ensure_str_idx(target_subcat)
+                if shop_subcat_val_off is not None:
+                    if shop_subcat_str != target_subcat:
+                        struct.pack_into("<I", raw, shop_subcat_val_off, subcat_idx)
+                        shop_subcat_str = target_subcat
+                        restored_comp = True
+                elif SHOP_SUBCATEGORY_407_KEY not in present_407_keys:
+                    extra_kvs.append(struct.pack("<HBI", SHOP_SUBCATEGORY_407_KEY, 0x08, subcat_idx))
+                    present_407_keys.add(SHOP_SUBCATEGORY_407_KEY)
+                    restored_comp = True
+            if shop_avail_val_off is not None:
+                if raw[shop_avail_val_off] == 0:
+                    raw[shop_avail_val_off] = 1
+                    restored_comp = True
+            elif SHOP_AVAILABLE_407_KEY not in present_407_keys:
+                extra_kvs.append(shop_avail_true_kv)
+                present_407_keys.add(SHOP_AVAILABLE_407_KEY)
+                restored_comp = True
+            if shop_vis_val_off is not None:
+                if raw[shop_vis_val_off] == 0:
+                    raw[shop_vis_val_off] = 1
+                    restored_comp = True
+            elif SHOP_VISIBLE_407_KEY not in present_407_keys:
+                extra_kvs.append(shop_vis_true_kv)
+                present_407_keys.add(SHOP_VISIBLE_407_KEY)
+                restored_comp = True
+            cur_buy = struct.unpack_from("<i", raw, i32_val_offs[17])[0] if 17 in i32_val_offs else 0
+            if cur_buy <= 0:
+                cur_sell = struct.unpack_from("<i", raw, i32_val_offs[24])[0] if 24 in i32_val_offs else 0
+                if cur_sell > 0:
+                    derived_buy = cur_sell * 5
+                    if 17 in i32_val_offs:
+                        struct.pack_into("<i", raw, i32_val_offs[17], derived_buy)
+                    elif 17 not in present_407_keys:
+                        extra_kvs.append(struct.pack("<HBi", 17, 0x04, derived_buy))
+                        present_407_keys.add(17)
+                    cur_buy = derived_buy
+                    restored_comp = True
+            if cur_buy > 0 and cost_real_kv_span is not None:
+                span_replacements.append((cost_real_kv_span[0], cost_real_kv_span[1], b""))
+                removed_key_count += 1
+                restored_comp = True
+            if restored_comp:
+                contract_companion_shop_restored += 1
+
+        host_menu_additions = CONTRACT_ASSIST_HOST_MENU_APPEND.get(sub_shop_dept_str)
+        if host_menu_additions:
+            missing_menu_items = [
+                nm for nm in host_menu_additions if nm not in sub_shop_10050_names
+            ]
+            if missing_menu_items:
+                appended_10051 = b"".join(
+                    struct.pack("<H", 10051)
+                    + _encode_abba2_dict(
+                        [
+                            (10052, struct.pack("<BI", 0x08, ensure_str_idx(add_nm))),
+                            (10053, struct.pack("<Bi", 0x04, 5)),
+                        ]
+                    )
+                    for add_nm in missing_menu_items
+                )
+                if sub_shop_10050_span is not None:
+                    s_val_start, s_entries_start, s_val_end, s_old_cnt = sub_shop_10050_span
+                    rebuilt_10050 = (
+                        _encode_dict_header(s_old_cnt + len(missing_menu_items))
+                        + bytes(raw[s_entries_start:s_val_end])
+                        + appended_10051
+                    )
+                    span_replacements.append((s_val_start, s_val_end, rebuilt_10050))
+                elif SUB_SHOP_ITEMS_407_KEY not in present_407_keys:
+                    extra_kvs.append(
+                        struct.pack("<H", SUB_SHOP_ITEMS_407_KEY)
+                        + _encode_dict_header(len(missing_menu_items))
+                        + appended_10051
+                    )
+                    present_407_keys.add(SUB_SHOP_ITEMS_407_KEY)
+                contract_companion_host_menus_patched += 1
 
         if type_name in effective_target_buildsites:
             patched_target_shop = False
@@ -5625,7 +5847,7 @@ def adapt_city_items_for_407(
 
         if extra_kvs or span_replacements:
             body += struct.pack("<H", root_key)
-            body += _encode_dict_header(obj_cnt + len(extra_kvs))
+            body += _encode_dict_header(obj_cnt + len(extra_kvs) - removed_key_count)
             if span_replacements:
                 span_replacements.sort(key=lambda item: item[0])
                 cursor = fields_start
@@ -5744,6 +5966,8 @@ def adapt_city_items_for_407(
         "warehouse_material_actions_restored": warehouse_material_actions_restored,
         "unsupported_shop_hidden": unsupported_shop_hidden,
         "classic_shop_restored": classic_shop_restored,
+        "contract_companion_shop_restored": contract_companion_shop_restored,
+        "contract_companion_host_menus_patched": contract_companion_host_menus_patched,
         "classic_map_places_rewired": classic_map_places_rewired,
         "endgame_complex_places_rewired": endgame_complex_places_rewired,
         "global_reqs_rewired": global_reqs_rewired,
@@ -5764,6 +5988,9 @@ def adapt_city_items_for_407(
         "industrial_capacity_scale": industrial_capacity_scale,
         "industrial_station_limits_scaled": industrial_station_limits_scaled,
         "industrial_warehouse_rules_scaled": industrial_warehouse_rules_scaled,
+        "railway_capacity_scale": railway_capacity_scale,
+        "railway_station_limits_scaled": railway_station_limits_scaled,
+        "railway_terminal_rules_scaled": railway_terminal_rules_scaled,
         "beltway_coins_limit_scale": beltway_coins_limit_scale,
         "beltway_coins_limits_scaled": beltway_coins_limits_scaled,
         "signal_tower_coins_limit_scale": signal_tower_coins_limit_scale,
@@ -7073,6 +7300,58 @@ def adapt_city_hierarchy_for_407(
     if unpassived_places or passive_decors_added or drawing_blocks_restored or skins_blocks_unwrapped or auto_build_places_added or complex_objects_cloned or companion_entries_cloned or r0_abp_fixed or r1_abp_fixed or art_3rd_anim_synced:
         merged = "".join(draw_rebuilt)
 
+    # Ensure every A1 contract-assistance companion restored into a host
+    # building's `key 117` (`sub_shop_department`) / `key 10050` ("建筑物") menu
+    # also has a `related_names:` entry in `city_hierarchy_407.yml`.
+    # 4.07 `sqc_city_shop::vfunc[27]` (`0x013a8ef0` -> `0x013f8ca0` -> `0x00c1c518`)
+    # resolves each `key 10052` name through `related_names` (`framework + 1568`);
+    # omitting it drops the card with "object info for type ... not found".
+    contract_companion_related_names_added = 0
+    a1_companion_names = tuple(
+        sorted(
+            nm
+            for nm, (_dept, subcat) in CONTRACT_ASSIST_COMPANION_SHOP_RESTORE.items()
+            if subcat is None
+        )
+    )
+    if a1_companion_names:
+        rn_lines = merged.splitlines(keepends=True)
+        rn_start: int | None = None
+        rn_end: int = len(rn_lines)
+        for i, ln in enumerate(rn_lines):
+            if rn_start is None:
+                if ln.startswith("related_names:"):
+                    rn_start = i
+            elif ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+                rn_end = i
+                break
+        if rn_start is not None:
+            existing_rn_keys: set[str] = set()
+            existing_rn_members: set[str] = set()
+            for ln in rn_lines[rn_start + 1 : rn_end]:
+                m_k = re.match(r"^  ([^:\s#]+):\s*$", ln)
+                if m_k:
+                    existing_rn_keys.add(m_k.group(1))
+                elif ln.startswith("    - "):
+                    existing_rn_members.add(ln.strip()[2:].strip('"').strip("'"))
+            missing_rn = [
+                nm
+                for nm in a1_companion_names
+                if nm not in existing_rn_keys and nm not in existing_rn_members
+            ]
+            if missing_rn:
+                eol = "\r\n" if rn_lines[rn_start].endswith("\r\n") else "\n"
+                insert_at = rn_end
+                while insert_at > rn_start + 1 and rn_lines[insert_at - 1].strip() == "":
+                    insert_at -= 1
+                injected_rn: list[str] = []
+                for nm in missing_rn:
+                    injected_rn.append(f"  {nm}:{eol}")
+                    injected_rn.append(f'    - "{nm}"{eol}')
+                    contract_companion_related_names_added += 1
+                rn_lines[insert_at:insert_at] = injected_rn
+                merged = "".join(rn_lines)
+
     encoded = merged.encode("utf-8")
     if len(encoded) % 8192 == 0:
         encoded += b"\n"
@@ -7104,6 +7383,7 @@ def adapt_city_hierarchy_for_407(
         "room1_abp_fixed": r1_abp_fixed,
         "art_3rd_anim_synced": art_3rd_anim_synced,
         "hierarchy_blocks_uncommented": uncommented_h_lines,
+        "contract_companion_related_names_added": contract_companion_related_names_added,
         "size": len(encoded),
     }
 
@@ -11622,6 +11902,12 @@ def main() -> None:
         help=f"Multiplier for Room 1 mineral station limits, mining_warehouse, and central_warehouse capacities (default: {INDUSTRIAL_CAPACITY_SCALE}; pass 1 for strict 2018 baseline)",
     )
     parser.add_argument(
+        "--railway-capacity-scale",
+        type=int,
+        default=RAILWAY_CAPACITY_SCALE,
+        help=f"Multiplier for Room 0 passenger railway station passenger/coin limits and international terminal passenger capacity (default: {RAILWAY_CAPACITY_SCALE}; pass 1 for strict 2018 baseline)",
+    )
+    parser.add_argument(
         "--beltway-coins-limit-scale",
         type=int,
         default=BELTWAY_COINS_LIMIT_SCALE,
@@ -11638,6 +11924,7 @@ def main() -> None:
         args.src,
         args.dst,
         industrial_capacity_scale=args.industrial_capacity_scale,
+        railway_capacity_scale=args.railway_capacity_scale,
         beltway_coins_limit_scale=args.beltway_coins_limit_scale,
         signal_tower_coins_limit_scale=args.signal_tower_coins_limit_scale,
     )

@@ -524,6 +524,13 @@ BELTWAY_PASSIVE_RATE_SCALE = 2
 # (`population_picker_up_base`, `11404`/`11405`) remain unscaled.
 SIGNAL_TOWER_COINS_LIMIT_SCALE = 100
 
+# Local-play QOL scaling for Room-0 passenger railway route stations
+# (`train_station_x_buildsite_base` with `transport_type == "train"`, scaling
+# both scalar `11017`/`11018` and `11134` `"limit"` strings for `coins`/`passenger`)
+# and International Train Station global passenger warehouse capacity
+# (`trains_passengers_capacity` in `root[620]` action rules on `train_station_global_*`):
+RAILWAY_CAPACITY_SCALE = 10
+
 
 class ServiceError(Exception):
     def __init__(self, code: str, message: str, details: dict[str, Any] | None = None):

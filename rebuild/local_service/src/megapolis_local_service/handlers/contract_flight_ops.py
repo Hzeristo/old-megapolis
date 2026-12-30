@@ -8,6 +8,7 @@ from ..clock import ClockAndTimerEngine
 from ..models import (
     CONTRACT_VISITORS_ATTR,
     SOLO_NPC_BY_USER_ID,
+    SOLO_NPC_ROSTER,
     CommandContext,
     parse_complex_fill,
     safe_int,
@@ -68,14 +69,24 @@ def _parse_cargo_resources(
 
 
 def _contract_assistance_capacity(
-    repo: CityRepository, ctx: CommandContext, spec: dict[str, Any]
+    repo: CityRepository, ctx: CommandContext, spec: dict[str, Any], *, room_id: int | None = None
 ) -> int:
-    active = {row["type_name"] for row in repo.list_objects_newest_first(ctx.profile_id, room_id=ctx.room_id)}
+    target_room = ctx.room_id if room_id is None else room_id
+    active = {row["type_name"] for row in repo.list_objects_newest_first(ctx.profile_id, room_id=target_room)}
     by_group: dict[str, int] = {}
     for building, (group, seats) in spec["variants"].items():
         if building in active:
             by_group[group] = max(seats, by_group.get(group, 0))
     return sum(by_group.values())
+
+
+def _auto_fill_contract_visitors(
+    repo: CityRepository, ctx: CommandContext, spec: dict[str, Any], *, room_id: int
+) -> tuple[list[str], int]:
+    slots = _contract_assistance_capacity(repo, ctx, spec, room_id=room_id)
+    if slots <= 0:
+        return [], 0
+    return [npc["user_id"] for npc in SOLO_NPC_ROSTER[:slots]], slots
 
 
 def handle_contract_assistance_request(
@@ -359,6 +370,15 @@ def handle_put_contract_or_flight(
 
     extra = json.loads(row["extra_attrs_json"] or "{}")
     extra.pop(CONTRACT_VISITORS_ATTR, None)
+    assistance_spec = catalog.contract_assistance.get(contract_id) if contract_id else None
+    auto_visitors: list[str] = []
+    assistance_slots = 0
+    if assistance_spec is not None:
+        auto_visitors, assistance_slots = _auto_fill_contract_visitors(
+            repo, ctx, assistance_spec, room_id=int(row["room_id"])
+        )
+        if auto_visitors:
+            extra[CONTRACT_VISITORS_ATTR] = auto_visitors
     if transport_mode == "transportation_passengers":
         extra["route"] = raw_route
         extra["route_stops"] = str(len(stops))
@@ -415,6 +435,9 @@ def handle_put_contract_or_flight(
     if consume_barn:
         out["consumed_barn_items"] = consume_barn
         out["barn_sync_required"] = True
+    if auto_visitors:
+        out["auto_assisted"] = auto_visitors
+        out["assistance_slots"] = assistance_slots
     return out
 
 
