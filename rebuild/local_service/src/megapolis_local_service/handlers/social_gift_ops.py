@@ -17,7 +17,11 @@ from ..models import (
     safe_int,
 )
 from ..repository import CityRepository
-from .buildsite_ops import _attach_and_maybe_upgrade, _resolve_target_buildsite
+from .buildsite_ops import (
+    _attach_and_maybe_upgrade,
+    _resolve_target_buildsite,
+    apply_buildmaterials_certificate,
+)
 
 
 MAX_UNCLAIMED_GIFTS = 500
@@ -153,6 +157,19 @@ def handle_apply_gift(
     raw_gid = explicit_gid or str(cmd.get("item_id") or cmd.get("id") or "").strip()
     if not raw_gid.isdigit():
         return {"status": "ignored_no_gift_id"}
+    target_candidate = str(cmd.get("item_id") or cmd.get("object_id") or "").strip()
+    direct = explicit_gid and target_candidate and target_candidate != explicit_gid
+    if direct:
+        gift = repo.get_gift(ctx.profile_id, int(raw_gid))
+        if gift is None:
+            return {"status": "gift_not_found", "gift_id": raw_gid, "needs_resync": True}
+        material = catalog.resolve_type_name(cmd.get("klass") or gift["item_type"])
+        if catalog.is_buildmaterials_certificate(gift["item_type"]) and material != gift["item_type"]:
+            return {"status": "rejected_certificate_mismatch", "needs_resync": True, "gifts_sync_required": True}
+        if catalog.is_buildmaterials_certificate(material):
+            return apply_buildmaterials_certificate(
+                repo, catalog, clock, ctx, cmd, material, gift_id=int(raw_gid)
+            )
     qty = max(1, safe_int(cmd.get("quantity") or cmd.get("count"), 1))
     row = repo.consume_gift(ctx.profile_id, int(raw_gid), qty)
     if row is None:
@@ -163,8 +180,7 @@ def handle_apply_gift(
 
     # If both `gift_id` and a distinct buildsite `item_id`/`object_id` are supplied,
     # attach the consumed gift directly to the target buildsite instead of `<barn>`.
-    target_candidate = str(cmd.get("item_id") or cmd.get("object_id") or "").strip()
-    if explicit_gid and target_candidate and target_candidate != explicit_gid:
+    if direct:
         target_id, target_row = _resolve_target_buildsite(repo, ctx, cmd)
         if target_row is not None:
             attached, all_ready, upgraded = _attach_and_maybe_upgrade(

@@ -9,6 +9,7 @@ from ..clock import ClockAndTimerEngine
 from ..models import (
     WAREHOUSE_TYPE_NAMES,
     CommandContext,
+    ServiceError,
     format_complex_fill,
     parse_bool_flag,
     parse_complex_fill,
@@ -291,6 +292,84 @@ def _attach_and_maybe_upgrade(
     return attached, all_ready, upgrade_result
 
 
+def apply_buildmaterials_certificate(
+    repo: CityRepository,
+    catalog: CatalogRegistry,
+    clock: ClockAndTimerEngine,
+    ctx: CommandContext,
+    cmd: dict[str, Any],
+    certificate: str,
+    *,
+    gift_id: int | None = None,
+) -> dict[str, Any]:
+    """One certificate covers the outstanding materials of a single stage."""
+    item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
+    source = "gift" if gift_id is not None else "barn"
+    result: dict[str, Any] = {"item_id": item_id, "material": certificate, "source": source}
+    if gift_id is None:
+        result["barn_sync_required"] = True
+    else:
+        result.update(gift_id=gift_id, gifts_sync_required=True)
+
+    def reject(status: str) -> dict[str, Any]:
+        return {**result, "status": status, "needs_resync": True}
+
+    if row is None:
+        return reject("object_not_found")
+    stage = str(row["type_name"])
+    next_type = catalog.next_stage(stage)
+    if (
+        int(row["room_id"]) != ctx.room_id or row["object_state"] == "1"
+        or not next_type or not catalog.get_item(next_type)
+    ):
+        return reject("rejected_certificate_target")
+
+    # 0x01336008 filters by the remaining count. 0x0133570e skips fully
+    # supplied lines before checking the material flag at 0x01335748.
+    attached = parse_complex_fill(row["input_fill"])
+    missing = {
+        name: qty - attached.get(name, 0)
+        for name, qty in catalog.required_materials(stage).items()
+        if attached.get(name, 0) < qty
+    }
+    limit = safe_int(catalog.get_item(certificate).get("certificate_limit"))
+    if not missing or sum(missing.values()) > limit:
+        return reject("rejected_certificate_limit")
+    for name in missing:
+        info = catalog.get_item(name)
+        if not info or not info.get("is_replaceable_by_buildmaterials_certificate", True):
+            return reject("rejected_certificate_material")
+
+    if gift_id is None:
+        stock = repo.get_barn_item(ctx.profile_id, certificate)
+        if stock is None or stock["quantity"] < 1:
+            return reject("rejected_missing_barn_item")
+        if cmd.get("barn_id") and safe_int(cmd["barn_id"]) not in (
+            stock["barn_id"], catalog.type_id_for(certificate)
+        ):
+            return reject("rejected_certificate_mismatch")
+    else:
+        gift = repo.get_gift(ctx.profile_id, gift_id)
+        if gift is None or gift["item_type"] != certificate or gift["quantity"] < 1:
+            return reject("rejected_certificate_mismatch")
+
+    # The router holds the city transaction. A rejected promotion (e.g. a
+    # hidden successor) must leave both the inventory and input_fill intact.
+    upgrade = upgrade_buildsite_stage(repo, catalog, clock, ctx, row, require_materials=False)
+    if upgrade["status"] != "upgraded":
+        return reject(upgrade["status"])
+    if gift_id is None:
+        consumed = repo.consume_barn_item(ctx.profile_id, certificate, 1, now_sec=ctx.now_sec)
+    else:
+        consumed = repo.consume_gift(ctx.profile_id, gift_id, 1) is not None
+    if not consumed:
+        raise ServiceError("certificate_missing", "Certificate disappeared during stage upgrade")
+    return {
+        **result, "status": "upgraded", "quantity": 1, "added": missing,
+        "upgrade": upgrade, "field_sync_required": True,
+    }
+
+
 def handle_apply(
     repo: CityRepository,
     catalog: CatalogRegistry,
@@ -300,6 +379,8 @@ def handle_apply(
 ) -> dict[str, Any]:
     """`apply` — buy 1 unit of material from shop and attach to buildsite."""
     material = catalog.resolve_type_name(cmd.get("klass") or cmd.get("material"))
+    if catalog.is_buildmaterials_certificate(material):
+        return {"status": "rejected_certificate_source", "needs_resync": True}
     item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
@@ -334,6 +415,8 @@ def handle_apply_barn(
 ) -> dict[str, Any]:
     """`apply_barn` — consume 1 material from barn and attach to buildsite."""
     material = _resolve_barn_item_type(repo, catalog, ctx, cmd)
+    if catalog.is_buildmaterials_certificate(material):
+        return apply_buildmaterials_certificate(repo, catalog, clock, ctx, cmd, material)
     item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
@@ -376,6 +459,12 @@ def handle_apply_item(
     if source == "shop":
         return handle_apply(repo, catalog, clock, ctx, cmd)
     material = catalog.resolve_type_name(cmd.get("klass") or cmd.get("material"))
+    if catalog.is_buildmaterials_certificate(material):
+        if source == "gift":
+            return apply_buildmaterials_certificate(
+                repo, catalog, clock, ctx, cmd, material, gift_id=safe_int(cmd.get("gift_id"))
+            )
+        return {"status": "rejected_certificate_source", "needs_resync": True}
     item_id, row = _resolve_target_buildsite(repo, ctx, cmd)
     if row is None:
         return {"status": "object_not_found", "item_id": item_id}
@@ -616,6 +705,8 @@ def handle_receive_item_from_barn(
 ) -> dict[str, Any]:
     """`receive_item_from_barn` / `move_from_barn` — place a barn item on `<field>`."""
     item_type = _resolve_barn_item_type(repo, catalog, ctx, cmd)
+    if catalog.is_buildmaterials_certificate(item_type):
+        return {"status": "rejected_certificate_target", "needs_resync": True, "barn_sync_required": True}
     if not item_type:
         return {"status": "ignored_no_item"}
     if rejection := reject_hidden_object(item_type):

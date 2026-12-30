@@ -828,6 +828,8 @@ def handle_apply_item_dispatch(
             material = catalog.resolve_type_name(cmd.get("klass") or cmd.get("material"))
             if not material:
                 return {"status": "ignored_no_material", "station_id": station_id, "vehicle_id": vid}
+            if catalog.is_buildmaterials_certificate(material):
+                return {"status": "rejected_certificate_target", "needs_resync": True}
             source = str(cmd.get("source") or "shop").strip().lower()
             spent_coins = 0
             spent_gold = 0

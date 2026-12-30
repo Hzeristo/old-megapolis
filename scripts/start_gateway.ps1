@@ -60,7 +60,7 @@ $argList = @(
     "--static-root", $staticRoot,
     "--server-config", $serverConfig,
     "--config-endpoint", "${HostAddr}:${Port}/city_server_local",
-    "--revision", "170",
+    "--revision", (Get-Content -LiteralPath (Join-Path $serviceRoot "content\static_revision.txt") -Raw).Trim(),
     "--legacy-catalog", $legacyCatalog,
     "--cdn-cache-dir", $cdnCacheDir,
     "--log", $LogPath

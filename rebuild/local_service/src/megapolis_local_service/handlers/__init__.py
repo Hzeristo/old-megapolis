@@ -148,6 +148,7 @@ class LegacyCommandRouter:
                         needs_resync |= bool(previous.get("needs_resync"))
                         field_sync_required |= bool(previous.get("field_sync_required"))
                         barn_sync_required |= bool(previous.get("barn_sync_required"))
+                        gifts_sync_required |= bool(previous.get("gifts_sync_required"))
                         shipping_resources_sync_required |= bool(
                             previous.get("shipping_resources_sync_required")
                             or str(cmd.get("shipping_resources") or "").strip().lower() in {"1", "true"}

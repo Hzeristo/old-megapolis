@@ -581,6 +581,23 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(rep2["signal_tower_coins_limits_scaled"], 0)
         self.assertEqual(dst1.read_bytes(), dst2.read_bytes())
 
+    def test_buildmaterials_certificate_uses_limit_not_price(self) -> None:
+        b = Abba2Builder()
+        b.add_object("voucher", "city_object_base", {
+            90: 501, 82: "buildmaterials_certificate", 20: 3, 120: True, 11266: 17,
+        })
+        b.add_object("restricted", "city_object_base", {90: 502, 82: "materials", 11354: False})
+        raw, out, again = (self.root / name for name in ("raw.bin", "407.bin", "again.bin"))
+        raw.write_bytes(b.to_bytes())
+        adapt_city_items_for_407(raw, out)
+        adapt_city_items_for_407(out, again)
+        self.assertEqual(out.read_bytes(), again.read_bytes())
+        self.assertEqual(parse_abba2(out)[0]["voucher"][119], [False])
+        for path, adapted in ((raw, False), (out, True)):
+            catalog = extract_catalog_from_abba2(path, adapted_407=adapted)
+            self.assertEqual(catalog["voucher"]["certificate_limit"], 17)
+            self.assertIs(catalog["restricted"]["is_replaceable_by_buildmaterials_certificate"], False)
+
     def test_petroleum_abba2_remapping_catalog_and_pass2_idempotency(self) -> None:
         b = Abba2Builder()
 
@@ -3169,6 +3186,27 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             b2 = (self.p2_dir / fname).read_bytes()
             self.assertNotEqual(len(b1) % 8192, 0, f"{fname} hit 8192-byte chunk boundary")
             self.assertEqual(b1, b2, f"Pass-2 drift on {fname}")
+
+    def test_buildmaterials_certificate_limits_and_exclusions_from_snapshot(self) -> None:
+        limits = {n: o[11266][0] for n, o in self.raw_objs.items() if 11266 in o}
+        blocked = {n for n, o in self.raw_objs.items() if o.get(11354) == [False]}
+        self.assertEqual(set(limits.values()), {10, 20, 50, 100})
+        self.assertTrue(blocked)
+        exported = extract_catalog_from_abba2(self.p1_dir / "city_items_2_407.bin")
+        hierarchy = CatalogRegistry(city_hierarchy_path=self.p1_dir / "city_hierarchy_407.yml")
+        hierarchy.legacy_objects = exported
+        self.assertEqual({n: v["certificate_limit"] for n, v in exported.items()
+                          if "certificate_limit" in v}, limits)
+        self.assertEqual({n for n, v in exported.items()
+                          if v.get("is_replaceable_by_buildmaterials_certificate") is False}, blocked)
+        for name, limit in limits.items():
+            self.assertEqual(hierarchy.resolve_native_class(name), "buildmaterials_certificate")
+            self.assertEqual(self.adp_objs[name].get(119), [False])
+            self.assertEqual(self.adp_objs[name].get(11276), [limit])
+            self.assertNotIn(11266, self.adp_objs[name])
+        for name in blocked:
+            self.assertEqual(self.adp_objs[name].get(11374), [False])
+            self.assertNotIn(11354, self.adp_objs[name])
 
     def test_room0_independent_landmarks_factories_reachability_and_purity(self) -> None:
         objs = self.adp_objs

@@ -958,6 +958,100 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(r2["applied"][0]["status"], "picked")
         self.assertEqual(r2["city"]["profile"]["population"], 1135)
 
+    def _certificate_site(self) -> tuple[str, str, str]:
+        profile, site, cert = "apk_certificate", "99001", "buildmaterials_certificate"
+        catalog = self.root / "certificates.json"
+        catalog.write_text(json.dumps({"objects": {
+            cert: {"type_id": 1333000010, "shop_department": "buildmaterials_certificate",
+                   "certificate_limit": 10, "cost_buy_real": 17},
+            "foundation": {"produce": "deck", "materials": {"permit": 1, "brick": 6, "steel": 5}},
+            "deck": {"produce": "finished", "materials": {"steel": 1}, "build_exp": 4},
+            "finished": {"build_exp": 7},
+            "permit": {"shop_department": "materials", "is_replaceable_by_buildmaterials_certificate": False},
+            "steel": {"shop_department": "materials", "cost_buy_real": 1},
+            "brick": {"shop_department": "materials", "cost_buy_game": 75},
+        }}), encoding="utf-8")
+        self.authority.close()
+        self.template = FALLBACK_CITY_XML
+        self.authority = LocalAuthority(
+            self.db_path, self.root / "profiles", self.catalog, legacy_catalog_path=catalog,
+            clock_source=lambda: self.clock[0], default_city_template=self.template,
+        )
+        self._ensure_apk_profile(profile)
+        repo = self.authority.repo
+        repo.upsert_object(profile, site, type_name="foundation", x=42, y=52, input_fill="permit:1,brick:1")
+        repo.add_barn_item(profile, cert, 2)
+        repo.add_barn_item(profile, "steel", 3)
+        return profile, site, cert
+
+    def test_buildmaterials_certificate_http_retry_and_reload(self) -> None:
+        from urllib.parse import urlencode
+
+        profile, site, cert = self._certificate_site()
+        before = self.authority.repo.require_profile(profile)
+        form = urlencode({
+            "user_id": profile, "room_id": 0, "cached[0][cmd_id]": 1,
+            "cached[0][command]": "apply_item_from_barn", "cached[0][item_id]": site,
+            "cached[0][klass]": cert, "cached[0][barn_id]": 1333000010,
+        }).encode()
+        with self._gateway_server(None) as base:
+            for _ in range(2):
+                with urlopen(base + "/city_server_local/check_and_perform", form, timeout=5) as response:
+                    ack = ET.fromstring(response.read())
+                self.assertIsNotNone(ack.find(f"./field/deck[@id='{site}']"))
+                self.assertIsNotNone(ack.find(f"./barn/{cert}[@id='1333000010'][@quantity='1']"))
+        self.authority.close()
+        self.authority = self._open_authority()
+        repo = self.authority.repo
+        after = repo.require_profile(profile)
+        self.assertEqual([after[k] - before[k] for k in ("coins", "gold", "exp")], [0, 0, 4])
+        self.assertEqual(repo.get_barn_item(profile, cert)["quantity"], 1)
+        self.assertEqual(repo.get_barn_item(profile, "steel")["quantity"], 3)
+        row = repo.require_object(profile, site)
+        self.assertEqual((row["type_name"], row["level"], row["input_fill"]), ("deck", 2, None))
+
+    def test_buildmaterials_certificate_rejections_and_direct_gift(self) -> None:
+        profile, site, cert = self._certificate_site()
+        repo = self.authority.repo
+        for seq, (fill, reason) in enumerate((
+            ("permit:1", "limit"), ("brick:6", "material"), ("permit:1,brick:6,steel:5", "limit"),
+        ), 1):
+            repo.update_object(profile, site, input_fill=fill)
+            result = self._cmd(profile, seq, "apply_item", source="barn", item_id=site, klass=cert)
+            self.assertEqual(result["applied"][0]["status"], "rejected_certificate_" + reason)
+            self.assertTrue(result["needs_resync"] and result["barn_sync_required"])
+            self.assertEqual(repo.get_barn_item(profile, cert)["quantity"], 2)
+            self.assertEqual(repo.require_object(profile, site)["input_fill"], fill)
+
+        gid = repo.add_gift(profile, "npc", cert, 2)
+        bad = self._cmd(profile, 4, "apply_gift", item_id=site, gift_id=gid, klass="steel")
+        self.assertTrue(bad["needs_resync"])
+        self.assertEqual(repo.get_gift(profile, gid)["quantity"], 2)
+        repo.update_object(profile, site, input_fill="permit:1,brick:6")
+        good = self._cmd(profile, 5, "apply_gift", item_id=site, gift_id=gid, quantity=2)
+        self.assertEqual(good["applied"][0]["added"], {"steel": 5})
+        self.assertEqual(repo.get_gift(profile, gid)["quantity"], 1)
+        self.assertEqual(repo.get_barn_item(profile, cert)["quantity"], 2)
+        self.assertEqual(repo.require_object(profile, site)["type_name"], "deck")
+        repeat = self._cmd(profile, 5, "apply_gift", item_id=site, gift_id=gid)
+        self.assertTrue(repeat["gifts_sync_required"] and repeat["field_sync_required"])
+        self.assertEqual(repo.get_gift(profile, gid)["quantity"], 1)
+
+    def test_buildmaterials_certificate_identity_and_stock(self) -> None:
+        profile, site, cert = self._certificate_site()
+        repo = self.authority.repo
+        for seq, fields in enumerate((
+            {"barn_id": 1333000011}, {"room_id": 1}, {"item_id": "99999999"},
+        ), 1):
+            result = self._cmd(profile, seq, "apply_item_from_barn", klass=cert, **{"item_id": site, **fields})
+            self.assertTrue(result["needs_resync"])
+        self.assertEqual(repo.get_barn_item(profile, cert)["quantity"], 2)
+        self.assertEqual(repo.require_object(profile, site)["input_fill"], "permit:1,brick:1")
+        repo.consume_barn_item(profile, cert, 2)
+        missing = self._cmd(profile, 4, "apply_item_from_barn", item_id=site, barn_id=1333000010)
+        self.assertEqual(missing["applied"][0]["status"], "rejected_missing_barn_item")
+        self.assertEqual(repo.require_object(profile, site)["type_name"], "foundation")
+
     def test_buildsite_material_attachment_barn_xml_and_stage_upgrade_persistence(self) -> None:
         self._ensure_apk_profile()
         # 1) Add materials to barn and place bridge_buildsite (requires brick:4, rope:6, steel_girder:2 -> bridge)

@@ -1490,6 +1490,11 @@ REV83782_TO_407_TOP_KEY_MAP: dict[int, int] = {
     #     on 226 railroad/beltway/pipe buildsites; 11122 is unused in rev-83782).
     11112: 11122,
     11133: 11143,
+    # sqc_buildmaterials_certificate_info (0x013c047e, i32) and
+    # sqc_material_info (0x013befc6, bool, defaults to true at 0x013becce).
+    # The unrelated petroleum_res 11276 container is remapped separately.
+    11266: 11276,
+    11354: 11374,
     11278: 11288,
     11318: 11338,
     # Verified Uber Telecom (`city_uber_telecom_info::read_from` 0x015947fc),
@@ -5171,7 +5176,7 @@ def adapt_city_items_for_407(
         # When set, the shop returns action 4 (0x013a39d6) and the warehouse
         # skips its construction picker, which requires action 2 (0x00ca955c).
         if (
-            shop_dept_str in ("materials", "craft_materials")
+            shop_dept_str in ("materials", "craft_materials", "buildmaterials_certificate")
             and shop_action_override_val_off is not None
             and raw[shop_action_override_val_off]
         ):
@@ -8550,6 +8555,7 @@ def extract_catalog_from_abba2(
         11189: "coins_limit",
         11208: "military_capacity",
         11215: "queue_length",
+        11276 if adapted_407 else 11266: "certificate_limit",
         11388 if adapted_407 else 11367: "coins_limit",
         11401 if adapted_407 else 11380: "population_to_coins_ratio",
         11403 if adapted_407 else 11382: "gsm_resource_count",
@@ -8585,6 +8591,7 @@ def extract_catalog_from_abba2(
     wanted_bool_keys = {
         k_shop_avail: "shop_available",
         11029: "needs_repair",
+        11374 if adapted_407 else 11354: "is_replaceable_by_buildmaterials_certificate",
     }
     railway_rate_keys = {
         11015: "railway_coins_rate_limit",

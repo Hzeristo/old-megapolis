@@ -7,11 +7,13 @@ import os
 from pathlib import Path
 import sys
 
+STATIC_REVISION = int((Path(__file__).resolve().parents[1] / "local_service/content/static_revision.txt").read_text())
+
 
 def namespace(info):
     # A changed APK, texture table, locale, earth layout or serving revision
     # needs its own cache. SQ also checks per-resource revisions in each entry.
-    parts = (2, 170, info["apk_sha256"], info.get("static_sha256", {}))
+    parts = (2, STATIC_REVISION, info["apk_sha256"], info.get("static_sha256", {}))
     return sha256(json.dumps(parts, sort_keys=True).encode("utf8")).hexdigest()
 
 

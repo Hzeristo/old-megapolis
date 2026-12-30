@@ -9,6 +9,7 @@ import sys
 from threading import Thread, Lock
 from time import monotonic, sleep
 
+from asset_cache import STATIC_REVISION
 from elf407 import SERVICE, DATA, check, load_json
 from play import prepare, target
 
@@ -112,7 +113,7 @@ def child(mode):
         "--config-endpoint",
         "127.0.0.1:8765/city_server_local",
         "--revision",
-        "170",
+        str(STATIC_REVISION),
         "--legacy-catalog",
         str(DATA / "city_items_407_catalog.json"),
         "--cdn-cache-dir",

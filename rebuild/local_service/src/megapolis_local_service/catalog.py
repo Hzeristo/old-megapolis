@@ -1974,6 +1974,9 @@ class CatalogRegistry:
             return {}
         return {str(k): int(v) for k, v in raw.items() if str(k) and int(v) > 0}
 
+    def is_buildmaterials_certificate(self, type_name: str) -> bool:
+        return self.get_item(type_name).get("shop_department") == "buildmaterials_certificate"
+
     def next_stage(self, type_name: str) -> str | None:
         prod = self.get_item(type_name).get("produce")
         if isinstance(prod, str) and prod.strip():
