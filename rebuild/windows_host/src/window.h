@@ -4,11 +4,12 @@
 #include <future>
 #include <mutex>
 #include "bus.h"
+#include "editor.h"
 
 // Messages stay on the UI thread. Only the VM owner translates them into game calls.
 class Desktop {
 public:
-    enum Kind { Down, Move, Up, Wheel, CancelWheel, Back, Capture };
+    enum Kind { Down, Move, Up, Wheel, CancelWheel, Back, Capture, Edit };
     struct Input {
         Kind kind;
         float x = 0, y = 0;
@@ -16,6 +17,7 @@ public:
         using Clock = chrono::steady_clock;
         static constexpr auto wheelGap = chrono::milliseconds(180);
         Clock::time_point first{}, received{};
+        shared_ptr<WindowsEditor::Event> edit;
 
         // Coalesce amounts, never the first pointer position of a gesture.
         // Use UI arrival times so a stalled render cannot split a gesture.
@@ -36,17 +38,25 @@ private:
     mutex lock;
     deque<Input> pending;
     thread ui;
+    WindowsEditor editor;
+    optional<WindowsEditor::Command> editCommand;
     bool visible = false, full = false, drag = false;
     u32 w = 0, h = 0;
     wstring title;
     void push(Input item) {
         scoped_lock guard(lock);
+        if (item.kind == Edit && item.edit->action == WindowsEditor::Change && !pending.empty() &&
+            pending.back().kind == Edit && pending.back().edit->action == WindowsEditor::Change &&
+            item.edit->session == pending.back().edit->session) {
+            pending.back() = move(item);
+            return;
+        }
         if (!pending.empty() && item.kind == pending.back().kind &&
             (item.kind == Move || item.kind == Wheel)) {
             if (item.kind == Wheel) item.prependWheel(pending.back());
             pending.back() = item;
-        } else if (pending.size() < 256 || item.kind == Up || item.kind == CancelWheel)
-            pending.push_back(item);
+        } else if (pending.size() < 256 || item.kind == Up || item.kind == CancelWheel || item.kind == Edit)
+            pending.push_back(move(item));
     }
     void sizeToMonitor(HWND window, bool fullscreen) {
         full = fullscreen;
@@ -54,6 +64,7 @@ private:
         GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &m);
         const RECT area = full ? m.rcMonitor : m.rcWork;
         DWORD style = full ? WS_POPUP : WS_OVERLAPPED | WS_SYSMENU | WS_CAPTION | WS_MINIMIZEBOX;
+        style |= WS_CLIPCHILDREN;
         if (IsWindowVisible(window)) style |= WS_VISIBLE;
         SetWindowLongPtrW(window, GWL_STYLE, style);
         RECT border{};
@@ -75,12 +86,33 @@ private:
         case WM_APP + 1:
             DestroyWindow(window);
             return 0;
+        case WM_APP + 2: {
+            optional<WindowsEditor::Command> command;
+            {
+                scoped_lock guard(lock);
+                command = exchange(editCommand, nullopt);
+            }
+            return command && editor.apply(window, *command, [this](WindowsEditor::Event event) {
+                Input item{Edit};
+                item.edit = make_shared<WindowsEditor::Event>(move(event));
+                push(move(item));
+            });
+        }
+        case WM_COMMAND:
+            if (HIWORD(param) == EN_CHANGE) editor.onChange(reinterpret_cast<HWND>(data));
+            break;
+        case WM_SETFOCUS:
+            editor.focus();
+            break;
         case WM_DESTROY:
             PostQuitMessage(0);
             return 0;
         case WM_SIZE:
             minimized = param == SIZE_MINIMIZED;
-            if (minimized) push({CancelWheel});
+            if (minimized)
+                push({CancelWheel});
+            else
+                editor.layout(window);
             break;
         case WM_KILLFOCUS:
             push({CancelWheel});
@@ -163,6 +195,16 @@ public:
             (mode.dmFields & DM_DISPLAYFREQUENCY) && mode.dmDisplayFrequency > 1)
             return min<u32>(240, mode.dmDisplayFrequency);
         return 60;
+    }
+    void edit(WindowsEditor::Command command) {
+        if (!hwnd) return;
+        // Synchronous so that a second guest write cannot overtake the first.
+        // The UI is free to enqueue input while the VM waits.
+        {
+            scoped_lock guard(lock);
+            editCommand = move(command);
+        }
+        check(SendMessageW(hwnd, WM_APP + 2, 0, 0) != 0 || quit, "Windows text input");
     }
     deque<Input> drain() {
         scoped_lock guard(lock);

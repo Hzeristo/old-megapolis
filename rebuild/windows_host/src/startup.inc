@@ -1,6 +1,6 @@
 void Machine::loadOptions() {
     u32 count = receive32();
-    check(count > 0 && count <= 256, "GameMain export count");
+    check(count > 0 && count <= 256, "JNI export count");
     for (u32 i = 0; i < count; ++i) {
         auto k = wireString();
         opt.exports[k] = receive32();
@@ -91,7 +91,7 @@ void Machine::argsTrace(const string& name) {
 }
 // Both JNI and direct camera calls enter at a foreground dispatch boundary.
 // The scheduler still owns guest worker switches and all nested callbacks.
-u32 Machine::callMain(u32 entry, array<u32, 4> args, span<const u32> stack) {
+u32 Machine::callMain(u32 entry, array<u32, 4> args, span<const u32> stack, u16string* text) {
     check(threadId == MAIN_THREAD && !bus.fault && suspended.empty() && !cpu.IsExecuting(), "guest not idle");
     check(stack.size() <= 1024, "argument size");
     current = entry;
@@ -110,21 +110,23 @@ u32 Machine::callMain(u32 entry, array<u32, 4> args, span<const u32> stack) {
     check(!bus.fault && suspended.empty() && threadId == MAIN_THREAD && r[13] == sp && peak == 1,
           "guest return");
     r[13] = TOP;
+    if (text) *text = java.expect(result, "java/lang/String")->text;
     java.clearLocals();
     return result;
 }
 
-u32 Machine::invoke(const string& name, vector<u32> args, bool isStatic) {
+u32 Machine::invoke(const string& name, vector<u32> args, bool isStatic, u16string* text) {
     const auto entry = opt.exports.at(name);
     const auto prevRuns = runs, prevCalls = jniCount, prevSize = bus.used;
     stage = name;
     tracing = opt.verbose;
-    local = isStatic ? java.cls(GAME) : java.ref(java.game);
+    local = name.starts_with("PlatformUI.") ? java.singleton(PLATFORM)
+                                            : isStatic ? java.cls(GAME) : java.ref(java.game);
     const auto inRegs = min<size_t>(args.size(), 2);
     array<u32, 4> regs{bus.envBase, local};
     copy_n(args.begin(), inRegs, regs.begin() + 2);
     if (tracing || name != "nativeGLRender") printf("enter %s %08x\n", name.c_str(), entry - imageBase);
-    const auto result = callMain(entry, regs, span<const u32>(args).subspan(inRegs));
+    const auto result = callMain(entry, regs, span<const u32>(args).subspan(inRegs), text);
     if (tracing || name != "nativeGLRender" || runs - prevRuns > 100000)
         printf("leave %s runs=%u ticks=%llu jni=%u pins=%zu delta=%lld heap=%u\n", name.c_str(),
                runs - prevRuns, mainBudget - bus.ticks, jniCount - prevCalls, java.pins.size(),

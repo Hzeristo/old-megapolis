@@ -142,12 +142,18 @@ inline u16string decodeModified(const string& s) {
     return result;
 }
 constexpr auto GAME = "com/socialquantum/acountry/GameMain";
+constexpr auto PLATFORM = "com/socialquantum/acountry/PlatformUI";
 struct Object {
     string type;
     u16string text;
     vector<u8> bytes;
     vector<u32> elements;
     map<string, shared_ptr<Object>> dictionary;
+    span<u8> arrayBytes() {
+        if (type == "[B") return bytes;
+        check(type == "[I", "unsupported primitive array");
+        return {reinterpret_cast<u8*>(elements.data()), elements.size() * sizeof(u32)};
+    }
 };
 struct Member {
     string type, name, desc;

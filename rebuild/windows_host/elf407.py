@@ -27,6 +27,7 @@ OBJECTS = {
     "__sF": 0x60430000,
 }
 METHOD = "Java_com_socialquantum_acountry_GameMain_"
+PLATFORM = "Java_com_socialquantum_acountry_PlatformUI_"
 ABI = "lib/armeabi-v7a/libaCity.so"
 
 
@@ -131,7 +132,7 @@ def relocate(b, bias, leaves=False):
         name = mem[start : mem.index(0, start, tags[5] + tags[10])].decode()
         if section:
             val += 0 if section == 0xFFF1 else bias
-            if name.startswith(METHOD) or name in ("JNI_OnLoad", "_ZSt15set_new_handlerPFvvE"):
+            if name.startswith((METHOD, PLATFORM)) or name in ("JNI_OnLoad", "_ZSt15set_new_handlerPFvvE"):
                 exports[name] = val
         elif i and info & 15 == 2:
             val = GATES + 4 * len(imports) + 1
@@ -172,6 +173,9 @@ def relocate(b, bias, leaves=False):
         ]
     )
     methods = {k[len(METHOD) :]: v for k, v in exports.items() if k.startswith(METHOD)}
+    methods.update(
+        {"PlatformUI." + k[len(PLATFORM) :]: v for k, v in exports.items() if k.startswith(PLATFORM)}
+    )
     parts.append(pack("<I", len(methods)))
     for k, v in methods.items():
         parts.extend([text(k), pack("<I", v)])

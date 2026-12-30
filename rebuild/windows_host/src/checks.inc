@@ -22,6 +22,49 @@ static void testMotion() {
     puts("PASS touch origin, pointer lifecycle and wheel isolation");
 }
 
+static void testEditor() {
+    Desktop window;
+    window.open(640, 400, false, false, false, false);
+    using E = WindowsEditor;
+    auto next = [&](E::Action action) {
+        auto events = window.drain();
+        check(events.size() == 1 && events.front().edit && events.front().edit->action == action,
+              "editor event ordering");
+        return *events.front().edit;
+    };
+    window.edit({E::Show, 1, u"公园"});
+    next(E::Show);
+    auto edit = FindWindowExW(window.hwnd, nullptr, L"Edit", nullptr);
+    check(edit && SendMessageW(edit, EM_GETSEL, 0, 0) == MAKELONG(2, 2), "native editor prefill");
+    SendMessageW(edit, WM_IME_STARTCOMPOSITION, 0, 0);
+    SendMessageW(edit, EM_SETSEL, 0, 1);
+    SendMessageW(edit, EM_REPLACESEL, TRUE, LPARAM(L"花"));
+    check(window.drain().empty(), "IME preedit reached guest");
+    SendMessageW(edit, WM_IME_ENDCOMPOSITION, 0, 0);
+    auto update = next(E::Change);
+    check(update.text == u"花园" && update.caret == 1, "committed IME selection");
+    SendMessageW(edit, WM_CHAR, L'木', 0);
+    auto newer = next(E::Change);
+    window.edit({E::Change, 1, u"花", 1, update.revision});
+    check(GetWindowTextLengthW(edit) == 3, "late edit correction overwrote typing");
+    window.edit({E::Change, 1, u"花木", 2, newer.revision});
+    check(GetWindowTextLengthW(edit) == 2 && window.drain().empty(), "guest write echoed");
+    SendMessageW(edit, WM_KEYDOWN, VK_RETURN, 0);
+    next(E::Enter);
+    window.edit({E::Hide, 1});
+    window.edit({E::Show, 2});
+    next(E::Show);
+    SendMessageW(edit, WM_KEYDOWN, VK_ESCAPE, 0);
+    check(next(E::Hide).session == 2, "editor Escape fell through");
+
+    const u32 codes[] = {0x1f3e1};
+    const auto bitmap = smileBitmap(codes, 32);
+    const auto* tail = bitmap.data() + bitmap.size() - 4;
+    check(tail[0] * tail[1] + 4 == bitmap.size() && bit_cast<float>(tail[3]) > 0 &&
+              any_of(bitmap.data(), tail, [](u32 pixel) { return pixel >> 24; }),
+          "invalid SmileService bitmap or metrics");
+}
+
 static void testWheel() {
     using Input = Desktop::Input;
     const Input none{Desktop::Wheel};
@@ -1305,6 +1348,7 @@ static void testServices(Machine& m) {
         check(out.str() == "guest " + data + "\n", "truncated multi-record guest log");
     }
     testMotion();
+    testEditor();
     testWheel();
     testCameraBinding();
     testCameraCommit(m);

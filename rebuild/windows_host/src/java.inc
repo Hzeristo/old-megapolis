@@ -1,3 +1,5 @@
+#include "smile.h"
+
 static string utf8(const u16string& s) {
     if (s.empty()) return {};
     static_assert(sizeof(wchar_t) == sizeof(char16_t));
@@ -38,7 +40,7 @@ bool Machine::javaMethod(const string& type, const string& method, u32 self, u32
         auto a = make_shared<Object>(Object{"[B"});
         a->bytes.assign(s.begin(), s.end());
         r[0] = java.ref(a);
-        if (tracing) printf("utf8 %.120s\n", s.c_str());
+        if (tracing && !stage.starts_with("PlatformUI.")) printf("utf8 %.120s\n", s.c_str());
         return true;
     }
     if (type == "java/lang/String" && method == "<init>" && m.desc == "([BLjava/lang/String;)V") {
@@ -77,7 +79,17 @@ bool Machine::javaMethod(const string& type, const string& method, u32 self, u32
         r[0] = java.singleton(m.desc.substr(1, m.desc.size() - 2));
         return true;
     }
-    if (type == "com/socialquantum/acountry/PlatformUI") {
+    if (type == "com/socialquantum/acountry/SmileService" && method == "makeBytes" && m.desc == "([ID)[I") {
+        check(op.ends_with("MethodV"), "SmileService ABI");
+        const auto codes = java.expect(argument(0), "[I");
+        const auto size = bus.load<double>((r[3] + 4 + 7) & ~7u);
+        auto result = make_shared<Object>(Object{"[I"});
+        result->elements = smileBitmap(codes->elements, size);
+        if (result->elements.size() == 4) fprintf(stderr, "SmileService: empty Windows glyph\n");
+        r[0] = java.ref(result);
+        return true;
+    }
+    if (type == PLATFORM) {
         static const set<string> empty{"getAndroidIMEI",       "getAndroidSerial", "getODIN1",
                                        "getMacAddressForWifi", "getAdvertisingId", "getInstallReferrer",
                                        "getAppStoreName"};
@@ -115,6 +127,32 @@ bool Machine::javaMethod(const string& type, const string& method, u32 self, u32
         else if (method == "getFreeDiskSpaceInBytes") {
             r[0] = 0;
             r[1] = 1;
+        } else if (method == "setMaxLen" && m.desc == "(I)V") {
+            keyboard.maxLength = u32(max(0, int(argument(0))));
+        } else if ((method == "setTextByByteArray" && m.desc == "([B)V") ||
+                   (method == "setText" && m.desc == "(Ljava/lang/String;)V")) {
+            u16string value;
+            if (const auto ref = argument(0)) {
+                if (method == "setTextByByteArray") {
+                    const auto bytes = java.expect(ref, "[B");
+                    value = unicode(string(bytes->bytes.begin(), bytes->bytes.end()));
+                } else {
+                    value = java.expect(ref, "java/lang/String")->text;
+                }
+            }
+            if (keyboard.active)
+                desktop.edit({WindowsEditor::Change, keyboard.session, move(value)});
+            else
+                keyboard.initial = move(value);
+        } else if (method == "showKeyboard" && m.desc == "(Ljava/lang/String;I)J") {
+            const auto hint = argument(0);
+            keyboard.active = true;
+            desktop.edit({WindowsEditor::Show, ++keyboard.session, exchange(keyboard.initial, {}), UINT32_MAX,
+                          0, hint ? java.expect(hint, "java/lang/String")->text : u16string{}, argument(1)});
+            r[0] = 1; // PlatformUI always returns editID = 1L.
+            r[1] = 0;
+        } else if (method == "hideKeyboard" && m.desc == "(J)V") {
+            if (keyboard.active) desktop.edit({WindowsEditor::Hide, keyboard.session});
         } else if (method == "isHeadTreackingAvailable" || method == "getKeyboardHeight")
             r[0] = 0;
         else if (method == "getLocalHour" || method == "getLocalMinute") {

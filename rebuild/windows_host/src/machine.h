@@ -40,6 +40,11 @@ struct Machine {
     bool netCall(const string&);
     Desktop desktop; // Keep the HWND alive until after EGL has released the swap chain.
     WheelZoom wheel;
+    struct {
+        u32 session{}, maxLength{};
+        bool active{};
+        u16string initial;
+    } keyboard;
     Angle gl;
     TextureStats textures;
     SpriteBatch sprites;
@@ -63,6 +68,7 @@ struct Machine {
     ShortStrings shortStrings;
     void pngTrap(u32 n, bool foregroundWork);
     void dispatchInput();
+    void dispatchEdit(const WindowsEditor::Event& event);
     void updateWheel(Desktop::Input event);
     void sendMotion(Desktop::Input event);
     u64 controlId = 0, lastRequest = 0;
@@ -101,8 +107,8 @@ struct Machine {
     void boot();
     void until(const string& goal);
     static constexpr u64 mainBudget = 48000000000ULL;
-    u32 callMain(u32 entry, array<u32, 4> args, span<const u32> stack = {});
-    u32 invoke(const string& name, vector<u32> args = {}, bool isStatic = false);
+    u32 callMain(u32 entry, array<u32, 4> args, span<const u32> stack = {}, u16string* text = nullptr);
+    u32 invoke(const string& name, vector<u32> args = {}, bool isStatic = false, u16string* text = nullptr);
     void onCreate();
     bool javaMethod(const string&, const string&, u32, u32);
     bool fileCall(const string&);

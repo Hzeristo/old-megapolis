@@ -121,30 +121,39 @@ void Machine::jniTrap() {
         r[0] = o->type == "[B" ? u32(o->bytes.size()) : u32(o->elements.size());
         break;
     }
-    case 176: {
-        check(receiver <= 0x08000000, "invalid byte array length");
-        auto o = make_shared<Object>(Object{"[B"});
-        o->bytes.resize(receiver);
+    case 176:
+    case 179: {
+        const bool ints = slotId == 179;
+        check(receiver <= 0x08000000u / (ints ? 4 : 1), "invalid primitive array length");
+        auto o = make_shared<Object>(Object{ints ? "[I" : "[B"});
+        if (ints)
+            o->elements.resize(receiver);
+        else
+            o->bytes.resize(receiver);
         r[0] = java.ref(o);
         break;
     }
     case 184:
+    case 187:
     case 222: {
-        auto o = java.expect(receiver, "[B");
+        auto o = slotId == 222 ? java.get(receiver) : java.expect(receiver, slotId == 187 ? "[I" : "[B");
+        check(o != nullptr, "null primitive array");
+        const auto data = o->arrayBytes();
         if (p) bus.store<u8>(p, 1);
-        r[0] = bus.copy(o->bytes.data(), u32(o->bytes.size()));
+        r[0] = bus.copy(data.data(), u32(data.size()));
         java.pins[r[0]] = {o, slotId};
         break;
     }
     case 192:
+    case 195:
     case 223: {
-        auto o = java.expect(receiver, "[B");
+        auto o = java.get(receiver);
         auto it = java.pins.find(p);
         check(it != java.pins.end() && it->second.first == o &&
-                  it->second.second == (slotId == 192 ? 184u : 222u) && q <= 2,
-              "bad byte array release");
-        if (q != 2 && !o->bytes.empty())
-            memcpy(o->bytes.data(), bus.require(p, o->bytes.size(), 4), o->bytes.size());
+                  it->second.second == (slotId == 223 ? 222u : slotId - 8) && q <= 2,
+              "bad primitive array release");
+        const auto data = o->arrayBytes();
+        if (q != 2 && !data.empty()) memcpy(data.data(), bus.require(p, data.size(), 4), data.size());
         if (q != 1) {
             java.pins.erase(it);
             bus.release(p);
@@ -152,15 +161,19 @@ void Machine::jniTrap() {
         break;
     }
     case 200:
-    case 208: {
-        auto o = java.expect(receiver, "[B");
-        check(u64(p) + q <= o->bytes.size(), "byte array range");
+    case 203:
+    case 208:
+    case 211: {
+        const bool ints = slotId == 203 || slotId == 211;
+        const u32 width = ints ? 4 : 1;
+        const auto data = java.expect(receiver, ints ? "[I" : "[B")->arrayBytes();
+        check(u64(p) + q <= data.size() / width, "primitive array range");
         if (q) {
             auto ptr = bus.load<u32>(r[13]);
-            if (slotId == 200)
-                memcpy(bus.require(ptr, q, 2), o->bytes.data() + p, q);
+            if (slotId < 208)
+                memcpy(bus.require(ptr, q * width, 2), data.data() + p * width, q * width);
             else
-                memcpy(o->bytes.data() + p, bus.require(ptr, q, 4), q);
+                memcpy(data.data() + p * width, bus.require(ptr, q * width, 4), q * width);
         }
         break;
     }

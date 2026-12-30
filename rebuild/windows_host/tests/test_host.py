@@ -481,7 +481,9 @@ class LocalIntegration(TestCase):
                 )
             expected_loads = sum(s.lstrip().startswith("LOAD ") for s in text.splitlines())
             methods = {
-                s.split()[-1] for s in text.splitlines() if " Java_com_socialquantum_acountry_GameMain_" in s
+                s.split()[-1]
+                for s in text.splitlines()
+                if re.search(r" Java_com_socialquantum_acountry_(?:GameMain|PlatformUI)_", s)
             }
             va = int(re.search(r"\(INIT_ARRAY\)\s+0x([a-f\d]+)", text).group(1), 16)
             filepos = next(

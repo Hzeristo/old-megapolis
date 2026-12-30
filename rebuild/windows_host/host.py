@@ -623,7 +623,7 @@ def execute(args, folder, executable, bridge, port, session, device=""):
             ):
                 stages.append(line)
             elif line.startswith("leave ") and not line.startswith(
-                ("leave nativeGLRender", "leave nativeMotion")
+                ("leave nativeGLRender", "leave nativeMotion", "leave PlatformUI.native")
             ):
                 stages.append(line)
             if line.startswith("perf "):

@@ -596,7 +596,8 @@ def verify(folder):
     check(
         jni.get("NewGlobalRef", 0) > 0
         and jni.get("GetByteArrayElements", 0) > 0
-        and jni.get("GetByteArrayElements") == jni.get("ReleaseByteArrayElements"),
+        and jni.get("GetByteArrayElements") == jni.get("ReleaseByteArrayElements")
+        and jni.get("GetIntArrayElements", 0) == jni.get("ReleaseIntArrayElements", 0),
         "JNI references or array lifecycle",
     )
     check(

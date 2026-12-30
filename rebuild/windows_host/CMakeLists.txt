@@ -32,7 +32,7 @@ target_compile_options(city_host PRIVATE /W4 /utf-8 /bigobj $<$<COMPILE_LANGUAGE
 target_compile_definitions(city_host PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN FD_SETSIZE=128
     CITY_LZ4_DLL=L"${LIBRARY_ROOT}/bin/liblz4.dll"
     CITY_ANGLE_ROOT=L"${A32_SDK}/emulator/lib64/gles_angle/")
-target_link_libraries(city_host PRIVATE user32 gdi32 ole32 windowscodecs ws2_32)
+target_link_libraries(city_host PRIVATE user32 gdi32 comctl32 dwrite d2d1 ole32 windowscodecs ws2_32)
 target_include_directories(city_host SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/android-headers")
 if(A32_LIBS)
     target_include_directories(city_host PRIVATE "${A32_SOURCE}/src")

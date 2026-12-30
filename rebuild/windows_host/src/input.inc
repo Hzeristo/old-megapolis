@@ -46,6 +46,34 @@ void Machine::updateWheel(Desktop::Input event) {
     }
 }
 
+// PlatformUI takes a jlong editor ID in r2:r3. Text and the visual cursor
+// follow it on the ARM stack. All calls run between guest entries.
+void Machine::dispatchEdit(const WindowsEditor::Event& event) {
+    if (!keyboard.active || event.session != keyboard.session) return;
+    if (event.action == WindowsEditor::Show) {
+        invoke("PlatformUI.nativeOnSoftKeyboardShown", {1, 0});
+    } else if (event.action == WindowsEditor::Change) {
+        auto length = [&](const u16string& s) {
+            return invoke("PlatformUI.nativeVisualLength", {java.str(s)});
+        };
+        auto value = event.text;
+        const u32 total = keyboard.maxLength ? length(value) : 0;
+        const bool clipped = total > keyboard.maxLength;
+        if (clipped) {
+            invoke("PlatformUI.nativeVisualTruncation", {java.str(value), keyboard.maxLength}, false, &value);
+            desktop.edit({WindowsEditor::Change, event.session, value, event.caret, event.revision});
+        }
+        const u32 position = keyboard.maxLength && !clipped && event.caret == value.size()
+                                 ? total
+                                 : length(value.substr(0, event.caret));
+        invoke("PlatformUI.nativeOnEditorTextChange", {1, 0, java.str(value), position});
+    } else {
+        keyboard.active = false;
+        if (event.action == WindowsEditor::Enter) invoke("PlatformUI.nativeOnEditorEnterPressed", {1, 0});
+        invoke("PlatformUI.nativeOnSoftKeyboardHide", {1, 0});
+    }
+}
+
 void Machine::dispatchInput() {
     if (auto key = desktop.viewpoint.exchange(0); key && opt.ta) {
         wheel.cancel();
@@ -65,7 +93,9 @@ void Machine::dispatchInput() {
         } else {
             pending = {Desktop::Wheel};
             wheel.cancel();
-            if (event.kind == Desktop::Back)
+            if (event.kind == Desktop::Edit)
+                dispatchEdit(*event.edit);
+            else if (event.kind == Desktop::Back)
                 invoke("nativeOnBackPressed");
             else if (event.kind != Desktop::CancelWheel)
                 sendMotion(event);
