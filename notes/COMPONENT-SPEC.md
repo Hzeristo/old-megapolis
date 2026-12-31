@@ -57,6 +57,14 @@ JSON 客户端 ── server.py ──────────────┤
   - 主城客运火车站与国际火车站容量缩放（rev 169，经 `0x014010b4`/`0x0140138c`/`0x01516a04` 实证）：默认按 `RAILWAY_CAPACITY_SCALE = 10`（CLI `--railway-capacity-scale`，传 `1` 回退 2018 基线）将 Room 0 全部 13 座客运产出火车站（`train_station_x_buildsite_base` 且 `transport_type == "train"`，共 57 个非零阶段，26 个工地保持 `0`）的标量 `11017`（`railway_coins_capacity`）/`11018`（`railway_passenger_capacity`）与 `11124 → 11134` 限额字典（`"coins"`/`"passenger"` 的 `"limit"` 字符串，`0x0140138c` 优先覆盖标量）同步放大 `10×`（满级 `stage4` 达 `22k..50k` 旅客 / `440k..1M` 金币），并将国际火车站（`train_station_global_stage1..7` 及 `v2` 变体，9 组 `root[620]` 规则）的 `create`/`on_replace`/`on_destroy` `trains_passengers_capacity` 同步放大 `10×`（满级 `stage7` 总仓容 `70k → 700k`，`stage1` 附赠 `bonus_trains_passengers = 600` 保持不放大），目录导出与 `CityRepository.railway_terminal_capacity()` 实时同步下发，存档无需迁移。
   - 全局配置还涉及 `spaceport_config`（`11421`）、`research_base_config`（`11671`）、`room_resources`（`11135`）、`action_costs`（`10400`）、`military_orders_config`（`11239`，冷却 `11240`、加速价 `11260`）、`city_hall_config`（rev 163：`rk=10200→10201→10203` 中 `10474..10477 → 10492..10495` 恢复 `city_hall_new_art`/`tax_collector_new_art` 识别、`11291 → 11301` 恢复首次完工赠礼 `city_hall_auto_present = 50`，目录导出补齐 `automate_base` 的 `key 3` `automate_count`，`city_options_407.yml` 将 `event:change_tax` 任务提示指向 `tax_collector_new_art`）以及注入的 `shipping_resources_config`（`11327`：`11328="industrial"`、`11329=int64(43200)`、`11330→11331` 散货船列表、`11332→{11333, 11334→11335}` 资源与工厂任务标签映射）。
 
+<a id="spaceport"></a>
+
+**航天港原型与生产槽**
+
+- `spaceport_prototype_buildsite_base:15190` 优先于对象名直挂的无版本 `terrain_base`。展台的 `11426 → 11427` 提供零件清单。`spaceport_config` 内 `11447 → 11448`（`0x015b0d28`）查工地名，完工对象保留工地标签，`680` 回指实际展台。工厂解锁和展台切换只认完工标签。原型本身使用透明占位图，壳体厂在壳体原型完工后自动生成。
+- 任务奖励按对象名查 `11429` 的建筑和 `11431` 的解锁展台，`custom_build_icons` 沿用对应经典图标。更新包移除依赖 `boosters_utils` 的总装页，由 APK 自带脚本接管。任务完成页在缺少分享接口时直接结束领奖。
+- 只有航天港总装配方及其零件使用目录的 `11416` 生产槽。装配厂与发射台升至一级时按 `on_replace` 发放零件槽和整箭槽。领取成品扣对应槽，无槽时保留待领取合同。总装开工扣零件，领取整箭归还零件槽，发射消耗整箭并归还整箭槽。数量保存在 `inventory`，材料命令内联完工和重复回包都同步 `<barn>`。
+
 <a id="class-factory"></a>
 
 - **4.07 客户端静态资产与渲染引擎红线**：

@@ -235,6 +235,12 @@ def upgrade_buildsite_stage(
         "exp_gain": exp_gain,
         "max_population_delta": max_pop_immediate,
     }
+    if cur_type != next_type and catalog.next_stage(cur_type) == next_type:
+        slots = catalog.production_slot_grants(next_type, "on_replace")
+        for name, count in slots.items():
+            repo.add_barn_item(ctx.profile_id, name, count, now_sec=ctx.now_sec)
+        if slots:
+            out.update(production_slots=slots, barn_sync_required=True)
     if auto_maxed_plane_base is not None:
         repo.mark_migration_applied(
             ctx.profile_id,

@@ -706,6 +706,9 @@ def handle_spaceport_launch_put(
                 "needs_resync": True,
             }
 
+        for slot, count in catalog.production_slot_grants(contract_id, "put").items():
+            repo.add_barn_item(ctx.profile_id, slot, count, now_sec=ctx.now_sec)
+
     launch_coins = int(spec.get("launch_coins") or spec.get("reward_coins") or 0)
     launch_exp = int(spec.get("reward_exp") or 1)
     mission_coins = 0

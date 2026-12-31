@@ -178,6 +178,10 @@ class LegacyCommandRouter:
                     outcome = {"status": "acked_passthrough"}
                 refs.observe(cmd_id, outcome)
 
+                # Material purchases, gifts and certificates can complete the
+                # stage inline. Persist the barn flag for replayed acks too.
+                if (outcome.get("upgrade") or {}).get("barn_sync_required"):
+                    outcome["barn_sync_required"] = True
                 if outcome.get("needs_resync"):
                     needs_resync = True
                 if outcome.get("field_sync_required"):

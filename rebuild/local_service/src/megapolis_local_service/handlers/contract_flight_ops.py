@@ -231,6 +231,8 @@ def handle_put_contract_or_flight(
 
     state = str(row["object_state"])
     process_end_ms = int(row["process_end_ms"] or 0)
+    if state == "4" and catalog.spaceport_slot(str(row["contract_id"] or "")):
+        return {"status": "rejected_uncollected_contract", "item_id": item_id, "needs_resync": True}
     if state == "3" and process_end_ms > ctx.cmd_now_ms:
         return {
             "status": "rejected_busy",
@@ -476,6 +478,14 @@ def handle_pick_contract_or_flight(
     assistance_coins = 0
     cargo_coins = 0
     if contract_id:
+        # The client checks production_slot at pickup, not at contract start.
+        # Leave the finished contract intact if the destination is full.
+        slot = catalog.spaceport_slot(contract_id)
+        if slot and not repo.consume_barn_item(ctx.profile_id, slot, 1, now_sec=ctx.now_sec):
+            return {
+                "status": "rejected_missing_production_slot", "item_id": item_id,
+                "missing_item": slot, "needs_resync": True, "barn_sync_required": True,
+            }
         tier_idx = safe_int(extra.get("contract_tier"), -1) if "contract_tier" in extra else None
         unlocked_items = repo.list_unlocked_items(ctx.profile_id)
         spec = catalog.contract_spec(

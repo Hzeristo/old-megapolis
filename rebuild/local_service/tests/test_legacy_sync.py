@@ -2744,6 +2744,87 @@ class LegacySyncAndTimerTests(unittest.TestCase):
         self.assertEqual(tower_after["extra_attrs"].get("coins_left"), "0")
         self.assertEqual(tower_after["extra_attrs"].get("population_left"), "0")
 
+    def test_spaceport_slot_lifecycle_through_build_pick_launch_and_reopen(self) -> None:
+        from urllib.parse import urlencode
+
+        pid = "apk_spaceport_slots"
+        catalog = self.root / "spaceport.json"
+        component = {"item": "part_slot", "qty": 1}
+        payload = {"item": "rocket_slot", "qty": 1}
+        catalog.write_text(json.dumps({"objects": {
+            "part_slot": {"type_id": 7001}, "rocket_slot": {"type_id": 7002},
+            "factory": {"superclass": "spaceport_factory_base", "contracts": ["make_part"]},
+            "assembly_site": {"materials": {"brick": 1}, "produce": "assembly"},
+            "pad_site": {"materials": {"brick": 1}, "produce": "pad"},
+            "assembly": {"superclass": "spaceport_assembly_factory_base", "contracts": ["assemble"],
+                         "action_rules": [{"on_replace": [component, {"item": "other", "qty": 1}]}]},
+            "pad": {"superclass": "launching_pad_base", "contracts": ["launch"],
+                    "action_rules": [{"on_replace": [payload]}]},
+            "make_part": {"type_id": 7011, "produce_item": "part", "production_slot": "part_slot",
+                          "stage_length": 1000, "action_rules": [{"pick": [{"item": "part_slot", "qty": -1}]}]},
+            "assemble": {"type_id": 7012, "consume_items": ["part"], "produce_item": "rocket",
+                         "production_slot": "rocket_slot", "stage_length": 1000,
+                         "action_rules": [{"pick": [component, {"item": "rocket_slot", "qty": -1}]}]},
+            "launch": {"launch_rocket": "rocket", "action_rules": [{"put": [payload]}]},
+            "other_contract": {"produce_item": "chair", "production_slot": "other"},
+        }, "configs": {"spaceport_config": {"rockets": {
+            "rocket": {"assembly_contract": "assemble", "launch_contract": "launch"},
+        }}}}), encoding="utf-8")
+
+        def reopen():
+            self.authority.close()
+            self.authority = LocalAuthority(
+                self.db_path, self.root / "profiles", self.catalog, legacy_catalog_path=catalog,
+                clock_source=lambda: self.clock[0], default_city_template=FALLBACK_CITY_XML,
+            )
+            city = self.authority.open_legacy_session(pid)
+            return ET.fromstring(city_to_xml(city, type_id_resolver=self.authority.type_id_for))
+
+        reopen()
+        self.assertIsNone(self.authority.catalog_registry.spaceport_slot("other_contract"))
+        repo = self.authority.repo
+        with repo.transaction():
+            for index, name in enumerate(("factory", "assembly_site", "pad_site"), 1):
+                repo.upsert_object(pid, str(9900 + index), type_name=name, x=index, y=4, object_state="2")
+        self._cmd(pid, 1, "put", item_id="9901", klass="7011")
+        self.clock[0] += 2
+        blocked = self._cmd(pid, 2, "pick", item_id="9901")
+        self.assertEqual(blocked["applied"][0]["status"], "rejected_missing_production_slot")
+        self.assertNotIn("part", blocked["city"]["inventory"])
+        busy = self._cmd(pid, 3, "put", item_id="9901", klass="make_part")
+        self.assertEqual(busy["applied"][0]["status"], "rejected_uncollected_contract")
+        self.assertEqual(reopen().find("./field/factory").get("contract_output"), "7011")
+        with self._gateway_server(None) as base:
+            for cmd_id, (target, slot) in enumerate((("9902", "part_slot"), ("9903", "rocket_slot")), 1):
+                form = urlencode({
+                    "user_id": pid, "cached[0][cmd_id]": cmd_id,
+                    "cached[0][command]": "buy_all_materials", "cached[0][item_id]": target,
+                }).encode()
+                for _ in range(2):
+                    with urlopen(base + "/city_server_local/check_and_perform", form, timeout=5) as response:
+                        ack = ET.fromstring(response.read())
+                    self.assertIsNotNone(ack.find(f"./barn/{slot}[@quantity='1']"))
+                    self.assertIsNone(ack.find("./barn/other"))
+        xml = reopen()
+        self.assertEqual(xml.find("./barn/part_slot").get("id"), "7001")
+        self.assertEqual(xml.find("./barn/rocket_slot").get("quantity"), "1")
+        picked = self._cmd(pid, 1, "pick", item_id="9901")["city"]["inventory"]
+        self.assertEqual(picked["part"], 1)
+        self.assertNotIn("part_slot", picked)
+        self._cmd(pid, 2, "put", item_id="9902", klass="assemble")
+        self.assertEqual(reopen().find("./field/assembly").get("contract_input"), "7012")
+        self.clock[0] += 2
+        assembled = self._cmd(pid, 1, "pick", item_id="9902")["city"]["inventory"]
+        self.assertEqual((assembled["rocket"], assembled["part_slot"]), (1, 1))
+        self.assertNotIn("rocket_slot", assembled)
+        self.assertNotIn("part", assembled)
+        self._cmd(pid, 2, "put", item_id="9903", klass="launch")
+        denied = self._cmd(pid, 3, "put", item_id="9903", klass="launch")
+        self.assertEqual(denied["applied"][0]["status"], "rejected_missing_barn_item")
+        xml = reopen()
+        self.assertEqual(xml.find("./barn/rocket_slot").get("quantity"), "1")
+        self.assertIsNone(xml.find("./barn/rocket"))
+
     def test_room0_endgame_spaceport_full_3stage_pipeline_and_persistence(self) -> None:
         """Spaceport 3-stage pipeline: parts factory -> assembly (barn consume) -> launching pad + mission unlock."""
         pid = "apk_room0_spaceport"

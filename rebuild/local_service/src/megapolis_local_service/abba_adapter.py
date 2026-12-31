@@ -1360,7 +1360,7 @@ HIERARCHY_407_COMPAT_ALIASES: dict[str, tuple[str, ...]] = {
     # for token craft, and commented out `mining_train_works_buildsite..stage4:7000`
     # when retiring classic Room-1 Mining Valley landmarks.
     "city_buildsite_base": (
-        "spaceport_prototype_buildsite_base",
+        "spaceport_prototype_buildsite_base:15190",  # outrank direct terrain_base entries
         "mining_train_works_buildsite:7000",
         "mining_train_works_buildsite_real:7000",
         "mining_train_works_stage1:7000",
@@ -2923,7 +2923,7 @@ def _compute_classic_endgame_complex_rewires(
             else:
                 cp = (cand[:-10] + "_place") if cand.endswith("_buildsite") else (cand + "_place")
                 cur_img = pm.get("image") or ""
-                if cp != place_name and (
+                if (cp != place_name or cur_img.endswith("_craft_place")) and (
                     "craft" in cur_img or "project" in cur_img or "launch_pad" in cur_img or cur_img == place_name
                 ):
                     spec["image"] = cp
@@ -4053,6 +4053,7 @@ def adapt_city_items_for_407(
     # targets in `city_items_2.bin` and Block 3 early-preview checks know every
     # object before streaming the adapted output.
     pre_obj_meta: dict[str, dict[str, Any]] = {}
+    stand_sites: dict[str, list[str]] = {}
     room1_warehouse_resources: list[str] = []
     shared_rule_owners: dict[int, list[str]] = {}
     already_shifted_407 = False
@@ -4080,6 +4081,7 @@ def adapt_city_items_for_407(
         p_oy: int | None = None
         p_img = ""
         p_prod = ""
+        p_sites: list[str] = []
         p_cost_game: int | None = None
         p_cost_real: int | None = None
         p_cost_sell: int | None = None
@@ -4124,6 +4126,9 @@ def adapt_city_items_for_407(
             elif fk == 69 and ft == 0x08:
                 p_prod = get_str(struct.unpack_from("<I", raw, scan_pos + 1)[0])
                 scan_pos += 5
+            elif fk == 11426:
+                p_sites = [name for _, name in _collect_nested_str_offs(scan_pos, (11427,))]
+                scan_pos = _skip_abba2_value(raw, scan_pos)
             elif fk == 17 and ft == 0x04:
                 p_cost_game = struct.unpack_from("<i", raw, scan_pos + 1)[0]
                 scan_pos += 5
@@ -4223,6 +4228,8 @@ def adapt_city_items_for_407(
         if p_tn == "mining_resource_capacity":
             room1_warehouse_resources = list(dict.fromkeys(p_warehouse_resources))
         if p_tn:
+            if p_sc == "locked_spacecraft_prototype_place" and p_sites:
+                stand_sites[p_tn] = p_sites
             if p_action_group > 0:
                 shared_rule_owners.setdefault(p_action_group, []).append(p_tn)
             pre_obj_meta[p_tn] = {
@@ -4268,6 +4275,29 @@ def adapt_city_items_for_407(
         dynamic_chain_patches,
         dynamic_target_buildsites,
     ) = _compute_classic_endgame_complex_rewires(pre_obj_meta)
+    # spacecraft_prototype_dlg looks up a part while it is still a buildsite.
+    # Only the finished object may satisfy the factory's completion prerequisite.
+    # The mission page follows the part's link_class back to the actual stand.
+    spaceport_parts: dict[str, str] = {}
+    part_stands: dict[str, str] = {}
+    stand_parts: dict[str, list[str]] = {}
+    mission_places: dict[str, str] = {}
+    for stand, sites in stand_sites.items():
+        parts = [global_req_replace.get(site, "") for site in sites]
+        if not all(dynamic_chain_patches.get(f"{part}_buildsite", {}).get("produce") == part for part in parts):
+            continue
+        stand_parts[stand] = parts
+        unlocked = "un" + stand
+        image = pre_obj_meta.get(unlocked, {}).get("image", "")
+        if image.endswith("_prototype_buildsite"):
+            mission_places[image.removesuffix("_buildsite") + "_place"] = unlocked
+        for part in parts:
+            site = f"{part}_buildsite"
+            spaceport_parts[part] = site
+            part_stands[site] = part_stands[part] = stand
+    for place in dynamic_complex_rewires:
+        if place.endswith("_launch_pad_place"):
+            mission_places[place.removesuffix("_launch_pad_place") + "_launching_pad_place"] = place
     (
         room1_rewires,
         room1_req_replace,
@@ -4464,6 +4494,21 @@ def adapt_city_items_for_407(
             unique_collections_keys_remapped += n_uc
             uber_telecom_config_keys_remapped += n_ut
             spaceport_config_keys_remapped += n_sp
+            # 0x015b0d28 reads the parts. The mission rewards dialog separately
+            # resolves each unlocked place by exact name, not by quest tag.
+            for path, replacements in (
+                ((11440, 11441, 11447, 11448), spaceport_parts),
+                ((11425, 11426, 11428, 11429), mission_places),
+                ((11425, 11426, 11430, 11431), mission_places),
+            ):
+                if replacements:
+                    positions = [gc_val_start]
+                    for key in (GLOBAL_CONFIG_SOCNET_KEY, GLOBAL_CONFIG_ENV_KEY, 11421, *path[:-1]):
+                        positions = [value for parent in positions for value in _dict_values(parent, key)]
+                    for container in positions:
+                        for offset, name in _collect_nested_str_offs(container, (path[-1],)):
+                            if name in replacements:
+                                struct.pack_into("<I", raw, offset, ensure_str_idx(replacements[name]))
             gc_bytes, n_gc, n_bw, n_mo, n_sr = _inject_global_config_additions(
                 raw,
                 gc_val_start,
@@ -4521,6 +4566,7 @@ def adapt_city_items_for_407(
         spacecraft_name_val_off: int | None = None
         spacecraft_name_str = ""
         linked_proto_str = ""
+        link_class_off: int | None = None
         i32_val_offs: dict[int, int] = {}
         creates_val_span: tuple[int, int] | None = None
         contracts16_val_span: tuple[int, int] | None = None
@@ -4612,6 +4658,8 @@ def adapt_city_items_for_407(
                 spacecraft_name_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
             elif k == 10551 and vtag == 0x08:
                 linked_proto_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
+            elif k == 680 and vtag == 0x08:
+                link_class_off = pos + 1
             elif k in (81, 82) and vtag == 0x08:
                 shop_dept_val_off = pos + 1
                 shop_dept_str = get_str(struct.unpack_from("<I", raw, pos + 1)[0])
@@ -5048,6 +5096,31 @@ def adapt_city_items_for_407(
                     classic_map_places_rewired += 1
 
         ov_patch = CLASSIC_407_EARTH_OVERLAY_CONTRACT_PATCHES.get(type_name)
+        if type_name in part_stands:
+            stand_idx = ensure_str_idx(part_stands[type_name])
+            if link_class_off is not None:
+                struct.pack_into("<I", raw, link_class_off, stand_idx)
+            elif 680 not in present_407_keys:
+                extra_kvs.append(struct.pack("<HBI", 680, 0x08, stand_idx))
+            if type_name in spaceport_parts:
+                ov_patch = {**(ov_patch or {}), "add_qtags": (spaceport_parts[type_name],)}
+        # The ms13 stand repeats the booster in place of the nose. Use the
+        # complete roster from 11426 for both hide and unlock, retaining the
+        # source's AND groups and leaving the locked stand's opening gate alone.
+        if type_name in stand_parts and len(hide_str_offs) == len(stand_parts[type_name]):
+            hide_str_offs = [(off, part) for (off, _), part in zip(hide_str_offs, stand_parts[type_name])]
+            for off, part in hide_str_offs:
+                struct.pack_into("<I", raw, off, ensure_str_idx(part))
+        if superclass == "unlocked_spacecraft_prototype_place":
+            parts = stand_parts.get(type_name.removeprefix("un"))
+            if parts:
+                for span in (req75_val_span, req626_val_span):
+                    if span:
+                        refs = [(off, s) for off, s in req_str_offs if span[0] <= off < span[1]]
+                        if len(refs) == len(parts):
+                            for (off, _), part in zip(refs, parts):
+                                struct.pack_into("<I", raw, off, ensure_str_idx(part))
+                            req_str_offs = [ref for ref in req_str_offs if ref not in refs]
         if (
             global_req_replace
             and req_str_offs
@@ -6627,7 +6700,9 @@ def adapt_city_hierarchy_for_407(
                     if (
                         "_project_" in _ck
                         or _scan_subsec == "road_links"
-                        or (_scan_subsec == "custom_build_icons" and _ck == "mining_quarry_stage4")
+                        or (_scan_subsec == "custom_build_icons" and (
+                            _ck == "mining_quarry_stage4" or _ck.startswith("unlocked_")
+                        ))
                     ):
                         companion_last_src_line[_scan_subsec][_ck] = _li
                         if _scan_subsec in companion_single_vals:
@@ -6812,6 +6887,12 @@ def adapt_city_hierarchy_for_407(
     for sec in (*companion_single_secs, *companion_block_secs):
         ex_sec = existing_companion_keys[sec]
         last_sec = companion_last_src_line[sec]
+        if sec == "custom_build_icons" and r1_scan is not None:
+            for name, obj in r1_scan["objs"].items():
+                if obj["superclass"] == "unlocked_spacecraft_prototype_place":
+                    original = obj["image"].removesuffix("_buildsite") + "_place"
+                    if original in last_sec and name not in ex_sec:
+                        companion_clones_by_src[sec].setdefault(original, []).append(name)
         if sec == "road_links":
             for dst_k, src_k in road_links_clones.items():
                 if dst_k not in ex_sec and src_k in last_sec:
@@ -8583,6 +8664,7 @@ def extract_catalog_from_abba2(
         11285 if adapted_407 else 11275: "drill_resource",
         11402 if adapted_407 else 11381: "gsm_resource",
         11415: "produce_item",
+        11416: "production_slot",
         11472: "launch_rocket",
         11779: "conveyor_branch",
         11823: "collection_name",
@@ -9125,6 +9207,7 @@ def extract_catalog_from_abba2(
             or "contract" in sc
             or "research" in sc
             or "spaceport" in sc
+            or sc == "launching_pad_base"
             or "military" in sc
             or "collection" in sc
             or bool(entry.get("transport_type"))
@@ -10061,6 +10144,18 @@ def adapt_object_images_zip_for_407(
         src_comment = zin.comment
         for info in zin.infolist():
             raw = zin.read(info.filename)
+            # The update aborts before on_init_page on 4.07. The bundled
+            # assembly page uses the same widgets and no booster manager.
+            if info.filename == "spaceport_rocket_assembly_page.lua" and b"boosters_utils" in raw:
+                patched_members.append(info.filename)
+                continue
+            if info.filename == "space_mission_complete_dlg.lua" and b"and framework:networks():is_available_share_requests()" in raw:
+                raw = raw.replace(
+                    b"and framework:networks():is_available_share_requests()",
+                    b"and framework:networks().is_available_share_requests "
+                    b"and (framework:networks():is_available_share_requests())",
+                )
+                patched_members.append(info.filename)
             if info.filename == "beltway_map_dlg.lua" and b"beltway_params.collection_profit_percent" in raw:
                 patched_members.append(info.filename)
                 continue

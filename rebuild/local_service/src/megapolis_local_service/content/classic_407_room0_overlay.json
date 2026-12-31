@@ -815,6 +815,11 @@
     },
     "complex_objects_inject_if_missing": [
       {
+        "key": "cargo_rocket_assembly_factory_place",
+        "before_key": "cargo_rocket_assembly_factory_buildsite",
+        "block": "    cargo_rocket_assembly_factory_place:\n      subitems:\n        - main:\n            stage_textures:\n              - \"cargo_rocket_assembly_factory_place_v1\"\n        - bg:\n            stage_textures:\n              - \"cargo_rocket_assembly_factory_place_bg\"\n            not_selectable: true\n            layer: -1\n"
+      },
+      {
         "key": "beltway_geo_quantum_buildsite",
         "before_key": "beltway_geo_quantum_project_stage2",
         "block": "    beltway_geo_quantum_buildsite:\n      subitems:\n        - left:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_v1_left\"\n        - right:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_v1_right\"\n        - bg_l:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_bg_left\"\n            layer: -1\n        - bg_r:\n            stage_textures:\n              - \"beltway_geo_quantum_buildsite_bg_right\"\n            layer: -1\n        - anim_1:\n            stage_textures:\n              - \"no_img\"\n            not_selectable : true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"beltway_geo_quantum_buildsite_1\"\n        - anim_2:\n            stage_textures:\n              - \"no_img\"\n            not_selectable : true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"beltway_geo_quantum_buildsite_2\"\n        - anim_3:\n            stage_textures:\n              - \"no_img\"\n            not_selectable : true\n            animated_stages:\n              - 0\n            use_custom_animation:\n              - \"beltway_geo_quantum_buildsite_3\"\n"

@@ -84,6 +84,46 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
+    def test_spaceport_lookup_finds_sites_without_unlocking_the_factory_early(self) -> None:
+        b = Abba2Builder()
+        parts = ["body1_prototype", "engine1_prototype"]
+        sites = [name + "_buildsite" for name in parts]
+        token_sites = ["body_new_prototype_buildsite", "engine_new_prototype_buildsite"]
+        rocket = {11421: "cargo1", 11426: {11427: Repeat(parts)}}
+        b.add_root(10200, {10201: {10202: "sqsocial", 10203: {10204: "prod", 11400: {11419: {11420: rocket}}}}})
+        for x, (part, site, token) in enumerate(zip(parts, sites, token_sites), 1):
+            b.add_object(part, "spaceport_prototype_buildsite_base", {73: b.qtags_raw(part)})
+            b.add_object(site, "spaceport_prototype_buildsite_base", {65: x, 66: 8, 73: b.qtags_raw(site)})
+            b.add_object(token, "spaceport_prototype_buildsite_base", {
+                11: {12: "token_spaceport1"}, 69: token.removesuffix("_buildsite"),
+            })
+            b.add_object(token.removesuffix("_buildsite"), "spaceport_prototype_buildsite_base")
+            b.add_object(token + "_place", "auto_creatable_building_place", {
+                65: x, 66: 8, 6: b.targets(token),
+            })
+        stand = "locked_cargo_new_prototype_place"
+        b.add_object(stand, "locked_spacecraft_prototype_place", {
+            11426: {11427: Repeat(token_sites)}, 753: b.hide_if_raw("body_new_prototype", "body_new_prototype"),
+        })
+        b.add_object("un" + stand, "unlocked_spacecraft_prototype_place", {
+            76: {77: Repeat(["body_new_prototype"] * 2)},
+            626: {627: Repeat([{629: "body_new_prototype"}] * 2)},
+        })
+        src, dst = self.root / "raw.bin", self.root / "out.bin"
+        src.write_bytes(b.to_bytes())
+        adapt_city_items_for_407(src, dst)
+        objs, _ = parse_abba2(dst)
+        cfg = extract_global_configs_from_abba2(dst, adapted_407=True)["spaceport_config"]
+        self.assertEqual(cfg["rockets"]["cargo1"]["part_prototypes"], sites)
+        self.assertEqual(cnf_clauses_of(objs[stand]), [sites])
+        self.assertEqual(hides_of(objs[stand]), parts)
+        self.assertEqual(cnf_clauses_of(objs["un" + stand]), [[part] for part in parts])
+        for part, site in zip(parts, sites):
+            self.assertNotIn(part, qtags_of(objs[site]))
+            self.assertIn(site, qtags_of(objs[part]))
+            self.assertEqual(objs[site][680], [stand])
+            self.assertEqual(objs[site][69], [part])
+
     def test_abba2_key_remapping_gates_actions_shop_and_global_configs_idempotently(self) -> None:
         b = Abba2Builder()
         # Global config rk=10200: transport (10505), gift-to-barn env (10203), rooms_coordinates (10564)
@@ -3208,6 +3248,80 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
             self.assertEqual(self.adp_objs[name].get(11374), [False])
             self.assertNotIn(11354, self.adp_objs[name])
 
+    def test_spaceport_prototype_stands_and_cargo_factory_chain(self) -> None:
+        path = self.p1_dir / "city_items_2_407.bin"
+        reg_path = self.p1_dir / "spaceport.json"
+        reg_path.write_text(json.dumps({
+            "objects": extract_catalog_from_abba2(path, adapted_407=True),
+            "configs": extract_global_configs_from_abba2(path, adapted_407=True),
+        }), encoding="utf-8")
+        hierarchy = self.p1_dir / "city_hierarchy_407.yml"
+        reg = CatalogRegistry(legacy_catalog_path=reg_path, city_hierarchy_path=hierarchy)
+        rockets = reg.global_configs["spaceport_config"]["rockets"]
+        stands = {
+            d[10551][0].removesuffix("_prototype"): name for name, d in self.raw_objs.items()
+            if d.get(59) == ["locked_spacecraft_prototype_place"] and d.get(10551)
+            and any("token_spaceport" in mat for site in d.get(11426, [{}])[0].get(11427, [])
+                    for mat in mats_of(self.raw_objs[site]))
+        }
+        self.assertIn("cargo_rocket1", stands)
+        self.assertEqual(set(rockets), set(stands))
+        objs = self.adp_objs
+        for rocket, stand in stands.items():
+            sites = rockets[rocket]["part_prototypes"]
+            self.assertEqual(len(sites), len(self.raw_objs[stand][11426][0][11427]))
+            self.assertEqual(objs[stand][11457], [rocket])
+            self.assertCountEqual(cnf_clauses_of(objs[stand])[0], sites)
+            finished = [objs[site][69][0] for site in sites]
+            self.assertCountEqual(hides_of(objs[stand]), finished)
+            self.assertCountEqual(cnf_clauses_of(objs["un" + stand]), [[part] for part in finished])
+            for site, part in zip(sites, finished):
+                self.assertEqual(reg.resolve_native_class(site), "city_buildsite_base", site)
+                self.assertEqual(objs[site][7], [True])
+                self.assertEqual(objs[site][680], [stand])
+                self.assertIn(site, qtags_of(objs[part]))
+                self.assertNotIn(part, qtags_of(objs[site]))
+        plist, anchors = load_textures_plist_with_anchor_presence(self.p1_dir / "textures_2_png.plist")
+        drawings = hierarchy.read_text(encoding="utf-8")
+        for mission in reg.global_configs["spaceport_config"]["missions"].values():
+            for name in mission["prototypes"] + mission["buildings"]:
+                self.assertIn(name, objs, name)
+            for name in mission["prototypes"]:
+                self.assertEqual(objs[name][59], ["unlocked_spacecraft_prototype_place"])
+                self.assertTrue(re.search(rf"^    {re.escape(name)}: +\"[^\"]+\"", drawings, re.M), name)
+        prereq = "space_research_center_buildsite"
+        for place, native in (
+            ("rocket_body_cs12_prototype_place", "city_buildsite_base"),
+            ("cargo_rocket_airframe_factory_place", "spaceships_parts_factory"),
+            ("rocket_engine_cs12_prototype_place", "city_buildsite_base"),
+            ("cargo_rocket_engine_factory_place", "spaceships_parts_factory"),
+            ("cargo_rocket_launch_pad_place", "spaceport_launching_pad"),
+            ("cargo_rocket_assembly_factory_place", "rocket_assembly_factory"),
+        ):
+            self.assertEqual(cnf_clauses_of(objs[place]), [[prereq]], place)
+            site, = targets_of(objs[place])
+            self.assertEqual((objs[place][65], objs[place][66]), (objs[site][65], objs[site][66]))
+            prereq, = objs[site][69]
+            self.assertEqual(reg.resolve_native_class(prereq), native, prereq)
+            if native != "city_buildsite_base":
+                for name in (place, site, prereq):
+                    texture = objs[name][44][0] + "_v1"
+                    self.assertIn(texture, anchors, name)
+                    self.assertTrue(texture in drawings, texture)
+                    png = self.inputs["asset_cache_icity"] / (texture + ".png")
+                    if not png.is_file():
+                        self.skipTest(f"Missing read-only cargo texture: {png}")
+                    with png.open("rb") as stream:
+                        self.assertEqual(struct.unpack(">II", stream.read(24)[16:24]), plist[texture][1], name)
+        self.assertEqual(reg.production_slot_grants(prereq, "on_replace"),
+                         {"rocket_engine_production_slot": 1, "rocket_body_production_slot": 1})
+        slot = reg.spaceport_slot("cargo_rocket_item1_contract")
+        self.assertEqual(slot, "cargo_rocket_production_slot")
+        self.assertIsNone(reg.spaceport_slot("chair_production"))
+        self.assertIsNone(reg.spaceport_slot("atmospheric_sounders_item1_contract"))
+        self.assertEqual(reg.production_slot_grants("cargo_rocket_launching_pad_stage1", "on_replace"), {slot: 1})
+        self.assertEqual(reg.production_slot_grants("launch_cargo_rocket1_contract", "put"), {slot: 1})
+
     def test_room0_independent_landmarks_factories_reachability_and_purity(self) -> None:
         objs = self.adp_objs
         raw_objs = self.raw_objs
@@ -4216,6 +4330,10 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
 
         p1_zip = self.p1_dir / "client_images_update.city32@2x.zip"
         p1_zip.write_bytes(sqa1_to_zip(raw_fb.read_bytes()))
+        page = "spaceport_rocket_assembly_page.lua"
+        with zipfile.ZipFile(p1_zip) as update, zipfile.ZipFile(baseline_apk) as apk:
+            self.assertIn(b"boosters_utils", update.read(page))
+            self.assertNotIn(b"boosters_utils", apk.read("assets/" + page))
 
         def _count_slate(zp: Path) -> tuple[int, int, int]:
             json_files = 0
@@ -4261,6 +4379,8 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
 
         with zipfile.ZipFile(p1_zip, "r") as zf:
             names = set(zf.namelist())
+            self.assertNotIn(page, names)
+            self.assertIn(b"networks().is_available_share_requests", zf.read("space_mission_complete_dlg.lua"))
             self.assertNotIn("beltway_map_dlg.lua", names)
             self.assertNotIn("petroleum_pumping_station_page.lua", names)
             self.assertNotIn("petroleum_pumping_station_bubble.lua", names)

@@ -1474,6 +1474,9 @@ class CatalogRegistry:
         self._military_enginery_pool.sort(key=lambda item: (item["level"], item["type_id"]))
         self._launch_contract_to_rocket: dict[str, dict[str, Any]] = {}
         self._spaceport_missions: dict[str, dict[str, Any]] = {}
+        # Key 11416 is also used by furniture and research contracts. Bound
+        # the slot lifecycle to products in the spaceport assembly recipes.
+        spaceport_products: set[str] = set()
         for cfg_key in ("spaceport_config", "research_base_config"):
             cfg = self.global_configs.get(cfg_key)
             if not isinstance(cfg, dict):
@@ -1483,9 +1486,17 @@ class CatalogRegistry:
                     self._spaceport_missions[str(mname)] = dict(mspec)
             for rname, rspec in (cfg.get("rockets") or {}).items():
                 if isinstance(rspec, dict):
+                    if cfg_key == "spaceport_config":
+                        assembly = self.get_item(str(rspec.get("assembly_contract") or ""))
+                        spaceport_products.add(rname)
+                        spaceport_products.update(assembly.get("consume_items") or [])
                     lc = str(rspec.get("launch_contract") or "").strip()
                     if lc:
                         self._launch_contract_to_rocket[lc] = {"rocket_name": str(rname), **rspec}
+        self._spaceport_slots = frozenset(
+            entry["production_slot"] for entry in self.legacy_objects.values()
+            if entry.get("production_slot") and entry.get("produce_item") in spaceport_products
+        )
         self._room_resource_names: frozenset[str] = frozenset(
             str(k) for k in (self.global_configs.get("room_resources") or {}).keys()
         ) | frozenset(
@@ -1681,6 +1692,20 @@ class CatalogRegistry:
 
     def is_spaceport_launching_pad(self, type_name: str) -> bool:
         return self.superclass(type_name) in SPACEPORT_LAUNCH_PAD_SUPERCLASSES
+
+    def spaceport_slot(self, contract_name: str) -> str | None:
+        slot = self.get_item(contract_name).get("production_slot")
+        return slot if slot in self._spaceport_slots else None
+
+    def production_slot_grants(self, type_name: str, action: str) -> dict[str, int]:
+        """Deterministic slot returns from an upgraded facility or a launch."""
+        rules = self.get_item(type_name).get("action_rules") or []
+        return {
+            delta["item"]: delta["qty"]
+            for delta in (rules[0].get(action, []) if rules else [])
+            if delta.get("item") in self._spaceport_slots and delta.get("qty", 0) > 0
+            and not delta.get("roll") and not delta.get("req_unlocker")
+        }
 
     def is_conveyor_factory(self, type_name: str) -> bool:
         return self.superclass(type_name) in CONVEYOR_FACTORY_SUPERCLASSES
