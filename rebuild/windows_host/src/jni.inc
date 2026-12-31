@@ -118,7 +118,15 @@ void Machine::jniTrap() {
     case 171: {
         auto o = java.get(receiver);
         check(o && o->type.starts_with("["), "GetArrayLength");
-        r[0] = o->type == "[B" ? u32(o->bytes.size()) : u32(o->elements.size());
+        if (o->type.starts_with("[L"))
+            r[0] = u32(o->objects.size());
+        else
+            r[0] = o->type == "[B" ? u32(o->bytes.size()) : u32(o->elements.size());
+        break;
+    }
+    case 173: {
+        auto array = java.expect(receiver, "[Ljava/lang/Object;");
+        r[0] = java.ref(array->objects.at(p));
         break;
     }
     case 176:

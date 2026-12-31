@@ -6,6 +6,7 @@ struct Pending {
     u32 cpsr, fpscr, control;
 };
 #include "state.h"
+#include "bank.h"
 #include "assets.h"
 #include "cooperative.h"
 #include "network.h"
@@ -34,6 +35,8 @@ struct Machine {
     u64 lcg = 0x1234abcd330eULL;
     Options opt;
     Java java;
+    OfflineBank bank;
+    void dispatchBank();
     VirtualFiles files;
     LocalNet network;
     PendingCommands commands;

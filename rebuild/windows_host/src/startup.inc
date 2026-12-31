@@ -120,8 +120,12 @@ u32 Machine::invoke(const string& name, vector<u32> args, bool isStatic, u16stri
     const auto prevRuns = runs, prevCalls = jniCount, prevSize = bus.used;
     stage = name;
     tracing = opt.verbose;
-    local = name.starts_with("PlatformUI.") ? java.singleton(PLATFORM)
-                                            : isStatic ? java.cls(GAME) : java.ref(java.game);
+    if (name.starts_with("PlatformUI."))
+        local = java.singleton(PLATFORM);
+    else if (name.starts_with("InAppPurchase."))
+        local = java.singleton(IAP);
+    else
+        local = isStatic ? java.cls(GAME) : java.ref(java.game);
     const auto inRegs = min<size_t>(args.size(), 2);
     array<u32, 4> regs{bus.envBase, local};
     copy_n(args.begin(), inRegs, regs.begin() + 2);
@@ -213,6 +217,7 @@ void Machine::until(const string& goal) {
         costs.frameTag = k + 1;
         const auto start = chrono::steady_clock::now();
         if (opt.window) dispatchInput();
+        dispatchBank();
         auto request = opt.ta ? checkControl() : string{};
         if (request == "stop") {
             controlAck(request);
@@ -306,6 +311,7 @@ void Machine::finishSession() {
         u64 renders = 0;
         while (elapsed() < 8000) {
             auto t = chrono::steady_clock::now();
+            dispatchBank();
             auto before = runs;
             invoke("nativeGLRender");
             if (opt.metrics) dispatches.drainRender += runs - before;
@@ -319,7 +325,7 @@ void Machine::finishSession() {
                        commands.visits);
                 prev = mask;
             }
-            if (commands.drained(mask, elapsed())) break;
+            if (bank.pending.empty() && commands.drained(mask, elapsed())) break;
         }
         printf("drain done ms=%lld queues=%d quiet=%d dispatches=%llu renders=%llu\n",
                static_cast<long long>(elapsed()), prev, commands.quiet, commands.visits, renders);

@@ -54,10 +54,11 @@ class PipelineTests(TestCase):
     def test_cpu_costs_reconcile_by_phase_and_against_dispatches(self):
         m = PipelineMetrics()
         m.observe(
-            "profile exits=10 timed=10 rate=1 period=0 hits=0 runs32=10 interrupted=0 phases=2 camera_entries=1"
+            "profile exits=11 timed=11 rate=1 period=0 hits=0 runs32=11 interrupted=0 phases=2 camera_entries=1"
         )
         m.observe("dispatches render=2 idle=1 cityCamera=1 drain_render=1 drain_idle=0 pause_idle=1")
         m.observe("leave PlatformUI.nativeOnEditorTextChange runs=1 ticks=15")
+        m.observe("leave InAppPurchase.nativePurchaseComplete runs=1 ticks=25")
         m.observe("leave nativeOnPause runs=2 ticks=40")
         m.observe("leave nativeOnStop runs=1 ticks=30")
         with TemporaryDirectory() as tmp:
@@ -76,6 +77,7 @@ class PipelineTests(TestCase):
                     ("idle", 0, 1, idle_role, 5, 1),
                     ("cityCamera", 1, 2, "main", camera, 1),
                     ("PlatformUI.nativeOnEditorTextChange", 1, 2, "main", 3, 1),
+                    ("InAppPurchase.nativePurchaseComplete", 1, 2, "main", 3, 1),
                     (drain, 2, 2, "main", 3, 1),
                     ("nativeOnPause", 2, 2, "main", 3, 2),
                     ("pause_idle", 2, 2, "guest", 5, 1),

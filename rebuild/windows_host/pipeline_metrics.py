@@ -6,6 +6,9 @@ from dataclasses import dataclass, field
 from elf407 import check
 from profile_run import records
 
+JNI_ENTRIES = ("native", "PlatformUI.native", "InAppPurchase.native")
+JNI_RETURNS = tuple("leave " + prefix for prefix in JNI_ENTRIES)
+
 
 @dataclass
 class PipelineMetrics:
@@ -17,9 +20,7 @@ class PipelineMetrics:
             entry = "constructors" if line.startswith("init_array") else "JNI_OnLoad"
             self.entry_calls[entry] += int(line.split(" runs=", 1)[1].split()[0])
             return
-        if line.startswith(("leave native", "leave PlatformUI.native")) and not line.startswith(
-            "leave nativeGLRender "
-        ):
+        if line.startswith(JNI_RETURNS) and not line.startswith("leave nativeGLRender "):
             _, entry, runs, *_ = line.split()
             self.entry_calls[entry] += int(runs.removeprefix("runs="))
             return
@@ -53,7 +54,7 @@ class PipelineMetrics:
         for (stage, start, end), values in windows.items():
             check(0 <= start <= end <= frames + 1, f"invalid {stage} frame range")
             check(
-                stage in expected or (interrupted and stage.startswith(("native", "PlatformUI.native"))),
+                stage in expected or (interrupted and stage.startswith(JNI_ENTRIES)),
                 f"unknown phase {stage}",
             )
             actual[stage] += values["calls"]

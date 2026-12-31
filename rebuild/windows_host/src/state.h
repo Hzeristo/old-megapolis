@@ -143,12 +143,14 @@ inline u16string decodeModified(const string& s) {
 }
 constexpr auto GAME = "com/socialquantum/acountry/GameMain";
 constexpr auto PLATFORM = "com/socialquantum/acountry/PlatformUI";
+constexpr auto IAP = "com/socialquantum/acountry/iap/InAppPurchase";
 struct Object {
     string type;
     u16string text;
     vector<u8> bytes;
     vector<u32> elements;
     map<string, shared_ptr<Object>> dictionary;
+    vector<shared_ptr<Object>> objects;
     span<u8> arrayBytes() {
         if (type == "[B") return bytes;
         check(type == "[I", "unsupported primitive array");

@@ -1,5 +1,6 @@
 """Run from rebuild/windows_host with python -B -m unittest discover -s tests -v."""
 
+import json
 import os
 from contextlib import redirect_stderr
 from io import StringIO
@@ -385,6 +386,7 @@ class LocalIntegration(TestCase):
         atomics = "inline" if mode == "inline" else "callback"
         self.assertIn(f"memory mode={memory}".encode(), done.stdout)
         self.assertIn(f"exclusive mode={atomics}".encode(), done.stdout)
+        return done.stdout
 
     def test_no_game_required_assembly_and_host_checks(self):
         exe = host.BIN / "win64/city_host.exe"
@@ -392,7 +394,21 @@ class LocalIntegration(TestCase):
         self.need(exe, guest)
         for mode, env in self.memory_modes():
             with self.subTest(mode=mode):
-                self.check_native(exe, guest, "--test", mode, env)
+                output = self.check_native(exe, guest, "--test", mode, env)
+                receipts = [
+                    json.loads(line.removeprefix(b"test receipt "))
+                    for line in output.splitlines()
+                    if line.startswith(b"test receipt ")
+                ]
+                products = ["com.socialquantum.acity.sq.3mega", "com.socialquantum.acity.350000coins"]
+                self.assertEqual(len({r["orderId"] for r in receipts}), len(products))
+                for receipt, product in zip(receipts, products, strict=True):
+                    data = json.loads(receipt["signedData"])
+                    self.assertEqual(data["productId"], product)
+                    self.assertEqual(data["orderId"], receipt["orderId"])
+                    self.assertEqual(data["purchaseToken"], "local_token_" + receipt["orderId"])
+                    self.assertEqual(data["purchaseState"], 0)
+                    self.assertEqual(receipt["signedData_signature"], "local_offline_sig")
 
     def test_apk_scene_index_reorders_moves_resizes_and_grows(self):
         exe = host.BIN / "win64/city_host.exe"
@@ -473,6 +489,11 @@ class LocalIntegration(TestCase):
                 dex,
             )
             self.assertIn("GetMethodID com/socialquantum/acountry/GameMain.nativeGLRender()Z", dex)
+            iap = "GetMethodID com/socialquantum/acountry/iap/InAppPurchase."
+            self.assertIn(iap + "queryPrices(Ljava/lang/String;)Z", dex)
+            self.assertIn(iap + "purchase(Ljava/lang/String;)Z", dex)
+            self.assertIn(iap + "nativeOnLoadPrices(" + "Ljava/util/HashMap;" * 3 + ")V", dex)
+            self.assertIn(iap + "nativePurchaseComplete(" + "Ljava/lang/String;" * 3 + ")Z", dex)
             with TemporaryDirectory() as d:
                 test = Path(d) / "image.so"
                 test.write_bytes(blob)
@@ -483,7 +504,7 @@ class LocalIntegration(TestCase):
             methods = {
                 s.split()[-1]
                 for s in text.splitlines()
-                if re.search(r" Java_com_socialquantum_acountry_(?:GameMain|PlatformUI)_", s)
+                if re.search(r" Java_com_socialquantum_acountry_(?:GameMain|PlatformUI|iap_InAppPurchase)_", s)
             }
             va = int(re.search(r"\(INIT_ARRAY\)\s+0x([a-f\d]+)", text).group(1), 16)
             filepos = next(

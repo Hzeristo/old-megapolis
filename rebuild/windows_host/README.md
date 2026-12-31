@@ -19,6 +19,8 @@
 
 默认帧缓冲为 2560×1440，`-FourK` 使用 3840×2160，并相应缩小 HUD。窗口会等比适配当前屏幕，F10 保存完整帧缓冲。全屏不会更改 Windows 的显示模式。全景同时加载的建筑多，帧率和响应速度会随视野变化。
 
+点击左上角的钱币或城市币余额打开对应的[单机银行](../../notes/COMPONENT-SPEC.md#offline-bank)分页，也可以点下方的「添加钱币和城市币」。各档显示 `$0.00`，点击购买后直接在当前存档入账，不涉及真实扣款。
+
 两个桌面入口默认按窗口启动时所在屏幕的刷新率限帧，上限 240，读取不到则用 60。可用 `-Fps 60` 等整数固定目标，`-Fps 0` 取消限帧，帧间仍调度资源线程。直接运行 Python 时默认 60，`--fps auto` 与桌面入口一致。日志中的 FPS 统计主循环吞吐量，屏幕实际刷新和输入延迟需要另测。
 
 | 操作 | 效果 |
@@ -73,7 +75,7 @@ ANGLE 将客户端 GLES 调用交给 D3D11。[显存管理](src/texture.h)按实
 
 - 需要 Windows x64、PowerShell 7、Python 3.12+、D3D11、Android SDK 的 `emulator/lib64/gles_angle`、NDK `21.4.7075529`。无需启动 Android 模拟器或 scrcpy。Python 仅使用标准库和仓库模块。
 - 本地输入为 `rebuild/local_service/data/` 下的 `Megapolis_4.07_fast_texture_load_signed.apk`、`rev83782-test-static-root/`、`city_items_407_catalog.json`、`cdn_rev83782_asset_cache/` 和存档。APK 必须与 [0013 登记](../native_layer/patches/0013-fast-texture-load.json)一致。宿主不会下载游戏内容。
-- 需要 Git、Visual Studio x64 C++ 工具链、CMake、Ninja、Boost 头文件、libpng 与 zlib 的静态库。本机使用 `D:\Android\Sdk` 和 `D:\anaconda3\Library` 中的头文件、库及 `bin\liblz4.dll`。找不到 LZ4 时继续使用 ARM 编解码。缺少产物或原生源更新时启动器自动构建，`-Rebuild` 可强制调用构建脚本。
+- 需要 Git、Visual Studio x64 C++ 工具链、CMake、Ninja、含 Boost.JSON 的 Boost 头文件、libpng 与 zlib 的静态库。本机使用 `D:\Android\Sdk` 和 `D:\anaconda3\Library` 中的头文件、库及 `bin\liblz4.dll`。找不到 LZ4 时继续使用 ARM 编解码。缺少产物或原生源更新时启动器自动构建，`-Rebuild` 可强制调用构建脚本。
 
 ```powershell
 pwsh -NoProfile -File .\rebuild\windows_host\build.ps1

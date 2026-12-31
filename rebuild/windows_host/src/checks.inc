@@ -1326,6 +1326,41 @@ static void testCloseDuringSubmit(Bus& b) {
     puts("PASS late command, in-flight and acknowledgement at close");
 }
 
+static void testOfflineBank(Machine& m) {
+    auto& java = m.java;
+    auto& r = m.cpu.Regs();
+    auto call = [&](const string& name, const string& desc, const string& arg = {}) {
+        const u32 slot = desc == "()I" ? 49 : 37;
+        java.slots[slot] = slot == 49 ? "CallIntMethod" : "CallBooleanMethod";
+        const u32 id = java.next += 4;
+        java.members.emplace(id, Member{IAP, name, desc, false});
+        r[15] = GATE + slot * 4 + 2;
+        r[3] = java.str(arg);
+        check(m.javaMethod(IAP, name, java.singleton(IAP), id), "missing bank method " + name);
+        java.members.erase(id);
+        java.clearLocals();
+        return r[0];
+    };
+    check(call("isPurchaseAvailable", "()I") == 0 && call("isQueryPricesSupported", "()Z") == 1,
+          "bank availability and price support");
+    const string signature = "(Ljava/lang/String;)Z";
+    for (const auto* bad : {"{", "{}", R"({"list":false})", R"({"list":["",null]})"})
+        check(!call("queryPrices", signature, bad), "invalid price list accepted");
+    check(!call("purchase", signature, "") && m.bank.pending.empty(), "invalid bank callback queued");
+    check(call("queryPrices", signature, R"({"list":["coins","bucks","coins",""]})") &&
+              call("purchase", signature, "com.socialquantum.acity.sq.3mega") &&
+              call("purchase", signature, "com.socialquantum.acity.350000coins"),
+          "offline bank request");
+    auto& events = m.bank.pending;
+    check(events.size() == 3 &&
+              get<OfflineBank::Prices>(events.front()) == OfflineBank::Prices{"coins", "bucks"},
+          "deferred bank prices");
+    events.pop_front();
+    for (const auto& event : events)
+        printf("test receipt %s\n", get<OfflineBank::Purchase>(event).transaction.c_str());
+    events.clear();
+}
+
 static void testServices(Machine& m) {
     {
         const string q = "execute_command : pick";
@@ -1456,6 +1491,7 @@ static void testServices(Machine& m) {
     invoke(22, global, 0);
     check(m.java.refs.empty(), "global ref leak");
     puts("PASS UTF-16/modified UTF-8, JNI string pinning and reference lifetime");
+    testOfflineBank(m);
     m.setupStdio();
     auto path = b.text("/virtual");
     r[0] = path;

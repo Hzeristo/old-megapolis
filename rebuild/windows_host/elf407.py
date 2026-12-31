@@ -26,8 +26,11 @@ OBJECTS = {
     "_ctype_": 0x60420000,
     "__sF": 0x60430000,
 }
-METHOD = "Java_com_socialquantum_acountry_GameMain_"
-PLATFORM = "Java_com_socialquantum_acountry_PlatformUI_"
+JNI_CLASSES = {
+    "Java_com_socialquantum_acountry_GameMain_": "",
+    "Java_com_socialquantum_acountry_PlatformUI_": "PlatformUI.",
+    "Java_com_socialquantum_acountry_iap_InAppPurchase_": "InAppPurchase.",
+}
 ABI = "lib/armeabi-v7a/libaCity.so"
 
 
@@ -124,7 +127,7 @@ def relocate(b, bias, leaves=False):
     )
     init, slots = tags[25], tags[27] // 4
     check(init == sh[".init_array"].vaddr and slots * 4 == sh[".init_array"].size, "init table mismatch")
-    exports, imports, symbols = {}, [], []
+    exports, methods, imports, symbols = {}, {}, [], []
     (n,) = unpack_from("<I", mem, tags[4] + 4)
     for i in range(n):
         st, val, _, info, _, section = unpack_from("<IIIBBH", mem, tags[6] + i * 16)
@@ -132,8 +135,13 @@ def relocate(b, bias, leaves=False):
         name = mem[start : mem.index(0, start, tags[5] + tags[10])].decode()
         if section:
             val += 0 if section == 0xFFF1 else bias
-            if name.startswith((METHOD, PLATFORM)) or name in ("JNI_OnLoad", "_ZSt15set_new_handlerPFvvE"):
+            if name in ("JNI_OnLoad", "_ZSt15set_new_handlerPFvvE"):
                 exports[name] = val
+            elif name.startswith("Java_"):
+                for prefix, owner in JNI_CLASSES.items():
+                    if name.startswith(prefix):
+                        methods[owner + name[len(prefix) :]] = val
+                        break
         elif i and info & 15 == 2:
             val = GATES + 4 * len(imports) + 1
             if leaves:
@@ -171,10 +179,6 @@ def relocate(b, bias, leaves=False):
             pack("<5I", bias + init, slots, exports["JNI_OnLoad"], 0, exports["_ZSt15set_new_handlerPFvvE"]),
             text("\n".join(maps) + "\n"),
         ]
-    )
-    methods = {k[len(METHOD) :]: v for k, v in exports.items() if k.startswith(METHOD)}
-    methods.update(
-        {"PlatformUI." + k[len(PLATFORM) :]: v for k, v in exports.items() if k.startswith(PLATFORM)}
     )
     parts.append(pack("<I", len(methods)))
     for k, v in methods.items():

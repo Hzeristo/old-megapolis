@@ -187,9 +187,24 @@ bool Machine::javaMethod(const string& type, const string& method, u32 self, u32
         r[0] = r[1] = 0;
         return true;
     }
-    if (type == "com/socialquantum/acountry/iap/InAppPurchase" &&
-        (method == "queryPrices" || method == "isQueryPricesSupported" || method == "isPurchaseAvailable")) {
-        r[0] = 0;
+    if (type == IAP) {
+        if (method == "isPurchaseAvailable" && m.desc == "()I")
+            r[0] = 0; // PaymentSystemGP_R3 returns status OK.
+        else if (method == "isQueryPricesSupported" && m.desc == "()Z")
+            r[0] = 1;
+        else if ((method == "queryPrices" || method == "purchase") && m.desc == "(Ljava/lang/String;)Z") {
+            const auto value = argument(0);
+            const auto text = value ? utf8(java.expect(value, "java/lang/String")->text) : string{};
+            r[0] = method == "queryPrices" ? bank.queryPrices(text) : bank.purchase(text);
+            if (!r[0]) fprintf(stderr, "offline bank rejected %s\n", method.c_str());
+        } else
+            return false;
+        return true;
+    }
+    if (type == "java/util/Set" && method == "toArray" && m.desc == "()[Ljava/lang/Object;") {
+        auto keys = make_shared<Object>(Object{"[Ljava/lang/Object;"});
+        keys->objects = java.expect(self, "java/util/Set")->objects;
+        r[0] = java.ref(keys);
         return true;
     }
     if (type == "com/socialquantum/acountry/socnetapi/NetworkFactory") {
@@ -236,7 +251,12 @@ bool Machine::javaMethod(const string& type, const string& method, u32 self, u32
             r[0] = u32(mapp.size());
         else if (method == "clear")
             mapp.clear();
-        else if (method == "get") {
+        else if (method == "keySet" && m.desc == "()Ljava/util/Set;") {
+            auto keys = make_shared<Object>(Object{"java/util/Set"});
+            for (const auto& [key, value] : mapp)
+                keys->objects.push_back(make_shared<Object>(Object{"java/lang/String", decodeModified(key)}));
+            r[0] = java.ref(keys);
+        } else if (method == "get") {
             auto k = mapp.find(java.stringAt(argument(0)));
             r[0] = k == mapp.end() ? 0 : java.ref(k->second);
         } else
@@ -279,4 +299,30 @@ bool Machine::javaMethod(const string& type, const string& method, u32 self, u32
         return true;
     }
     return false;
+}
+
+void Machine::dispatchBank() {
+    // A callback can itself trigger another Java request. Defer that to the next frame.
+    for (auto left = bank.pending.size(); left; --left) {
+        auto event = move(bank.pending.front());
+        bank.pending.pop_front();
+        if (auto products = get_if<OfflineBank::Prices>(&event)) {
+            auto priceMap = [&](const char16_t* text) {
+                auto result = make_shared<Object>(Object{"java/util/HashMap"});
+                auto value = make_shared<Object>(Object{"java/lang/String", text});
+                for (const auto& sku : *products)
+                    result->dictionary.emplace(modified(unicode(sku)), value);
+                return java.ref(result);
+            };
+            invoke("InAppPurchase.nativeOnLoadPrices",
+                   {priceMap(u"$0.00"), priceMap(u"0.00"), priceMap(u"USD")});
+            printf("offline bank prices=%zu\n", products->size());
+        } else {
+            const auto& purchase = get<OfflineBank::Purchase>(event);
+            const auto accepted =
+                invoke("InAppPurchase.nativePurchaseComplete",
+                       {java.str(unicode(purchase.product)), java.str(unicode(purchase.transaction)), java.str("3")});
+            printf("offline bank product=%s accepted=%u\n", purchase.product.c_str(), accepted & 255);
+        }
+    }
 }
