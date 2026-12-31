@@ -59,11 +59,12 @@ JSON 客户端 ── server.py ──────────────┤
 
 <a id="spaceport"></a>
 
-**航天港原型与生产槽**
+**航天港原型、生产槽与货运火箭铁路**
 
 - `spaceport_prototype_buildsite_base:15190` 优先于对象名直挂的无版本 `terrain_base`。展台的 `11426 → 11427` 提供零件清单。`spaceport_config` 内 `11447 → 11448`（`0x015b0d28`）查工地名，完工对象保留工地标签，`680` 回指实际展台。工厂解锁和展台切换只认完工标签。原型本身使用透明占位图，壳体厂在壳体原型完工后自动生成。
 - 任务奖励按对象名查 `11429` 的建筑和 `11431` 的解锁展台，`custom_build_icons` 沿用对应经典图标。更新包移除依赖 `boosters_utils` 的总装页，由 APK 自带脚本接管。任务完成页在缺少分享接口时直接结束领奖。
 - 只有航天港总装配方及其零件使用目录的 `11416` 生产槽。装配厂与发射台升至一级时按 `on_replace` 发放零件槽和整箭槽。领取成品扣对应槽，无槽时保留待领取合同。总装开工扣零件，领取整箭归还零件槽，发射消耗整箭并归还整箭槽。数量保存在 `inventory`，材料命令内联完工和重复回包都同步 `<barn>`。
+- 货运火箭铁路由 Room 0 的 `railroad → map.train` 生成，不写入存档。`spaceport_cargo1/2/3` 的七个模板按 `cargo_rocket_assembly_factory_*` 的点位、工地和完工阶段显示。壳体厂、发动机厂两线须与 `cosmo` 地表已有的轨道重合。发射台方向的第 1、2 种轨块取 `custom_images`，第 3 种取物品表 `key 44`。校准时用装配厂和发射台的 `_bg` 轨端，按相同位移更新各自的主图、顶层和动画锚点。逐格验证沿 X 轴的投影步长与轨道中心线见[静态门禁](../rebuild/local_service/tests/test_static_adaptation.py)。
 
 <a id="class-factory"></a>
 

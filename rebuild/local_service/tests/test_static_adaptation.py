@@ -1417,6 +1417,21 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         self.assertEqual(objs["noahs_ark_buildsite_real"][46], [28])
         self.assertEqual(objs["noahs_ark_stage2"][31], [2_200])
 
+    def test_spaceport_rail_gate_is_local_to_cargo_templates(self) -> None:
+        src, dst = self.root / "raw.yml", self.root / "out.yml"
+        old = "cargo_rocket_assembly_factor2_stage1"
+        new = "cargo_rocket_assembly_factory_stage1"
+        block = (
+            '  - &spaceport_cargo3_railroad_template1\n    type: "fake"\n'
+            '#    level: 30\n    require:\n      - "' + old + '"\n'
+        )
+        other = block.replace("cargo3", "manned3")
+        src.write_text("railroad_templates:\n" + block + other, encoding="utf-8")
+        adapt_city_options_for_407(src, dst)
+        self.assertIn(block.replace(old, new) + other, dst.read_text(encoding="utf-8"))
+        adapt_city_options_for_407(dst, src)
+        self.assertEqual(src.read_bytes(), dst.read_bytes())
+
     def test_options_and_quests_and_earth_synthetic(self) -> None:
         o_src = self.root / "options.yml"
         o_p1 = self.root / "options_407.yml"
@@ -1824,7 +1839,12 @@ class AbbaAdapterSyntheticTests(unittest.TestCase):
         #    rebaked earth_0_z_0_* PNG records in sorted order) + Pass-2 idempotency
         plist_p = self.root / "textures_2_png.plist"
         no_k19_nb = b"back_no_anc\x00"
-        no_k19_rec = bytearray([0x40, 2]) + struct.pack("<HB", 12, 0x47) + bytes([len(no_k19_nb)]) + no_k19_nb + struct.pack("<HBBii", 20, 0x49, 8, 80, 50)
+        # Animation metadata precedes dimensions even when the anchor is omitted.
+        no_k19_rec = _encode_abba2_dict([
+            (12, bytes([0x47, len(no_k19_nb)]) + no_k19_nb),
+            (22, _encode_abba2_dict([(24, b"\x47\x06plist\x00")])),
+            (20, struct.pack("<BBii", 0x49, 8, 80, 50)),
+        ])
         base_pl = bytearray(build_abba3_plist({"demo_tex_v1": ((-10, 20), (64, 64)), "untouched_v1": ((5, 5), (32, 32))}))
         base_pl += struct.pack("<H", len(no_k19_rec)) + no_k19_rec
         plist_p.write_bytes(bytes(base_pl))
@@ -3321,6 +3341,75 @@ class StaticSnapshotIntegrationTests(unittest.TestCase):
         self.assertIsNone(reg.spaceport_slot("atmospheric_sounders_item1_contract"))
         self.assertEqual(reg.production_slot_grants("cargo_rocket_launching_pad_stage1", "on_replace"), {slot: 1})
         self.assertEqual(reg.production_slot_grants("launch_cargo_rocket1_contract", "put"), {slot: 1})
+
+    def test_spaceport_cargo_tracks_follow_the_assembly_chain_and_meet_the_overlay(self) -> None:
+        raw_plist = self.inputs["raw_items"].parent / "iCity" / "textures_2.plist"
+        if not raw_plist.is_file():
+            self.skipTest(f"Missing read-only texture index: {raw_plist}")
+        plist = self.p1_dir / "spaceport.plist"
+        shutil.copyfile(raw_plist, plist)
+        patch_textures_plist_anchors(plist)
+        textures, anchors = load_textures_plist_with_anchor_presence(plist)
+        before = self.inputs["raw_opts"].read_text(encoding="utf-8")
+        after = (self.p1_dir / "city_options_407.yml").read_text(encoding="utf-8")
+        hierarchy = (self.p1_dir / "city_hierarchy_407.yml").read_text(encoding="utf-8")
+        custom = dict(re.findall(r'^    (spaceport_cargo\d_railroad\d): "(\w+)"', hierarchy, re.M))
+        track = re.compile(r'<<: \*(spaceport_cargo[123]_railroad_template\d)\s+pos: \[(-?\d+),\s*(-?\d+)\]')
+        tiles = track.findall(before)
+        self.assertTrue(tiles)
+        self.assertEqual(track.findall(after), tiles)
+        place = "cargo_rocket_assembly_factory_place"
+        site, = targets_of(self.adp_objs[place])
+        stages = {place, site, site + "_real"}
+        while self.adp_objs[site].get(69):
+            site, = self.adp_objs[site][69]
+            stages.add(site)
+        sprites = {}
+        for template in {name for name, _, _ in tiles}:
+            block = after.split("&" + template + "\n", 1)[1].split("\n\n", 1)[0]
+            gate = block.split("require:", 1)[1].split("feature:", 1)[0]
+            self.assertEqual(set(re.findall(r'^\s*- "(\w+)"', gate, re.M)), stages, template)
+            name = re.search(r'class: "(\w+)"', block)[1]
+            self.assertEqual(self.adp_objs[name][59], ["spaceport_railroad"])
+            sprites[template] = custom.get(name, self.adp_objs[name][44][0]) + "_v1"
+
+        # A tile step along +X is (50,25) px. 2*y-x is invariant along
+        # the rail centreline. Reference points are measured on the baked
+        # cosmo strips in local overlay pixels, independent of plist anchors.
+        room = json.loads((self.p1_dir / "city_earth_407.dat").read_bytes())["descriptor"]["rooms"][0]
+        left, top, _, _ = room["overlays"]["cosmo"]["rect"]
+        size = room["common"]["tile"]
+        centres = {185: (935, 3460), 189: (1135, 3360), 187: (415, 3069)}
+        paths = defaultdict(list)
+        for template, x, y in tiles:
+            sprite = sprites[template]
+            self.assertIn(sprite, anchors)
+            (ax, ay), (w, h) = textures[sprite]
+            px, py = centres[int(y)]
+            line = 2 * (top * size + py - 11439) - (left * size + px - 15653)
+            self.assertAlmostEqual(-100 * int(y) + h - 2 * ay - w / 2 + ax, line, delta=4, msg=sprite)
+            paths[int(y)].append(50 * (int(x) + int(y)) - ax + w / 2)
+        self.assertEqual(set(paths), set(centres))
+        for xs in paths.values():
+            xs.sort()
+            for left_x, right_x in zip(xs, xs[1:]):
+                self.assertAlmostEqual(right_x - left_x, 50, delta=2)
+        # The background's last two rail ties meet the start of the baked
+        # strips. Test both axes so translating an entire track still fails.
+        for stage in (1, 2, 3):
+            factory = f"cargo_rocket_assembly_factory_stage{stage}"
+            obj = self.adp_objs[factory]
+            x, y = obj[65][0], obj[66][0]
+            (ax, ay), (w, h) = textures[factory + "_bg"]
+            for lane, dx, dy in ((185, 235, 20), (189, 35, 120)):
+                px, py = centres[lane]
+                self.assertAlmostEqual(50 * (x + y) - ax + w - dx, left * size + px - 15653, delta=3)
+                self.assertAlmostEqual(25 * (x - y) - ay + h - dy, top * size + py - 11439, delta=3)
+        pad = self.adp_objs["cargo_rocket_launching_pad_stage1"]
+        (ax, ay), _ = textures["cargo_rocket_launching_pad_stage1_bg"]
+        pad_exit = 50 * (pad[65][0] + pad[66][0]) - ax + 726
+        self.assertAlmostEqual(paths[187][0] - 25, pad_exit, delta=3)
+        self.assertGreater(paths[187][-1], left * size + centres[187][0] - 15653)
 
     def test_room0_independent_landmarks_factories_reachability_and_purity(self) -> None:
         objs = self.adp_objs

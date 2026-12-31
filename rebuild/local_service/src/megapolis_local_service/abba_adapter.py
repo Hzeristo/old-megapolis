@@ -8356,6 +8356,19 @@ def _adapt_room1_prebuilt_railroads(text: str) -> tuple[str, dict[str, int]]:
     return "".join(out_lines), stats
 
 
+def _restore_cargo_rocket_rail_gates(text: str) -> str:
+    """The three cargo lines share an assembly plant, including its construction stages."""
+    template = re.compile(
+        r'^  - &spaceport_cargo[123]_railroad_template\d+[ \t]*\n'
+        r'(?:(?:    |#    )[^\n]*\n)*?    require:[ \t]*\n'
+        r'(?:      - [^\n]+\n)+', re.M,
+    )
+    return template.sub(
+        lambda m: m[0].replace("cargo_rocket_assembly_factor2_", "cargo_rocket_assembly_factory_"),
+        text,
+    )
+
+
 def adapt_city_options_for_407(
     src_path: str | Path,
     dst_path: str | Path,
@@ -8531,6 +8544,7 @@ def adapt_city_options_for_407(
         rebuilt_lines.append(line)
     _flush_zro_extras("\n")
     out = _restore_beltway_route_links("".join(rebuilt_lines))
+    out = _restore_cargo_rocket_rail_gates(out)
     out, r0_bw_stats = _adapt_room0_prebuilt_beltway_roads(out)
     out, r1_rail_stats = _adapt_room1_prebuilt_railroads(out)
 
@@ -11591,6 +11605,54 @@ def adapt_city_quests_for_407(
 # Anchor corrections applied in-place to `iCity/textures_2_png.plist` (`abba\x03`,
 # key 19 = 8-byte `<ii` anchor). Preserves exact record lengths and file size.
 CLASSIC_407_TEXTURES_PLIST_ANCHOR_PATCHES: dict[str, tuple[int, int]] = {
+    # The cosmo overlay already contains the two approaches. At 2x its
+    # rail ends are (+34,+30) from the assembly background. Keep all the
+    # plant layers together and superimpose the fake tiles on the baked rails.
+    "spaceport_railroad1_v1": (59, 103),
+    "spaceport_railroad2_v1": (61, 103),
+    "cargo_rocket_assembly_factory_place_v1": (43, 330),
+    "cargo_rocket_assembly_factory_place_bg": (-27, 156),
+    "cargo_rocket_assembly_factory_buildsite_v1": (-97, 237),
+    "cargo_rocket_assembly_factory_buildsite_bg": (-27, 238),
+    "cargo_rocket_assembly_factory_buildsite_1_d_animation": (-158, -28),
+    "cargo_rocket_assembly_factory_buildsite_2_d_animation": (-34, -30),
+    "cargo_rocket_assembly_factory_buildsite_3_d_animation": (-34, -30),
+    "cargo_rocket_assembly_factory_buildsite_4_d_animation": (-34, -30),
+    "cargo_rocket_assembly_factory_buildsite_5_d_animation": (-541, -180),
+    "cargo_rocket_assembly_factory_stage1_v1": (-27, 215),
+    "cargo_rocket_assembly_factory_stage1_bg": (-27, 215),
+    "cargo_rocket_assembly_factory_stage1_top": (-273, 143),
+    "cargo_rocket_assembly_factory_stage1_d_animation": (-224, -204),
+    "cargo_rocket_assembly_factory_stage2_v1": (-27, 314),
+    "cargo_rocket_assembly_factory_stage2_bg": (-25, 315),
+    "cargo_rocket_assembly_factory_stage2_top": (-217, 138),
+    "cargo_rocket_assembly_factory_stage3_v1": (8, 315),
+    "cargo_rocket_assembly_factory_stage3_bg": (9, 315),
+    "cargo_rocket_assembly_factory_stage3_top": (-225, 182),
+    # The pad background covers the first two tiles. Move the run two
+    # pitches toward the plant and align it to the short baked exit stub.
+    # cargo3 uses custom_images for 1/2 and ABBA key 44 for 3.
+    "spaceport_cargo3_railroad1_v1": (-141, 35),
+    "spaceport_cargo3_railroad2_v1": (-38, 86),
+    "spaceport_railroad3_v1": (-141, 35),
+    "cargo_rocket_launching_pad_place_v1": (285, 400),
+    "cargo_rocket_launching_pad_place_bg": (115, 251),
+    "cargo_rocket_launching_pad_buildsite_v1": (133, 303),
+    "cargo_rocket_launching_pad_buildsite_bg": (176, 303),
+    "cargo_rocket_launching_pad_buildsite_1_d_animation": (0, -9),
+    "cargo_rocket_launching_pad_buildsite_2_d_animation": (0, -9),
+    "cargo_rocket_launching_pad_buildsite_3_d_animation": (-130, -85),
+    "cargo_rocket_launching_pad_stage1": (-234, 232),
+    "cargo_rocket_launching_pad_stage1_bg": (153, 340),
+    "cargo_rocket_launching_pad_stage1_v1": (151, 340),
+    "cargo_rocket_launching_pad_stage1_v1_no_ff": (151, 340),
+    "cargo_rocket_launching_pad_stage1_d_animation": (-428, 154),
+    "cargo1_v1": (-264, 251),
+    "cargo2_v1": (-250, 269),
+    "cargo3_v1": (-236, 343),
+    "smoke_up_cargo_d_animation": (0, -9),
+    "smoke_down_cargo": (-199, 97),
+    "stapeli_cargo_rocket_sqf": (-234, 232),
     # Restore all 6 classic 2018 Water Supply System `(36, 47)` static sprite
     # anchors overwritten when rev-83782 shifted `water_sys_*` to `(34, 48)`.
     # Verified to 0px against untouched 2018 `water_system_stage2/3_new_v1_no_ff`,
@@ -11819,13 +11881,23 @@ def patch_textures_plist_anchors(
                 cnt = struct.unpack_from("<H", rec_bytes, p)[0]
                 p += 2
                 hdr_len = 3
-            for _ in range(cnt):
+            # Animated sheets can omit their zero anchor. Walk past the
+            # embedded key 22 dictionary before deciding to append key 19.
+            remaining = [cnt]
+            while remaining:
+                if not remaining[-1]:
+                    remaining.pop()
+                    continue
+                remaining[-1] -= 1
                 if p + 3 > len(rec_bytes):
                     break
-                k = struct.unpack_from("<H", rec_bytes, p)[0]
+                k = struct.unpack_from("<H", rec_bytes, p)[0] if len(remaining) == 1 else None
                 ft = rec_bytes[p + 2]
                 p += 3
-                if ft == 0x47:
+                if ft in (0x40, 0x80):
+                    child_count, p = _read_count(rec_bytes, p, ft)
+                    remaining.append(child_count)
+                elif ft == 0x47:
                     ln = rec_bytes[p]
                     p += 1
                     if k == 12:
@@ -11882,7 +11954,7 @@ def patch_textures_plist_anchors(
                     if cur != desired:
                         struct.pack_into("<ii", rec_bytes, anc_val_off, int(desired[0]), int(desired[1]))
                         patched += 1
-                elif p == len(rec_bytes):
+                elif not remaining and p == len(rec_bytes):
                     new_cnt = cnt + 1
                     new_hdr = bytes([0x40, new_cnt]) if new_cnt < 256 else (bytes([0x80]) + struct.pack("<H", new_cnt))
                     rec_bytes = bytearray(
